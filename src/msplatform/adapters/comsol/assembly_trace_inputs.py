@@ -59,8 +59,6 @@ def compile_comsol_inputs(instrument: Any, particles: Any, *, composition: dict,
                 low = high = value['voltage_v']
             elif kind == 'pulse' and set(value) == {'kind', 'off_voltage_v', 'on_voltage_v'}:
                 low, high = value['off_voltage_v'], value['on_voltage_v']
-                if low != 0:
-                    raise ValueError('COMSOL pulse OFF voltages must be zero')
                 pulse_groups.append({'instance_id': instance, 'electrode_group_id': group})
             else:
                 raise ValueError('unsupported COMSOL electrode drive')

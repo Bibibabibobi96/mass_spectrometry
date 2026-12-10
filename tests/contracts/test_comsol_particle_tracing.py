@@ -319,6 +319,11 @@ class ComsolParticleTracingTests(unittest.TestCase):
             self.assertEqual(rows[1]['waveform'], {'kind': 'constant', 'voltage_v': 200.0})
             self.assertEqual(rows[0]['waveform'], {'kind': 'pulse', 'off_v': 0.0, 'on_v': 100.0,
                              'start_us': 1.0, 'width_us': 1.0, 'rise_us': 0, 'fall_us': 0})
+            nonzero_off = copy.deepcopy(off)
+            nonzero_off['request']['group_voltages'][0]['voltage_v'] = 500
+            with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[nonzero_off, on]), \
+                 self.assertRaisesRegex(ValueError, 'requires zero OFF voltage'):
+                prepare_assembly_pulse(assembly, None, None, **kwargs)
             missing_species = {key: value for key, value in source.items() if key != 'species'}
             with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[off, on]), \
                  self.assertRaisesRegex(ValueError, 'explicit species'):
@@ -336,6 +341,75 @@ class ComsolParticleTracingTests(unittest.TestCase):
             changed['model']['sha256'] = 'b' * 64
             with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[off, changed]), self.assertRaisesRegex(ValueError, 'independent MPH'):
                 prepare_assembly_pulse(assembly, None, None, **kwargs)
+
+    def test_direct_plan_requires_exact_unsolved_v9_projection_and_group_order(self):
+        from msplatform.adapters.comsol.assembly_particle_tracing import _prepare_direct_particle_plan
+        from msplatform.applications.comsol_tracing import compile_trace_requirements
+        from tests.contracts.test_comsol_workflow import ComsolWorkflowTests
+
+        ComsolWorkflowTests.setUpClass()
+        fixture = ComsolWorkflowTests()
+        recipe = fixture.recipe()
+        recipe['drive']['groups']['oa']['repeller'].update(off_voltage_v=500, on_voltage_v=750)
+        recipe['drive']['groups']['tof']['reflectron_backplate']['voltage_v'] = 200
+        expected = compile_trace_requirements(recipe, fixture.instrument, fixture.particles)
+        projection = expected['projection']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            files = dict(projection=projection, request=expected['requests']['off'],
+                         descriptor={'members': [dict(member, feature_tag=f'member{index}')
+                                                  for index, member in enumerate(projection['members'], 1)]},
+                         geometry_validation=expected['geometry']['geometry_validation'])
+            for name, value in files.items():
+                (root / name).write_text(json.dumps(value), encoding='utf-8')
+            artifact = SimpleNamespace(reference=dict(product_id='model'), data_path=lambda name: root / name,
+                metadata=dict(backend='comsol', scope='assembly_electrostatic_unsolved', field_status='not_solved',
+                              native_reopen_verified=True, compute_calls_requested=0))
+            controls = {key: expected[key] for key in ('drive', 'source', 'numerics', 'pulse_groups', 'observation_times_us')}
+            controls.update(projection=projection, off_request=expected['requests']['off'],
+                            on_request=expected['requests']['on'], maximum_mesh_elements=1000,
+                            native_electrode_voltages=expected['native_electrode_voltages'])
+            with patch('msplatform.adapters.comsol.assembly_native_scope.require_supported_artifact') as guard:
+                plan = _prepare_direct_particle_plan(fixture.instrument, artifact, **controls)
+                guard.assert_called_once_with(artifact)
+                self.assertEqual(plan['schema_version'], 2)
+                self.assertEqual(set(plan['native']), {'vacuum_selection', 'members'})
+                self.assertEqual(plan['native_electrode_voltages'], expected['native_electrode_voltages'])
+                self.assertEqual(plan['prepared']['request'], expected['requests']['off'])
+                waveforms = {(row['instance_id'], row['electrode_group_id']): row['waveform']
+                             for row in plan['native_electrode_voltages']}
+                self.assertEqual((waveforms['oa', 'repeller']['off_v'], waveforms['oa', 'repeller']['on_v']),
+                                 (500, 750))
+                self.assertEqual(waveforms['tof', 'reflectron_backplate'], {'kind': 'constant', 'voltage_v': 200})
+                self.assertIn({'kind': 'constant', 'voltage_v': 0}, waveforms.values())
+                self.assertEqual(plan['maximum_mesh_elements'], 1000)
+                bad = copy.deepcopy(files['request'])
+                next(row for row in bad['group_voltages'] if (row['instance_id'], row['electrode_group_id'])
+                     == ('oa', 'repeller'))['voltage_v'] = 0
+                (root / 'request').write_text(json.dumps(bad), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'OFF request'):
+                    _prepare_direct_particle_plan(fixture.instrument, artifact, **controls)
+                artifact.metadata.update(field_status='solved')
+                with self.assertRaisesRegex(ValueError, 'verified unsolved'):
+                    _prepare_direct_particle_plan(fixture.instrument, artifact, **controls)
+
+    def test_direct_publication_requires_actual_edge_and_mesh_evidence(self):
+        from msplatform.adapters.comsol.assembly_particle_tracing import _require_direct_field_facts
+
+        plan = dict(maximum_mesh_elements=10, drive=dict(on_us=2., off_us=3.))
+        on, off = 2e-6, 3e-6
+        proved = dict(mesh_elements=10, edge_ordinals=[[3, 4], [8, 9]],
+                      edge_states=[[0, 1], [1, 0]], edge_times_s=[[on, on], [off, off]],
+                      cpt_edge_times_s=[on, off])
+        _require_direct_field_facts(dict(transient_field=proved), plan)
+        with self.assertRaisesRegex(ValueError, 'lacks native transient field'):
+            _require_direct_field_facts({}, plan)
+        for note, changes in (('mesh exceeds', dict(mesh_elements=11)),
+                              ('incomplete native pulse edge', dict(edge_states=[[0, 1], [1, 1]])),
+                              ('incomplete native pulse edge', dict(edge_ordinals=[[3, 5], [8, 9]])),
+                              ('pulse edge times differ', dict(cpt_edge_times_s=[on, off+1e-9]))):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, note):
+                _require_direct_field_facts(dict(transient_field=dict(proved, **changes)), plan)
 
     def test_authored_detector_frozen_from_validated_assembly(self):
         from msplatform.applications.native_tracing import _assembly
@@ -385,10 +459,16 @@ class ComsolParticleTracingTests(unittest.TestCase):
         birth = {**species_state, 'instrument_time_us': 10., 'particle_weight': 1.,
                  **{f'position_{axis}_mm': float(n) for n, axis in enumerate('xyz', 1)},
                  **{f'velocity_{axis}_m_s': float(n) for n, axis in enumerate('xyz', 1)}}
-        plan = {'source': {'rows': [birth], 'mass_kg': 1e-25, 'clock': {},
-                           'species': fixture_ion_species([species_state])},
-                'background': {'projection': {'assembly_frame_id': 'world'}}, 'observation_times_us': [10., 12.]}
-        for scenario in ('success', 'writer-fails', 'unknown-writer', 'invalid-facts', 'invalid-birth'):
+        common = {'source': {'rows': [birth], 'mass_kg': 1e-25, 'clock': {},
+                             'species': fixture_ion_species([species_state])},
+                  'observation_times_us': [10., 12.]}
+        projection = {'projection': {'assembly_frame_id': 'world'}}
+        direct = dict(common, schema_version=2, prepared=projection,
+                      maximum_mesh_elements=10, drive=dict(on_us=10.5, off_us=11.5))
+        legacy = dict(common, schema_version=1, background=projection)
+        for scenario in ('success', 'success-v2', 'invalid-edge-facts', 'writer-fails', 'unknown-writer',
+                         'invalid-facts', 'invalid-birth'):
+            plan = direct if scenario in {'success-v2', 'invalid-edge-facts'} else legacy
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 store = ArtifactStore(root/'store')
@@ -429,6 +509,22 @@ class ComsolParticleTracingTests(unittest.TestCase):
                     scratch = Path(kwargs['environment']['MSPLATFORM_COMSOL_CPT_NATIVE_WORK'])
                     self.assertEqual(scratch, session.native_work_directory())
                     self.assertFalse(scratch.is_relative_to(root))
+                    arguments = kwargs['arguments']
+                    runtime = Path(arguments[arguments.index('-RunDir') + 1])
+                    self.assertEqual(runtime, scratch / 'trace_assembly_particles')
+                    (runtime / 'eclipse.tmp').write_bytes(b'private vendor scratch')
+                    (root / 'logs/particle.bootstrap.log.launcher.attempt1.stdout.log').write_text('diagnostic', encoding='utf-8')
+                    launcher = Path(arguments[arguments.index('-File') + 1])
+                    frozen_matlab = launcher.parent.parent / 'matlab'
+                    guarded = {Path(record['path']): record for record in kwargs['immutable_input_records']}
+                    from msplatform.adapters.comsol.resources import native_resource_path
+                    for name in ('verify_assembly_electrostatic_bindings.m', 'read_comsol_mesh_size_controls.m'):
+                        resource = frozen_matlab / name
+                        if plan['schema_version'] == 2:
+                            self.assertEqual(resource.read_bytes(), native_resource_path(name).read_bytes())
+                            self.assertEqual(guarded[resource], file_record(resource, 'required_evidence'))
+                        else:
+                            self.assertFalse(resource.exists())
                     self.assertNotIn(str(scratch), task)
                     self.assertEqual(re.findall(r"fullfile\(cpt_private_work,'([^']+)'\)", args),
                                      ['cpt-birth.csv', 'cpt-wire.csv', 'cpt-release.txt'])
@@ -444,10 +540,14 @@ class ComsolParticleTracingTests(unittest.TestCase):
                         writer.writerow(COLUMNS)
                         writer.writerow([9,1,10,1.1 if scenario=='invalid-birth' else 1,2,3,1,2,3,1,1,'nan'])
                         writer.writerow([9,1,12,1.2,2,3,1,2,3,1,1,'nan'])
-                    (root/'results/assembly_particle_facts.json').write_text(json.dumps(dict(
-                        comsol_version='6.4', study_completed=scenario!='invalid-facts', particle_count=1,
+                    facts = dict(comsol_version='6.4', study_completed=scenario!='invalid-facts', particle_count=1,
                         stored_times_us=[10.,12.], boundary_policy='metal_and_outer_freeze_ideal_pass',
-                        detector_observation_native=False)),encoding='utf-8')
+                        detector_observation_native=False)
+                    if scenario == 'success-v2':
+                        on, off = 10.5e-6, 11.5e-6
+                        facts['transient_field'] = dict(mesh_elements=5, edge_ordinals=[[1,2],[5,6]],
+                            edge_times_s=[[on,on],[off,off]], edge_states=[[0,1],[1,0]], cpt_edge_times_s=[on,off])
+                    (root/'results/assembly_particle_facts.json').write_text(json.dumps(facts), encoding='utf-8')
                     (root/'logs/particle.bootstrap.log').write_text('STATUS=PASS',encoding='utf-8')
                     if scenario != 'unknown-writer':
                         (root/'logs/particle.launcher.json').write_text(json.dumps(dict(
@@ -460,15 +560,12 @@ class ComsolParticleTracingTests(unittest.TestCase):
                     if scenario in ('writer-fails', 'unknown-writer'):
                         raise RuntimeError('inert writer failed after observation export')
 
-                namespace='msplatform.adapters.comsol.native_execution.'
-                with patch.object(session,'run_process',side_effect=stub), \
-                     patch(namespace+'freeze_native_sources', return_value=(root/'launcher.ps1', [])), \
-                     patch(namespace+'declare_runtime_files'):
+                with patch.object(session,'run_process',side_effect=stub):
                     def run():
                         return _execute_particle_trace(session, background=background, plan=plan,
                             epoch_record=file_record(epoch,'required_evidence'), epoch_us=10.,
                             position_atol_m=1e-12, velocity_atol_m_s=1e-9, limits={})
-                    if scenario=='success':
+                    if scenario in {'success', 'success-v2'}:
                         result=run()
                         self.assertEqual(result['status'],'success')
                         products=result['manifest_extra_fields']['products']['trajectory']['data']
@@ -488,12 +585,16 @@ class ComsolParticleTracingTests(unittest.TestCase):
                             run()
                         self.assertIn(root/'results/assembly_particle_facts.json', failed.exception.failure_output_paths)
                         self.assertFalse((root/'results/assembly_native_observations.parquet').exists())
+                        if scenario == 'invalid-edge-facts':
+                            self.assertRegex(str(failed.exception), 'lacks native transient field evidence')
                         if scenario == 'unknown-writer':
                             self.assertIsInstance(failed.exception, RuntimeError)
                             self.assertTrue(any('Private COMSOL writer unconfirmed' in note
                                                 for note in failed.exception.__notes__))
                     self.assertTrue(wire_paths and all(path.is_file() for path in wire_paths))
                     self.assertFalse(list(root.rglob('*.csv')))
+                    self.assertFalse(list(root.rglob('eclipse.tmp')))
+                    self.assertIn(str(root / 'logs/particle.bootstrap.log.launcher.attempt1.stdout.log'), session.file_roles)
                     self.assertFalse(any(str(path) in session.file_roles for path in wire_paths))
                     if scenario == 'unknown-writer':
                         self.assertFalse(session.writers_stopped)

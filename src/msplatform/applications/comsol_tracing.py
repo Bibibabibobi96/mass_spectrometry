@@ -74,26 +74,24 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
     """Run native stages through the caller's existing claims and cache lifecycle.
 
     ``stage_cache(name, key, kind, produce)`` returns a claimed artifact and
-    receipt. Both workpoints are separate products of one protected manifest.
+    receipt. A new drive traces from its own prepared model; a requested
+    solved basis uses only its explicitly frozen OFF/ON products.
     """
     from msplatform.adapters.comsol.assembly_electrostatic_model import prepare_model
-    from msplatform.adapters.comsol.assembly_particle_tracing import prepare_assembly_pulse, prepare_basis_model, trace_assembly_pulse
+    from msplatform.adapters.comsol.assembly_particle_tracing import (
+        direct_assembly_mesh_policy, prepare_assembly_pulse, trace_assembly_pulse, trace_prepared_assembly_pulse,
+    )
     from msplatform.io.file_identity import canonical_json_sha256
 
     prepared = compile_trace_requirements(inputs, instrument, particles)
     receipts = {}
     declared = inputs['field_source'].get('reference')
-    if declared is not None:
-        reference = declared['reference']
-        if reference.get('product_id') != 'background':
-            raise ValueError('explicit COMSOL field reference must select background')
-        basis_key = canonical_json_sha256({'stage': 'comsol_explicit_basis',
-            'manifest_sha256': reference['manifest']['sha256'], 'product_id': 'background',
-            'projection': prepared['projection'], 'requests': prepared['requests']})
-        background, receipts['basis'] = stage_cache('basis_reference', basis_key, 'field_solution',
-            lambda: open_artifact(reference, expected_kind='field_solution'))
-        receipts['basis']['execution_kind'] = 'explicit_reference_validation'
-    else:
+    trace_inputs = {key: prepared[key] for key in ('pulse_groups', 'drive', 'source', 'numerics',
+                                                    'birth_validation', 'observation_times_us')}
+    trace_options = {key: value for key, value in trace_inputs.items() if key != 'birth_validation'}
+    validation = prepared['birth_validation']
+    if declared is None:
+        mesh_limit, mesh_authority = direct_assembly_mesh_policy(context)
         geometry_key = canonical_json_sha256({'stage': 'comsol_geometry', 'projection': prepared['projection'],
                                               'validation': prepared['geometry']['geometry_validation'], 'implementation': implementation})
         geometry, receipts['geometry'] = stage_cache('geometry', geometry_key, 'geometry_artifact',
@@ -102,20 +100,37 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
                                            'request': prepared['requests']['off'], 'implementation': implementation})
         model, receipts['model'] = stage_cache('model', model_key, 'prepared_model',
             lambda: invoke(lambda: prepare_model(geometry, request=prepared['requests']['off'], context=context)))
-        basis_key = canonical_json_sha256({'stage': 'comsol_basis', 'model': model_key,
-                                           'on_request': prepared['requests']['on'], 'implementation': implementation})
-        def produce_basis():
-            return invoke(lambda: prepare_basis_model(model, on_request=prepared['requests']['on'], context=context))[0]
-        background, receipts['basis'] = stage_cache('basis', basis_key, 'field_solution', produce_basis)
+        if model.reference['product_id'] != 'model':
+            raise ValueError('COMSOL model cache must reference its prepared model product')
+        trace_key = canonical_json_sha256({'stage': 'comsol_prepared_particle_v2',
+            'model_manifest_sha256': model.reference['manifest']['sha256'],
+            'maximum_mesh_elements': mesh_limit, 'mesh_policy_sha256': mesh_authority['sha256'],
+            'field_study': prepared['field_study'], 'waveforms': prepared['native_electrode_voltages'],
+            'inputs': trace_inputs, 'epoch_sha256': epoch_record['sha256'], 'implementation': implementation})
+        trajectory, receipts['trace'] = stage_cache('trace', trace_key, 'trajectory_result',
+            lambda: invoke(lambda: trace_prepared_assembly_pulse(instrument, model.reference,
+                projection=prepared['projection'], off_request=prepared['requests']['off'],
+                on_request=prepared['requests']['on'], native_electrode_voltages=prepared['native_electrode_voltages'],
+                epoch_record=epoch_record, context=context,
+                **trace_options, **validation)))
+        return trajectory, receipts
+    reference = declared['reference']
+    if reference.get('product_id') != 'background':
+        raise ValueError('explicit COMSOL field reference must select background')
+    basis_key = canonical_json_sha256({'stage': 'comsol_explicit_basis',
+        'manifest_sha256': reference['manifest']['sha256'], 'product_id': 'background',
+        'projection': prepared['projection'], 'requests': prepared['requests']})
+    background, receipts['basis'] = stage_cache('basis_reference', basis_key, 'field_solution',
+        lambda: open_artifact(reference, expected_kind='field_solution'))
+    receipts['basis']['execution_kind'] = 'explicit_reference_validation'
     if background.reference['product_id'] != 'background':
         raise ValueError('COMSOL basis cache must reference its background product')
-    if declared is not None and background.reference != reference:
+    if background.reference != reference:
         raise ValueError('COMSOL field cache differs from the explicitly declared reference')
     on_key = canonical_json_sha256({'stage': 'comsol_basis_on', 'basis': basis_key})
-    on, receipts['basis_on'] = stage_cache('basis_on_reference' if declared is not None else 'basis_on', on_key, 'field_solution',
+    on, receipts['basis_on'] = stage_cache('basis_on_reference', on_key, 'field_solution',
         lambda: open_artifact({'manifest': background.reference['manifest'], 'product_id': 'on'}, expected_kind='field_solution'))
-    if declared is not None:
-        receipts['basis_on']['execution_kind'] = 'explicit_reference_validation'
+    receipts['basis_on']['execution_kind'] = 'explicit_reference_validation'
     if on.reference['product_id'] != 'on' or on.reference['manifest']['sha256'] != background.reference['manifest']['sha256']:
         raise ValueError('COMSOL ON product must share the protected basis manifest')
     plan = prepare_assembly_pulse(instrument, background, on, pulse_groups=prepared['pulse_groups'],
@@ -124,11 +139,8 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
     if (plan['background']['projection'] != prepared['projection'] or plan['on']['projection'] != prepared['projection']
             or plan['background']['request'] != prepared['requests']['off'] or plan['on']['request'] != prepared['requests']['on']):
         raise ValueError('COMSOL basis geometry or workpoints differ from the frozen trace input')
-    trace_inputs = {key: prepared[key] for key in ('pulse_groups', 'drive', 'source', 'numerics',
-                                                    'birth_validation', 'observation_times_us')}
     trace_key = canonical_json_sha256({'stage': 'comsol_particle', 'basis': basis_key, 'inputs': trace_inputs,
                                        'epoch_sha256': epoch_record['sha256'], 'implementation': implementation})
-    validation = prepared['birth_validation']
     trajectory, receipts['trace'] = stage_cache('trace', trace_key, 'trajectory_result',
         lambda: invoke(lambda: trace_assembly_pulse(instrument, background.reference, on.reference,
             pulse_groups=prepared['pulse_groups'], drive=prepared['drive'], source=prepared['source'],
