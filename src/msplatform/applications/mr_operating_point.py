@@ -370,8 +370,8 @@ def publish_sampled_mirror_workpoint(
                                  run_id=run_id, required_assets=(response["asset_id"],))
 
 
-def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: str, e_bracket_v, e_tolerance_v) -> str:
-    """Retune the held finite-field mirror to the same run's declared drift phase."""
+def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: str) -> str:
+    """Select the same run's slow-axis energy without re-fitting its mirror."""
     from msplatform.applications.mr_field_execution import hold_sampled_mirror_response_pair
     from msplatform.components.multi_reflection_tof.mirror_exact_k import solve_sampled_drift_period
     from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -394,13 +394,9 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
             oa_focus_run=saved.previous_run_id,
         )
         contract = read_current_physical_model(source["physical_model"]["path"]).document
-        result = solve_sampled_drift_period(contract, basis, upstream, e_bracket_v, e_tolerance_v=e_tolerance_v)
-        bands = mirror_turning_bands(
-            basis, result["voltages_v"], upstream["energies_per_charge_v"],
-            margin_mm=upstream["turning_margin_mm"], derivative_step_v=upstream["fit_options"]["derivative_step_v"],
-        )
+        result = solve_sampled_drift_period(contract, basis, upstream)
         write_json_atomic(work / "drift_period.json", dict(
-            result, response_run=response_run, turning_bands_mm=bands,
+            result, response_run=response_run, turning_bands_mm=upstream["turning_bands_mm"],
             reference_state=observed_focus["reference_state"],
             reference_particle_id=observed_focus["reference_particle_id"], oa_focus_run=focus.run_id,
             births_sha256=observed_focus["births_sha256"],
@@ -1480,7 +1476,7 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
             return publish(publish_sampled_mirror_workpoint, start, response_run=response_run, **fit)
 
         def select_drift_period(self, _chosen, start):
-            return publish(publish_drift_period_workpoint, start, **options(request.drift_fit, "drift fit"))
+            return publish(publish_drift_period_workpoint, start)
 
         def tune_first_prism(self, _chosen, start):
             with transport_inputs(start) as inputs:

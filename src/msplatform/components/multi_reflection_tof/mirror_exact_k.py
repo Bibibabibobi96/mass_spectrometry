@@ -9,12 +9,16 @@ import os
 from typing import Any
 
 import numpy as np
-from scipy.optimize import brentq, least_squares
+from scipy.optimize import brentq, least_squares, newton
 
 from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.contracts.drift_phase_contract import resolve_drift_phase_contract
-from .dual_stripe_l0 import NativeStripeSpatialShapeRoot, materialize_native_stripe_spatial_return_root
+from .dual_stripe_l0 import (
+    NativeStripeSpatialShapeRoot,
+    exact_k_slow_energy_per_charge_v,
+    materialize_native_stripe_spatial_return_root,
+)
 from .constraint_classification import classify_constraint_system
 from .joint_mirror_stripe_l0 import (
     derive_coupled_drift_state,
@@ -180,6 +184,7 @@ def _stripe_on_target_state(
     *,
     energy_per_charge_v: float,
     mirror_reduced_period_mm_per_sqrt_v: float,
+    source_slow_energy_per_charge_v: float | None = None,
 ) -> tuple[Any, Any, float]:
     """Eliminate ``v1,v2`` from the 5-eV turn and spatial-return equations.
 
@@ -189,7 +194,8 @@ def _stripe_on_target_state(
     therefore a scalar function of the mirror-qualified axial energy.
     """
     slow_energy = _finite(
-        contract["prism_transport"]["energy_partition"]["drift_kinetic_energy_ev"],
+        contract["prism_transport"]["energy_partition"]["drift_kinetic_energy_ev"]
+        if source_slow_energy_per_charge_v is None else source_slow_energy_per_charge_v,
         "source slow energy",
     )
     materialized = materialize_native_stripe_spatial_return_root(
@@ -222,59 +228,56 @@ def _stripe_on_target_state(
     return materialized, state, kappa_prime
 
 
-def solve_sampled_drift_period(contract, axis_basis, mirror, e_bracket_v, *, e_tolerance_v):
-    """Close the declared stripe-on return phase while preserving the measured OA energy."""
-    from .mirror_sampled_axis import GROUPS, solve_fixed_e_l0_member
+def solve_sampled_drift_period(contract, axis_basis, mirror):
+    """Select the slow-axis energy at the qualified mirror's unchanged voltages."""
+    from .mirror_sampled_axis import first_mirror_turns
 
     target = resolve_drift_phase_contract(contract).target_period_ratio
     selector = contract["mirror"]["theory_requirements"]["exact_k_operating_point_selection"]
     ratio_tol = _finite(selector["maximum_abs_numerical_k_residual"], "K residual tolerance")
-    voltage_tol = _finite(e_tolerance_v, "E voltage tolerance")
+    energy_tol = _finite(selector["energy_root_absolute_tolerance_v"], "slow-energy numerical tolerance")
     iterations = _positive_integer(selector["maximum_root_iterations"], "root iterations")
-    opts = mirror["fit_options"]
-    seed = mirror["voltages_v"]
-    low, high = map(float, e_bracket_v)
-    lower, upper = opts["bounds"][GROUPS[-1]]
-    if not lower <= low < high <= upper or ratio_tol <= 0 or voltage_tol <= 0:
-        raise ModelContractError("K solve requires a valid E-voltage bracket and positive tolerances")
-    energy = opts["energies_v"][1]
-    slow_energy = _finite(contract["prism_transport"]["energy_partition"]["drift_kinetic_energy_ev"],
-                          "source slow energy")
-    if slow_energy <= 0.0:
-        raise ModelContractError("K solve requires a positive source slow energy")
+    if ratio_tol <= 0 or energy_tol <= 0:
+        raise ModelContractError("K solve requires positive numerical tolerances")
+    energy = mirror["energies_per_charge_v"][1]
+    period = mirror["reduced_period_mm_per_sqrt_v"]
+    voltages = mirror["voltages_v"]
     shape = build_native_stripe_shape_selection(contract).shape_root
+    initial = exact_k_slow_energy_per_charge_v(
+        shape, mirror_reduced_period_mm_per_sqrt_v=period, target_period_ratio=target,
+    )
 
-    def evaluate(voltage):
-        fitted = solve_fixed_e_l0_member(axis_basis, e_voltage_v=voltage, start_bcd_v=seed[:3], **opts)
-        if not fitted["l0_feasible"]:
-            raise ModelContractError("K solve left the qualified sampled mirror family")
-        period = fitted["reduced_periods_mm_per_sqrt_v"][1]
-        stripe, state, kappa_prime = _stripe_on_target_state(contract, shape,
-            energy_per_charge_v=energy, mirror_reduced_period_mm_per_sqrt_v=period)
-        entrance_angle = state.nominal_injection_angle_rad
-        if not 0.0 < entrance_angle < math.pi / 2:
-            raise ModelContractError("The Stripe seed must give a finite forward injection angle")
-        return dict(voltages_v=fitted["mirror_voltages_v"][1:], axial_energy_per_charge_v=energy,
-                    target_slow_energy_per_charge_v=slow_energy, reduced_period_mm_per_sqrt_v=period,
-                    target_tangent_ratio_vy_over_vz=math.tan(entrance_angle),
-                    normalized_period_slopes_per_v=fitted["normalized_period_slopes_per_v"],
-                    turning_points_mm=fitted["turning_points_mm"], stripe_seed_biases_v=stripe.stripe_biases_v, stripe_spatial_return_derivative=kappa_prime,
-                    target_period_ratio=target, calculated_period_ratio=state.predicted_oscillation_count,
-                    residual=_finite(state.predicted_oscillation_count - target, "K residual"))
+    def evaluate(slow_energy):
+        return _stripe_on_target_state(
+            contract, shape, energy_per_charge_v=energy, mirror_reduced_period_mm_per_sqrt_v=period,
+            source_slow_energy_per_charge_v=float(slow_energy),
+        )
 
-    left, right = evaluate(low), evaluate(high)
-    if abs(left["residual"]) <= ratio_tol:
-        return left
-    if abs(right["residual"]) <= ratio_tol:
-        return right
-    if left["residual"] * right["residual"] > 0:
-        raise ModelContractError("The declared E-voltage bracket does not contain the target drift-period ratio")
-    voltage = brentq(lambda value: evaluate(value)["residual"], low, high,
-                     xtol=voltage_tol, maxiter=iterations)
-    result = evaluate(voltage)
-    if abs(result["residual"]) > ratio_tol:
+    def residual(slow_energy):
+        return _finite(evaluate(slow_energy)[1].predicted_oscillation_count - target, "K residual")
+
+    # The exact K inverse initializes the physical branch. The finite-bias
+    # adiabatic K has a small correction relative to that closed form.
+    slow = initial
+    if abs(residual(slow)) > ratio_tol:
+        slow = float(newton(residual, initial, tol=energy_tol, maxiter=iterations))
+    stripe, state, kappa_prime = evaluate(slow)
+    mismatch = _finite(state.predicted_oscillation_count - target, "K residual")
+    if abs(mismatch) > ratio_tol:
         raise ModelContractError("Sampled mirror does not close the declared drift-period ratio")
-    return result
+    angle = state.nominal_injection_angle_rad
+    if not 0.0 < angle < math.pi / 2:
+        raise ModelContractError("The Stripe seed must give a finite forward injection angle")
+    potential = axis_basis.potential(voltages)
+    return dict(
+        voltages_v=voltages, axial_energy_per_charge_v=energy,
+        target_slow_energy_per_charge_v=slow, reduced_period_mm_per_sqrt_v=period,
+        target_tangent_ratio_vy_over_vz=math.tan(angle),
+        normalized_period_slopes_per_v=mirror["normalized_period_slopes_per_v"],
+        turning_points_mm=[first_mirror_turns(potential, node) for node in mirror["energies_per_charge_v"]],
+        stripe_seed_biases_v=stripe.stripe_biases_v, stripe_spatial_return_derivative=kappa_prime,
+        target_period_ratio=target, calculated_period_ratio=state.predicted_oscillation_count, residual=mismatch,
+    )
 
 
 def _slope_tolerance(contract: dict[str, Any], energies: tuple[float, float, float]) -> float:

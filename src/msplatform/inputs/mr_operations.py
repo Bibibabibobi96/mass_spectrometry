@@ -15,7 +15,6 @@ class MrOperatingPointRequest:
     oa: Mapping | None = None
     mirror_field: Mapping | None = None
     mirror_fit: Mapping | None = None
-    drift_fit: Mapping | None = None
     transport: Mapping | None = None
     prism_fit: Mapping | None = None
     stripe_maximum_trials: int | None = None

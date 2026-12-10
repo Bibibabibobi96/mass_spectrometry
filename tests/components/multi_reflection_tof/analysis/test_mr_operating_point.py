@@ -506,22 +506,20 @@ class OperatingPointTests(unittest.TestCase):
             ) as reader, patch("msplatform.inputs.mr_physical_model.read_current_physical_model",
                                return_value=SimpleNamespace(document={"model_fixture": True})), patch(
                 "msplatform.components.multi_reflection_tof.mirror_exact_k.solve_sampled_drift_period",
-                return_value=dict(calculated_period_ratio=2.5, voltages_v=(1.05, 0., 0., 0.)),
+                return_value=dict(calculated_period_ratio=2.5, voltages_v=(1., 0., 0., 0.)),
             ) as solver:
                 cold.mark_running(drift_run)
                 self.assertEqual(publish_drift_period_workpoint(cold, drift_work, mirror_point,
-                    run_id=drift_run, e_bracket_v=(-.5, .5), e_tolerance_v=1e-6), drift_run)
+                    run_id=drift_run), drift_run)
                 self.assertEqual(reader.call_args.kwargs["oa_focus_run"], point.run_id)
                 self.assertEqual(solver.call_args.args[2]["response_run"], response_run)
             with hold_published_workpoint(cold, drift_run) as drift:
                 self.assertEqual(drift, Workpoint(drift_run, design, Step.DRIFT_PERIOD, mirror_run))
                 tuned = json.loads((cold.inspect_run(drift_run) / "drift_period.json").read_text())
-                self.assertNotEqual(tuned["turning_bands_mm"], result["turning_bands_mm"])
+                self.assertEqual(tuned["turning_bands_mm"], result["turning_bands_mm"])
+                self.assertEqual(tuned["voltages_v"], result["voltages_v"])
                 self.assertEqual(tuned["reference_state"], json.loads(
                     (published / "oa_focus.json").read_text())["reference_state"])
-                expected = mirror_turning_bands(field, (1.05, 0., 0., 0.),
-                    result["energies_per_charge_v"], margin_mm=.01, derivative_step_v=result["fit_options"]["derivative_step_v"])
-                self.assertEqual(tuned["turning_bands_mm"], [list(band) for band in expected])
             from msplatform.components.multi_reflection_tof.native_field_science import plan_five_region_mirror_grid
             with patch("msplatform.components.multi_reflection_tof.native_field_science.plan_five_region_mirror_grid",
                        wraps=plan_five_region_mirror_grid) as planner, patch(
@@ -700,50 +698,48 @@ class OperatingPointTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "second_prism_entry observation is outside its physical plane"):
                 read_prism_transport_observations(Path(folder), reference_particle_id=1, **options)
 
-    def test_drift_root_keeps_frozen_energy_and_requires_a_valid_bracket(self):
-        from math import pi
+    def test_drift_root_changes_slow_energy_without_changing_mirror_or_axial_energy(self):
+        from math import pi, sqrt
         from types import SimpleNamespace as Record
         from unittest.mock import patch
         import numpy as np
 
         from msplatform.components.multi_reflection_tof import mirror_exact_k
-        from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS, AxisFieldResponseBasis
+        from msplatform.components.multi_reflection_tof.mirror_sampled_axis import AxisFieldResponseBasis
         from msplatform.contracts.drift_phase_contract import OPPOSITE_MIRROR_TURN
 
         z = np.arange(-25., 26.)
-        # Isolated drives add linearly: V=(B+E) z². Here the nominal E
-        # voltage changes the mirror period without changing birth energy.
-        axis = AxisFieldResponseBasis(z, np.column_stack((-2*z, 0*z, 0*z, -2*z)), 1.)
+        axis = AxisFieldResponseBasis(z, np.column_stack((-2*z, 0*z, 0*z, 0*z)), 1.)
         contract = dict(nominal=dict(target_drift_period_ratio=2.5, fast_path_symmetry=OPPOSITE_MIRROR_TURN),
                         prism_transport=dict(energy_partition=dict(drift_kinetic_energy_ev=5.)),
                         mirror=dict(theory_requirements=dict(exact_k_operating_point_selection=dict(
-                            maximum_abs_numerical_k_residual=1e-7, maximum_root_iterations=50))))
-        mirror = dict(voltages_v=[1., 0., 0., .6], fit_options=dict(
-            energies_v=[7., 9., 11.], derivative_step_v=.1, slope_gate_per_v=1e-7,
-            bounds=dict(zip(GROUPS, ((.999999, 1.000001), (-1., 1.), (-1., 1.), (0., 2.)), strict=True)),
-            jacobian_relative_step=1e-4, least_squares_relative_tolerance=1e-8, maximum_function_evaluations=20))
+                            maximum_abs_numerical_k_residual=1e-7, maximum_root_iterations=50,
+                            energy_root_absolute_tolerance_v=1e-10))))
+        mirror = dict(voltages_v=[1., 0., 0., .6], energies_per_charge_v=[7., 9., 11.],
+                      reduced_period_mm_per_sqrt_v=pi, normalized_period_slopes_per_v=[0., 0., 0.])
 
-        # The mirror fit / period integrals and bracket are real; replace the
-        # geometry-specific stripe evaluator with a fixed reduced drift period.
-        def fixture_stripes(_contract, shape, *, energy_per_charge_v, mirror_reduced_period_mm_per_sqrt_v):
-            self.assertEqual((shape, energy_per_charge_v), ("shape", 9.))
-            ratio = (2.5 * pi / 2**.5) / mirror_reduced_period_mm_per_sqrt_v
-            return Record(stripe_biases_v=(-2., -3.)), Record(
+        def fixture_stripes(_contract, shape, *, energy_per_charge_v, mirror_reduced_period_mm_per_sqrt_v,
+                            source_slow_energy_per_charge_v):
+            self.assertEqual((shape, energy_per_charge_v, mirror_reduced_period_mm_per_sqrt_v),
+                             ("shape", 9., pi))
+            ratio = 2.5 * sqrt(5.4 / source_slow_energy_per_charge_v)
+            return Record(stripe_biases_v=(-2., 3.)), Record(
                 predicted_oscillation_count=ratio, nominal_injection_angle_rad=pi/4), 0.
 
         with patch.object(mirror_exact_k, "build_native_stripe_shape_selection",
                           return_value=Record(shape_root="shape")), patch.object(
+                mirror_exact_k, "exact_k_slow_energy_per_charge_v", return_value=5.5), patch.object(
                 mirror_exact_k, "_stripe_on_target_state", side_effect=fixture_stripes):
-            solved = mirror_exact_k.solve_sampled_drift_period(contract, axis, mirror, (.5, 1.5), e_tolerance_v=1e-10)
-            self.assertAlmostEqual(solved["voltages_v"][-1], 1., places=5)
+            solved = mirror_exact_k.solve_sampled_drift_period(contract, axis, mirror)
+            self.assertEqual(solved["voltages_v"], mirror["voltages_v"])
             self.assertEqual(solved["axial_energy_per_charge_v"], 9.)
-            self.assertEqual(solved["target_slow_energy_per_charge_v"], 5.)
+            self.assertAlmostEqual(solved["target_slow_energy_per_charge_v"], 5.4)
             self.assertAlmostEqual(solved["calculated_period_ratio"], 2.5)
             self.assertAlmostEqual(solved["target_tangent_ratio_vy_over_vz"], 1.)
-            with self.assertRaisesRegex(ValueError, "does not contain"):
-                mirror_exact_k.solve_sampled_drift_period(contract, axis, mirror, (1.3, 1.5), e_tolerance_v=1e-10)
-            with self.assertRaisesRegex(ValueError, "valid E-voltage bracket"):
-                mirror_exact_k.solve_sampled_drift_period(contract, axis, mirror, (1.3, 3.0), e_tolerance_v=1e-10)
+            self.assertEqual(solved["turning_points_mm"][1], (-3., 3.))
+            with patch.object(mirror_exact_k, "newton", return_value=5.5):
+                with self.assertRaisesRegex(ValueError, "does not close"):
+                    mirror_exact_k.solve_sampled_drift_period(contract, axis, mirror)
 
     def test_first_prism_uses_measured_focus_in_the_current_assembly_frame(self):
         from math import sqrt
