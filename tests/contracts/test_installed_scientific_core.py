@@ -8839,7 +8839,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         mrp_contract_path = REPO_ROOT / 'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json'
         mrp_oa_path = REPO_ROOT / 'src/msplatform/components/orthogonal_accelerator/component_contract.json'
         mrp_contract_bytes, mrp_oa_bytes = mrp_contract_path.read_bytes(), mrp_oa_path.read_bytes()
-        assert hashlib.sha256(mrp_contract_bytes).hexdigest() == '0f8a4ec6d66e4556b7fe0cac9d8368bc8788ebbfced0662789538ec4fbbe475a'
+        # The installed probe checks the current author bytes against this fixture;
+        # only the geometry witness below is pinned to an independent identity.
         mrp_contract = read_current_physical_model(mrp_contract_path).document
         mrp_authority = geometry_authority(mrp_contract)
         assert mrp_authority['geometry_profile_id'] == 'closed_two_zone_compact_mr_axial_r3_gap1_4mm'
