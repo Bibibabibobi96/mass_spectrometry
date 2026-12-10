@@ -2408,7 +2408,8 @@ def _instrument_plane_observations(program: str, definitions: list[dict], geomet
                 or spec["schema_version"] not in (1, 2, 3)
                 or set(spec) != ({"schema_version", "observation_id", "source_instance_id", "port_id", "max_records"}
                                  if spec["schema_version"] == 1 else
-                                 {"schema_version", "observation_id", "source_instance_id", "surface_id", "max_records"})
+                                 {"schema_version", "observation_id", "source_instance_id", "surface_id", "max_records"}
+                                 | ({"particle_id"} if spec["schema_version"] == 3 else set()))
                 or not isinstance(spec["observation_id"], str)
                 or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:-]*", spec["observation_id"])
                 or spec["observation_id"] in ids or type(spec["max_records"]) is not int or spec["max_records"] <= 0):
@@ -2436,6 +2437,8 @@ def _instrument_plane_observations(program: str, definitions: list[dict], geomet
                 raise ValueError('detector active face requires a positive finite radius')
             plane = PlaneSurface(face['native_frame_id'], tuple(native['center_mm']), tuple(native['normal']))
         else:
+            if type(spec["particle_id"]) is not int or spec["particle_id"] not in (particle_ids or ()):
+                raise ValueError("passive observation reference is absent from the frozen cohort")
             plane = resolved_passive_plane(geometry, instance, spec["surface_id"])
         if plane.frame_id != geometry["native_frame_id"]:
             raise ValueError("plane observation requires the actual native world frame")
@@ -2445,7 +2448,8 @@ def _instrument_plane_observations(program: str, definitions: list[dict], geomet
             radii[spec["observation_id"]] = radius
         declarations.append(dict(observation_id=spec["observation_id"], center=list(plane.center_mm),
                                  normal=list(plane.normal), max_records=spec["max_records"],
-                                 **({'radius_mm': radius} if radius is not None else {})))
+                                 **({'radius_mm': radius} if radius is not None else {}),
+                                 **({'particle_id': spec['particle_id']} if spec['schema_version'] == 3 else {})))
     if build_metadata is not None:
         build_metadata['plane_observation_authority'] = {
             key: dict(frame_id=plane.frame_id, center_mm=list(plane.center_mm),
@@ -2513,6 +2517,7 @@ end
       local direction=nil
       if d0<0 and d1>=0 and vn>0 then direction='outward'
       elseif d0>0 and d1<=0 and vn<0 then direction='inward' end
+      if plane.particle_id and plane.particle_id~=single_flight_canonical_particle_id() then direction=nil end
       if direction and plane.radius_mm then
         local f=-d0/(d1-d0)
         local x=p.x+f*(ion_px_mm-p.x)-c[1]

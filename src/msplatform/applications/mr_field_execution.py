@@ -814,7 +814,7 @@ def trace_prism_transport(context, *, artifact_store, field_manifests, field_req
         model = read_current_physical_model(Path(model_record['path'])).document
         observations = dict(plane_observations=[
             dict(schema_version=3, observation_id=name, source_instance_id=mr, surface_id=name,
-                 max_records=max_plane_records)
+                 particle_id=reference_particle_id, max_records=max_plane_records)
             for name in prism_transport_observation_planes(model, frame_id=frame)], observation_times_us=[])
         plan = plan_assembly_pulse_trace(particles=load_json_object(Path(source_record['path'])), geometry=geometry,
             drive=drive, clock_records=clock_records, propagation=propagation, observations=observations, numerics=numerics)

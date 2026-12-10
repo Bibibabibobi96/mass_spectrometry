@@ -195,7 +195,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         name = "negative_mirror_entrance"
         frame = "mr"
         definition = dict(schema_version=3, observation_id=name, source_instance_id="mr",
-                          surface_id=name, max_records=2)
+                          surface_id=name, particle_id=91, max_records=2)
         plane = dict(frame_id=frame, center_mm=[0., 0., -2.], normal=[0., 0., 1.])
         row = dict(observation_id=name, ion=1, particle_id=91, direction="inward", occurrence=1,
                    method="accepted_step_linear_interpolation", instrument_time_us=81,
@@ -213,6 +213,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         options = dict(plane_authority={name: plane}, native_frame_id=frame)
         result = read_plane_observations([path], [91], [1], [definition], **options)
         self.assertEqual(result["rows"][0]["z_mm"], -2.)
+        with self.assertRaisesRegex(ValueError, "did not come from its declared particle"):
+            read_plane_observations([path], [91], [1], [dict(definition, particle_id=92)], **options)
         with self.assertRaisesRegex(ValueError, "detector.*authority"):
             read_plane_observations([path], [91], [1], [dict(definition, schema_version=2)], **options)
         plane["center_mm"][-1] = -3.
@@ -411,7 +413,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                    if row["component_id"] == "multi_reflection_tof")
             stations = ("first_prism_exit", "negative_mirror_entrance", "second_prism_entry")
             definitions = [dict(schema_version=3, observation_id=name, source_instance_id=mr["instance_id"],
-                                surface_id=name, max_records=2) for name in stations]
+                                surface_id=name, particle_id=91, max_records=2) for name in stations]
             trace_geometry = dict(role="simion_assembly_pulse_geometry", composition_plan=composition,
                                   native_frame_id=composition["assembly_frame_id"], ideal_surface_projections=[])
             trace_plan = dict(rows=[dict(particle_id=91, instrument_time_us=78, particle_birth_time_us=12,

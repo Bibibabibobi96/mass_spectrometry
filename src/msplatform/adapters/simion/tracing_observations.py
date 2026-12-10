@@ -77,7 +77,10 @@ def read_plane_observations(log_paths, ordered_particle_ids, batch_counts, defin
                     row = {key: float(fields[key]) for key in numeric}
                     if not all(math.isfinite(value) for value in row.values()):
                         raise ValueError("nonfinite plane observation")
-                    version = definitions_by_id[fields['observation_id']].get('schema_version')
+                    spec = definitions_by_id[fields['observation_id']]
+                    version = spec.get('schema_version')
+                    if version == 3 and spec.get('particle_id') != pid:
+                        raise ValueError('passive plane observation did not come from its declared particle')
                     if not projected and version in (2, 3):
                         label = 'detector' if version == 2 else 'passive plane'
                         keys_required = {'frame_id', 'center_mm', 'normal'}
