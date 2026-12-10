@@ -782,7 +782,241 @@ def _stripe_entry_from_trace(metadata, data):
     return event
 
 
-def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances):
+def _measure_stripe_trial(trajectory, model, reference_particle_id, origin_target_y, *, data=None):
+    """One live and cold interpretation of native Stripe events."""
+    from msplatform.assembly.models.oa_mr_observations import _first_slow_turn_signature
+
+    data = _read_prism_particle_data(trajectory) if data is None else data
+    rows = [event for event in data['events']
+            if event['particle_id'] == reference_particle_id]
+    origin = [event for event in rows if event['event_kind'] == 'mr_phase_origin']
+    slows = [event for event in rows if event['event_kind'] == 'mr_first_slow_turn']
+    targets = [event for event in rows if event['event_kind'] == 'mr_target_k']
+    observation = trajectory.metadata.get('post_prism_observation')
+    if (observation is None or len(origin) != 1 or len(slows) != 1 or len(targets) != 1
+            or not origin[0]['time_s'] < slows[0]['time_s'] < targets[0]['time_s']):
+        raise ValueError('MR Stripe trial lacks the measured first slow turn before its exact target K')
+    phase_rows = []
+    fast_number = 0
+    for event in rows:
+        event_kind = event['event_kind']
+        if event_kind in ('mr_phase_origin', 'mr_fast_turn', 'mr_target_k'):
+            phase_rows.append(dict(kind='fast_turn', ion=reference_particle_id,
+                t_us=event['time_s'] * 1e6, n=fast_number, vy_mm_us=event['velocity_m_s'][1] / 1000))
+            fast_number += 1
+        elif event_kind == 'mr_central_plane':
+            phase_rows.append(dict(kind='central_plane_directional', ion=reference_particle_id,
+                t_us=event['time_s'] * 1e6, direction_z=event['crossing_direction']))
+    signature = _first_slow_turn_signature(phase_rows,
+        dict(ion=reference_particle_id, t_us=slows[0]['time_s'] * 1e6))
+    if signature['status'] == 'observed':
+        signature = dict(status='observed', phase_key=signature['phase_key'])
+    observation = dict(observation, first_slow_turn_signature=signature,
+        Stripe_slow_turn_y_minus_L_mm=(slows[0]['position_m'][1] * 1000
+            - model['dual_stripe_l0']['manufactured_design_abs_drift_length_L_mm']),
+        Stripe_target_phase_y_minus_origin_mm=(targets[0]['position_m'][1] * 1000
+            - origin_target_y))
+    return observation
+
+
+_STRIPE_RESIDUALS = ("Stripe_slow_turn_y_minus_L_mm", "Stripe_target_phase_y_minus_origin_mm")
+
+
+def _select_stripe_trial(model, numerics, seed, run_trial, *, maximum_trials):
+    """Return only a remeasured accepted pair; field admission belongs to run_trial."""
+    import numpy as np
+
+    from msplatform.analysis.two_coordinate_control import bounded_coordinate_step, scaled_two_coordinate_step
+    from msplatform.components.multi_reflection_tof.workpoint_controller_state import relative_voltage_step
+    from msplatform.components.multi_reflection_tof.workpoint_math import resolve_active_stripe_axes
+
+    if type(maximum_trials) is not int or maximum_trials < 1:
+        raise ValueError("Stripe fitting needs a positive native trial cap")
+    profile = model["downstream_fixed_grid_workpoint_profile"]
+    loop = profile["automatic_iteration"]
+    axes = np.array(resolve_active_stripe_axes(profile), dtype=int)
+    lower, upper, scale = (np.asarray(numerics[key], dtype=float)[:2][axes]
+                           for key in ("lower_bounds_v", "upper_bounds_v", "parameter_scales_v"))
+    tolerance = np.asarray([loop["acceptance_tolerances"][name] for name in _STRIPE_RESIDUALS])
+    if np.any(~np.isfinite(tolerance)) or np.any(tolerance <= 0) or np.any(scale <= 0):
+        raise ValueError("Stripe fitting requires positive finite scales and tolerances")
+    samples = {}
+    phase = None
+
+    def measured(pair):
+        nonlocal phase
+        key = tuple(float(value) for value in pair)
+        if len(axes) == 1 and key[1] != 0.0:
+            raise ValueError("inactive S2 must remain grounded")
+        if any(not math.isfinite(value) for value in key) or np.any(pair[axes] < lower) or np.any(pair[axes] > upper):
+            raise ValueError("Stripe fitting trial is outside the authored voltage bounds")
+        if key not in samples:
+            if len(samples) >= maximum_trials:
+                raise ValueError("Stripe fitting exhausted the native trial budget")
+            trial = run_trial(key)
+            sig = trial["observation"]["first_slow_turn_signature"]
+            if (list(key) != trial["stripe_biases_v"] or sig.get("status") != "observed"
+                    or not sig.get("phase_key") or (phase is not None and sig["phase_key"] != phase)):
+                raise ValueError("Stripe trial changed or did not observe the original slow-turn phase")
+            phase = sig["phase_key"]
+            residual = np.asarray([trial["observation"][name] for name in _STRIPE_RESIDUALS], dtype=float)
+            if np.any(~np.isfinite(residual)):
+                raise ValueError("Stripe residuals must be finite native measurements")
+            samples[key] = trial, residual
+        return samples[key]
+
+    point = np.asarray(seed, dtype=float)
+    for _ in range(loop["maximum_iterations"]):
+        trial, residual = measured(point)
+        error = float(np.max(np.abs(residual / tolerance)))
+        if error <= 1.0:
+            return trial
+        relative = relative_voltage_step(profile, error)
+        maximum = relative * np.maximum(np.abs(point[axes]), 1.0)
+        columns = []
+        for index, axis in enumerate(axes):
+            plus, minus = upper[index] - point[axis], point[axis] - lower[index]
+            step = min(maximum[index], plus if plus >= minus else minus)
+            if step <= 0:
+                raise ValueError("Stripe active voltage has no measurable stencil")
+            step *= 1 if plus >= minus else -1
+            sample = point.copy()
+            sample[axis] += step
+            _, response = measured(sample)
+            columns.append((response - residual) / step)
+        jacobian = np.column_stack(columns)
+        scaled = jacobian * scale / tolerance[:, None]
+        if np.linalg.matrix_rank(scaled) != len(axes):
+            raise ValueError("Stripe voltages do not independently control the measured active response")
+        raw, _, _ = scaled_two_coordinate_step(jacobian, residual, scale, tolerance)
+        raw *= loop["damping_factor"]
+        change, alpha = bounded_coordinate_step(point[axes], raw, maximum, lower, upper)
+        if alpha <= 0 or np.max(np.abs(change)) < loop["minimum_step_linf_v"]:
+            raise ValueError("Stripe fitting cannot move within its authored bounds")
+        proposed = point.copy()
+        proposed[axes] += change
+        _, proposed_residual = measured(proposed)
+        if np.max(np.abs(proposed_residual / tolerance)) >= error:
+            raise ValueError("Stripe measured correction did not improve both-axis scaled closure")
+        point = proposed
+    trial, residual = measured(point)
+    if np.max(np.abs(residual / tolerance)) <= 1.0:
+        return trial
+    raise ValueError("Stripe fitting exceeded its iteration limit")
+
+
+@dataclass(frozen=True)
+class _StripeInputs:
+    parent: Workpoint
+    trajectory: object
+    particle_data: dict
+    particle_id: int
+    origin_target: float
+    prism_fit: dict
+    drift_run_id: str
+    model: dict
+    seed: Sequence[float]
+    numerics: dict
+
+
+def _hold_stripe_inputs(held, store, p2_run_id):
+    from msplatform.components.multi_reflection_tof.workpoint_math import resolve_numerics
+    from msplatform.components.multi_reflection_tof.prism_handoff import audit_two_prism_voltage_definition
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
+    from msplatform.io.strict_json import load_json_object
+
+    parent, trajectory = held.enter_context(_hold_workpoint_result(
+        store, p2_run_id, expected_step=Step.SECOND_PRISM))
+    data = _read_prism_particle_data(trajectory)
+    entry = _stripe_entry_from_trace(trajectory.metadata, data)
+    first, _ = held.enter_context(_hold_workpoint_result(
+        store, parent.previous_run_id, expected_step=Step.FIRST_PRISM))
+    drift = held.enter_context(hold_published_workpoint(store, first.previous_run_id))
+    if drift.step is not Step.DRIFT_PERIOD or drift.design != parent.design:
+        raise ValueError("Stripe fitting requires the original recorded drift")
+    drift_result = load_json_object(store.inspect_run(drift.run_id) / "drift_period.json")
+    frozen = load_json_object(store.inspect_run(parent.run_id) / "second_prism.json")
+    inputs = held.enter_context(store.claim_verified(parent.design.conditions_asset_id))
+    model = read_current_physical_model(inputs / "physical_model.json").document
+    origin_target = audit_two_prism_voltage_definition(model)["target_project_y_mm"]
+    if origin_target != frozen["targets"]["positive_mirror_turn_y_mm"]:
+        raise ValueError("Stripe fitting needs the canonical P2 origin target")
+    seed = drift_result["stripe_seed_biases_v"]
+    prism_biases = _applied_prism_biases(trajectory)
+    numerics = resolve_numerics(model, dict(voltages_v=[*seed, *prism_biases], frozen_problem=dict(
+        selected_axial_energy_per_charge_v=drift_result["axial_energy_per_charge_v"],
+        targets=dict(target_low_field_tangent_ratio_vy_over_vz=drift_result["target_tangent_ratio_vy_over_vz"]))))
+    return _StripeInputs(parent=parent, trajectory=trajectory, particle_data=data,
+                         particle_id=entry["particle_id"], origin_target=origin_target,
+                         prism_fit=frozen, drift_run_id=drift.run_id, model=model, seed=seed, numerics=numerics)
+
+
+def _check_stripe_trial(held, store, inputs: _StripeInputs, reference, biases):
+    limits = inputs.numerics
+    if (len(biases) != 2 or any(type(v) not in (int, float) or not lo <= v <= hi
+            for v, lo, hi in zip(biases, limits["lower_bounds_v"][:2], limits["upper_bounds_v"][:2], strict=True))):
+        raise ValueError("Stripe trial is outside the authored voltage envelope")
+    trajectory, asset = hold_first_prism_trajectory(held, store, reference, drift_run=inputs.drift_run_id)
+    if (trajectory.metadata.get("source_second_prism") != inputs.parent.run_id
+            or trajectory.metadata.get("stripe_biases_v") != list(biases)
+            or _applied_prism_biases(trajectory) != _applied_prism_biases(inputs.trajectory)):
+        raise ValueError("Stripe trial belongs to different voltages or a different second prism")
+    data = _read_prism_particle_data(trajectory)
+    if (data["initial_states"] != inputs.particle_data["initial_states"]
+            or data["metadata"]["clock"] != inputs.particle_data["metadata"]["clock"]):
+        raise ValueError("Stripe trial changed the original P2 release or instrument clock")
+    _check_fitted_transport(trajectory, inputs.trajectory,
+                            inputs.prism_fit["targets"], inputs.prism_fit["tolerances"], data=data)
+    observation = _measure_stripe_trial(trajectory, inputs.model, inputs.particle_id, inputs.origin_target, data=data)
+    return dict(trajectory=reference, trajectory_asset_id=asset, stripe_biases_v=list(biases),
+                observation=observation), trajectory
+
+
+def _require_stripe_closure(model, trial):
+    observation = trial["observation"]
+    tolerances = model["downstream_fixed_grid_workpoint_profile"]["automatic_iteration"]["acceptance_tolerances"]
+    if (observation["first_slow_turn_signature"]["status"] != "observed"
+            or any(not math.isfinite(observation[name]) or abs(observation[name]) > tolerances[name]
+                   for name in _STRIPE_RESIDUALS)):
+        raise ValueError("Stripe trial did not measure the admitted slow-turn phase and both residuals")
+
+
+def fit_stripe_workpoint(store, second_prism: Workpoint, run_trial, *, maximum_trials: int) -> str:
+    """Fit the active Stripe voltages from one sealed P2, then publish a measured checkpoint.
+
+    The injected operation runs a trial at the given pair and returns its sealed
+    trajectory reference. There is no detector qualification in this step.
+    """
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+
+    with ExitStack() as held:
+        inputs = _hold_stripe_inputs(held, store, second_prism.run_id)
+        if inputs.parent != second_prism:
+            raise ValueError("Stripe fitting needs the same sealed second prism")
+
+        def measure(pair):
+            reference = run_trial(pair)
+            with ExitStack() as trial_hold:
+                trial, _ = _check_stripe_trial(trial_hold, store, inputs, reference, pair)
+                return trial
+
+        selected = _select_stripe_trial(inputs.model, inputs.numerics, inputs.seed, measure,
+                                        maximum_trials=maximum_trials)
+        verified, _ = _check_stripe_trial(held, store, inputs, selected["trajectory"], selected["stripe_biases_v"])
+        if selected != verified:
+            raise ValueError("selected Stripe trial changed upon reopening")
+        _require_stripe_closure(inputs.model, verified)
+        run, work = store.begin_run(scope="mrtof", operation="operating-point")
+        with store.run_writer(run):
+            store.mark_running(run)
+            write_json_atomic(work / "stripe_focus.json", {
+                key: selected[key] for key in ("trajectory", "stripe_biases_v", "observation")
+            })
+            return publish_workpoint(store, work, second_prism.design, Step.STRIPE_FOCUS, second_prism,
+                                     run_id=run, required_assets=(selected["trajectory_asset_id"],))
+
+
+def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances, *, data=None):
     """Validate the selected native observation against the two declared fit limits."""
     metadata = trajectory.metadata
     observation = metadata.get("post_prism_observation", {})
@@ -802,7 +1036,7 @@ def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances):
     if min(observation[axes[1]], targets[axes[1]]) <= 0:
         raise ValueError("fitted prism trajectory requires a positive signed direction")
     _applied_prism_biases(trajectory)
-    data = _read_prism_particle_data(trajectory)
+    data = _read_prism_particle_data(trajectory) if data is None else data
     events = data["events"]
     entry = _select_prism_entry(events, entry)
     rows = [row for row in events if row["particle_id"] == particle_id]
@@ -869,7 +1103,7 @@ def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None
         response = store.native_run_status(data["response_run"])
         if response is None or response["state"] != "ready" or response["asset_id"] not in manifest["required_assets"]:
             raise ValueError(f"{step.value} workpoint lacks its retained regional response")
-    elif step in (Step.FIRST_PRISM, Step.SECOND_PRISM):
+    elif step in (Step.FIRST_PRISM, Step.SECOND_PRISM, Step.STRIPE_FOCUS):
         if not summary["previous_run_id"] or f"{step.value}.json" not in manifest["files"]:
             raise ValueError(f"{step.value.replace('_', ' ')} workpoint lacks its trajectory reference")
     else:
@@ -895,6 +1129,18 @@ def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None
                 raise ValueError("prism workpoint does not retain its native trajectory")
             if step is Step.SECOND_PRISM:
                 _check_fitted_transport(trajectory, first_trajectory, record["targets"], record["tolerances"])
+        elif step is Step.STRIPE_FOCUS:
+            inputs = _hold_stripe_inputs(held, store, summary["previous_run_id"])
+            if inputs.parent.design != design:
+                raise ValueError("Stripe workpoint design differs from its second prism")
+            frozen = load_json_object(root / "stripe_focus.json")
+            if set(frozen) != {"trajectory", "stripe_biases_v", "observation"}:
+                raise ValueError("Stripe workpoint lacks its exact measured trial")
+            trial, trajectory = _check_stripe_trial(held, store, inputs,
+                                                    frozen["trajectory"], frozen["stripe_biases_v"])
+            if trial["trajectory_asset_id"] not in manifest["required_assets"] or trial["observation"] != frozen["observation"]:
+                raise ValueError("Stripe workpoint differs from its native selected trial")
+            _require_stripe_closure(inputs.model, trial)
         yield Workpoint(run, design, step, summary["previous_run_id"]), trajectory
 
 

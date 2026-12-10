@@ -790,6 +790,112 @@ class OperatingPointTests(unittest.TestCase):
                     with hold_published_workpoint(cold, run):
                         self.fail("unrelated drift was accepted")
 
+    def test_stripe_fit_remeasures_with_authored_axes_phase_and_budget(self):
+        from msplatform.applications.mr_operating_point import _select_stripe_trial
+
+        # This deliberately models only the numerical controls, not native science.
+        profile = dict(active_stripe_axes=["stripe_1_voltage_v", "stripe_2_voltage_v"],
+            jacobian_relative_step_tiers=dict(coarse=.04, medium=.02, fine=.01,
+                medium_maximum_scaled_residual=10., fine_maximum_scaled_residual=3.),
+            automatic_iteration=dict(maximum_iterations=8, damping_factor=1., minimum_step_linf_v=1e-5,
+                acceptance_tolerances=dict(Stripe_slow_turn_y_minus_L_mm=.01,
+                    Stripe_target_phase_y_minus_origin_mm=.01)))
+        model = dict(downstream_fixed_grid_workpoint_profile=profile)
+        controls = dict(lower_bounds_v=[-300., 50.], upper_bounds_v=[-100., 300.],
+                        parameter_scales_v=[200., 200.])
+        calls = []
+
+        def measure(pair, *, changed_phase=False):
+            calls.append(pair)
+            s1, s2 = pair
+            return dict(stripe_biases_v=list(pair), observation=dict(
+                Stripe_slow_turn_y_minus_L_mm=s1 + 202.,
+                Stripe_target_phase_y_minus_origin_mm=s2 - 203. if len(profile["active_stripe_axes"]) == 2 else 2*(s1 + 202.),
+                first_slow_turn_signature=dict(status="observed", phase_key=dict(
+                    direction_z=1 if changed_phase and len(calls) > 1 else -1))))
+
+        trial = _select_stripe_trial(model, controls, (-200., 200.), measure, maximum_trials=20)
+        self.assertEqual(trial["stripe_biases_v"], [-202., 203.])
+        self.assertEqual(tuple(trial["stripe_biases_v"]), calls[-1])
+        self.assertEqual(len(set(calls)), len(calls))
+        calls.clear()
+        with self.assertRaisesRegex(ValueError, "changed or did not observe"):
+            _select_stripe_trial(model, controls, (-200., 200.),
+                lambda pair: measure(pair, changed_phase=True), maximum_trials=20)
+        calls.clear()
+        with self.assertRaisesRegex(ValueError, "native trial budget"):
+            _select_stripe_trial(model, controls, (-200., 200.), measure, maximum_trials=1)
+        self.assertEqual(len(calls), 1)
+
+        profile["active_stripe_axes"] = ["stripe_1_voltage_v"]
+        calls.clear()
+        with self.assertRaisesRegex(ValueError, "inactive S2"):
+            _select_stripe_trial(model, controls, (-200., 1.), measure, maximum_trials=20)
+        result = _select_stripe_trial(model, controls, (-200., 0.), measure, maximum_trials=20)
+        self.assertAlmostEqual(result["stripe_biases_v"][0], -202.)
+        self.assertTrue(all(pair[1] == 0. for pair in calls))
+
+    def test_stripe_publication_retains_one_selected_trial_and_rechecks_it_on_cold_open(self):
+        from unittest.mock import patch
+
+        from msplatform.applications import mr_operating_point as mr
+        from msplatform.storage import ArtifactStore
+
+        with TemporaryDirectory() as folder:
+            store = ArtifactStore(Path(folder) / "store")
+            asset_ids = []
+            for kind in ("geometry", "conditions", "evidence"):
+                work = store.new_work()
+                (work / "fixture.json").write_text("{}", encoding="utf-8")
+                asset_ids.append(store.put_asset(kind, kind, work))
+            design = Design(*asset_ids[:2])
+            p2 = Workpoint("p2", design, Step.SECOND_PRISM, "p1")
+            model = dict(downstream_fixed_grid_workpoint_profile=dict(
+                active_stripe_axes=["stripe_1_voltage_v", "stripe_2_voltage_v"],
+                automatic_iteration=dict(maximum_iterations=3,
+                    acceptance_tolerances=dict(Stripe_slow_turn_y_minus_L_mm=.1,
+                        Stripe_target_phase_y_minus_origin_mm=.1))))
+            limits = dict(lower_bounds_v=[-300., 50.], upper_bounds_v=[-100., 300.],
+                          parameter_scales_v=[200., 200.])
+            context = mr._StripeInputs(parent=p2, trajectory=object(), particle_data={}, particle_id=91,
+                origin_target=0., prism_fit={}, drift_run_id="drift", model=model, seed=(-200., 250.), numerics=limits)
+            reference = dict(product_id="trajectory", manifest={"path": "held native manifest"})
+            measured = dict(trajectory=reference, trajectory_asset_id=asset_ids[2], stripe_biases_v=[-200., 250.],
+                observation=dict(Stripe_slow_turn_y_minus_L_mm=.05, Stripe_target_phase_y_minus_origin_mm=-.05,
+                    first_slow_turn_signature=dict(status="observed", phase_key={"direction_z": -1})))
+            read = mr._check_stripe_trial
+            calls = []
+
+            def measure(pair):
+                calls.append(pair)
+                return reference
+
+            with (patch.object(mr, "_hold_stripe_inputs", return_value=context) as load_inputs,
+                  patch.object(mr, "_check_stripe_trial", return_value=(measured, object())) as verify):
+                run = mr.fit_stripe_workpoint(store, p2, measure, maximum_trials=1)
+                self.assertEqual(calls, [(-200., 250.)])
+                reopened = ArtifactStore(Path(folder) / "store")
+                with mr.hold_published_workpoint(reopened, run) as point:
+                    self.assertEqual(point, Workpoint(run, design, Step.STRIPE_FOCUS, p2.run_id))
+                folder = reopened.inspect_run(run)
+                self.assertFalse((folder / "particle_data").exists())
+                self.assertEqual(verify.call_count, 3)
+                self.assertEqual(load_inputs.call_count, 2)  # Once on produce, once on cold open.
+                measured["observation"]["Stripe_slow_turn_y_minus_L_mm"] = .2
+                with self.assertRaisesRegex(ValueError, "differs from its native selected trial"):
+                    with mr.hold_published_workpoint(reopened, run):
+                        self.fail("changed typed measurement reached the successor")
+
+                # The real cold voltage check must reject a persisted nonzero
+                # S2 in an authored single-axis envelope before opening native data.
+                context.numerics.update(lower_bounds_v=[-300., 0.], upper_bounds_v=[-100., 0.])
+                verify.side_effect = read
+                with patch.object(mr, "hold_first_prism_trajectory") as native:
+                    with self.assertRaisesRegex(ValueError, "outside the authored voltage envelope"):
+                        with mr.hold_published_workpoint(reopened, run):
+                            self.fail("ungrounded inactive S2 opened")
+                    native.assert_not_called()
+
     def test_from_start_each_step_supplies_its_direct_successor(self):
         end = self.solve()
         self.assertEqual(self.calculations.calls, list(Step))

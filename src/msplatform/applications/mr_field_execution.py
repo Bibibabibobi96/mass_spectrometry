@@ -1018,39 +1018,9 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             if (trajectory.metadata.get('stripe_biases_v') != [s1, s2]
                     or trajectory.metadata.get('source_second_prism') != p2_saved.run_id):
                 raise ValueError('recorded Stripe trial differs from its voltages or sealed parent')
-            from msplatform.applications.mr_operating_point import _read_prism_particle_data
+            from msplatform.applications.mr_operating_point import _measure_stripe_trial
 
-            rows = [event for event in _read_prism_particle_data(trajectory)['events']
-                    if event['particle_id'] == reference_particle_id]
-            origin = [event for event in rows if event['event_kind'] == 'mr_phase_origin']
-            slows = [event for event in rows if event['event_kind'] == 'mr_first_slow_turn']
-            targets = [event for event in rows if event['event_kind'] == 'mr_target_k']
-            observation = trajectory.metadata.get('post_prism_observation')
-            if (observation is None or len(origin) != 1 or len(slows) != 1 or len(targets) != 1
-                    or not origin[0]['time_s'] < slows[0]['time_s'] < targets[0]['time_s']):
-                raise ValueError('MR Stripe trial lacks the measured first slow turn before its exact target K')
-            from msplatform.assembly.models.oa_mr_observations import _first_slow_turn_signature
-
-            phase_rows = []
-            fast_number = 0
-            for event in rows:
-                event_kind = event['event_kind']
-                if event_kind in ('mr_phase_origin', 'mr_fast_turn', 'mr_target_k'):
-                    phase_rows.append(dict(kind='fast_turn', ion=reference_particle_id,
-                        t_us=event['time_s'] * 1e6, n=fast_number, vy_mm_us=event['velocity_m_s'][1] / 1000))
-                    fast_number += 1
-                elif event_kind == 'mr_central_plane':
-                    phase_rows.append(dict(kind='central_plane_directional', ion=reference_particle_id,
-                        t_us=event['time_s'] * 1e6, direction_z=event['crossing_direction']))
-            signature = _first_slow_turn_signature(phase_rows,
-                dict(ion=reference_particle_id, t_us=slows[0]['time_s'] * 1e6))
-            if signature['status'] == 'observed':
-                signature = dict(status='observed', phase_key=signature['phase_key'])
-            observation = dict(observation, first_slow_turn_signature=signature,
-                Stripe_slow_turn_y_minus_L_mm=(slows[0]['position_m'][1] * 1000
-                    - model['dual_stripe_l0']['manufactured_design_abs_drift_length_L_mm']),
-                Stripe_target_phase_y_minus_origin_mm=(targets[0]['position_m'][1] * 1000
-                    - origin_target_y))
+            observation = _measure_stripe_trial(trajectory, model, reference_particle_id, origin_target_y)
             return dict(trajectory=reference, trajectory_asset_id=asset, observation=observation,
                         prism_biases_v=applied, stripe_biases_v=[s1, s2])
         if trial_prism_biases_v is not None:
