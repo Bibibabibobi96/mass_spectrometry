@@ -52,6 +52,21 @@ class TerminalPlaneAnalysisTests(unittest.TestCase):
                     axis_center_x_mm=0.0, axis_center_y_mm=0.0,
                 )
 
+    def test_explicit_sparse_cohort_preserves_transmitted_ids_and_native_order(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "final.csv"
+            path.write_text(HEADER + "101,10,1,0,5,0,0,1,1\n7,11,-1,0,5,0,0,1,1\n", encoding="utf-8")
+            arguments = dict(source_count=2, pass_code=1, axis_center_x_mm=0.0, axis_center_y_mm=0.0)
+            metrics, rows = analyze_terminal_plane(path, source_particle_ids=[7, 101], **arguments)
+            self.assertEqual(metrics["transmitted_count"], 2)
+            self.assertEqual([row["ion_number"] for row in rows], ["101", "7"])
+            for ids in ([7, 102], [7, 7], [7], [7, True]):
+                with self.subTest(ids=ids), self.assertRaises(ValueError):
+                    analyze_terminal_plane(path, source_particle_ids=ids, **arguments)
+            path.write_text(HEADER + "7,10,1,0,5,0,0,1,1\n7,11,-1,0,5,0,0,1,1\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                analyze_terminal_plane(path, source_particle_ids=[7, 101], **arguments)
+
 
 if __name__ == "__main__":
     unittest.main()

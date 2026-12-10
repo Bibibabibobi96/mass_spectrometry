@@ -33,6 +33,7 @@ def analyze_terminal_plane(
     axis_center_x_mm: float,
     axis_center_y_mm: float,
     position_transform=None,
+    source_particle_ids=None,
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     if source_count < 1:
         raise ValueError("source_count must be positive")
@@ -43,8 +44,13 @@ def analyze_terminal_plane(
         rows = list(reader)
     if len(rows) != source_count:
         raise ValueError("SIMION final-state census differs from the source count")
+    expected_ids = list(range(1, source_count + 1)) if source_particle_ids is None else list(source_particle_ids)
+    if (len(expected_ids) != source_count
+            or any(type(particle_id) is not int or particle_id < 1 for particle_id in expected_ids)
+            or len(set(expected_ids)) != source_count):
+        raise ValueError("declared source particle identities are incomplete or duplicated")
     ids = [int(row["ion_number"]) for row in rows]
-    if sorted(ids) != list(range(1, source_count + 1)):
+    if sorted(ids) != sorted(expected_ids):
         raise ValueError("SIMION final-state particle identities are incomplete or duplicated")
     for row in rows:
         for name in REQUIRED_COLUMNS - {"ion_number", "splat"}:

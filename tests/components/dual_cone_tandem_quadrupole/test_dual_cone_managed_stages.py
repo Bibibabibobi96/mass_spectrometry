@@ -318,7 +318,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
     def test_inert_fly_samples_have_no_extra_native_columns(self):
         import csv
         import io
-        from msplatform.applications.dual_cone_native import _analyze_original_particle_identities
+        from msplatform.analysis.terminal_plane import analyze_terminal_plane
         samples, final = _dual_cone_csv_wire_formats()
         values = (7, 10.0, 25.5, 25.5, 121.75, 0.0, 0.0, 1.0)
         sample_text = samples[0] + samples[1] % values
@@ -331,7 +331,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "particle_final_state.csv"
             path.write_text(final_text, encoding="utf-8")
-            _, transmitted = _analyze_original_particle_identities(path, source_count=1,
+            _, transmitted = analyze_terminal_plane(path, source_count=1, pass_code=1,
                 source_particle_ids=[7], axis_center_x_mm=25.5, axis_center_y_mm=25.5)
             self.assertEqual([row["ion_number"] for row in transmitted], ["7"])
 
