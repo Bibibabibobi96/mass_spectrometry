@@ -152,6 +152,47 @@ class OperatingPointTests(unittest.TestCase):
                 Store(), context=None, approved_native=True, resume=result.run_id), result)
             self.assertEqual(len(saved.calls), 4)
 
+    def test_native_fresh_entry_keeps_store_limits_and_stops_a_failed_fit(self):
+        from unittest.mock import patch
+
+        from msplatform.applications import mr_field_execution as fields, mr_operating_point as operating
+        from msplatform.storage import ArtifactStore
+
+        saved = self.calculations
+        source_request = object()
+        stalled_runs = []
+
+        def focus(_store, chosen, *, source_run_id, reference_particle_id):
+            self.assertEqual((source_run_id, reference_particle_id), ("ordinary-oa", 7))
+            return saved.focus_oa(chosen)
+
+        def fail_fit(_store, _work, _oa, *, run_id, response_run):
+            self.assertEqual(response_run, "mirror__samples")
+            stalled_runs.append(run_id)
+            raise ValueError("unfit measured mirror")
+
+        with (
+            TemporaryDirectory() as folder,
+            patch("msplatform.applications.native_tracing.run_native_trace",
+                  return_value={"run_id": "ordinary-oa"}) as native_oa,
+            patch.object(operating, "publish_oa_focus_workpoint", side_effect=focus),
+            patch.object(fields, "run_focused_mirror_response", return_value={
+                "status": "success", "writers_confirmed": True, "store_run_id": "mirror-parent",
+                "manifest": {"path": "runs/mirror__samples/run_manifest.json"}}),
+            patch.object(operating, "publish_sampled_mirror_workpoint", side_effect=fail_fit),
+            patch.object(operating, "hold_published_workpoint", side_effect=lambda _, run: saved.hold_workpoint(run)),
+        ):
+            store = ArtifactStore(Path(folder), high_water_bytes=200, low_water_bytes=100, safety_bytes=50)
+            with self.assertRaisesRegex(ValueError, "unfit measured mirror"):
+                operating.run_native_operating_point(
+                    store, context=None, approved_native=True, design=self.design, mirror_field={}, mirror_fit={},
+                    oa={"request": source_request, "reference_particle_id": 7, "reserve_bytes": 17})
+            native_oa.assert_called_once_with(source_request, context=None, artifact_root=store.root,
+                high_water_bytes=200, low_water_bytes=100, safety_bytes=50, reserve_bytes=17)
+            run, = stalled_runs
+            self.assertEqual(store.run_status(run)["execution_status"], "failed")
+            self.assertEqual(store.recover_interrupted_runs(), [])
+
     def test_alignment_consumes_calculated_focus_even_after_geometry_changes(self):
         from msplatform.components.orthogonal_accelerator.accelerator_time_focus import accelerator_state
 

@@ -1404,7 +1404,15 @@ def run_native_operating_point(
         run, work = store.begin_run(scope="mrtof", operation="operating-point")
         with store.run_writer(run):
             store.mark_running(run)
-            return function(store, work, start, run_id=run, **inputs)
+            try:
+                return function(store, work, start, run_id=run, **inputs)
+            except BaseException as failure:
+                status = store.run_status(run)
+                if status["execution_status"] == "running" and status["publication_status"] != "publishing":
+                    store.finish_run(run, "cancelled" if isinstance(failure, KeyboardInterrupt) else "failed",
+                                     reason=str(failure))
+                failure.add_note("Store run_id: " + run)
+                raise
 
     @contextmanager
     def transport_inputs(start):
@@ -1427,7 +1435,8 @@ def run_native_operating_point(
                 raise ValueError("MR OA focus needs either a native trace request or a sealed source run")
             if request is not None:
                 source = run_native_trace(request, context=context, artifact_root=store.root,
-                                          reserve_bytes=inputs["reserve_bytes"])["run_id"]
+                                          high_water_bytes=store.high, low_water_bytes=store.low,
+                                          safety_bytes=store.safety, reserve_bytes=inputs["reserve_bytes"])["run_id"]
             return publish_oa_focus_workpoint(store, chosen, source_run_id=source,
                                               reference_particle_id=inputs["reference_particle_id"])
 
