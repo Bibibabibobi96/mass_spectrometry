@@ -483,13 +483,15 @@ def _run_probe(session, *, label: str, probe: dict, binding: dict, trajectory: M
     """Run the frozen builder, cold verifier and flight once, retaining exact logs."""
     from msplatform.adapters.simion.oa_mr_trial import prepare_mirror_diagnostic_wire
     from msplatform.execution.powershell_action import unique_records
+    from msplatform.execution.resources import resource_path
     from msplatform.io.manifest_records import file_record, freeze_file
 
     probe_dir = session.run_dir / 'simion' / label
     probe_dir.mkdir(parents=True, exist_ok=True)
     wire = prepare_mirror_diagnostic_wire(binding=binding, probe=probe,
         trajectory_profile=trajectory, maximum_flight_us=maximum_flight,
-        run_directory=probe_dir, workbench_directory=probe_dir)
+        run_directory=probe_dir, native_run_path=resource_path('native_run_path.lua'),
+        workbench_directory=probe_dir)
     probe_path = _write_evidence(session, session.input_dir / (label + '_probe.json'), probe)
     records = [file_record(probe_path, 'required_evidence')]
     companions = {session.canonical_path(path) for path in wire['built_companions']}
@@ -715,7 +717,8 @@ def run_native_diagnostics(request, *, context, artifact_store, approved_native=
         preview = prepare_mirror_diagnostic_wire(binding=_wire_binding(field['field']), probe=probe,
             trajectory_profile=prepared['model']['simion']['trajectory_profiles'][profile['native_validation_trajectory_profile_id']],
             maximum_flight_us=profile['maximum_leg_time_us'],
-            run_directory=Path(context.execution_root) / 'mirror-probe-preview')
+            run_directory=Path(context.execution_root) / 'mirror-probe-preview',
+            native_run_path=resource_path('native_run_path.lua'))
         resource_paths = {Path(path).resolve(strict=True) for path in preview['source_copies'].values()}
         resource_paths.update(native_resource_path(name).resolve(strict=True) for name in (
             'build_tracing_iob.lua', 'iob_core.lua', 'run_iob_flight.lua'))
