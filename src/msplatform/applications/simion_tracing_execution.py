@@ -887,7 +887,6 @@ def bind_assembly_pulse_evidence(session, plan, build_metadata):
 def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, binary, build_metadata,
                        records, immutable_inputs, limits, allow_asynchronous_io):
     """Fly the cold-verified workbench and publish the existing typed trace product."""
-    from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
     from msplatform.io.manifest_records import file_record
 
     executable = session.context.tools['simion']

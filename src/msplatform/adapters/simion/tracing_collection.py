@@ -160,10 +160,10 @@ def read_native_evidence(log: Path, source: dict, flight: dict) -> tuple[dict, d
 
 def read_native_events(
     log_paths: Sequence[Path], mass_amu: float | Mapping[int, float], ordered_particle_ids: Sequence[int],
-    batch_particle_counts: Sequence[int] | None = None, *, detector_instance: int = 4,
+    batch_particle_counts: Sequence[int] | None = None, *, detector_instance: int | None = 4,
 ) -> dict:
     """Read native TRACE rows, terminal records and observed pulse times."""
-    if type(detector_instance) is not int or detector_instance < 1:
+    if detector_instance is not None and (type(detector_instance) is not int or detector_instance < 1):
         raise ValueError('detector instance must be an explicitly bound positive native instance')
     launched = len(ordered_particle_ids)
     if isinstance(mass_amu, Mapping):
@@ -267,6 +267,8 @@ def read_native_events(
             continue
         match = DETECTOR_PATTERN.search(line)
         if match:
+            if detector_instance is None:
+                raise ValueError('native detector event has no bound detector instance')
             local_id = int(match["ion"])
             if not 1 <= local_id <= batch_count:
                 raise ValueError("logged particle identity is outside its batch")

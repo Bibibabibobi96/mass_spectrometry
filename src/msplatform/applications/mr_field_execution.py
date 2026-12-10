@@ -753,6 +753,98 @@ def execute_transport_pulse(session, *, prepared, trace_plan, geometry, drive, p
         limits=limits, allow_asynchronous_io=allow_asynchronous_io)
 
 
+def trace_prism_transport(context, *, artifact_store, field_manifests, field_request, oa_electrodes,
+                          source_record, drive, clock_records, propagation, numerics, max_plane_records,
+                          approved_native=False):
+    """Run one original-birth fly through the three physical MR handoff stations."""
+    if approved_native is not True:
+        raise ValueError('MR prism transport requires its explicitly approved native run')
+    from uuid import uuid4
+    from msplatform.adapters.simion import native_completion
+    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.applications.mr_condition_sources import registered_native_manifest_record
+    from msplatform.applications.mr_operating_point import prism_transport_observation_planes
+    from msplatform.applications.simion_tracing_plan import plan_assembly_pulse_trace
+    from msplatform.execution.owner import standalone_native_store
+    from msplatform.execution.resources import resource_path
+    from msplatform.execution.stage_policy import read_stage_policy
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
+    from msplatform.io.file_identity import canonical_json_sha256
+    from msplatform.io.manifest_records import guarded_input_records
+    from msplatform.results.artifacts import open_artifact
+
+    stage, policy = read_stage_policy(context, 'trace', required_roles=('solver_native_binary',))
+    runtime = stage.get('runtime', {})
+    asynchronous = runtime.get('simion_allow_asynchronous_io')
+    if set(runtime) - {'simion_allow_asynchronous_io'} or (runtime and type(asynchronous) is not bool):
+        raise ValueError('MR SIMION trace policy requires an explicit boolean I/O selection')
+    if not context.tools['simion'].is_file():
+        raise ValueError('MR prism transport requires the installed SIMION executable')
+    if set(field_manifests) != {'off', 'on'} or type(max_plane_records) is not int or max_plane_records < 2:
+        raise ValueError('MR prism transport needs both sealed field phases and room to record the mirror return')
+    field_parents = [registered_native_manifest_record(artifact_store, str(field_manifests[key]))
+                     for key in ('off', 'on')]
+    native_sources = {name: file_record(native_resource_path(name), 'required_evidence')
+                      for name in ('rf_tracing.lua', 'pulse_timing_hook.lua', 'voltage_waveforms.lua',
+                                   'scalar_field_adapter.lua', 'split_scalar_field.lua')}
+    author_record = field_request['source_request']
+    budget = stage['limits']['transient_run_directory_bytes']
+    with ExitStack() as held:
+        held.enter_context(guarded_input_records([author_record, source_record, *clock_records.values(),
+                                                  *native_sources.values()]))
+        author = load_json_object(Path(author_record['path']))
+        geometry_record, model_record = author['composition_plan'], author['physical_model']
+        held.enter_context(guarded_input_records([geometry_record, model_record]))
+        composition = load_json_object(Path(geometry_record['path']))
+        components = composition['components']
+        scope = composition['scope']['instance_ids']
+        oa, = (key for key in scope if components[key]['component_id'] == 'orthogonal_accelerator')
+        mr, = (key for key in scope if components[key]['component_id'] == 'multi_reflection_tof')
+        frame = components[mr]['local_frame_id']
+        geometry = dict(role='simion_assembly_pulse_geometry', composition_plan=composition,
+                        native_frame_id=frame, birth_instance_id=oa, ideal_surface_projections=[])
+        model = read_current_physical_model(Path(model_record['path'])).document
+        observations = dict(plane_observations=[
+            dict(schema_version=3, observation_id=name, source_instance_id=mr, surface_id=name,
+                 max_records=max_plane_records)
+            for name in prism_transport_observation_planes(model, frame_id=frame)], observation_times_us=[])
+        plan = plan_assembly_pulse_trace(particles=load_json_object(Path(source_record['path'])), geometry=geometry,
+            drive=drive, clock_records=clock_records, propagation=propagation, observations=observations, numerics=numerics)
+        ids = ('raster_world_collision', 'build_world_collision', 'build_tracing_iob', 'verify_tracing_iob', 'fly')
+        plan['expected_operation_ids'] = ids
+        physical_sha = canonical_json_sha256(dict(field_request=field_request, drive=drive))
+
+        def execute(session):
+            prepared = plan_transport_pulse(held, artifact_store, field_manifests=field_manifests,
+                field_request=field_request, drive=drive, oa_instance=oa, oa_electrodes=oa_electrodes,
+                trace_plan=plan, trace_geometry=geometry,
+                native_sources={key: Path(value['path']).read_text(encoding='utf-8-sig')
+                                for key, value in native_sources.items()},
+                run_directory=session.run_dir, native_work_directory=session.native_work_directory(),
+                native_path_resource=resource_path('native_run_path.lua'))
+            return execute_transport_pulse(session, prepared=prepared, trace_plan=plan, geometry=geometry,
+                drive=drive, physical_sha=physical_sha, geometry_identity=geometry_record, source_identity=source_record,
+                limits=stage['limits'], allow_asynchronous_io=asynchronous,
+                borrowed=(author_record, model_record, *clock_records.values(), *native_sources.values()))
+
+        with standalone_native_store(artifact_store, task_key='mr-prism-transport', budget=budget) as owned:
+            result = run_managed_stage(context,
+                descriptor=dict(project='multi_reflection_tof', mode='mr_prism_transport', software=['SIMION']),
+                run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__mr-prism-' + uuid4().hex[:12],
+                payload=dict(action='trace_prism_transport', physical_sha256=physical_sha, drive=drive,
+                             stage_policy=stage, propagation=propagation, numerics=numerics, observations=observations),
+                committed_new_bytes=budget,
+                commitment_inputs=[policy, author_record, geometry_record, model_record, source_record,
+                                   *clock_records.values(), *field_parents],
+                retention=stage['artifact_retention'], expected_operation_ids=ids,
+                operation_dependencies={child: [previous] for previous, child in zip(ids, ids[1:], strict=False)},
+                action=execute, action_record=file_record(Path(__file__), 'required_evidence'),
+                source_references=[{'manifest_record': record} for record in field_parents],
+                use_short_execution_path=True, completion_api=lambda: native_completion, artifact_store=artifact_store)
+            owned['reported_status'] = result['status']
+        return open_artifact({'manifest': result['manifest'], 'product_id': 'trajectory'}, expected_kind='trajectory_result')
+
+
 def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path,
                                       *, oa_focus_run=None):
     """Reopen a stopped same-Store regional response without accepting legacy CSV."""

@@ -110,7 +110,10 @@ def plan_assembly_pulse_trace(*, particles, geometry, drive, clock_records, prop
     if observations['observation_times_us']:
         flight_input['observation_times_us'] = observations['observation_times_us']
     flight = validate_native_flight(flight_input, requires_rf=False)
-    flight.update(tracing_kind='assembly_pulse', detector_instance=geometry['detector_instance'])
+    detector = geometry.get('detector_instance')
+    if detector is None and any(row.get('schema_version') == 2 for row in observations['plane_observations']):
+        raise ValueError('detector observation requires its native instance')
+    flight.update(tracing_kind='assembly_pulse', detector_instance=detector)
     return dict(rows=rows, native_source_rows=native, source_provenance=provenance, species=species,
         absolute_deadlines_us_by_particle_id=deadlines, flight=flight, observations=copy.deepcopy(observations),
         expected_operation_ids=('export_background_collision_carrier', 'export_oa_collision_carrier', 'export_tof_collision_carrier',
