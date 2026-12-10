@@ -2299,14 +2299,16 @@ function segment.terminate()
   if not analyzer_history_available then single_flight_observation_incomplete(ion_number,'analyzer_history_unavailable') end
   local pre=state and state.native_pre_action
   -- SIMION can report the same impact in terminate one final native step earlier.
-  local contact_start=pre and pre.t-pre.step
-  local contact_clock_matches=pre and time<=pre.t and
+  local witnessed_pre_contact=pre and pre.splat==-1 and type(pre.step)=='number' and
+    pre.step>=0 and pre.step<math.huge
+  local contact_start=witnessed_pre_contact and pre.t-pre.step
+  local contact_clock_matches=witnessed_pre_contact and time<=pre.t and
     time>=contact_start-math.max(math.abs(contact_start),math.abs(time))*8*2^-52
   local cached_contact_matches=pre and pre.splat==-1 and pre.instance==ion_instance and contact_clock_matches and
     pre.x==ion_px_mm and pre.y==ion_py_mm and pre.z==ion_pz_mm and
     pre.vx==ion_vx_mm and pre.vy==ion_vy_mm and pre.vz==ion_vz_mm
   local native_terminal_contact=(terminal_splat==-1 or cached_contact_matches)
-  if state and state.native_pre_action and state.native_pre_action.splat==-1 and not state.native_contact_emitted then
+  if witnessed_pre_contact and not state.native_contact_emitted then
     local contact=state.native_pre_action
     single_flight_write_trace(string.format('NATIVE_PREACTION_CONTACT_V1: ion=%d particle_id=%d splat=%d instance=%d callback_instrument_time_us=%.17g callback_step_us=%.17g x_mm=%.17g y_mm=%.17g z_mm=%.17g vx_mm_per_us=%.17g vy_mm_per_us=%.17g vz_mm_per_us=%.17g',ion_number,single_flight_canonical_particle_id(),contact.splat,contact.instance,contact.t,contact.step,contact.x,contact.y,contact.z,contact.vx,contact.vy,contact.vz))
     state.native_contact_emitted=true
