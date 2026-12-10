@@ -249,6 +249,47 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no bound detector"):
             read_native_events([log], 1., [91], [1], detector_instance=None)
 
+    def test_prism_triangles_slots_and_shield_clearance_use_the_current_design(self):
+        model = read_current_physical_model(self.request["physical_model"]["path"]).document
+        authority = geometry_authority(model)
+        baseline = resolve_mr_geometry(model, accelerator_geometry_authority=authority)
+        variant = copy.deepcopy(model)
+
+        def scale(points, factor):
+            center = [sum(point[i] for point in points)/3 for i in range(2)]
+            return [[center[i] + factor*(point[i] - center[i]) for i in range(2)] for point in points]
+
+        for electrode, factor in zip(variant["prisms"]["electrodes"], (.92, .86), strict=True):
+            polygons = []
+            for flat in electrode["polygons_yz_mm"]:
+                points = scale(list(zip(flat[::2], flat[1::2], strict=True)), factor)
+                polygons.append([value for point in points for value in point])
+            electrode["polygons_yz_mm"] = polygons
+        shields = {row["station"]: row for row in variant["prisms"]["ground_shields"]}
+        slot = shields["accelerator_exit"]["rectangular_slots_mm"][0]["box"]
+        slot[0], slot[3] = -2.6, 2.6
+        shields["central_ground_left"]["cross_aperture"]["x_mm"] = [-1.6, 1.6]
+        for shield in shields.values():
+            shield["prism_clearance_polygon_yz_mm"] = scale(shield["prism_clearance_polygon_yz_mm"], 1.01)
+
+        geometry = resolve_mr_geometry(variant, accelerator_geometry_authority=authority)
+        for before, after in zip(baseline["prism_electrodes"], geometry["prism_electrodes"], strict=True):
+            self.assertNotEqual(before["parts"], after["parts"])
+        for before, after in zip(baseline["prism_ground_shields"], geometry["prism_ground_shields"], strict=True):
+            self.assertEqual(after["prism_clearance_polygon_yz_mm"], shields[after["station"]]["prism_clearance_polygon_yz_mm"])
+            self.assertNotEqual(before["prism_clearance_polygon_yz_mm"], after["prism_clearance_polygon_yz_mm"])
+        actual = {row["station"]: row["beam_channel_x_mm"] for row in geometry["prism_ground_shields"]}
+        self.assertEqual(actual, {"accelerator_exit": [-2.6, 2.6], "central_ground_left": [-1.6, 1.6]})
+        self.assertEqual(geometry["two_prism_low_field_reference_section"]["transit_aperture_project_mm"]["x_mm"],
+                         [-1.6, 1.6])
+
+        # Zero clearance (the two triangles touch) still rejects.
+        exact_triangle = variant["prisms"]["electrodes"][0]["polygons_yz_mm"][0]
+        shields["accelerator_exit"]["prism_clearance_polygon_yz_mm"] = [list(point) for point in
+            zip(exact_triangle[::2], exact_triangle[1::2], strict=True)]
+        with self.assertRaisesRegex(ValueError, 'strictly inside'):
+            resolve_mr_geometry(variant, accelerator_geometry_authority=authority)
+
     def test_p2_observer_uses_resolved_reference_interval_and_current_mirror_bounds(self):
         from copy import deepcopy
         from msplatform.inputs.mr_physical_model import read_current_physical_model

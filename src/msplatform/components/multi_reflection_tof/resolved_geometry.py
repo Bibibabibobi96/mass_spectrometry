@@ -1205,10 +1205,10 @@ def resolve_geometry(
             if not isinstance(slot_items, list) or len(slot_items) != 1 or not isinstance(slot_items[0], dict):
                 raise ModelContractError("grounded-1 requires exactly one CAD rectangular beam-channel slot")
             slot = [float(value) for value in slot_items[0].get("box", [])]
-            if slot_items[0].get("role") != "four_mm_beam_channel" or slot != [-2.0, -75.0, -100.0, 2.0, -35.0, -30.0]:
-                raise ModelContractError("grounded-1 must subtract its CAD 4-mm by 40-mm finite rectangular channel")
+            if len(slot) != 6 or not all(math.isfinite(value) for value in slot):
+                raise ModelContractError("grounded-1 beam channel requires six finite bounds")
             rectangular_slots.append(slot)
-            channel = [-2.0, 2.0]
+            channel = [slot[0], slot[3]]
         elif topology == "single_continuous_frame_with_cross_aperture":
             if item.get("mechanical_component") != "grounded_2_single_cross_frame" or not isinstance(cross_aperture, dict):
                 raise ModelContractError("central grounded-2 shield requires its single-frame cross-aperture contract")
@@ -1216,8 +1216,8 @@ def resolve_geometry(
             cross_y = [float(value) for value in cross_aperture.get("y_mm", [])]
             cross_z = [float(value) for value in cross_aperture.get("z_mm", [])]
             lands = [float(value) for value in cross_aperture.get("reflection_axis_end_lands_z_mm", [])]
-            if channel != [-2.0, 2.0] or cross_y != [-28.0, -4.0] or cross_z != [-40.0, 40.0] or lands != [57.0, 57.0]:
-                raise ModelContractError("grounded-2 candidate cross aperture must retain the 4 x 24 x 80 mm opening")
+            if cross_y != [-28.0, -4.0] or cross_z != [-40.0, 40.0] or lands != [57.0, 57.0]:
+                raise ModelContractError("grounded-2 cross aperture must retain its audited y and z layout")
             if float(cross_aperture.get("stripe_side_wall_y_mm", 0.0)) != 1.0 or float(cross_aperture.get("far_stripe_side_wall_y_mm", 0.0)) != 4.0:
                 raise ModelContractError("grounded-2 candidate cross aperture requires its 1-mm and 4-mm y walls")
             if cross_aperture.get("boolean_operation") != "union":
@@ -1234,6 +1234,13 @@ def resolve_geometry(
             raise ModelContractError("prism shield outer contour must have positive y-z area")
         if station == "accelerator_exit" and (min(outer_y), max(outer_y), min(outer_z), max(outer_z)) != (-77.0, -33.0, -100.0, -30.0):
             raise ModelContractError("accelerator-exit prism shield must retain the CAD grounded-1 project-frame start and extent")
+        if (len(channel) != 2 or not x[0] < channel[0] < 0.0 < channel[1] < x[1]
+                or not math.isclose(-channel[0], channel[1], rel_tol=0.0, abs_tol=1e-9)):
+            raise ModelContractError("prism beam slot must be centered in x and leave conducting side walls")
+        if rectangular_slots:
+            _, y0, z0, _, y1, z1 = rectangular_slots[0]
+            if not (min(outer_y) < y0 < y1 < max(outer_y) and z0 == min(outer_z) and z1 == max(outer_z)):
+                raise ModelContractError("grounded-1 beam channel must pass through the shield and leave y walls")
         if any(not (min(outer_y) <= point[0] <= max(outer_y) and min(outer_z) <= point[1] <= max(outer_z)) for point in clearance_polygon):
             raise ModelContractError("larger prism clearance must remain inside the grounded shield contour")
         if topology == "single_continuous_frame_with_cross_aperture":
