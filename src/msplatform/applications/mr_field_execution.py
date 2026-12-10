@@ -956,7 +956,7 @@ def _detector_te1_trial_voltages(held, store, drift, model, drift_result, coordi
 
 def trace_prism_transport(context, *, artifact_store, drift, field_manifests, field_request, oa_electrodes,
                           source_record, drive, clock_records, propagation, numerics, plane_tolerance_mm,
-                          max_plane_records=_DEFAULT_PRISM_PLANE_RECORDS,
+                          max_plane_records=None,
                           focused_input_asset=None, approved_native=False, trial_prism_biases_v=None,
                           stripe_workpoint=None, trial_stripe_biases_v=None, detector_workpoint=None,
                           detector_particle_ids=None, detector_te1=0.):
@@ -1001,7 +1001,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         raise ValueError('MR SIMION trace policy requires an explicit boolean I/O selection')
     if not context.tools['simion'].is_file():
         raise ValueError('MR prism transport requires the installed SIMION executable')
-    if type(max_plane_records) is not int or max_plane_records < 2:
+    if max_plane_records is not None and (type(max_plane_records) is not int or max_plane_records < 2):
         raise ValueError('MR prism transport needs room to record the mirror return')
     field_phases = ('off', 'on') if 'pulse' in drive else ('steady',)
     field_modes = set(field_phases)
@@ -1140,6 +1140,12 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         planes = prism_transport_observation_planes(model, frame_id=frame)
         phase_plane, phase_origin = second_prism_phase_origin_observation(
             model, fields[0]['geometry'], frame_id=frame, reference_particle_id=reference_particle_id)
+        if max_plane_records is None:
+            max_plane_records = _DEFAULT_PRISM_PLANE_RECORDS
+            if trial_prism_biases_v is not None or stripe_trial or detector_trial:
+                # A transverse plane may be crossed each half-cycle. Leave room
+                # for crossings before and after the target, keeping overflow strict.
+                max_plane_records = max(max_plane_records, 2 * phase_origin['target_half_oscillation_count'])
         if stripe_trial:
             phase_origin['observe_stripe_phase'] = True
         planes[phase_origin['arm_observation_id']] = phase_plane

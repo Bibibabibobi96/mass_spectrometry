@@ -203,6 +203,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         calls = []
         trial_pair, stripe_pair, p2_checkpoint, detector_checkpoint = None, None, None, None
         te1_expected = None
+        expected_plane_records = 32
         def solve_fields(*args, **kwargs):
             self.assertEqual(kwargs["field_manifests"], {"off": off})
             self.assertEqual(kwargs["focused_input_asset"], "focus")
@@ -230,7 +231,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(spec["operation_dependencies"]["fly"], ["verify_tracing_iob"])
             self.assertEqual(spec["expected_operation_ids"][0], "raster_world_collision")
             self.assertEqual({row["max_records"] for row in
-                              planner.call_args.kwargs["observations"]["plane_observations"]}, {32})
+                              planner.call_args.kwargs["observations"]["plane_observations"]}, {expected_plane_records})
             self.assertIs(spec["action"](session), traced)
             expected = dict(second_prism_entry=entry, drift_workpoint="drift",
                             prism_biases_v=list(trial_pair or (-37., 2.)), post_prism_observation=post_prism)
@@ -301,6 +302,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual([p.name for p in checkpoint.iterdir()], ["first_prism.json"])
             calls.clear()
             trial_pair = (-25., 27.)
+            expected_plane_records = 98
             registered.side_effect = refs
             bounds_path = "msplatform.components.multi_reflection_tof.two_prism_transport.two_prism_initial_search_bounds"
             with patch(bounds_path, return_value=((-60., -1.), (1., 60.))):
@@ -413,7 +415,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual([row["particle_id"] for row in selected], triplet)
             self.assertTrue(all(row["schema_version"] == 3 for row in selected))
             def verify_te1():
-                nonlocal te1_expected
+                nonlocal te1_expected, expected_plane_records
                 mirror_point = operating.Workpoint("mirror", design, operating.Step.MIRROR, "oa-focus")
                 reopened.side_effect = lambda _, run: nullcontext({drift.run_id: drift, p1_checkpoint.run_id: p1_checkpoint,
                     p2_checkpoint.run_id: p2_checkpoint, mirror_point.run_id: mirror_point}[run])
@@ -447,7 +449,9 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                     self.assertEqual(calls, [])
                     te1.return_value = direction
                     te1_expected = [0., -7.75, 16.8, 22., 31.1]
-                    result = fields.trace_prism_transport(context, approved_native=True, detector_te1=.5, **selection)
+                    expected_plane_records = 57
+                    result = fields.trace_prism_transport(context, approved_native=True, detector_te1=.5,
+                                                          max_plane_records=57, **selection)
                 self.assertEqual(result["mirror_voltages_v"], te1_expected)
                 self.assertEqual(result["te1_coordinate"], .5)
 
