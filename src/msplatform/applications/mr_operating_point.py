@@ -1045,8 +1045,9 @@ def measure_detector_focus(store, stripe: Workpoint, run_trial, *,
         if parent != stripe:
             raise ValueError("detector focus requires the exact sealed Stripe workpoint")
         original = _read_prism_particle_data(stripe_trace)
+        _, birth_axis = _detector_geometry(held, store, stripe.design, original["metadata"]["frame_id"])
         detector_particles = detector_focus_particle_ids(original["initial_states"],
-            reference_particle_id=reference_particle_id, half_span_mm=half_span_mm)
+            reference_particle_id=reference_particle_id, half_span_mm=half_span_mm, birth_axis=birth_axis)
         reference = run_trial(detector_particles, te1_coordinate)["trajectory"]
         return _read_detector_trial(held, store, stripe, stripe_trace, original, reference,
                                     detector_particles=detector_particles, te1_coordinate=te1_coordinate)[0]
@@ -1055,8 +1056,6 @@ def measure_detector_focus(store, stripe: Workpoint, run_trial, *,
 def _read_detector_trial(held, store, stripe, stripe_trace, original, reference, *,
                          detector_particles, te1_coordinate):
     from msplatform.analysis.oa_mr_timing import measure_typed_detector_focus
-    from msplatform.assembly.resolve_assembly import read_current_assembly_plan
-    from msplatform.io.strict_json import load_json_object
 
     trajectory, asset = hold_first_prism_trajectory(
         held, store, reference, drift_run=stripe_trace.metadata["drift_workpoint"])
@@ -1073,15 +1072,34 @@ def _read_detector_trial(held, store, stripe, stripe_trace, original, reference,
     data = _read_prism_particle_data(trajectory)
     if data["initial_states"] != original["initial_states"]:
         raise ValueError("detector trial changed the original release")
-    assembly = held.enter_context(store.claim_verified(stripe.design.assembly_asset_id))
-    plan = read_current_assembly_plan(load_json_object(assembly / "composition_plan.json"))
-    detector_instance, = (name for name in plan["scope"]["instance_ids"]
-                          if plan["components"][name]["component_id"] == "multi_reflection_tof")
     metadata = original["metadata"]
+    detector_instance, birth_axis = _detector_geometry(held, store, stripe.design, metadata["frame_id"])
     slope = measure_typed_detector_focus(data, particle_ids=ids, frame_id=metadata["frame_id"],
-        clock=metadata["clock"], detector_identity=(detector_instance, "detector", "detector_active_face"))
+        clock=metadata["clock"], detector_identity=(detector_instance, "detector", "detector_active_face"),
+        birth_axis=birth_axis)
     return dict(trajectory=reference, trajectory_asset_id=asset, detector_slope_us_per_mm=slope,
                 mirror_voltages_v=trial["mirror_voltages_v"]), trajectory
+
+
+def _detector_geometry(held, store, design, frame_id):
+    from msplatform.assembly.resolve_assembly import read_current_assembly_plan
+    from msplatform.contracts.rigid_transform import relative_transform
+    from msplatform.io.strict_json import load_json_object
+
+    assembly = held.enter_context(store.claim_verified(design.assembly_asset_id))
+    plan = read_current_assembly_plan(load_json_object(assembly / "composition_plan.json"))
+    def mount(component_id):
+        member, = (row for row in plan["composition"]["instances"]
+                   if row["component_id"] == component_id and row["instance_id"] in plan["scope"]["instance_ids"])
+        return member["instance_id"], RigidTransform.from_contract(member["transform"])
+
+    _, oa = mount("orthogonal_accelerator")
+    detector_instance, mr = mount("multi_reflection_tof")
+    # Focus alignment adjusts translation only, so the authored rotation still fixes OA birth z.
+    direction = relative_transform(oa, mr).transform_vector(FramedVector(oa.from_frame_id, (0., 0., 1.)))
+    if direction.frame_id != frame_id:
+        raise ValueError("detector birth axis does not reach the native particle frame")
+    return detector_instance, direction.components
 
 
 def publish_detector_workpoint(store, stripe: Workpoint, *, trajectory_reference,

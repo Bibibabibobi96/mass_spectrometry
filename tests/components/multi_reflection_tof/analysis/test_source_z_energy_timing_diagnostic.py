@@ -1213,6 +1213,12 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
                         status='complete', cohort_particle_ids=list(ids))))
         args = dict(particle_ids=ids, frame_id=frame, clock=clock, detector_identity=detector)
         self.assertAlmostEqual(measure_typed_detector_focus(data, **args), -2.)
+        rotated = deepcopy(data)
+        for birth in rotated['initial_states']:
+            birth['position_m'] = [birth['position_m'][2], 0., 0.]
+        self.assertAlmostEqual(measure_typed_detector_focus(rotated, **args, birth_axis=(1., 0., 0.)), -2.)
+        with self.assertRaisesRegex(ValueError, 'original birth z'):
+            measure_typed_detector_focus(rotated, **args)
         for wrong in ('missing', 'duplicate', 'wrong_surface', 'non_z', 'terminal_unknown'):
             invalid = deepcopy(data)
             if wrong == 'missing':

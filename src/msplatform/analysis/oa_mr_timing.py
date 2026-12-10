@@ -401,36 +401,43 @@ def _signed_detector_slope(times, span):
     return (times[2] - times[0]) / span
 
 
-def _detector_focus_span(births):
+def _detector_focus_span(births, birth_axis):
     reference = births[1]
     fixed = ("species_id", "mass_kg", "charge_state", "charge_c", "time_s", "velocity_m_s")
-    z = [row["position_m"][2] for row in births]
-    if (not all(math.isfinite(value) for value in z) or not z[0] < z[1] < z[2]
-            or not math.isclose((z[0]+z[2])/2, z[1], rel_tol=0., abs_tol=1e-15)
+    if len(birth_axis) != 3 or not math.isclose(math.hypot(*birth_axis), 1., rel_tol=0., abs_tol=1e-12):
+        raise ModelContractError("detector focus birth axis must be a unit vector")
+    offsets = [tuple(a - b for a, b in zip(row["position_m"], reference["position_m"], strict=True))
+               for row in births]
+    z = [math.fsum(a * b for a, b in zip(offset, birth_axis, strict=True)) for offset in offsets]
+    if (not z[0] < 0. < z[2] or not math.isclose(z[0], -z[2], rel_tol=0., abs_tol=1e-15)
+            or any(math.hypot(*(a - projection * b for a, b in zip(offset, birth_axis, strict=True))) > 1e-15
+                   for offset, projection in zip(offsets, z, strict=True))
             or any(row["lineage_status"] != "primary_birth" or row["parent_particle_id"] is not None
-                   or row["position_m"][:2] != reference["position_m"][:2]
                    or any(row[key] != reference[key] for key in fixed) for row in births)):
         raise ModelContractError("controlled typed detector focus changes variables other than original birth z")
     return z[2] - z[0]
 
 
-def detector_focus_particle_ids(initial_states, *, reference_particle_id, half_span_mm: float):
+def detector_focus_particle_ids(initial_states, *, reference_particle_id, half_span_mm: float,
+                                birth_axis=(0., 0., 1.)):
     """Order the exact original triplet by z and verify its authored half-span in mm."""
     if type(half_span_mm) not in (int, float) or not math.isfinite(half_span_mm) or half_span_mm <= 0.:
         raise ModelContractError("authored detector focus half-span must be positive")
     if len(initial_states) != 3:
         raise ModelContractError("detector focus requires exactly the three original births")
-    births = sorted(initial_states, key=lambda row: row["position_m"][2])
+    births = sorted(initial_states, key=lambda row: math.fsum(
+        a * b for a, b in zip(row["position_m"], birth_axis, strict=True)))
     ids = tuple(row["particle_id"] for row in births)
     if len(set(ids)) != 3 or ids[1] != reference_particle_id:
         raise ModelContractError("detector focus requires the original reference at the center")
-    span = _detector_focus_span(births)
+    span = _detector_focus_span(births, birth_axis)
     if not math.isclose(span * 1e3 / 2., half_span_mm, rel_tol=0., abs_tol=1e-12):
         raise ModelContractError("original detector births do not match the authored half-span")
     return ids
 
 
-def measure_typed_detector_focus(data, *, particle_ids, frame_id, clock, detector_identity):
+def measure_typed_detector_focus(data, *, particle_ids, frame_id, clock, detector_identity,
+                                 birth_axis=(0., 0., 1.)):
     """Measure signed dt/dz (us/mm) for ordered negative, center and positive births.
 
     Consume the existing decoded SI particle product after Store admission. The
@@ -453,7 +460,7 @@ def measure_typed_detector_focus(data, *, particle_ids, frame_id, clock, detecto
         raise ModelContractError("controlled typed detector focus original births are missing")
     births = [cohort[pid] for pid in ids]
     reference = births[1]
-    span = _detector_focus_span(births)
+    span = _detector_focus_span(births, birth_axis)
     times = []
     for pid in ids:
         events = [row for row in data["events"] if row["particle_id"] == pid and row["event_kind"] == "detector"]
