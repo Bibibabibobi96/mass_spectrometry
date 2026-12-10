@@ -1043,6 +1043,19 @@ class MRTransportPhysicsTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in resolved["mirror_e_closures"]], [5, 10])
         self.assertTrue(resolved["metadata"]["mirror_stripe_clearance_pass"])
 
+    def test_mirror_shield_slot_follows_current_stripe_width_not_the_active_mirror(self) -> None:
+        contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
+        contract["mirror"]["beam_slot_width_mm"] = 28.
+        contract["dual_stripe"]["beam_slot_width_mm"] = 5.5
+        resolved = resolve_geometry(contract, **pure_geometry_inputs(contract))
+        for key, width in (("mirror_slot", 28.), ("stripe_slot", 5.5), ("mirror_inner_shield_slot", 5.5)):
+            box = resolved[key]
+            self.assertEqual((box[0], box[3]), (-width / 2, width / 2))
+        self.assertEqual(resolved["metadata"]["ion_foil_slot_width_mm"], 5.5)
+        self.assertEqual(resolved["metadata"]["mirror_inner_ground_shield_slot_width_mm"], 5.5)
+        self.assertTrue(all(item["beam_slot"][3] - item["beam_slot"][0] == 28.
+                            for item in resolved["mirror_electrodes"]))
+
     def test_low_field_reference_section_is_derived_and_thresholds_fail_closed(self) -> None:
         contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
         shifted = copy.deepcopy(contract)

@@ -971,9 +971,9 @@ def resolve_geometry(
     inner_shield_thickness = _number(
         inner_shield["thickness_z_mm"], "mirror.grounded_inner_shield.thickness_z_mm"
     )
-    inner_shield_slot_width = _number(
-        inner_shield["slot_width_x_mm"], "mirror.grounded_inner_shield.slot_width_x_mm"
-    )
+    # The grounded end plate aligns with the Stripe/Ion-Foil aperture.
+    # Its recorded CAD width does not override the current Stripe design.
+    inner_shield_slot_width = foil_slot_width
     inner_shield_slot_length = _number(
         inner_shield["slot_length_y_mm"], "mirror.grounded_inner_shield.slot_length_y_mm"
     )
@@ -982,12 +982,12 @@ def resolve_geometry(
     )
     if (
         inner_shield_thickness != 5.0
-        or inner_shield_slot_width != 4.0
+        or not 0.0 < inner_shield_slot_width < width_x
         or not 0.0 < inner_shield_slot_length <= length_y
         or outer_closure_thickness != 5.0
     ):
         raise ModelContractError(
-            "mirror end plates require the CAD-verified 5-mm inner 4-mm-slot shield and 5-mm closed E plate"
+            "mirror end plates require 5-mm plates and a Stripe-facing slot contained within the shield"
         )
 
     mirror_boxes: list[dict[str, Any]] = []
@@ -1446,10 +1446,12 @@ def resolve_geometry(
             "mirror_inner_clearance_to_stripe_mm": inner_clearance,
             "resolved_minimum_stripe_to_inner_shield_clearance_mm": mirror_stripe_clearance,
             "mirror_stripe_clearance_pass": mirror_stripe_clearance >= inner_clearance - 1e-9,
-            "ion_foil_slot_width_mm": 4.0,
+            "ion_foil_slot_width_mm": foil_slot_width,
             "ion_foil_slot_bridge_from_min_y_mm": bridge_from_min,
             "ion_foil_slot_bridge_from_max_y_mm": bridge_from_max,
-            "central_ground_slot_topology": "whole native body minus the finite 4-mm x slot and x-through terminal window; no added bridge solids",
+            "central_ground_slot_topology": (
+                f"whole native body minus the finite {foil_slot_width:g}-mm x slot and x-through terminal window; no added bridge solids"
+            ),
             "central_ground_max_positive_z_mm": central_ground_top_z,
             "central_ground_to_stripe_clearance_mm": ground_clearance,
             "resolved_minimum_interstripe_clearance_mm": interstripe_clearance,
