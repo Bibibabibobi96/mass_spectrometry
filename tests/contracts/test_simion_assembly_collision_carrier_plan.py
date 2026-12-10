@@ -198,7 +198,7 @@ class CarrierIdentityTests(unittest.TestCase):
             return cache[cache_id], {'reused': reused, 'task_key': key}
 
         carrier = object()
-        first_trace, second_trace, parallel_trace = object(), object(), object()
+        first_trace, second_trace, parallel_trace, resumed_trace = (object() for _ in range(4))
         with (
             patch.object(native_tracing.native_trace_request, 'NativeTraceRequest', return_value=object()),
             patch.object(assembly_fields, 'compile_simion_pulse_assembly',
@@ -207,7 +207,7 @@ class CarrierIdentityTests(unittest.TestCase):
             patch.object(native_tracing, '_flight_request', return_value=({}, {})),
             patch.object(simion_operations, 'validate_assembly_workpoint_sources', return_value=self.workpoints),
             patch.object(simion_operations, 'prepare_assembly_collision_carriers', return_value=carrier) as prepare,
-            patch.object(simion_operations, 'trace_assembly_pulse', side_effect=(first_trace, second_trace, parallel_trace)) as fly,
+            patch.object(simion_operations, 'trace_assembly_pulse', side_effect=(first_trace, second_trace, parallel_trace, resumed_trace)) as fly,
             patch.object(simion_operations, 'build_geometry') as build,
         ):
             cohorts = ([{'particle_id': 7}], [{'particle_id': 11}])
@@ -223,11 +223,17 @@ class CarrierIdentityTests(unittest.TestCase):
                 stage_cache=cached_stage, implementation={}, resources=self.root, parallel=True,
             )
 
+            predecessor = self.record('failed-assembly-run-manifest.json')
+            resumed = native_tracing._run_simion_assembly_pulse_stages(
+                inputs, object(), cohorts[0], context=context, invoke=lambda produce: produce(),
+                stage_cache=cached_stage, implementation={}, resources=self.root, recovery_reference=predecessor,
+            )
+
         build.assert_not_called()
         prepare.assert_called_once()
-        self.assertEqual(fly.call_count, 3)
-        self.assertEqual([call.args[1] for call in fly.call_args_list], [*cohorts, cohorts[0]])
-        self.assertEqual([call.kwargs['parallel'] for call in fly.call_args_list], [False, False, True])
+        self.assertEqual(fly.call_count, 4)
+        self.assertEqual([call.args[1] for call in fly.call_args_list], [*cohorts, cohorts[0], cohorts[0]])
+        self.assertEqual([call.kwargs['parallel'] for call in fly.call_args_list], [False, False, True, False])
         self.assertTrue(all(call.kwargs['carriers'] is carrier for call in fly.call_args_list))
         self.assertIs(first[0], first_trace)
         self.assertIs(second[0], second_trace)
@@ -238,6 +244,10 @@ class CarrierIdentityTests(unittest.TestCase):
         self.assertNotEqual(first[1]['trace']['task_key'], parallel[1]['trace']['task_key'])
         self.assertIs(parallel[0], parallel_trace)
         self.assertTrue(parallel[1]['collision_carriers']['reused'])
+        self.assertIs(resumed[0], resumed_trace)
+        self.assertTrue(resumed[1]['collision_carriers']['reused'])
+        self.assertNotEqual(resumed[1]['trace']['task_key'], parallel[1]['trace']['task_key'])
+        self.assertEqual(fly.call_args.kwargs['recovery_reference'], predecessor)
 
     def test_partitioned_fly_collects_once_after_all_fixed_ordinals_stop(self):
         from msplatform.adapters.simion.tracing_units import partition_tracing_units
@@ -288,8 +298,38 @@ class CarrierIdentityTests(unittest.TestCase):
             self.assertTrue(set(result['manifest_extra_fields']['products']['trajectory']['data']) >= {
                             'native_stdout__unit_0001', 'native_stdout__unit_0002'})
             (self.root/'tracing_dispatch.json').unlink()
-            receipt['not_started'] = [names[1]]
+            good_tail = observations[names[1]]
+            observations[names[1]] = dict(good_tail, exit_code=7)
             with self.assertRaisesRegex(ValueError, 'lack successful native completion'):
                 execution.fly_assembly_pulse(**configuration, records={})
+            observations[names[1]] = good_tail
             self.assertEqual(collect.call_count, 1)
             self.assertEqual(publish.call_count, 1)
+            # Existing common admission can retain a completed first batch
+            # even if its sibling did not start. Do not prepare it on replay.
+            restored = dict(plan, **partition_tracing_units(plan, batch_counts=(2, 1), reused_unit_keys=('unit_0001',)))
+            session.expected_operation_ids = restored['expected_operation_ids']
+            session.input_dir = session.log_dir = self.root / 'resumed'
+            session.input_dir.mkdir()
+            (session.log_dir / 'operation_0003.stdout.log').write_text('only replayed tail', encoding='utf-8')
+            old_log = self.record('retained-first-batch.stdout.log')
+            resumed_partition = [(restored['units'][0], None, partition[0][2]),
+                (restored['units'][1], partition[1][1], partition[1][2])]
+            resumed_receipt = dict(receipt, not_started=[], observations={names[1]: observations[names[1]]})
+            session.run_process_group = resumed_dispatch = unittest.mock.Mock(return_value=resumed_receipt)
+            resumed = execution.fly_assembly_pulse(**{**configuration, 'plan': restored, 'partition': resumed_partition},
+                records={'native_stdout__unit_0001': old_log}, record_batch_exits=lambda: None)
+            self.assertEqual([spec['operation_id'] for spec in resumed_dispatch.call_args.args[0]], [names[1]])
+            self.assertEqual([batch['expected_particle_ids'] for batch in collect.call_args.kwargs['batches']],
+                             [[37, 8], [276]])
+            self.assertEqual(collect.call_args.args[0][0], Path(old_log['path']))
+            self.assertEqual(resumed['summary']['native_calls'], 3)
+
+            # A stopped parent may have completed all batches before its
+            # publication failed. A retry publishes without any process.
+            session.expected_operation_ids = ()
+            resumed_dispatch.reset_mock()
+            ready = execution.fly_assembly_pulse(**{**configuration, 'partition': [(u, None, m) for u, _, m in partition]},
+                records={'native_stdout__unit_0001': old_log, 'native_stdout__unit_0002': self.record('retained-tail.stdout.log')})
+            resumed_dispatch.assert_not_called()
+            self.assertEqual(ready['summary']['native_calls'], 0)

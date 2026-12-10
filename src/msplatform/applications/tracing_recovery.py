@@ -64,6 +64,14 @@ def tracing_applicability(plan):
     Clock record locations are transportation; their full remaining identities
     are retained. Every other selected source/policy field is included exactly.
     """
+    if 'assembly_recovery_identity' in plan:
+        from msplatform.io.file_identity import canonical_json_sha256
+        return canonical_json_sha256(dict(
+            assembly=plan['assembly_recovery_identity'], flight=plan['flight'],
+            observations=plan['observations'], rows=plan['rows'],
+            ranges=[unit['source_row_range'] for unit in plan['units']],
+        ))
+
     resources = {key:hashlib.sha256(path.read_bytes()).hexdigest()
                  for key,path in _tracing_native_source_paths(plan).items()}
     package = Path(__file__).resolve().parents[1]

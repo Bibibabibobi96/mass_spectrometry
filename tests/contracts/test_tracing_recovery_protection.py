@@ -129,6 +129,30 @@ class TracingRecoveryProtectionTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "original ordinals|complete original cohort|ordinal/ID"):
                         inspect_tracing_recovery(current, file_record(path), restore_partition=True)
 
+    def test_assembly_recovery_reuses_ranges_but_refuses_a_different_pulse_or_pilot(self):
+        from tests.contracts import test_simion_tracing_execution as fixture
+
+        case = fixture.TracingExecutionPlanTests()
+        case.setUp()
+        original = case.plan(batch_counts=(17, 42, 41))
+        current = case.plan()
+        for plan in (original, current):
+            plan["assembly_recovery_identity"] = dict(physical="same model", inputs=["same selected pilot manifest"])
+            plan["flight"]["pulse"] = dict(mode="timed", start_us=10)
+        with tempfile.TemporaryDirectory() as directory:
+            store, manifest, context = create_stopped_tracing(Path(directory), original)
+            with guard_tracing_recovery(store, manifest, raw_root=context.workspace / "artifacts",
+                                        recovery_reader=select_tracing_recovery_records):
+                self.assertEqual(inspect_tracing_recovery(current, manifest, restore_partition=True)["batch_counts"],
+                                 (17, 42, 41))
+                for changed in (
+                    dict(current, flight=dict(current["flight"], pulse=dict(mode="timed", start_us=11))),
+                    dict(current, assembly_recovery_identity=dict(current["assembly_recovery_identity"],
+                         inputs=["another selected pilot manifest"])),
+                ):
+                    with self.assertRaisesRegex(ValueError, "applicability or partition differs"):
+                        inspect_tracing_recovery(changed, manifest, restore_partition=True)
+
     def test_shared_input_output_identity_is_consistent_and_existing(self):
         ledger = self.ledger
         from tests.contracts import test_simion_tracing_execution as fixture

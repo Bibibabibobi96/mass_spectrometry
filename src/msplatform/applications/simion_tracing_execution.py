@@ -326,12 +326,11 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
                             discovery_resolver: Callable[..., dict] | None = None, dispatch_identity=None, initial_dispatch=None,
                             tracing_identity: Callable[..., str] | None = None):
     """Prepare whole units, dispatch actual Fly operations, then collect once."""
-    import json
     from msplatform.io.manifest_records import file_record,verify_record
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths
     from msplatform.adapters.simion.surface_wire import write_private_surface_wire
-    from msplatform.adapters.simion.tracing_units import slice_tracing_plan,_validate_completed_unit
+    from msplatform.adapters.simion.tracing_units import slice_tracing_plan, tracing_index_rows, record_tracing_unit_exit
 
     from msplatform.applications.simion_operations import admit_published_neutral_layout
     runtime_scalar_basis, scalar_code_guards = _lower_typed_scalar_runtime(session, plan, small=small)
@@ -343,14 +342,10 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
     field_facts = (admit_split_field_facts(model, rf_reference_voltage_v=design.get("rf_reference_voltage_v"))
                    if split_facts is not None else None)
     index_path = session.declare_file(session.log_dir/'tracing_units.json','required_evidence')
-    def pending_rows(units):
-        return [dict(key=unit['key'], source_row_range=unit['source_row_range'],
-                     expected_particle_ids=unit['expected_particle_ids'], complete=False) for unit in units]
-
     prefix_units = plan['units'][:1] if initial_dispatch is not None else plan['units']
     index = dict(schema_version=2,role='simion_tracing_units',applicability_sha256=applicability_sha256,
         native_executable_identity=executable_identity,immutable_inputs=list(records.values()),
-        units=pending_rows(prefix_units))
+        units=tracing_index_rows(prefix_units))
     write_json_atomic(index_path,index)
     batches, stdout_keys, fly_specs, prepared = [],[],[],[]
     native_calls = 0
@@ -450,7 +445,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
         if initial_dispatch is not None:
             measured = observe_first_fly(session, plan, initial_dispatch, fly_specs[0], prepared[0][3])
             tail = plan['units'][1:]
-            tail_rows = pending_rows(tail)
+            tail_rows = tracing_index_rows(tail)
             index['units'].extend(tail_rows)
             index['applicability_sha256'] = _require_admission(tracing_identity, 'tracing source identity')(plan)
             write_json_atomic(index_path, index)
@@ -483,17 +478,10 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
     finally:
         try:
             for unit,row,control_records,_,stdout_key in prepared:
-                process_path = Path(row['process_record']['path'])
-                if not process_path.is_file():continue
-                receipt = json.loads(process_path.read_text(encoding='utf-8-sig'))
-                if receipt.get('observation',{}).get('exit_code') != 0:continue
                 try:
                     for record in control_records.values():verify_record('unchanged flown tracing control',record)
-                    row['stdout_record'] = file_record(Path(row['stdout_record']['path']),'required_evidence')
-                    row['process_record'] = file_record(process_path,'required_evidence')
-                    _validate_completed_unit(row,plan,unit,collect=collect_tracing_logs)
-                    row['complete'] = True
-                    records[stdout_key] = row['stdout_record']
+                    if record_tracing_unit_exit(row, plan, unit, collect=collect_tracing_logs):
+                        records[stdout_key] = row['stdout_record']
                 except BaseException as secondary:
                     if primary is None:raise
                     primary.add_note(f"Completed sibling evidence rejected: {secondary!r}")
@@ -870,9 +858,12 @@ def execute_assembly_collision_carriers(session, *, compiled, workpoints, identi
 
 
 def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, carriers, drive, physical_sha,
-                           limits, allow_asynchronous_io, dispatch_profiles=(), initial_dispatch=None):
+                           limits, allow_asynchronous_io, dispatch_profiles=(), initial_dispatch=None, recovery=None):
     """Cold-open each workbench against the same protected physical carriers."""
     from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.adapters.simion.tracing_units import tracing_index_rows, record_tracing_unit_exit
+    from msplatform.applications.tracing_recovery import tracing_applicability
+    from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
     from msplatform.adapters.simion.tracing_workbench import plan_assembly_pulse_tracing_workbench
     from msplatform.io.manifest_records import freeze_file
@@ -1072,8 +1063,45 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, car
     native_carrier_paths = {row['role']: carrier_alias / Path(row['source_record']['path']).name
                             for row in instances}
     error = None
+    partition, indexed = [], {}
+    unit_index = None
+    if plan['unit_size'] is not None and 'assembly_recovery_identity' in plan:
+        unit_index = session.declare_file(session.log_dir / 'tracing_units.json', 'required_evidence')
+        initial_units = plan['units'][:1] if initial_dispatch is not None else plan['units']
+        indexed.update((row['key'], row) for row in tracing_index_rows(initial_units))
+    previous_units = {row['key']: row for row in recovery['index']['units'] if row['complete']} if recovery else {}
+
+    def write_batch_index():
+        if unit_index is None:
+            return
+        # These originals were declared as inputs. Per-batch process/stdout
+        # records have their own role in the same manifest, not this closure.
+        closure = [records[key] for key in ('tracing_protocol', 'source_provenance')]
+        write_json_atomic(unit_index, dict(schema_version=2, role='simion_tracing_units',
+            applicability_sha256=tracing_applicability(plan),
+            native_executable_identity={key: binary[key] for key in ('bytes', 'sha256')},
+            immutable_inputs=closure, units=list(indexed.values())))
+
+    def record_batch_exits(failure=None):
+        if unit_index is None:
+            return
+        for unit, _, _ in partition:
+            row = indexed[unit['key']]
+            if row['complete'] or 'process_record' not in row:
+                continue
+            try:
+                if record_tracing_unit_exit(row, plan, unit, collect=collect_tracing_logs):
+                    records['native_stdout__' + unit['key']] = row['stdout_record']
+            except BaseException as exc:
+                if failure is None:
+                    raise
+                failure.add_note(f'Completed Assembly batch evidence rejected: {exc!r}')
+        if failure is None and not all(row['complete'] for row in indexed.values()):
+            raise ValueError('Assembly tracing lacks verified completion for every original batch')
+        write_batch_index()
+        records['tracing_units'] = file_record(session.canonical_path(unit_index), 'required_evidence')
+
     try:
-        partition = []
         # SIMION Fly does not use Refine-only fractional surface offsets.
         contacts = {slot: (row, workpoints[row['role']]['raw_definition'], compiled[row['role']]['rendered'])
                     for slot, row in enumerate(instances, 1)}
@@ -1081,16 +1109,32 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, car
             session.add_input(f'collision_definition_{slot}', definition)
             borrowed.append(definition)
         measured = None
+        write_batch_index()
         if plan['unit_size'] is None:
             iob = prepare(session.run_dir, program, plan['native_source_rows'], plan['expected_operation_ids'][:2])
         else:
             iob = None
             def prepare_unit(unit):
+                key = unit['key']
+                if unit['action'] == 'reuse':
+                    saved = previous_units[key]
+                    row = indexed[key]
+                    stdout = freeze('native_stdout__' + key, session.input_dir/'reused'/key/'stdout.log',
+                                    source=Path(saved['stdout_record']['path']))
+                    process = freeze('resource_reused_process__' + key, session.input_dir/'reused'/key/'process.json',
+                                     source=Path(saved['process_record']['path']))
+                    row.update(complete=True, build_metadata=saved['build_metadata'], stdout_record=stdout, process_record=process)
+                    return unit, None, saved['build_metadata']
                 low, high = unit['source_row_range']
                 subset = dict(plan, rows=plan['rows'][low-1:high], native_source_rows=plan['native_source_rows'][low-1:high])
                 unit_program, metadata = render(subset)
-                unit_iob = prepare(session.run_dir / unit['key'], unit_program, subset['native_source_rows'],
-                                   unit['operation_ids'][:2], suffix=unit['key']+'_')
+                unit_iob = prepare(session.run_dir / key, unit_program, subset['native_source_rows'],
+                                   unit['operation_ids'][:2], suffix=key+'_')
+                if key in indexed:
+                    ordinal = session.expected_operation_ids.index(unit['operation_ids'][2]) + 1
+                    paths = {kind + '_record': dict(path=str(session.canonical_path(session.log_dir / f'operation_{ordinal:04d}.{suffix}')))
+                             for kind, suffix in (('stdout', 'stdout.log'), ('process', 'process.json'))}
+                    indexed[key].update(build_metadata=metadata, **paths)
                 return unit, unit_iob, metadata
 
             if initial_dispatch is not None:
@@ -1100,16 +1144,25 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, car
                     allow_asynchronous_io=allow_asynchronous_io)
                 spec = dict(operation_id=first['operation_ids'][2], executable=session.context.tools['simion'],
                     arguments=args[1:], scheduler_batch=first['scheduler_batch'])
+                partition.append(first_partition)
                 measured = observe_first_fly(session, plan, initial_dispatch, spec,
                     _unique_inputs([*borrowed, *solved_records, *records.values()]))
-                partition.append(first_partition)
+                if unit_index is not None:
+                    indexed.update((row['key'], row) for row in tracing_index_rows(plan['units'][1:]))
+                    write_batch_index()
             partition.extend(prepare_unit(unit) for unit in plan['units'][len(partition):])
         return fly_assembly_pulse(session, plan=plan, geometry=geometry, drive=drive, physical_sha=physical_sha,
             iob=iob, binary=binary, build_metadata=build_metadata, records=records,
             immutable_inputs=(*borrowed, *solved_records), limits=limits, allow_asynchronous_io=allow_asynchronous_io,
-            collision_sources=contacts, partition=partition, dispatch_profiles=dispatch_profiles, measured_dispatch=measured)
+            collision_sources=contacts, partition=partition, dispatch_profiles=dispatch_profiles, measured_dispatch=measured,
+            record_batch_exits=record_batch_exits)
     except BaseException as failure:
         error = failure
+        if session.writers_stopped:
+            try:
+                record_batch_exits(failure)
+            except Exception as exc:
+                failure.add_note(f'Assembly batch recovery index could not be sealed: {exc!r}')
         raise
     finally:
         if session.writers_stopped:
@@ -1137,7 +1190,7 @@ def bind_assembly_pulse_evidence(session, plan, build_metadata):
 
 def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, binary, build_metadata,
                        records, immutable_inputs, limits, allow_asynchronous_io, collision_sources=None, contact_detector=None,
-                       partition=(), dispatch_profiles=(), measured_dispatch=None):
+                       partition=(), dispatch_profiles=(), measured_dispatch=None, record_batch_exits=None):
     """Fly the cold-verified workbench and publish the existing typed trace product."""
     from contextlib import ExitStack
     from msplatform.adapters.simion.collision_pa import contact_member
@@ -1153,36 +1206,40 @@ def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, bin
 
         specs, batches = [], []
         for unit, unit_iob, metadata in partition:
-            args = tracing_fly_arguments(executable, unit_iob, allow_asynchronous_io=allow_asynchronous_io)
-            specs.append(dict(operation_id=unit['operation_ids'][2], executable=executable,
-                              arguments=args[1:], scheduler_batch=unit['scheduler_batch']))
+            if unit_iob is not None:
+                args = tracing_fly_arguments(executable, unit_iob, allow_asynchronous_io=allow_asynchronous_io)
+                specs.append(dict(operation_id=unit['operation_ids'][2], executable=executable,
+                                  arguments=args[1:], scheduler_batch=unit['scheduler_batch']))
             batches.append(dict(expected_particle_ids=unit['expected_particle_ids'],
                                 source_row_range=unit['source_row_range'], build_metadata=metadata))
-        if measured_dispatch is None:
-            identity = assembly_fly_applicability(plan, physical_sha)
-            dispatch, observed_id = _fixed_fly_dispatch(plan, identity, dispatch_profiles, [unit for unit, *_ in partition])
-        else:
-            dispatch, observed_id = measured_dispatch, None
         pending = specs[1:] if measured_dispatch is not None else specs
-        index = session.declare_file(session.input_dir/'tracing_dispatch.json', 'required_evidence')
-        write_json_atomic(index, dict(dispatch=dispatch, batches=batches), replace=False)
-        records['tracing_dispatch'] = file_record(session.canonical_path(index), 'required_evidence')
-        session.add_input('tracing_dispatch', records['tracing_dispatch'])
-        receipt = session.run_process_group(pending, dispatch_plan=dispatch, group_id='tracing_fly', role='SIMION',
-            stage='flight', observed_operation_id=observed_id, immutable_input_records=[*immutable, records['tracing_dispatch']])
-        observations = receipt['observations']
-        native_calls += len(receipt.get('attempts', observations)) - len(pending)
-        release = receipt.get('host_release') or {}
-        if (set(observations) != {spec['operation_id'] for spec in pending}
-                or receipt.get('not_started') or release.get('inherited') is not False or not release.get('token')
-                or release.get('error') is not None or release.get('result') != dict(status='released', token=release['token'])
-                or any(row.get('exit_code') != 0 or row.get('resource_budget_exceeded') is True
-                    or any(type(row.get(key)) is not int or row[key] <= 0
-                           for key in ('root_process_id', 'root_process_started_at_utc_ticks'))
-                    for row in observations.values())):
-            raise ValueError('Assembly tracing units lack successful native completion and owner release')
-        log_roles = [(spec['operation_id'], 'native_stdout__' + unit['key'])
-                     for spec, (unit, _, _) in zip(specs, partition, strict=True)]
+        if pending:
+            if measured_dispatch is None:
+                identity = assembly_fly_applicability(plan, physical_sha)
+                dispatch, observed_id = _fixed_fly_dispatch(plan, identity, dispatch_profiles,
+                    [unit for unit, unit_iob, _ in partition if unit_iob is not None])
+            else:
+                dispatch, observed_id = measured_dispatch, None
+            index = session.declare_file(session.input_dir/'tracing_dispatch.json', 'required_evidence')
+            write_json_atomic(index, dict(dispatch=dispatch, batches=batches), replace=False)
+            records['tracing_dispatch'] = file_record(session.canonical_path(index), 'required_evidence')
+            session.add_input('tracing_dispatch', records['tracing_dispatch'])
+            receipt = session.run_process_group(pending, dispatch_plan=dispatch, group_id='tracing_fly', role='SIMION',
+                stage='flight', observed_operation_id=observed_id, immutable_input_records=[*immutable, records['tracing_dispatch']])
+            observations = receipt['observations']
+            native_calls += len(receipt.get('attempts', observations)) - len(pending)
+            release = receipt.get('host_release') or {}
+            if (set(observations) != {spec['operation_id'] for spec in pending}
+                    or receipt.get('not_started') or release.get('inherited') is not False or not release.get('token')
+                    or release.get('error') is not None or release.get('result') != dict(status='released', token=release['token'])
+                    or any(row.get('exit_code') != 0 or row.get('resource_budget_exceeded') is True
+                        or any(type(row.get(key)) is not int or row[key] <= 0
+                               for key in ('root_process_id', 'root_process_started_at_utc_ticks'))
+                        for row in observations.values())):
+                raise ValueError('Assembly tracing units lack successful native completion and owner release')
+        if record_batch_exits is not None:
+            record_batch_exits()
+        log_roles = [(unit['operation_ids'][2], 'native_stdout__' + unit['key']) for unit, _, _ in partition]
     else:
         args = tracing_fly_arguments(executable, iob, allow_asynchronous_io=allow_asynchronous_io)
         session.run_process('fly', executable=executable, arguments=args[1:], role='SIMION', stage='fly', limits=limits,
@@ -1191,10 +1248,11 @@ def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, bin
         batches = [dict(expected_particle_ids=list(rows), source_row_range=[1, len(rows)], build_metadata=build_metadata)]
     logs = []
     for operation, role in log_roles:
-        ordinal = session.expected_operation_ids.index(operation) + 1
-        stdout = session.log_dir/f'operation_{ordinal:04d}.stdout.log'
-        logs.append(stdout)
-        records[role] = file_record(session.canonical_path(stdout), 'required_evidence')
+        if role not in records:
+            ordinal = session.expected_operation_ids.index(operation) + 1
+            stdout = session.log_dir/f'operation_{ordinal:04d}.stdout.log'
+            records[role] = file_record(session.canonical_path(stdout), 'required_evidence')
+        logs.append(Path(records[role]['path']))
     collection = collect_tracing_logs(logs, source_rows=rows, source_provenance=plan['source_provenance'],
         flight=plan['flight'], batches=batches)
     if partition:

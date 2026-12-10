@@ -78,6 +78,26 @@ def require_tracing_executable_identity(plan, recovery, executable):
     return selected
 
 
+def tracing_index_rows(units):
+    return [dict(key=unit['key'], source_row_range=unit['source_row_range'],
+                 expected_particle_ids=unit['expected_particle_ids'], complete=False) for unit in units]
+
+
+def record_tracing_unit_exit(row, plan, unit, *, collect):
+    """Seal a completed unit only from its own Fly and release receipts."""
+    process = Path(row['process_record']['path'])
+    if not process.is_file():
+        return False
+    receipt = json.loads(process.read_text(encoding='utf-8-sig'))
+    if receipt.get('observation', {}).get('exit_code') != 0:
+        return False
+    candidate = dict(row, stdout_record=file_record(Path(row['stdout_record']['path']), 'required_evidence'),
+                     process_record=file_record(process, 'required_evidence'), complete=True)
+    _validate_completed_unit(candidate, plan, unit, collect=collect)
+    row.update(candidate)
+    return True
+
+
 def _validate_completed_unit(row, plan, unit, *, collect):
     from msplatform.adapters.simion.native_completion import require_one_fly_completion
     for key in ('stdout_record','process_record'):
@@ -98,7 +118,7 @@ def _validate_completed_unit(row, plan, unit, *, collect):
     subset = slice_tracing_plan(plan,unit)
     batch = dict(source_row_range=[1,len(subset['rows'])],expected_particle_ids=unit['expected_particle_ids'],
                  build_metadata=row['build_metadata'])
-    strict = (plan['flight'].get('tracing_kind') in {'ip_mr','neutral_sampled'}
+    strict = (plan['flight'].get('tracing_kind') in {'ip_mr','neutral_sampled','assembly_pulse'}
               or plan['flight'].get('oa_focus_runtime') is not None
               or (plan['flight'].get('tracing_kind') == 'rf_ip' and plan['flight'].get('original_birth_si') is True))
     return collect([stdout],source_rows={item['particle_id']:item for item in subset['rows']},

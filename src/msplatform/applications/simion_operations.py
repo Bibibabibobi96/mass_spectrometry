@@ -862,12 +862,14 @@ def prepare_assembly_collision_carriers(*, compiled, workpoints, identity, geome
 
 def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sources, field_sources, carriers,
                          propagation, observations, clock_records, context, artifact_store=None, selected_pilot=None,
-                         parallel=False, dispatch_profiles=()):
+                         parallel=False, dispatch_profiles=(), recovery_reference=None):
     """Trace original births through one authenticated three-domain SIMION Assembly."""
     from datetime import datetime
     from functools import partial
     from uuid import uuid4
     from msplatform.adapters.simion import native_completion
+    from msplatform.adapters.simion.tracing_units import partition_tracing_units
+    from msplatform.applications.tracing_recovery import inspect_tracing_recovery
     from msplatform.adapters.simion.model_execution import _clock_reference
     from msplatform.applications.simion_tracing_plan import plan_assembly_pulse_trace
     from msplatform.applications.assembly_fields import _request_assembly, compile_simion_pulse_assembly
@@ -883,6 +885,8 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
     from msplatform.io.manifest_records import file_record
     from msplatform.particle_release.realization import particle_document
 
+    if parallel and recovery_reference is not None:
+        raise ContractError('Assembly recovery must keep its recorded batch ranges')
     inputs = request.to_dict()
     drive = drive_with_frozen_clock(inputs)
     physical_sha = inputs['physical_input']['sha256']
@@ -917,7 +921,7 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
                        data_root=str(Path(clock_records['clock_authority']['path']).parent))
     budget = stage['limits']['transient_run_directory_bytes']
     with _native_store_scope(context, artifact_store, task_key='simion-assembly-pulse-trace', budget=budget,
-                             records=clock_records.values(), sources=sources) as store:
+                             records=clock_records.values(), sources=sources, recovery=recovery_reference) as store:
         _clock_reference({'drive': drive}, clock_files)
         workpoints = validate_assembly_workpoint_sources(inputs, compiled, geometries, fields)
         expected_members = set(roles) | {role + '_surface' for role in roles
@@ -955,15 +959,30 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
             plan['pulse_selection_use'] = selected
             plan['flight']['pulse'] = selected['effective_pulse']
             source_manifests.append(reference)
-        counts, initial_dispatch = (), None
-        if parallel:
-            from msplatform.adapters.simion.tracing_units import partition_tracing_units
-
+        counts, initial_dispatch, recovery = (), None, None
+        if parallel or recovery_reference is not None:
             if any(spec.get('schema_version') == 3 for spec in observations['plane_observations']):
                 raise ContractError('parallel Assembly pulse tracing does not partition particle-specific plane observations')
-            counts, initial_dispatch = initial_fly_partition(plan, assembly_fly_applicability(plan, physical_sha), dispatch_profiles)
-            if counts:
-                plan.update(partition_tracing_units(plan, batch_counts=counts))
+            package_app = Path(__file__).parent
+            identities = [*source_manifests, carriers.reference['manifest'], authority, *clock_records.values(),
+                          file_record(context.tools['simion'], 'solver_native_binary'),
+                          *(file_record(package_app / name, 'required_evidence') for name in
+                            ('simion_tracing_execution.py', 'simion_tracing_plan.py', 'tracing_recovery.py'))]
+            plan.update(propagation=propagation, assembly_recovery_identity=dict(
+                physical=physical_sha, inputs=[record['sha256'] for record in identities],
+                resources={name: row['sha256'] for name, row in inputs['resource_snapshots'].items()}))
+            if recovery_reference is None:
+                counts, initial_dispatch = initial_fly_partition(plan, assembly_fly_applicability(plan, physical_sha), dispatch_profiles)
+                if counts:
+                    plan.update(partition_tracing_units(plan, batch_counts=counts))
+            else:
+                plan.update(partition_tracing_units(plan))
+                recovery = inspect_tracing_recovery(plan, recovery_reference, restore_partition=True)
+                counts = recovery['batch_counts']
+                if not counts:
+                    raise ContractError('Assembly recovery requires a sealed multi-batch tracing index')
+                plan.update(partition_tracing_units(plan, batch_counts=counts, reused_unit_keys=recovery['reused_unit_keys']))
+                source_manifests.append(recovery_reference)
         ids, dependencies = adaptive_fly_prefix(plan, initial_dispatch)
         result = run_managed_stage(context,
             descriptor=dict(project='instrument_assembly', mode='assembly_pulse_tracing', software=['SIMION']),
@@ -979,7 +998,8 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
             operation_dependencies=dependencies, adaptive_operations=initial_dispatch is not None,
             action=partial(execute_assembly_pulse, plan=plan, compiled=compiled, geometry=geometry,
                 workpoints=workpoints, carriers=carriers, drive=drive, physical_sha=physical_sha,
-                limits=stage['limits'], allow_asynchronous_io=asynchronous, dispatch_profiles=dispatch_profiles, initial_dispatch=initial_dispatch),
+                limits=stage['limits'], allow_asynchronous_io=asynchronous, dispatch_profiles=dispatch_profiles,
+                initial_dispatch=initial_dispatch, recovery=recovery),
             action_record=file_record(Path(execute_assembly_pulse.__code__.co_filename).resolve(), 'required_evidence'),
             source_references=[{'manifest_record': record}
                                for record in (*source_manifests, carriers.reference['manifest'])],
