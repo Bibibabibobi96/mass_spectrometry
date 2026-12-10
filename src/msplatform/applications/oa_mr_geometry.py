@@ -3,12 +3,14 @@ from __future__ import annotations
 from msplatform.assembly.models.oa_mr import resolve_oa_mr_direct_pose
 from msplatform.contracts.machine_contracts import validate_composition_plan_contract
 from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry as resolve_geometry
-from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
+from msplatform.adapters.simion.two_zone_electrodes import (
+    ResolvedClosedTwoZoneElectrodes, resolve_closed_two_zone_electrodes,
+)
 from msplatform.components.orthogonal_accelerator.assembly_interface import resolve_assembly_interface as resolve_oa_assembly_interface
 from msplatform.contracts.machine_contracts import ModelContractError
 
-def resolve_accelerator_iob_origin(contract: dict[str, object], provider_plan: dict[str, object], composition_plan: dict[str, object], *, accelerator_geometry_authority, local_scope: dict[str, object] | None=None, direct_pose: dict[str, object] | None=None, resolved_geometry: dict[str, object] | None=None, mr_source_design: dict[str, object] | None=None) -> tuple[float, float, float]:
-    """Project the provider PA through one frozen OA-to-MR direct pose."""
+def resolve_accelerator_iob_origin(contract: dict[str, object], provider_plan: dict[str, object], composition_plan: dict[str, object], *, accelerator_geometry_authority, local_scope: dict[str, object] | None=None, direct_pose: dict[str, object] | None=None, resolved_geometry: dict[str, object] | None=None, mr_source_design: dict[str, object] | None=None, electrode_projection: ResolvedClosedTwoZoneElectrodes | None = None) -> tuple[float, float, float]:
+    """Mount the selected PA projection at the mechanical OA exit."""
     if (
         provider_plan.get("role") != "orthogonal_accelerator_component_focus_pa_plan"
         or provider_plan.get("status") != "derived"
@@ -19,7 +21,7 @@ def resolve_accelerator_iob_origin(contract: dict[str, object], provider_plan: d
         raise ModelContractError("accelerator provider plan lacks layout")
     if direct_pose is None:
         direct_pose = resolve_oa_mr_direct_pose(provider_plan, composition_plan, local_scope=local_scope)
-    oa_translation = direct_pose["oa_translation_mm"]
+    exit_x, exit_y, exit_z = direct_pose["exit_project_mm"]
 
     resolved = resolve_geometry(contract, accelerator_geometry_authority=accelerator_geometry_authority) if resolved_geometry is None else resolved_geometry
     requirements = provider_plan.get("requirements")
@@ -68,7 +70,7 @@ def resolve_accelerator_iob_origin(contract: dict[str, object], provider_plan: d
     physical_y_extent = float(layout.get("static_minimum_y_extent_mm"))
     if physical_y_extent <= 0.0:
         raise ModelContractError("accelerator provider physical y extent must be positive")
-    accelerator_y_max = oa_translation[1] + physical_y_extent / 2.0
+    accelerator_y_max = exit_y + physical_y_extent / 2.0
     central_shields = [item for item in resolved["prism_ground_shields"] if item.get("station") == "central_ground_left"]
     if len(central_shields) != 1:
         raise ModelContractError("accelerator pose requires exactly one Prism2 grounded shield")
@@ -80,7 +82,9 @@ def resolve_accelerator_iob_origin(contract: dict[str, object], provider_plan: d
     if accelerator_y_max >= stripe_y_min:
         raise ModelContractError("accelerator pose overlaps the Stripe assembly")
 
-    local_to_pa = resolve_closed_two_zone_electrodes(
-        requirements, geometry_profile_id=layout["geometry_profile_id"],
-     geometry_profile=accelerator_geometry_authority["geometry_profile"]).to_dict()["local_to_pa_translation_mm"]
-    return tuple(oa_translation[index] - float(local_to_pa[index]) for index in range(3))
+    if electrode_projection is None:
+        electrode_projection = resolve_closed_two_zone_electrodes(
+            requirements, geometry_profile_id=profile_id,
+            geometry_profile=accelerator_geometry_authority["geometry_profile"])
+    return (exit_x, exit_y - electrode_projection.pa_y_offset_mm,
+            exit_z - electrode_projection.local_exit_z_mm)

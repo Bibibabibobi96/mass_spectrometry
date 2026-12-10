@@ -741,6 +741,14 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             oa_local_shift = flight_plan["candidate_authority"]["assembly"]["accelerator_resolved_electrodes"][
                 "local_to_pa_translation_mm"]
             self.assertEqual(occupancy["oa_project_offset_mm"], [a + b for a, b in zip(origin, oa_local_shift, strict=True)])
+            exit_y, exit_z = fitted["connection_checks"][0]["upstream_center_mm"][1:]
+            repeller_body = next(row["box_mm"] for row in occupancy["oa_bodies"] if row["name"] == "oa_repeller")
+            enclosure_body = next(row["box_mm"] for row in occupancy["oa_bodies"] if row["name"] == "oa_enclosure")
+            mechanics = flight_plan["resolved_geometry"]["accelerator_component_geometry"]
+            self.assertAlmostEqual((repeller_body[1] + repeller_body[4]) / 2, exit_y)
+            self.assertAlmostEqual(enclosure_body[2], exit_z)
+            self.assertAlmostEqual(repeller_body[2] - exit_z,
+                                   mechanics["local_repeller_z_mm"] - mechanics["local_exit_z_mm"])
             self.assertNotIn("grid_sheet", occupied)
             self.assertIn("oa_grid_frame_", occupied)
             self.assertIn("namespace=detector", occupied)

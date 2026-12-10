@@ -101,10 +101,12 @@ def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str |
         raise ValueError('response numerical contract changes the frozen mirror geometry')
     source_design = dict(contract=model, accelerator_requirements=oa["accelerator_requirements"],
                          geometry_profile=oa["geometry_profile"])
+    projection = resolve_closed_two_zone_electrodes(oa["accelerator_requirements"],
+        geometry_profile_id=profile_id, geometry_profile=oa["geometry_profile"])
     origin = resolve_accelerator_iob_origin(model, provider, composition, accelerator_geometry_authority=oa,
-        direct_pose=direct, resolved_geometry=geometry, mr_source_design=source_design)
-    electrodes = resolve_closed_two_zone_electrodes(oa["accelerator_requirements"],
-        geometry_profile_id=profile_id, geometry_profile=oa["geometry_profile"]).to_dict()
+        direct_pose=direct, resolved_geometry=geometry, mr_source_design=source_design,
+        electrode_projection=projection)
+    electrodes = projection.to_dict()
     detector = geometry["detector"]
     components = [electrodes["grounded_enclosure"], electrodes["repeller"],
                   *electrodes["grid_supports"], *electrodes["rings"]]
