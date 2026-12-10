@@ -2,12 +2,11 @@
 from __future__ import annotations
 
 import json
-from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Mapping
 
 from msplatform.adapters.comsol.native_execution import (
-    declare_launcher_diagnostics, freeze_native_sources, matlab_text, observe_private_comsol_writer, require_launcher_completion,
+    freeze_native_sources, matlab_text, run_private_comsol_process, require_launcher_completion,
 )
 from msplatform.components.rf_multipole.source_validation import validate_source
 from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -153,16 +152,6 @@ def _prepare_inputs(session: Any, runtime: Mapping[str, Any]) -> dict[str, Any]:
     return dict(resolved=design_path, numerics=numerics_path, source=source, metadata=metadata_path)
 
 
-def _run_private_stationary_operation(session: Any, operation: str, completion: Path, **options) -> None:
-    with ExitStack() as nested:
-        try:
-            session.run_process(operation, run_in_native_work=True, **options)
-        finally:
-            # The outer owner meters scratch while active. Authenticate the
-            # nested LiveLink writer before using its output or releasing it.
-            nested.enter_context(observe_private_comsol_writer(session, completion))
-
-
 def run_field_operations(session: Any, *, runtime: Mapping[str, Any], science_task: Path,
                          points: Mapping[str, Any], authority: Mapping[str, Any], samples: Path,
                          limits: Mapping[str, Any]) -> dict[str, Any]:
@@ -192,9 +181,8 @@ def run_field_operations(session: Any, *, runtime: Mapping[str, Any], science_ta
             options = dict(executable=session.context.powershell_executable,
                 arguments=_launcher_arguments(session, launcher, task, bootstrap, completion, runtime_dir),
                 role="COMSOL", stage="solver", limits=limits, immutable_input_records=guards)
-            _run_private_stationary_operation(session, operation, completion, **options)
+            run_private_comsol_process(session, operation, completion=completion, bootstrap=bootstrap, **options)
         finally:
-            declare_launcher_diagnostics(session, bootstrap=bootstrap)
             progress = session.log_dir / "solver_progress"
             if progress.is_dir():
                 for path in progress.rglob("*"):
@@ -237,13 +225,10 @@ def run_saved_export(session: Any, *, model_record: Mapping[str, Any], resolved:
     host = json.dumps({name: str(getattr(session.context, name)) for name in ('workspace', 'python_executable', 'host_state_path', 'policy_path')})
     arguments = ['-NoProfile', '-File', str(launcher), '-HostContextJson', host, '-WorkingDirectory', str(session.run_dir), '-ComsolLauncherPath', str(session.context.tools['comsol_launcher']), '-MatlabRootPath', str(session.context.tools['matlab_root']), '-TaskScript', native(task), '-ReportPath', native(bootstrap), '-StartupAttempts', '1', '-RunId', session.run_id, '-RunDir', str(runtime), '-CompletionPath', native(completion)]
     guards = [*sources, dict(model_record), resolved, plan, file_record(task, 'required_evidence'), points, authority]
-    try:
-        _run_private_stationary_operation(session, 'export_saved_stationary', completion,
-            executable=session.context.powershell_executable, arguments=arguments, role='COMSOL',
-            stage='solver', limits=limits, immutable_input_records=guards)
-        require_launcher_completion(completion, session.run_id)
-        if 'STATUS=PASS' not in bootstrap.read_text(encoding='utf-8-sig'):
-            raise ValueError('Saved stationary export bootstrap failed')
-    finally:
-        declare_launcher_diagnostics(session, bootstrap=bootstrap)
+    run_private_comsol_process(session, 'export_saved_stationary', completion=completion, bootstrap=bootstrap,
+        executable=session.context.powershell_executable, arguments=arguments, role='COMSOL',
+        stage='solver', limits=limits, immutable_input_records=guards)
+    require_launcher_completion(completion, session.run_id)
+    if 'STATUS=PASS' not in bootstrap.read_text(encoding='utf-8-sig'):
+        raise ValueError('Saved stationary export bootstrap failed')
     return dict(samples=samples, report=report)

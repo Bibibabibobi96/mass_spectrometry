@@ -3,14 +3,13 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping
-from contextlib import ExitStack
 from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 from msplatform.adapters.comsol.native_execution import (
-    declare_launcher_diagnostics, freeze_native_sources, matlab_text, observe_private_comsol_writer,
+    freeze_native_sources, matlab_text, run_private_comsol_process,
     require_launcher_completion,
 )
 from msplatform.contracts.machine_contracts import ContractError
@@ -166,21 +165,9 @@ def execute_model(session, *, source, projection, request, limits):
         guards=[*sources,*frozen.values(),contract_record,file_record(task,'required_evidence'),*persisted]
         if mode=='build':guards.append(source_model)
         args=['-NoProfile','-File',str(launcher),'-HostContextJson',host,'-WorkingDirectory',str(session.run_dir),'-ComsolLauncherPath',str(session.context.tools['comsol_launcher']),'-MatlabRootPath',str(session.context.tools['matlab_root']),'-TaskScript',str(task),'-ReportPath',str(bootstrap),'-StartupAttempts','1','-RunId',session.run_id,'-RunDir',str(runtime),'-CompletionPath',str(completion)]
-        primary=None
-        try:
-            with ExitStack() as nested:
-                try:
-                    session.run_process(operation, executable=session.context.powershell_executable, arguments=args,
-                                        role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards,
-                                        run_in_native_work=True)
-                finally:
-                    nested.enter_context(observe_private_comsol_writer(session, completion))
-        except BaseException as error:primary=error;raise
-        finally:
-            try:declare_launcher_diagnostics(session, bootstrap=bootstrap)
-            except BaseException as error:
-                if primary is None:raise
-                primary.add_note('COMSOL diagnostic preservation failed: '+repr(error))
+        run_private_comsol_process(session, operation, completion=completion, bootstrap=bootstrap,
+                                   executable=session.context.powershell_executable, arguments=args,
+                                   role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
         for record in guards:
             if record is not source_model:verify_record('COMSOL model immutable input',record)
         require_launcher_completion(completion,session.run_id)

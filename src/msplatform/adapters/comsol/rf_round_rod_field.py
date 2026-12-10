@@ -1,8 +1,7 @@
 """Launch the existing 2D round-rod COMSOL task through the managed session."""
-from contextlib import ExitStack
 from pathlib import Path
 from msplatform.adapters.comsol.native_execution import (
-    declare_launcher_diagnostics, freeze_native_sources, matlab_text, observe_private_comsol_writer,
+    freeze_native_sources, matlab_text, run_private_comsol_process,
     require_launcher_completion,
 )
 from msplatform.io.manifest_records import file_record
@@ -20,30 +19,14 @@ def solve_screen(session, *, design_path, contract_path, samples_path, limits):
     runtime.mkdir()
     environment = {'COMSOL_BOOTSTRAP_REPORT':str(report), 'MULTIPOLE_RESOLVED_DESIGN':str(design_path),
                    'MULTIPOLE_ROUND_ROD_SCREEN':str(contract_path), 'MULTIPOLE_ROUND_ROD_SAMPLES':str(samples_path)}
-    primary = None
-    try:
-        with ExitStack() as nested:
-            try:
-                session.run_process('solve_field', executable=session.context.powershell_executable,
-                    arguments=['-NoProfile','-File',str(launcher),'-HostContextJson',session.environment['MASS_SPECTROMETRY_HOST_CONTEXT_JSON'],
-                        '-WorkingDirectory',str(session.run_dir),'-ComsolLauncherPath',str(session.context.tools['comsol_launcher']),
-                        '-MatlabRootPath',str(session.context.tools['matlab_root']),'-TaskScript',str(task),
-                        '-ReportPath',str(report),'-StartupAttempts','1','-RunId',session.run_id,'-RunDir',str(runtime),'-CompletionPath',str(completion)],
-                    role='COMSOL',stage='solver',limits=limits,environment=environment,run_in_native_work=True,
-                    immutable_input_records=[*sources,file_record(task,'required_evidence'),
-                                             file_record(design_path,'required_evidence'),file_record(contract_path,'required_evidence')])
-            finally:
-                nested.enter_context(observe_private_comsol_writer(session, completion))
-    except BaseException as error:
-        primary = error
-        raise
-    finally:
-        try:
-            declare_launcher_diagnostics(session, bootstrap=report)
-        except BaseException as error:
-            if primary is None:
-                raise
-            primary.add_note('COMSOL diagnostic preservation failed: ' + repr(error))
+    run_private_comsol_process(session, 'solve_field', completion=completion, bootstrap=report, executable=session.context.powershell_executable,
+        arguments=['-NoProfile','-File',str(launcher),'-HostContextJson',session.environment['MASS_SPECTROMETRY_HOST_CONTEXT_JSON'],
+            '-WorkingDirectory',str(session.run_dir),'-ComsolLauncherPath',str(session.context.tools['comsol_launcher']),
+            '-MatlabRootPath',str(session.context.tools['matlab_root']),'-TaskScript',str(task),
+            '-ReportPath',str(report),'-StartupAttempts','1','-RunId',session.run_id,'-RunDir',str(runtime),'-CompletionPath',str(completion)],
+        role='COMSOL',stage='solver',limits=limits,environment=environment,
+        immutable_input_records=[*sources,file_record(task,'required_evidence'),
+                                 file_record(design_path,'required_evidence'),file_record(contract_path,'required_evidence')])
     require_launcher_completion(completion,session.run_id)
     if report.read_text(encoding='utf-8-sig').splitlines().count('STATUS=PASS') != 1:
         raise ValueError('round-rod COMSOL report lacks one successful completion')

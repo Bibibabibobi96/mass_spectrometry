@@ -203,7 +203,7 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
             session.run_process = fail
             projection = {'members': [], 'electrode_groups': [], 'outer_box_mm': {'min': [0, 0, 0], 'max': [1, 1, 1]}}
             with patch.object(subject, 'freeze_native_sources', return_value=(launcher, [])), \
-                 patch.object(subject, 'declare_launcher_diagnostics') as preserve, \
+                 patch('msplatform.adapters.comsol.native_execution.declare_launcher_diagnostics') as preserve, \
                  self.assertRaisesRegex(RuntimeError, 'actual launcher refusal'):
                 subject.execute_geometry(session, projection=projection,
                     validation={'position_mm': 0, 'normal_abs': 0}, limits={})
@@ -260,7 +260,7 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
                 {'instance_id': 'one', 'electrode_group_id': 'g', 'member_ids': ['m']}],
                 'outer_box_mm': {'min': [0, 0, 0], 'max': [1, 1, 1]}}
             with patch.object(subject, 'freeze_native_sources', return_value=(launcher, [])), \
-                 patch.object(subject, 'observe_private_comsol_writer', return_value=nullcontext()), \
+                 patch('msplatform.adapters.comsol.native_execution.observe_private_comsol_writer', return_value=nullcontext()), \
                  patch.object(subject, 'require_launcher_completion'), \
                  self.assertRaisesRegex(AssertionError, 'byte count changed'):
                 subject.execute_geometry(session, projection=projection,

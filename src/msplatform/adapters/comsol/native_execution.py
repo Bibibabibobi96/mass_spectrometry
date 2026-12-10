@@ -1,6 +1,6 @@
 """Shared source materialization and receipt checks for COMSOL operations."""
 from __future__ import annotations
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 from pathlib import Path
 from msplatform.io.manifest_records import freeze_file
@@ -88,6 +88,28 @@ def observe_private_comsol_writer(session, completion: Path):
         raise
     validate_stopped_cold_launcher(completion, session.run_id)
     session.mark_native_work_writer_uncertain(False)
+
+
+def run_private_comsol_process(session, operation: str, *, completion: Path, bootstrap: Path, **options) -> None:
+    """Meter scratch, verify the nested writer after launch, and retain sanctioned logs."""
+    primary = None
+    try:
+        with ExitStack() as stopped:
+            try:
+                session.run_process(operation, run_in_native_work=True, **options)
+            finally:
+                # Marking uncertainty before spawn would block private work itself.
+                stopped.enter_context(observe_private_comsol_writer(session, completion))
+    except BaseException as error:
+        primary = error
+        raise
+    finally:
+        try:
+            declare_launcher_diagnostics(session, bootstrap=bootstrap)
+        except BaseException as error:
+            if primary is None:
+                raise
+            primary.add_note(f"COMSOL diagnostic preservation failed: {error!r}")
 
 
 def declare_runtime_files(session, directory: Path, *, bootstrap: Path) -> None:

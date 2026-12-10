@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping, Sequence
-from contextlib import ExitStack
 import json
 import math
 from pathlib import Path
@@ -12,7 +11,7 @@ from typing import Any
 from msplatform.assembly.model import Assembly
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.native_execution import (
-    declare_launcher_diagnostics, freeze_native_sources, matlab_text, observe_private_comsol_writer,
+    freeze_native_sources, matlab_text, run_private_comsol_process,
     require_launcher_completion,
 )
 from msplatform.contracts.machine_contracts import ContractError
@@ -109,25 +108,9 @@ def execute_geometry(session: RunSession, *, projection: Mapping[str, Any],
                 '-ComsolLauncherPath', str(session.context.tools['comsol_launcher']), '-MatlabRootPath',
                 str(session.context.tools['matlab_root']), '-TaskScript', str(task), '-ReportPath', str(bootstrap),
                 '-StartupAttempts', '1', '-RunId', session.run_id, '-RunDir', str(runtime), '-CompletionPath', str(completion)]
-        primary = None
-        try:
-            with ExitStack() as nested:
-                try:
-                    session.run_process(operation, executable=session.context.powershell_executable, arguments=args,
-                                        role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards,
-                                        run_in_native_work=True)
-                finally:
-                    nested.enter_context(observe_private_comsol_writer(session, completion))
-        except BaseException as error:
-            primary = error
-            raise
-        finally:
-            try:
-                declare_launcher_diagnostics(session, bootstrap=bootstrap)
-            except BaseException as error:
-                if primary is None:
-                    raise
-                primary.add_note('COMSOL runtime diagnostic preservation failed: ' + repr(error))
+        run_private_comsol_process(session, operation, completion=completion, bootstrap=bootstrap,
+                                   executable=session.context.powershell_executable, arguments=args,
+                                   role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
         for record in guards:
             verify_record('COMSOL geometry immutable input', record)
         require_launcher_completion(completion, session.run_id)

@@ -173,7 +173,7 @@ class ExplicitRequestTests(unittest.TestCase):
                 scratch.mkdir()
                 session.native_work_directory = lambda: scratch
                 session.run_process=simulate
-                with patch.object(mod,'freeze_native_sources',return_value=(root/'native'/'launcher.ps1',[])), patch.object(mod,'observe_private_comsol_writer',return_value=nullcontext()), patch.object(mod,'require_launcher_completion'):
+                with patch.object(mod,'freeze_native_sources',return_value=(root/'native'/'launcher.ps1',[])), patch('msplatform.adapters.comsol.native_execution.observe_private_comsol_writer',return_value=nullcontext()), patch.object(mod,'require_launcher_completion'):
                     if tamper:
                         with self.assertRaises((AssertionError,ValueError)): mod.execute_model(session,source=source,projection=self.projection,request=request,limits={})
                     else:
