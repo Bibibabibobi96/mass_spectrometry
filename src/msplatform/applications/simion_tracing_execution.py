@@ -680,7 +680,6 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
         plan_assembly_pulse_collision_carriers, plan_assembly_pulse_tracing_workbench,
     )
     from msplatform.io.manifest_records import freeze_file
-    from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.execution.resources import resource_path
     from msplatform.io.manifest_records import file_record, verify_record
 
