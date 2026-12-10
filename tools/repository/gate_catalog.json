@@ -5390,6 +5390,7 @@
       "matches": [
         {"regex": "^src/msplatform/(?:applications/mr_(?:operating_point|field_execution|initial_field)|inputs/mr_operations)\\.py$", "reason": "mr_continuous_operating_point_changed"},
         {"exact": "src/msplatform/applications/mr_analysis.py", "reason": "mr_managed_field_execution_changed"},
+        {"regex": "^src/msplatform/(?:applications/oa_mr_geometry|assembly/models/oa_mr)\\.py$", "reason": "mr_oa_geometry_projection_changed"},
         {"exact": "src/msplatform/applications/resources/run_native_static_field_provider.ps1", "reason": "native_scalar_provider_freezer_changed"},
         {"regex": "^src/msplatform/(?:applications/mr_native_field|adapters/simion/(?:mr_static_field|static_field_codec))\\.py$", "reason": "mr_native_static_field_current_admission_changed"},
         {"exact": "src/msplatform/applications/oa_mr_trial.py", "reason": "mr_prism_trial_consumer_changed"},
@@ -5806,6 +5807,11 @@
               {"exact": "src/msplatform/applications/mr_field_execution.py", "reason": "mr_managed_field_execution_changed"}
             ],
             "modules": ["tests/components/multi_reflection_tof/analysis/test_mr_field_execution.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/oa_mr_geometry|assembly/models/oa_mr)\\.py$", "reason": "mr_oa_geometry_projection_changed"}],
+            "modules": ["tests/components/multi_reflection_tof/analysis/test_mr_initial_field.py", "tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py"],
             "dependency_profile": "locked"
           },
           {
