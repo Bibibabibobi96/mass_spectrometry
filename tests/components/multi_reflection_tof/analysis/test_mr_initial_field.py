@@ -275,6 +275,61 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no bound detector"):
             read_native_events([log], 1., [91], [1], detector_instance=None)
 
+    def test_prism_fit_uses_two_observables_and_only_measured_voltage_pairs(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from msplatform.applications import mr_operating_point as operating
+
+        design = operating.Design("assembly", "conditions")
+        drift = operating.Workpoint("drift", design, operating.Step.DRIFT_PERIOD, "mirror")
+        model = read_current_physical_model(self.request["physical_model"]["path"]).document
+        (self.root / "physical_model.json").write_text(json.dumps(model), encoding="utf-8")
+        (self.root / "drift_period.json").write_text(json.dumps({"reference_state": {"charge_state": 1}}),
+                                                    encoding="utf-8")
+        store = Mock()
+        store.inspect_run.return_value = self.root
+        store.claim_verified.return_value = nullcontext(self.root)
+        options = dict(artifact_store=store, drift=drift, seed_prism_biases_v=(140., -140.),
+            target_tangent_ratio_vy_over_vz=.27, turn_y_tolerance_mm=.005, tangent_ratio_tolerance=.0001,
+            voltage_relative_step=.001, maximum_trials=24, approved_native=True)
+        origin_y = model["dual_stripe_l0"]["theory_function_coordinate_registration"]["function_y_zero_project_y_mm"]
+        requested = []
+
+        def trace(context, *, trial_prism_biases_v, **inputs):
+            p1, p2 = trial_prism_biases_v
+            self.assertIs(inputs["drift"], drift)
+            self.assertTrue(inputs["approved_native"])
+            requested.append((p1, p2))
+            return {"trajectory": len(requested), "trajectory_asset_id": "sealed", "observation": {
+                "prism_biases_v": [p1, p2], "positive_mirror_turn_y_mm": origin_y + .4*(p1-131.) + .15*(p2+132.),
+                "tangent_ratio_vy_over_vz": .27 + .001*(p1-131.) - .003*(p2+132.),
+            }}
+
+        with (patch.object(operating, "hold_published_workpoint", return_value=nullcontext(drift)),
+              patch.object(fields, "trace_prism_transport", side_effect=trace) as measured):
+            result = fields.fit_prism_transport(SimpleNamespace(), **options)
+            observation = result["observation"]
+            self.assertAlmostEqual(observation["prism_biases_v"][0], 131., places=2)
+            self.assertAlmostEqual(observation["prism_biases_v"][1], -132., places=2)
+            self.assertEqual(tuple(observation["prism_biases_v"]), requested[result["trajectory"] - 1])
+            self.assertEqual(result["trial_count"], len(set(requested)))
+            measured.reset_mock()
+            with self.assertRaisesRegex(ValueError, "exhausted the native trial budget"):
+                fields.fit_prism_transport(SimpleNamespace(), **dict(options, maximum_trials=3))
+            self.assertEqual(measured.call_count, 3)
+            measured.side_effect = lambda context, *, trial_prism_biases_v, **inputs: {"observation": {
+                "prism_biases_v": list(trial_prism_biases_v),
+                "positive_mirror_turn_y_mm": origin_y + trial_prism_biases_v[0] - 140.,
+                "tangent_ratio_vy_over_vz": .27,
+            }}
+            with self.assertRaisesRegex(ValueError, "do not independently control"):
+                fields.fit_prism_transport(SimpleNamespace(), **options)
+
+            measured.side_effect = None
+            measured.return_value = {"observation": {"prism_biases_v": [141., -140.]}}
+            with self.assertRaisesRegex(ValueError, "different voltage pair"):
+                fields.fit_prism_transport(SimpleNamespace(), **options)
+
     def test_prism_triangles_slots_and_shield_clearance_use_the_current_design(self):
         model = read_current_physical_model(self.request["physical_model"]["path"]).document
         authority = geometry_authority(model)

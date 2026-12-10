@@ -978,6 +978,74 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                                      run_id=run, required_assets=(asset,))
 
 
+def fit_prism_transport(
+    context, *, artifact_store, drift, seed_prism_biases_v,
+    target_tangent_ratio_vy_over_vz, turn_y_tolerance_mm, tangent_ratio_tolerance,
+    voltage_relative_step, maximum_trials, approved_native=False, **trace_inputs,
+):
+    """Select a measured P1/P2 voltage pair without publishing unaccepted trials."""
+    import numpy as np
+    from scipy.optimize import least_squares
+
+    from msplatform.applications.mr_operating_point import Step, hold_published_workpoint
+    from msplatform.components.multi_reflection_tof.prism_handoff import audit_two_prism_voltage_definition
+    from msplatform.components.multi_reflection_tof.two_prism_transport import two_prism_initial_search_bounds
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
+    from msplatform.io.strict_json import load_json_object
+
+    if approved_native is not True:
+        raise ValueError('MR prism fitting requires an explicitly approved native run')
+    if (type(maximum_trials) is not int or maximum_trials < 3
+            or any(type(value) not in (float, int) or not math.isfinite(value) or value <= 0
+                   for value in (target_tangent_ratio_vy_over_vz, turn_y_tolerance_mm,
+                                 tangent_ratio_tolerance, voltage_relative_step))):
+        raise ValueError('MR prism fitting requires positive finite targets and controls and at least three trials')
+
+    with hold_published_workpoint(artifact_store, drift.run_id) as saved:
+        if saved != drift or saved.step is not Step.DRIFT_PERIOD:
+            raise ValueError('MR prism fitting requires the sealed drift workpoint')
+        drift_result = load_json_object(artifact_store.inspect_run(saved.run_id) / 'drift_period.json')
+        with artifact_store.claim_verified(saved.design.conditions_asset_id) as inputs:
+            model = read_current_physical_model(inputs / 'physical_model.json').document
+        definition = audit_two_prism_voltage_definition(model)
+        bounds = two_prism_initial_search_bounds(model, charge_state=drift_result['reference_state']['charge_state'])
+        lower, upper = zip(*bounds, strict=True)
+        seed = tuple(seed_prism_biases_v)
+        if len(seed) != 2 or any(type(value) not in (float, int) or not lo <= value <= hi
+                                 for value, lo, hi in zip(seed, lower, upper, strict=True)):
+            raise ValueError('P1/P2 seed voltages exceed the declared initial search window')
+
+        targets = np.array([definition['target_project_y_mm'], target_tangent_ratio_vy_over_vz])
+        tolerances = np.array([turn_y_tolerance_mm, tangent_ratio_tolerance])
+        trials = {}
+
+        def residual(voltages):
+            pair = tuple(float(value) for value in voltages)
+            if pair not in trials:
+                if len(trials) >= maximum_trials:
+                    raise ValueError('MR prism fitting exhausted the native trial budget without convergence')
+                trial = trace_prism_transport(context, artifact_store=artifact_store, drift=saved,
+                    trial_prism_biases_v=pair, approved_native=True, **trace_inputs)
+                measured = trial['observation']
+                if measured['prism_biases_v'] != list(pair):
+                    raise ValueError('MR prism trial observation belongs to a different voltage pair')
+                observed = np.array([measured['positive_mirror_turn_y_mm'], measured['tangent_ratio_vy_over_vz']])
+                if not np.isfinite(observed).all() or observed[1] <= 0.0:
+                    raise ValueError('MR prism fitting requires a finite turn and positive signed direction')
+                trials[pair] = trial, (observed - targets) / tolerances
+            return trials[pair][1]
+
+        result = least_squares(residual, seed, bounds=(lower, upper), diff_step=voltage_relative_step,
+                               max_nfev=maximum_trials)
+        selected = tuple(float(value) for value in result.x)
+        error = residual(selected)
+        if np.linalg.matrix_rank(result.jac) != 2:
+            raise ValueError('MR prism voltages do not independently control both observations')
+        if np.max(np.abs(error)) > 1.0:
+            raise ValueError('MR prism fit did not satisfy both declared observables')
+        return dict(trials[selected][0], trial_count=len(trials))
+
+
 def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path,
                                       *, oa_focus_run=None):
     """Reopen a stopped same-Store regional response without accepting legacy CSV."""
