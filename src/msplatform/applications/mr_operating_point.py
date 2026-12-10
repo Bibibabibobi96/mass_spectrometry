@@ -263,9 +263,13 @@ def resolve_focused_assembly(store, oa: Workpoint) -> dict:
     edge = edges[0]
     original_edge = next(check for check in source["connection_checks"]
                          if check["connection_id"] == edge["connection_id"])
-    edge["gap_mm"] = original_edge["gap_mm"] - sum((after - before) * normal
-        for after, before, normal in zip(measured.translation_mm, original.translation_mm,
-                                        original_edge["upstream_outward_normal"], strict=True))
+    normal = original_edge["upstream_outward_normal"]
+    separation = [down - up - (after - before)
+                  for down, up, after, before in zip(original_edge["downstream_center_mm"],
+                      original_edge["upstream_center_mm"], measured.translation_mm, original.translation_mm, strict=True)]
+    edge["gap_mm"] = sum(delta * axis for delta, axis in zip(separation, normal, strict=True))
+    edge["transverse_offset_mm"] = [delta - edge["gap_mm"] * axis
+                                     for delta, axis in zip(separation, normal, strict=True)]
     return compile_assembly_layout(composition, components)
 
 

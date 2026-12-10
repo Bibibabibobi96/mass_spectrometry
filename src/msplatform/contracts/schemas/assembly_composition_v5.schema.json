@@ -119,6 +119,15 @@
             "type": "number",
             "minimum": 0
           },
+          "transverse_offset_mm": {
+            "description": "Optional downstream minus upstream offset in the assembly frame, perpendicular to the upstream normal.",
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
           "coupling_mode": {
             "enum": [
               "monolithic_joint_solve",

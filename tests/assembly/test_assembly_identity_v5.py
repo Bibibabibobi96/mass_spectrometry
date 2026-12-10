@@ -46,6 +46,23 @@ class AssemblyIdentityTests(unittest.TestCase):
         with self.assertRaises(ContractError):
             compile_assembly_layout(composition, components)
 
+    def test_noncoaxial_open_connection_keeps_gap_and_default_alignment(self):
+        composition, components = current_fixture()
+        composition['instances'][0]['transform']['translation_mm'][0] = -2.01970489258953
+        edge = composition['connections'][0]
+        with self.assertRaisesRegex(ContractError, 'gap or alignment'):
+            compile_assembly_layout(composition, components)
+        edge['transverse_offset_mm'] = [2.01970489258953, 0, 0]
+        plan = compile_assembly_layout(composition, components)
+        self.assertEqual(plan['connection_checks'][0]['gap_mm'], edge['gap_mm'])
+        validate_composition_plan_contract(plan)
+        edge['transverse_offset_mm'] = [2.01970489258953, .1, 0]
+        with self.assertRaisesRegex(ContractError, 'transverse offset'):
+            compile_assembly_layout(composition, components)
+        edge['transverse_offset_mm'] = [2, 0, 0]
+        with self.assertRaisesRegex(ContractError, 'gap or alignment'):
+            compile_assembly_layout(composition, components)
+
     def test_actual_split_assemblies_admit_real_component_facts(self):
         from msplatform import assembly, components, examples
         from msplatform.assembly.models.oa_tof.frontend import split_frontend_instances

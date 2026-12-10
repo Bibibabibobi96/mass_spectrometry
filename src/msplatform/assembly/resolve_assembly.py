@@ -86,8 +86,12 @@ def _check_connection(edge: dict, interfaces: dict, poses: dict, composition: di
             f"{edge['connection_id']}: assembly mating surface normals are not opposed; "
             f"{first}.{upstream['port_id']}={up_normal}, {second}.{downstream['port_id']}={down_normal}"
         )
-    # A positive gap moves from the upstream face in its outward direction.
-    expected_down = tuple(center + edge["gap_mm"] * normal for center, normal in zip(up_center, up_normal, strict=True))
+    # Axial gap and intentional transverse separation are independent.
+    offset = edge.get("transverse_offset_mm", (0.0, 0.0, 0.0))
+    if abs(_dot(offset, up_normal)) > 1e-12 * max(1.0, math.hypot(*offset)):
+        raise ContractError(f"{edge['connection_id']}: transverse offset must lie in the upstream face plane")
+    expected_down = tuple(center + edge["gap_mm"] * normal + shifted
+                          for center, normal, shifted in zip(up_center, up_normal, offset, strict=True))
     if math.dist(expected_down, down_center) > composition["position_tolerance_mm"]:
         raise ContractError(
             f"{edge['connection_id']}: assembly mating faces differ from the declared gap or alignment; "
