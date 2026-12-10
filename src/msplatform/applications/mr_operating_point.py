@@ -25,15 +25,19 @@ if TYPE_CHECKING:
 
 def mirror_turning_bands(
     axis: "AxisBasis", voltages_v: Sequence[float],
-    axial_energies_per_charge_v: Sequence[float], *, margin_mm: float,
+    axial_energies_per_charge_v: Sequence[float], *, margin_mm: float, derivative_step_v: float = 0.0,
 ) -> tuple[tuple[float, float], tuple[float, float]]:
-    """Find both finest PA bands using the candidate axial energies and field."""
+    """Cover both turns of the fitted energies and their derivative probes."""
     from msplatform.components.multi_reflection_tof.mirror_sampled_axis import first_mirror_turns
 
     if not math.isfinite(margin_mm) or margin_mm < 0.0:
         raise ValueError("mirror turn margin must be finite and nonnegative")
+    if not math.isfinite(derivative_step_v) or derivative_step_v < 0.0:
+        raise ValueError("mirror derivative step must be finite and nonnegative")
     potential = axis.potential(voltages_v)
-    turns = [first_mirror_turns(potential, energy) for energy in axial_energies_per_charge_v]
+    offsets = (-derivative_step_v, 0.0, derivative_step_v) if derivative_step_v else (0.0,)
+    turns = [first_mirror_turns(potential, energy + offset)
+             for energy in axial_energies_per_charge_v for offset in offsets]
     if not turns:
         raise ValueError("mirror refinement requires at least one axial energy")
     negative, positive = zip(*turns, strict=True)
@@ -350,7 +354,7 @@ def publish_sampled_mirror_workpoint(
         if not fitted["l0_feasible"]:
             raise ValueError("sampled mirror voltage fit did not satisfy the declared slope tolerance")
         volts = fitted["mirror_voltages_v"][1:]
-        bands = mirror_turning_bands(field, volts, energies, margin_mm=margin_mm)
+        bands = mirror_turning_bands(field, volts, energies, margin_mm=margin_mm, derivative_step_v=slope_step_v)
         write_json_atomic(work / "mirror.json", {
             "voltages_v": volts, "energies_per_charge_v": energies,
             "normalized_period_slopes_per_v": fitted["normalized_period_slopes_per_v"],
@@ -389,7 +393,7 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
         result = solve_sampled_drift_period(contract, basis, upstream, e_bracket_v, e_tolerance_v=e_tolerance_v)
         bands = mirror_turning_bands(
             basis, result["voltages_v"], upstream["energies_per_charge_v"],
-            margin_mm=upstream["turning_margin_mm"],
+            margin_mm=upstream["turning_margin_mm"], derivative_step_v=upstream["fit_options"]["derivative_step_v"],
         )
         write_json_atomic(work / "drift_period.json", dict(
             result, response_run=response_run, turning_bands_mm=bands,

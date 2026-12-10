@@ -269,6 +269,12 @@ class OperatingPointTests(unittest.TestCase):
                                            rtol=0., atol=1e-12)
         with self.assertRaisesRegex(ValueError, "no retained first mirror turn"):
             mirror_turning_bands(field, (1., 0., 0., 0.), (121.,), margin_mm=0.)
+        low, high = sqrt(3.), sqrt(10.)
+        np.testing.assert_allclose(mirror_turning_bands(field, (1., 0., 0., 0.), (4., 9.),
+                                                        margin_mm=0., derivative_step_v=1.),
+                                   ((-high, -low), (low, high)), rtol=0., atol=1e-12)
+        with self.assertRaisesRegex(ValueError, "no retained first mirror turn"):
+            mirror_turning_bands(field, (1., 0., 0., 0.), (99.,), margin_mm=0., derivative_step_v=2.)
 
     def test_five_pa_grid_uses_separate_pitches_and_contains_sampled_turns(self):
         import numpy as np
@@ -514,7 +520,7 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertEqual(tuned["reference_state"], json.loads(
                     (published / "oa_focus.json").read_text())["reference_state"])
                 expected = mirror_turning_bands(field, (1.05, 0., 0., 0.),
-                    result["energies_per_charge_v"], margin_mm=.01)
+                    result["energies_per_charge_v"], margin_mm=.01, derivative_step_v=result["fit_options"]["derivative_step_v"])
                 self.assertEqual(tuned["turning_bands_mm"], [list(band) for band in expected])
             from msplatform.components.multi_reflection_tof.native_field_science import plan_five_region_mirror_grid
             with patch("msplatform.components.multi_reflection_tof.native_field_science.plan_five_region_mirror_grid",
