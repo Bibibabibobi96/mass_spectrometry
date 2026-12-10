@@ -168,9 +168,13 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
         if (taxonomy[pid].get('terminal_event') == 'non_detector_splat'
                 and isinstance(contact, Mapping) and contact.get('splat') == -1
                 and contact.get('instance') == final['instance']
-                and contact.get('callback_instrument_time_us') == final['instrument_time_us']
                 and all(contact.get(key) == final[key] for key in COORDINATES)):
-            result['physical_outcome'] = 'surface_hit'
+            callback_time = contact['callback_instrument_time_us']
+            step = contact.get('callback_step_us', 0.0)
+            final_time = final['instrument_time_us']
+            if (step >= 0 and final_time <= callback_time
+                    and (final_time >= callback_time - step or _close(final_time, callback_time - step))):
+                result['physical_outcome'] = 'surface_hit'
         if detected:
             binding = detection[0][1]
             result.update(physical_outcome='detected', component_id=binding['component_id'],

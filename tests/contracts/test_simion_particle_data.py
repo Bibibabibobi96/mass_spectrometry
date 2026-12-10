@@ -223,6 +223,10 @@ class SimionParticleDataTests(unittest.TestCase):
                 ('other_slot', age.replace('callback_instance=4', 'callback_instance=3'), False),
                 ('other_state', age.replace('callback_x_mm=1', 'callback_x_mm=0'), False),
                 ('native_contact', conflict, False),
+                ('contact_in_last_step', conflict.replace('instance=4 callback_instrument_time_us=2 x_mm=',
+                    'instance=4 callback_instrument_time_us=2.0000000476837158 callback_step_us=4.7683715820313e-08 x_mm='), False),
+                ('contact_outside_last_step', conflict.replace('instance=4 callback_instrument_time_us=2 x_mm=',
+                    'instance=4 callback_instrument_time_us=2.025 callback_step_us=0.002 x_mm='), False),
                 ('contact_different_slot', conflict.replace('splat=-1 instance=4 ', 'splat=-1 instance=3 '), False)):
             with self.subTest(name=name):
                 log = SimpleNamespace(read_text=lambda **kwargs: line)
@@ -235,7 +239,8 @@ class SimionParticleDataTests(unittest.TestCase):
                     detector_instance=None)['terminal_rows'][0]
                 self.assertEqual('alive_at_time_limit' in terminal['detail'], alive)
                 self.assertEqual(terminal['stop_reason'], 'normal' if is_contact else 'time_limit')
-                self.assertEqual(terminal['physical_outcome'], 'surface_hit' if name == 'native_contact' else 'unknown')
+                self.assertEqual(terminal['physical_outcome'],
+                                 'surface_hit' if name in {'native_contact', 'contact_in_last_step'} else 'unknown')
                 self.assertIsNone(terminal['component_id'])
                 self.assertIsNone(terminal['electrode_id'])
 

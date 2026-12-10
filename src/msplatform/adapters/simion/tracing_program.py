@@ -2298,13 +2298,17 @@ function segment.terminate()
   local analyzer_history_available=single_flight_analyzer.termination_history_available(single_flight_canonical_particle_id(),ion_time_of_flight)
   if not analyzer_history_available then single_flight_observation_incomplete(ion_number,'analyzer_history_unavailable') end
   local pre=state and state.native_pre_action
-  local cached_contact_matches=pre and pre.splat==-1 and pre.instance==ion_instance and pre.t==time and
+  -- SIMION can report the same impact in terminate one final native step earlier.
+  local contact_start=pre and pre.t-pre.step
+  local contact_clock_matches=pre and time<=pre.t and
+    time>=contact_start-math.max(math.abs(contact_start),math.abs(time))*8*2^-52
+  local cached_contact_matches=pre and pre.splat==-1 and pre.instance==ion_instance and contact_clock_matches and
     pre.x==ion_px_mm and pre.y==ion_py_mm and pre.z==ion_pz_mm and
     pre.vx==ion_vx_mm and pre.vy==ion_vy_mm and pre.vz==ion_vz_mm
   local native_terminal_contact=(terminal_splat==-1 or cached_contact_matches)
   if state and state.native_pre_action and state.native_pre_action.splat==-1 and not state.native_contact_emitted then
     local contact=state.native_pre_action
-    single_flight_write_trace(string.format('NATIVE_PREACTION_CONTACT_V1: ion=%d particle_id=%d splat=%d instance=%d callback_instrument_time_us=%.17g x_mm=%.17g y_mm=%.17g z_mm=%.17g vx_mm_per_us=%.17g vy_mm_per_us=%.17g vz_mm_per_us=%.17g',ion_number,single_flight_canonical_particle_id(),contact.splat,contact.instance,contact.t,contact.x,contact.y,contact.z,contact.vx,contact.vy,contact.vz))
+    single_flight_write_trace(string.format('NATIVE_PREACTION_CONTACT_V1: ion=%d particle_id=%d splat=%d instance=%d callback_instrument_time_us=%.17g callback_step_us=%.17g x_mm=%.17g y_mm=%.17g z_mm=%.17g vx_mm_per_us=%.17g vy_mm_per_us=%.17g vz_mm_per_us=%.17g',ion_number,single_flight_canonical_particle_id(),contact.splat,contact.instance,contact.t,contact.step,contact.x,contact.y,contact.z,contact.vx,contact.vy,contact.vz))
     state.native_contact_emitted=true
   end
   if not native_terminal_contact or not analyzer_history_available then
@@ -2682,7 +2686,7 @@ end
     program=program.replace('function segment.initialize_run()\n', 'function segment.initialize_run()\n  single_flight_observation_pending={}\n  single_flight_observation_disabled={}\n  single_flight_observation_last_commit={}\n', 1)
     marker='function segment.other_actions()\n  local time=single_flight_instrument_time_us()\n'
     assert program.count(marker)==1
-    program=program.replace(marker,marker+r"""  local native_entry={splat=ion_splat,instance=ion_instance,t=time,x=ion_px_mm,y=ion_py_mm,z=ion_pz_mm,
+    program=program.replace(marker,marker+r"""  local native_entry={splat=ion_splat,instance=ion_instance,t=time,step=ion_time_step,x=ion_px_mm,y=ion_py_mm,z=ion_pz_mm,
     vx=ion_vx_mm,vy=ion_vy_mm,vz=ion_vz_mm}
   local pending=single_flight_observation_pending[ion_number]
   local observation_duplicate=false
