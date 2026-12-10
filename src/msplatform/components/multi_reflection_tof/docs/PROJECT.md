@@ -39,11 +39,10 @@ SIMION 官方 [instance_adjust](https://simion.com/info/workbench_program_extens
 SIMION 加载行为、无求场或源未写，首次受控原生运行须另行核验。
 能量读回使用同一公共 recorder 的三速度／质量官方转换；显式经典动力学、原 1e-9 eV 门槛不变。
 
-2026-12-01：历史prepared-run的聚合完成证据读取不再调用 `git show` 或接受 `trusted_repo_root`。仅接受manifest绑定且当前字节经校验的已审阅固定版本；未知／篡改版本保守重算。28项续跑测试通过，含禁止Git调用断言，未启动商业native。
+历史 prepared-run 的完成证据只从 manifest 绑定、当前字节经校验的已审阅固定版本读取，不依赖 Git 根；未知或篡改的证据不得作为已完成结果复用。
+历史联合事件由 `msplatform.adapters.simion.mr_observations` 读取，公开入口为 `msplatform mr-recorded-event-report`。结构化比较必须有显式事件读取器。
 
-2026-12-01 迁移记录：当时将 MR 原生日志／声明 CSV 读取与纯事件校验、统计、轨迹表示比较分离；结构化比较缺显式 `event_reader` 时失败。当前原生读取代码在 `msplatform.adapters.simion.mr_observations`，公开命令为 `msplatform mr-recorded-event-report`。75项真实事件、合并、恢复和分析测试通过，未改变科学字段或启动商业native。
-
-新组件 run 通过公共 `Resolve-RunArtifactRoot` 写入 `artifacts/components/multi_reflection_tof/`；Assembly 子 run 使用 `owner_kind=assembly` 写入 `artifacts/assemblies/instrument_assembly/`。平台 cache 与调度状态使用公共 platform 路径。历史 manifest、run 链接和资产路径保持只读，不作迁移或回退。
+现役公开 MR 工作点与原生条件计算写入显式注册的 Store；装配子阶段以同一 Store 返回的运行目录及清单绑定，不拼接旧目录。旧 `artifacts/components/multi_reflection_tof/` 与 `artifacts/assemblies/instrument_assembly/` 路径仅用于定位历史记录，不作为这两条公开入口的执行或恢复依据。
 
 现行生产实现、科研配置、当前文档、Lua/PowerShell 资源及测试均已迁至规范组件、工作流、backend
 和 `tests/components/multi_reflection_tof/`；旧项目目录不再保留活动文件或回退入口。
@@ -244,58 +243,14 @@ inputs. No native solver or full-chain acceptance follows from this ownership mi
 
 项目门禁由[mr_verify.ps1](../../../../../tools/repository/mr_verify.ps1)进入，逐测试输出耗时并保留失败传播；
 不同门禁等级和实际选择范围仍以该入口为准，不把软件门禁通过当作求解或科学资格。
-The complete-provider geometry regression now locates repository campaign inputs relative to its own test
-file, independently of the installed `msplatform` package location. CI run `43425201329` failed at that lookup;
-the same error was reproduced with a simulated runner package origin, and the unchanged assertion body
-passed after the path correction. The exact test also passed on the integrated worktree in 44.816 seconds.
-This closes the reproduced fixture-path defect, not the original full CI run or complete MR/native acceptance.
-The remaining P4 study/provider callers and their frozen tests use the canonical installed lifecycle
-and dispatch owners. The affected RF/MR software modules ran 134 tests successfully with three skips;
-the original IP/prism-distance module separately passed all 30 tests. These checks do not rerun native
-fields, Fly or historical assets, and do not establish a complete MR/Repository acceptance result.
-The project verifier now selects an explicit Python and initializes the installed
-execution HostContext instead of the retired common host adapter. Its actual
-preflight passed with confirmed lease release; the selected drift-phase partition
-passed four tests with six records. Cleanup releases only an acquired lease, so
-missing Python or admission failure no longer masks the original exception.
-Relative-path preflight also passed with one confirmed release. This is gate wiring,
-not native acceptance.
-The resolved-CAD, IP/prism-distance, dual-stripe-seed and COMSOL-corridor
-consumers likewise use explicit Python and canonical execution resources instead
-of checkout `.venv` or retired host/budget adapters. Their five affected modules
-passed 142 parents with 252 successes and four existing external-asset skips in
-376.132 seconds. Scientific geometry, native requests and recovery semantics are
-unchanged; no SolidWorks, COMSOL or SIMION native execution was performed.
-IP/Prism additionally loads the installed SIMION dispatch owner, and the corridor
-parent initializes and propagates its explicit HostContext to the child. Fresh
-PowerShell processes with host-context variables cleared reached the analysis-only
-refusal and COMSOL task boundary respectively; corridor admission released before
-the intentionally absent task stopped any solver. The two affected modules passed
-55 parents with 85 successes and four existing skips in 299.916 seconds.
-The mirror L0/L1, exact-K and fixed-grid correction runners follow the same
-execution context and freeze canonical host resources. Their four modules passed
-51 parents with 98 successful records in 15.323 seconds, without a native solve.
-The downstream workpoint and two segmented-study consumers load the installed
-native-corridor owner and the same HostContext. Their frozen lists no longer name
-the retired `host_resource_python` helpers; host lease, scheduler and policy stay
-explicit. The downstream/prism selection passed 126 parents with 319 successes
-and one existing skip in 250.111 seconds. Segmented research remains bounded and
-is not relabeled as continuous original-birth production.
-Historical joint responsibilities now have installed owners: bunch-source preparation is in
-`msplatform.applications.mr_bunch_source`, wire-event reading in `msplatform.adapters.simion.mr_observations`,
-mixed IP assembly and connection checks in `msplatform.assembly`, and MR event analysis in `msplatform.analysis`.
-Recorded-flight Store publication is in `msplatform.applications.joint_analysis`; source-control and plain-Lua process boundaries are in
-`msplatform.execution`. The former `msplatform.workflows.prepared_joint` container is removed. Architecture
-and targeted consumer checks have passed; the complete integration suite passed 585 tests with four
-existing external-asset skips. Ordinary wheel and sdist-rebuilt outside-checkout acceptance passed in
-1790.246 seconds. Full MR, Changed and applicable native acceptance remain separately bounded and are
-not granted by this ownership migration.
+现役门禁与需要外部工具的入口使用显式 Python 和安装版执行资源。COMSOL corridor 与响应工作器传递已准入的 HostContext，
+保留租约释放、独立日志、首错停止派发及已启动工作的自然退出。局部或分段研究的记录不能当作连续原始出生飞行，
+软件回归也不替代原生验收。
 
-The prepared-history negative tests now pass `trusted_repo_root` explicitly for
-both unavailable history and changed-owner bytes, and assert that the actual Git
-lookup occurs. The no-root rejection remains without an implicit repository
-fallback. Together with the mass-isolation cases, the selection passed 30 Python
-parents / 88 records. No new native recovery was run.
+历史联合工作按职责归属：束团源准备由 `msplatform.applications.mr_bunch_source` 负责，线事件由
+`msplatform.adapters.simion.mr_observations` 读取，IP 装配与连通性由 `msplatform.assembly` 校验，
+MR 事件分析由 `msplatform.analysis` 负责。历史飞行的 Store 结果由 `msplatform.applications.joint_analysis` 发布，
+进程边界归 `msplatform.execution`。已退役的 `msplatform.workflows.prepared_joint` 不再是入口。
 
 The corridor exporter freezes the [shared scalar sampler](../../../../../docs/COMSOL_BACKEND.md#saved-assembly-scalar-export)
 with its native sources while retaining its own half-domain mapping and conductor
@@ -340,52 +295,11 @@ Joint-flight and IP/prism preparation now read structural IOB containers from th
 resource owner. Frozen dependency declarations follow that same owner while retaining the original
 template bytes and PA placeholders; opt-in native tests remain separately reported.
 
-局域 S 模型恢复的软件夹具将八个隔离场景合并到一次 PowerShell／生产 AST 读取；40 次真实 Python controller 请求保持。
-每个场景以 JSONL 即时返回并断言，stderr 独立保存；已启动子进程自然排空。真实非零退出、缺／重复行及首错即时传播有行为验证。
-同机单次受控对照外层墙钟39.8168→32.4221秒（约−18.57%），不代表完整MR或Repository提速；
-隔离当前提交的同一方法另通过33.422秒，八场景均保留。本项仅改变软件夹具，不修改生产恢复或物理资格。
-
-工作点批处理夹具现以同一单调期限覆盖stdin写入、首行／下一行等待及收尾，修正旧实现先阻塞读stdout、
-因此无法进入`communicate(timeout=...)`的问题。断言失败后健康夹具仍在原测试预算内自然排空；
-只有明确超时的本次合成进程树才被回收，不给正常原生求解添加强杀时限。真实主异常与清理失败分别保留，
-生成器关闭也不能吞掉清理错误。checkpoint20场景、compose30调用、S-local八场景／40次真实controller请求、
-原恢复行为与科学断言保持；117个原方法均保留，新增四个超时／排空／错误传播回归。
-两个旧实现挂起均由独立20秒watchdog才结束；修复后首行前及一行后测试分别在5.156／10.129秒内完成超时和
-所属根／子进程退出校验（原预算为每例5秒，后一测试有两例），不是科学性能提速。七个定向方法通过。
-超时修复版的Changed实际执行162项，其中旧policy-adoption的`replace`场景因PowerShell子进程CLR访问冲突失败；
-新增超时回归通过，原失败记录保留，不能因后续定向通过追认为整轮通过。
-
-同一测试方法内的policy adoption十一案及prepared checkpoint十三案继续复用上述隔离helper，
-直接PowerShell宿主启动24→2；每案目录、module作用域、`LASTEXITCODE`、真实controller及科学断言保留。
-两消费者显式保留旧仓库根cwd，原有消费者的项目根默认不变。PS仅复用本批真实解析的AST和输出JSON运输，
-不跨测试共享状态；原逐案启动／退出控制由helper的真实宿主退出和stderr检查替代。
-同机同资源单次对照，两方法unittest合计24.841→12.239秒；逆序24案及逐single24案的原断言也全部通过。
-这只是局部测试工作减少，不外推完整MR或Repository性能。本版Changed的162项通过，公开外层413.683秒，
-复杂反馈五分钟目标仍未达；此前CLR崩溃根因未定，最终提交的完整Repository验收仍待取得。
+工作点控制与恢复的软件回归保留 checkpoint／compose／S-local 的逐案隔离、真实 controller 调用、
+原 owner 字节绑定、首错传播、超时后进程树退出及正常工作的自然收尾；这些是软件边界，
+不替代原生停止、恢复或科学资格。旧夹具的历次性能及失败证据见
 [测试证据](../../../../../../artifacts/projects/parallel_mirror_dual_stripe_mr_tof/scratch/20261101__runner-fixture-cost/agent5/READOUT.md)
-保留RED、GREEN、原失败和异常优先级记录。本项不改变生产控制器、资源准入或科学资格。
-
-checkpoint恢复20场景及compose回收30调用在各自原测试方法内共享PowerShell宿主与一次生产AST读取，
-50次宿主启动降为20次；每例使用独立动态module脚本作用域、目录、provider与容量状态，并保存／重置／恢复
-全局`LASTEXITCODE`。真实Python controller请求、原始字节身份验证和resume第二次真实reclaim保持。
-原115方法及全部原断言保留，另用两个小行为测试保护正序／逆序／单案隔离及首行后的真实非零失败传播。
-同机同租约串行对照的20个原消费方法套件墙钟56.027→32.798秒（约−41.46%）；
-这不是完整MR／Repository公开命令的性能结果，也不增加原生求解或科学资格。
-50例的正序／逆序／逐单案对照按JSON语义比较；各次原始byte身份仍由真实校验器检查，
-不将不同临时根目录或PowerShell hashtable键顺序形成的不同合法字节哈希误判为状态泄漏。
-正式MR selected-module入口另通过117/117；与独立Changed并发的266.817秒仅作行为验收记录，不用于前后提速比较。
-
-工作点迭代的五个PowerShell夹具显式接收当前Python解释器，真实controller仍通过该解释器执行，
-不依赖checkout存在`.venv`；JSON与源码读取显式使用UTF-8。无`.venv`的隔离checkout中，
-CI失败涉及的七个方法通过，测试103.159秒、公开Python命令外层103.379秒。
-此前CI `41075311439`仍保留失败；该修复不改变生产控制器、容量门槛、科学判据或数值容差，
-也不代表完整MR、Repository或原生求解验收。
-
-controller-state夹具的两个配置读取显式使用UTF-8；campaign夹具经现有`PythonExe`参数传入当前解释器，
-不要求CI checkout自带`.venv`。历史prepared-owner单测只在可信Git版本查询边界提供受控小夹具，
-仍验证完整owner字节绑定、来源目录、聚合完成证据、缺失历史及篡改拒绝；生产查询和恢复判据保持。
-独立安装API读取该历史sealed-success时必须显式提供`trusted_repo_root`；缺省不再从安装文件位置推测Git根，
-而是保持未知并按普通恢复处理。现有PowerShell消费者继续显式传根，原owner及证据字节不变。
+；这些定向历史记录不代表完整 MR 或全仓门禁结果。
 
 ## 科学核心 P1 接线
 

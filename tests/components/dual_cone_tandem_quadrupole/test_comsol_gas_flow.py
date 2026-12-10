@@ -805,6 +805,15 @@ class GasFlowOwnerTests(unittest.TestCase):
                     private = kwargs["working_directory"]
                     self.assertIsNotNone(kwargs["_native_work_session"])
                     self.assertFalse(private.is_relative_to(run))
+                    runtime = Path(value("-RunDir"))
+                    self.assertEqual(runtime, private / "gas_flow")
+                    for dirname in ("comsol_tmp", "comsol_recovery", "comsol_configuration"):
+                        isolated = runtime / dirname
+                        isolated.mkdir()
+                        (isolated / "vendor-private-sentinel").write_bytes(b"inert vendor scratch")
+                    Path(value("-ReportPath") + ".launcher.attempt1.stdout.log").write_text(
+                        "inert sanctioned stdout", encoding="utf-8")
+
                     wire, metadata = _write_fixture(private, science_path=run / "inputs/science_resolved.json",
                                                     numerics_path=run / "inputs/numerics.json", geometry_path=run / "inputs/geometry.json")
                     self.assertIn(str(wire), task.read_text(encoding="utf-8"))
@@ -918,7 +927,9 @@ class GasFlowOwnerTests(unittest.TestCase):
                 self.assertEqual(len(calls), 1)
                 locations = list(store.root.glob("assets/native_stage/*/*/runs/*/run_manifest.json"))
                 self.assertFalse(list((store.root / "assets").rglob("*.csv")))
+                self.assertFalse(list((store.root / "assets").rglob("vendor-private-sentinel")))
                 if unknown:
+                    self.assertEqual(len(list(wires[0].parent.rglob("vendor-private-sentinel"))), 3)
                     self.assertTrue(wires[0].is_file())
                     self.assertFalse([path for path in locations
                                       if json.loads(path.read_text(encoding="utf-8"))["status"] in {"success", "failed"}])
@@ -928,6 +939,8 @@ class GasFlowOwnerTests(unittest.TestCase):
                 location = locations[0]
                 manifest = json.loads(location.read_text(encoding="utf-8"))
                 self.assertEqual(manifest["status"], "failed" if failure else "success")
+                diagnostic = location.parent / "logs/gas_flow.bootstrap.log.launcher.attempt1.stdout.log"
+                self.assertEqual(diagnostic.read_text(encoding="utf-8"), "inert sanctioned stdout")
                 if failure:
                     self.assertNotIn("products", manifest)
                     model = next(record for record in manifest["outputs"] if Path(record["path"]).suffix == ".mph")
