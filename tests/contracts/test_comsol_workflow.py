@@ -1,5 +1,6 @@
 """Pure COMSOL workflow compilation; no native qualification."""
 import copy
+from inspect import getsourcefile
 from pathlib import Path
 import unittest
 from types import SimpleNamespace
@@ -8,7 +9,7 @@ from unittest.mock import patch
 from msplatform import assembly, components
 from msplatform.particle_release import sample_release
 from msplatform.inputs.tracing_author import read_trace_author
-from msplatform.applications.comsol_tracing import compile_trace_requirements, run_comsol_stages
+from msplatform.applications.comsol_tracing import build_geometry, compile_trace_requirements, run_comsol_stages
 
 
 class ComsolWorkflowTests(unittest.TestCase):
@@ -21,6 +22,25 @@ class ComsolWorkflowTests(unittest.TestCase):
 
     def recipe(self):
         return copy.deepcopy(self.inputs)
+
+    def test_geometry_stage_binds_the_adapter_source(self):
+        from msplatform.adapters.comsol import geometry_execution
+
+        artifact, store = object(), object()
+        context = SimpleNamespace(tools={})
+        policy = {'limits': {'transient_run_directory_bytes': 1024}, 'artifact_retention': {}}
+
+        def check_stage(_context, *, action, action_record, **_kwargs):
+            self.assertIs(action.func, geometry_execution.execute_geometry)
+            self.assertEqual(Path(action_record['path']), Path(getsourcefile(action.func)).resolve())
+            return {'manifest': {}}
+
+        geometry = compile_trace_requirements(self.recipe(), self.instrument, self.particles)['geometry']
+        with patch('msplatform.adapters.comsol.tool_paths.comsol_tool_paths', return_value={}), \
+             patch('msplatform.applications.comsol_tracing.read_stage_policy', return_value=(policy, {})), \
+             patch('msplatform.applications.comsol_tracing.run_managed_stage', side_effect=check_stage), \
+             patch('msplatform.applications.comsol_tracing.open_artifact', return_value=artifact):
+            self.assertIs(build_geometry(self.instrument, context=context, artifact_store=store, **geometry), artifact)
 
     def test_original_voltage_groups_and_source_frame(self):
         result = compile_trace_requirements(self.recipe(), self.instrument, self.particles)

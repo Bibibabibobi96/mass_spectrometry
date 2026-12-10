@@ -140,6 +140,7 @@ msplatform assembly-verify --source-root "<inputs>" `
 连接、场、原出生、时钟和数值。一次连续追踪保留同一母群，中间观测不触发重新释放。
 原生执行提交 schema 4 JSON；安装包的 [OA–TOF 示例](../src/msplatform/examples/oa_split_tof_native_small_v1.json)
 可用于预检。部署文件、能力与适用范围见[追踪合同](TRACING.md#原生追踪与验证边界)。
+COMSOL 几何阶段的执行来源登记为实际生成及重开的适配器文件，不登记调用它的编排文件。
 参考追踪的 schema 3 TOML 不用于原生装配。历史 `FullJoint`、分段重释放和旧单反射脚本
 不再作为新执行入口；历史资产按原版本读取。
 

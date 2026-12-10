@@ -51,13 +51,12 @@ def build_geometry(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[fl
         run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__build__comsol__geometry-' + uuid4().hex[:12],
         payload=dict(action='build_comsol_geometry', assembly=snapshot, projection=projection,
                      geometry_validation=validation, stage_policy=stage),
-        committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[
-            authority, file_record(Path(geometry_execution.__file__).resolve(), 'required_evidence')
-        ],
+        committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[authority],
         retention=stage['artifact_retention'], expected_operation_ids=('build_geometry', 'reopen_geometry'),
         operation_dependencies={'reopen_geometry': ['build_geometry']},
         action=partial(geometry_execution.execute_geometry, projection=projection, validation=validation, limits=stage['limits']),
-        action_record=file_record(Path(__file__).resolve(), 'required_evidence'), use_short_execution_path=True,
+        action_record=file_record(Path(geometry_execution.__file__).resolve(), 'required_evidence'),
+        use_short_execution_path=True,
         completion_api=no_particle_batch_completion_api, **({'artifact_store': artifact_store} if artifact_store is not None else {}))
     return open_artifact({'manifest': result['manifest'], 'product_id': 'geometry'}, expected_kind='geometry_artifact')
 
