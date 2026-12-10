@@ -232,7 +232,9 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                             prism_biases_v=list(trial_pair or (-37., 2.)), post_prism_observation=post_prism)
             if detector_checkpoint is not None:
                 expected.update(source_stripe_workpoint=detector_checkpoint.run_id,
-                                detector_particle_ids=[810, 91, 825])
+                                detector_particle_ids=[810, 91, 825],
+                                stripe_physical_sha256=receipt["physical_source_sha256"],
+                                te1_coordinate=0., mirror_voltages_v=[0., -8., 17., 22., 31.])
                 if te1_expected is not None:
                     expected.update(te1_coordinate=.5, mirror_voltages_v=te1_expected)
                     self.assertNotEqual(spec["payload"]["physical_sha256"], receipt["physical_source_sha256"])

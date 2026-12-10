@@ -1018,15 +1018,18 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 raise ValueError('MR detector trial requires exactly the admitted z triplet centred on the original reference')
             if stripe_trace.metadata.get('physical_source_sha256') != physical_sha:
                 raise ValueError('MR detector base trial requires the exact sealed Stripe field and drive')
-        detector_voltage_evidence = {}
+        detector_voltage_evidence = (dict(te1_coordinate=detector_te1,
+                                          stripe_physical_sha256=physical_sha,
+                                          mirror_voltages_v=[0., *drift_result['voltages_v']])
+                                     if detector_trial else {})
         if detector_te1:
             trial_mirror = _detector_te1_trial_voltages(held, artifact_store, saved, model, drift_result, detector_te1)
+            detector_voltage_evidence['mirror_voltages_v'] = trial_mirror
             # The same B--E values are applied to both mirrors. A stays grounded;
             # P/S and every non-mirror physical field are already frozen above.
             field_request = dict(field_request, analyzer_voltages_v=[
                 *trial_mirror, *trial_mirror, *field_request['analyzer_voltages_v'][10:]])
             physical_sha = canonical_json_sha256(dict(field_request=field_request, drive=drive))
-            detector_voltage_evidence = dict(te1_coordinate=detector_te1, mirror_voltages_v=trial_mirror)
 
         if set(field_manifests) != {'off', 'on'}:
             field_manifests = solve_transport_fields(context, artifact_store=artifact_store,

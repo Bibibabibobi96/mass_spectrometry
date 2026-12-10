@@ -829,10 +829,10 @@ class OperatingPointTests(unittest.TestCase):
                 detector_mirror_direction(store, drift)
             self.assertEqual(measure.call_count, 1)
 
-    def test_detector_baseline_preserves_sealed_field_and_births(self):
+    def test_detector_focus_measures_baseline_and_te1_with_the_same_births(self):
         from types import SimpleNamespace
         from unittest.mock import Mock, patch
-        from msplatform.applications.mr_operating_point import measure_detector_baseline
+        from msplatform.applications.mr_operating_point import measure_detector_focus
 
         stripe = Workpoint("stripe", self.design, Step.STRIPE_FOCUS, "p2")
         clock = dict(clock_epoch_id="instrument", authority_sha256="b" * 64)
@@ -841,7 +841,8 @@ class OperatingPointTests(unittest.TestCase):
         initial = dict(metadata=dict(frame_id="instrument", clock=clock), initial_states=source_rows)
         stripe_trace = SimpleNamespace(metadata=dict(physical_source_sha256="a" * 64, drift_workpoint="drift"))
         candidate = SimpleNamespace(metadata=dict(physical_source_sha256="a" * 64,
-            source_stripe_workpoint=stripe.run_id, detector_particle_ids=list(ids)))
+            source_stripe_workpoint=stripe.run_id, detector_particle_ids=list(ids),
+            stripe_physical_sha256="a" * 64, te1_coordinate=0., mirror_voltages_v=[0., 1., 2., 3., 4.]))
         detector_trial = Mock(return_value=dict(trajectory={"manifest": "same native trajectory"}))
         store = SimpleNamespace(claim_verified=Mock(return_value=nullcontext(Path("."))))
         composition = dict(scope=dict(instance_ids=["oa", "time-analyzer"]), components={
@@ -858,18 +859,28 @@ class OperatingPointTests(unittest.TestCase):
               patch("msplatform.applications.mr_operating_point.hold_first_prism_trajectory",
                     return_value=(candidate, "sealed-native-asset")),
               patch("msplatform.analysis.oa_mr_timing.measure_typed_detector_focus", return_value=-2.) as read):
-            measured = measure_detector_baseline(store, stripe, detector_trial,
-                                                 source_manifest={}, source_record={}, half_span_mm=.10)
-            detector_trial.assert_called_once_with(ids)
+            measured = measure_detector_focus(store, stripe, detector_trial,
+                                              source_manifest={}, source_record={}, half_span_mm=.10)
+            detector_trial.assert_called_once_with(ids, 0.)
             self.assertEqual(admission.call_args.kwargs["expected_half_span_mm"], .10)
             read.assert_called_once_with(initial, particle_ids=ids, frame_id="instrument", clock=clock,
                                          detector_identity=("time-analyzer", "detector", "detector_active_face"))
             self.assertEqual(measured["detector_slope_us_per_mm"], -2.)
             candidate.metadata["physical_source_sha256"] = "c" * 64
             with self.assertRaisesRegex(ValueError, "keep its sealed physical state"):
-                measure_detector_baseline(store, stripe, detector_trial,
-                                          source_manifest={}, source_record={}, half_span_mm=.10)
-            self.assertEqual(read.call_count, 1)
+                measure_detector_focus(store, stripe, detector_trial,
+                                       source_manifest={}, source_record={}, half_span_mm=.10)
+            candidate.metadata.update(te1_coordinate=.5, mirror_voltages_v=[0., 1., 2., 3., 4.5])
+            measured = measure_detector_focus(
+                store, stripe, detector_trial, source_manifest={}, source_record={},
+                half_span_mm=.10, te1_coordinate=.5)
+            self.assertEqual(measured["detector_slope_us_per_mm"], -2.)
+            self.assertEqual(measured["mirror_voltages_v"], [0., 1., 2., 3., 4.5])
+            detector_trial.assert_called_with(ids, .5)
+            with self.assertRaisesRegex(ValueError, "keep its sealed physical state"):
+                measure_detector_focus(store, stripe, detector_trial, source_manifest={}, source_record={},
+                                       half_span_mm=.10, te1_coordinate=-.5)
+            self.assertEqual(read.call_count, 2)
 
     def test_stripe_fit_remeasures_with_authored_axes_phase_and_budget(self):
         from msplatform.applications.mr_operating_point import _select_stripe_trial
