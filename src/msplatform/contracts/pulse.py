@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import math
+import sys
 from collections.abc import Mapping
 from typing import Any
 
@@ -40,3 +41,63 @@ def validate_pulse_timing(pulse: Mapping[str, Any]) -> None:
         start, width = (float(pulse[key]) for key in ('time_us', 'width_us'))
         if width <= 0 or not math.isfinite(start + width) or start + width <= start:
             raise ValueError('pulse width/end must be positive and finite')
+
+
+def _finite_voltage_value(value: Any) -> bool:
+    return type(value) in (int, float) and -sys.float_info.max <= value <= sys.float_info.max
+
+
+def voltage_waveform_study(waveform: Mapping[str, Any]) -> str:
+    """Validate a prescribed electrode voltage; return the required field study."""
+    if not isinstance(waveform, Mapping):
+        raise ValueError('voltage waveform must be an object')
+    kind = waveform.get('kind')
+    if kind == 'constant' and set(waveform) == {'kind', 'voltage_v'}:
+        if _finite_voltage_value(waveform['voltage_v']):
+            return 'stationary'
+    elif kind == 'pulse' and set(waveform) == {
+        'kind', 'off_v', 'on_v', 'start_us', 'width_us', 'rise_us', 'fall_us',
+    }:
+        if all(_finite_voltage_value(value) for key, value in waveform.items() if key != 'kind'):
+            start, width = float(waveform['start_us']), float(waveform['width_us'])
+            rise, fall = waveform['rise_us'], waveform['fall_us']
+            end = start + width
+            if (math.isfinite(end) and end > start and rise >= 0 and fall >= 0
+                    and rise + fall <= width
+                    and (not rise or start < start + rise <= end)
+                    and (not fall or start <= end - fall < end)):
+                return 'stationary' if waveform['off_v'] == waveform['on_v'] else 'transient'
+    elif kind == 'sine' and set(waveform) == {'kind', 'offset_v', 'amplitude_v', 'frequency_hz', 'phase_rad'}:
+        if all(_finite_voltage_value(value) for key, value in waveform.items() if key != 'kind'):
+            offset, amplitude = waveform['offset_v'], waveform['amplitude_v']
+            if (amplitude >= 0 and waveform['frequency_hz'] > 0
+                    and _finite_voltage_value(offset + amplitude) and _finite_voltage_value(offset - amplitude)):
+                return 'stationary' if amplitude == 0 else 'transient'
+    elif kind == 'table' and set(waveform) == {'kind', 'times_us', 'voltages_v', 'extrapolation'}:
+        times, volts = waveform['times_us'], waveform['voltages_v']
+        if (isinstance(times, list) and isinstance(volts, list) and len(times) == len(volts) >= 2
+                and all(_finite_voltage_value(value) for value in times)
+                and all(_finite_voltage_value(value) for value in volts)
+                and all(a < b and _finite_voltage_value(b - a) for a, b in zip(times, times[1:]))
+                and waveform['extrapolation'] in ('hold', 'error')):
+            return 'stationary' if all(v == volts[0] for v in volts[1:]) else 'transient'
+    raise ValueError('invalid prescribed electrode voltage waveform')
+
+
+def voltage_drive_study(waveforms) -> str:
+    """One varying group selects a transient field in the same model."""
+    studies = {voltage_waveform_study(waveform) for waveform in waveforms}
+    if not studies:
+        raise ValueError('an electrode drive requires at least one group')
+    return 'transient' if 'transient' in studies else 'stationary'
+
+
+def pulse_voltage_waveform(pulse: Mapping[str, Any], *, off_v: float, on_v: float) -> dict:
+    """Project the existing resolved pulse clock and actual electrode voltages."""
+    validate_pulse_timing(pulse)
+    if not _finite_voltage_value(off_v) or not _finite_voltage_value(on_v):
+        raise ValueError('pulse endpoint voltages must be finite')
+    if pulse['mode'] != 'timed' or off_v == on_v:
+        return {'kind': 'constant', 'voltage_v': on_v if pulse['mode'] == 'held_on' else off_v}
+    return {'kind': 'pulse', 'off_v': off_v, 'on_v': on_v, 'start_us': pulse['time_us'],
+            'width_us': pulse['width_us'], 'rise_us': 0, 'fall_us': 0}

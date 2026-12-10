@@ -165,12 +165,21 @@ def prepare_assembly_pulse(assembly: Assembly, background: OpenedArtifact, on: O
         raise ValueError('pulse electrode groups must be unique existing groups')
     if any(a[key] != b[key] for key in a.keys() - set(keys)) or any(a[key] != 0 for key in keys):
         raise ValueError('only pulse groups may change and their OFF voltages must be zero')
-    if all(a[key] == b[key] for key in keys):
-        raise ValueError('pulse field must have an actual nonzero voltage change')
     if not isinstance(drive, Mapping) or set(drive) != {'on_us', 'off_us'}:
         raise ValueError('pulse requires explicit on_us/off_us')
     if any(type(drive[k]) not in (int, float) or not math.isfinite(drive[k]) for k in drive) or drive['on_us'] >= drive['off_us']:
         raise ValueError('pulse times must be finite and ordered')
+    from msplatform.contracts.pulse import pulse_voltage_waveform, voltage_drive_study
+
+    pulse = {'mode': 'timed', 'time_us': drive['on_us'], 'width_us': drive['off_us'] - drive['on_us']}
+    native_electrode_voltages = []
+    for row in off['projection']['electrode_groups']:
+        instance, group = key = (row['instance_id'], row['electrode_group_id'])
+        native_electrode_voltages.append({'instance_id': instance, 'electrode_group_id': group,
+            'waveform': pulse_voltage_waveform(pulse, off_v=a[key], on_v=b[key])})
+    field_study = voltage_drive_study(row['waveform'] for row in native_electrode_voltages)
+    if field_study != 'transient':
+        raise ValueError('pulse field must have an actual nonzero voltage change')
     required = {'maximum_step_us', 'relative_tolerance', 'absolute_tolerance'}
     if not isinstance(numerics, Mapping) or set(numerics) != required or any(
             type(value) not in (int, float) or not math.isfinite(value) or value <= 0 for value in numerics.values()):
@@ -216,6 +225,7 @@ def prepare_assembly_pulse(assembly: Assembly, background: OpenedArtifact, on: O
                        charge_state=first['charge_state'], particle_ids=[row['particle_id'] for row in rows])
     return {'schema_version': 1, 'role': 'comsol_assembly_pulse_plan', 'field_status': 'prepared_not_executed',
             'background': off, 'on': active, 'pulse_groups': pulse_groups, 'drive': dict(drive),
+            'field_study': field_study, 'native_electrode_voltages': native_electrode_voltages,
             'source': source_plan, 'numerics': dict(numerics), 'observation_times_us': list(times),
             'detector_active_face': _authored_detector_face(assembly, off['projection'], off.get('geometry_validation')),
             'native': {'background_solution_tag': off['solution_tag'], 'on_solution_tag': active['solution_tag'],
@@ -287,7 +297,11 @@ def prepare_basis_model(model: Mapping[str, Any] | OpenedArtifact, *, on_request
 
 def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
                    projection: dict, maximum_mesh_elements: int, limits: dict) -> dict:
-    from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
+    from contextlib import ExitStack
+    from msplatform.adapters.comsol.native_execution import (
+        declare_launcher_diagnostics, freeze_native_sources, matlab_text,
+        observe_private_comsol_writer, require_launcher_completion,
+    )
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.manifest_records import file_record, verify_record
 
@@ -314,13 +328,14 @@ def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
     host = json.dumps({name: str(getattr(session.context, name)) for name in
                        ('workspace', 'python_executable', 'host_state_path', 'policy_path')})
     reports, saved, first = {}, [], None
+    scratch = session.native_work_directory()
     for operation, mode in (('solve_pulse_basis', 'compute'), ('reopen_pulse_basis', 'reopen')):
         report = session.declare_file(session.result_dir / (operation + '.json'), 'required_evidence')
         bootstrap = session.declare_file(session.log_dir / (operation + '.bootstrap.log'), 'required_evidence')
         completion = session.declare_file(session.log_dir / (operation + '.launcher.json'), 'required_evidence')
         task = session.declare_file(session.input_dir / (operation + '.m'), 'required_evidence')
-        runtime = session.run_dir / 'comsol_runtime' / operation
-        runtime.mkdir(parents=True)
+        runtime = scratch / operation
+        runtime.mkdir()
         call = 'solve_assembly_pulse_basis(' + ','.join(map(matlab_text, (paths['projection'], paths['off_request'],
             paths['on_request'], model['path'], output, mode))) + ',' + str(maximum_mesh_elements) + ',' + matlab_text(mesh_facts) + ')'
         task.write_text('addpath(' + matlab_text(launcher.parent.parent / 'matlab') + ');\nresult=' + call +
@@ -335,8 +350,13 @@ def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
                 '-StartupAttempts', '1', '-RunId', session.run_id, '-RunDir', str(runtime), '-CompletionPath', str(completion)]
         primary = None
         try:
-            session.run_process(operation, executable=session.context.powershell_executable, arguments=args,
-                                role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
+            with ExitStack() as nested:
+                try:
+                    session.run_process(operation, executable=session.context.powershell_executable, arguments=args,
+                        role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards,
+                        run_in_native_work=True)
+                finally:
+                    nested.enter_context(observe_private_comsol_writer(session, completion))
         except BaseException as error:
             primary = error
             if mesh_facts.is_file():
@@ -344,7 +364,7 @@ def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
             raise
         finally:
             try:
-                declare_runtime_files(session, runtime, bootstrap=bootstrap)
+                declare_launcher_diagnostics(session, bootstrap=bootstrap)
             except BaseException as error:
                 if primary is None:
                     raise

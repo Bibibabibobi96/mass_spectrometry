@@ -99,6 +99,10 @@ def declare_runtime_files(session, directory: Path, *, bootstrap: Path) -> None:
             for path in root.rglob("*"):
                 if path.is_file():
                     session.declare_file(path, "solver_native_binary")
+    declare_launcher_diagnostics(session, bootstrap=bootstrap)
+
+
+def declare_launcher_diagnostics(session, *, bootstrap: Path) -> None:
     diagnostics = [Path(str(bootstrap) + ".launcher.attempt1." + stream + ".log")
                    for stream in ("stdout", "stderr")]
     diagnostics.extend(bootstrap.parent.glob("hs_err_pid*.log"))

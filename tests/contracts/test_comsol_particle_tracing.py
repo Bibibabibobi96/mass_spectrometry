@@ -100,6 +100,93 @@ class ComsolParticleTracingTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 _freeze_particle_epoch(session, original)
 
+    def test_failed_pulse_basis_contains_vendor_scratch_and_keeps_launcher_diagnostics(self):
+        # Inert failure: test production routing/receipt logic, not native COMSOL.
+        import sys
+        from msplatform.adapters.comsol.assembly_particle_tracing import _execute_basis
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.execution.run_session import RunSession
+        from msplatform.io.manifest_records import file_record
+        from msplatform.storage.store import ArtifactStore
+
+        for stopped in (True, False):
+            with self.subTest(stopped=stopped), tempfile.TemporaryDirectory() as directory:
+                workspace = Path(directory).resolve()
+                root = workspace / 'run'
+                for name in ('inputs', 'logs', 'results'):
+                    (root / name).mkdir(parents=True)
+                (root / 'run_config.json').write_text('{"inputs":{}}', encoding='utf-8')
+                store = ArtifactStore(workspace / 'store')
+                context = ExecutionContext(workspace=workspace, python_executable=Path(sys.executable),
+                    powershell_executable=Path(sys.executable),
+                    tools={'comsol_launcher': workspace/'unused-launcher', 'matlab_root': workspace/'unused-matlab'},
+                    host_state_path=workspace/'unused-state', policy_path=workspace/'unused-policy')
+                session = RunSession(context=context, artifact_root=store.root, run_id='basis-failure',
+                    project='fixture', mode='software', package={'run_dir': str(root), 'artifact_run_dir': str(root)},
+                    capacity_session={'status': 'active'}, execution_request=root/'request.json', result_path=root/'result.json')
+                session._store_managed = True
+                session._native_work_store = store
+                session._store_account = lambda path: None
+                source = workspace / 'source'; source.mkdir()
+                for name in ('manifest', 'descriptor', 'reopen_geometry', 'geometry_validation'):
+                    (source / (name + '.json')).write_text('{}', encoding='utf-8')
+                model = source / 'unsolved.mph'; model.write_bytes(b'inert-input')
+                artifact = SimpleNamespace(reference={'manifest': file_record(source/'manifest.json', 'required_evidence')},
+                    manifest_location=source/'manifest.json', data_records={'model': file_record(model, 'solver_native_binary')},
+                    data_locations={'model': model}, data_path=lambda name: source/(name+'.json'))
+                bootstrap = root/'logs/solve_pulse_basis.bootstrap.log'
+                diagnostic = Path(str(bootstrap) + '.launcher.attempt1.stderr.log')
+                crash_log = root/'logs/hs_err_pid17.log'
+                mesh = root/'results/mesh_facts.json'
+
+                def fail(operation, *, arguments, run_in_native_work=False, **options):
+                    self.assertEqual(operation, 'solve_pulse_basis')
+                    self.assertTrue(run_in_native_work)
+                    self.assertEqual(Path(arguments[arguments.index('-WorkingDirectory') + 1]), root)
+                    runtime = Path(arguments[arguments.index('-RunDir') + 1])
+                    scratch = session.native_work_directory()
+                    self.assertEqual(runtime.parent, scratch)
+                    self.assertFalse(scratch.is_relative_to(root))
+                    eclipse = runtime/'comsol_configuration/org.eclipse.core.runtime/.contributions.1'
+                    eclipse.parent.mkdir(parents=True)
+                    eclipse.write_bytes(b'private vendor configuration')
+                    bootstrap.write_text('STATUS=FAIL', encoding='utf-8')
+                    diagnostic.write_text('inert launcher failure', encoding='utf-8')
+                    crash_log.write_text('inert JVM evidence', encoding='utf-8')
+                    mesh.write_text('{"mesh_element_count":469788}', encoding='utf-8')
+                    if stopped:
+                        completion = Path(arguments[arguments.index('-CompletionPath') + 1])
+                        completion.write_text(json.dumps(dict(schema_version=1, role='comsol_launcher_completion',
+                            run_id=session.run_id, operations=[dict(operation_id='inert-attempt',
+                                observation=dict(exit_confirmed=True, returncode=1, process_id=17,
+                                                 process_started_at_utc_ticks=45))],
+                            host_release=dict(inherited=False, token='owner',
+                                result=dict(status='released', token='owner'), error=None))), encoding='utf-8')
+                    raise RuntimeError('inert basis failure')
+
+                with patch.object(session, 'run_process', side_effect=fail) as process, \
+                     self.assertRaisesRegex(RuntimeError, 'inert basis failure') as raised:
+                    _execute_basis(session, source=artifact, off={}, on={}, projection={},
+                                   maximum_mesh_elements=5000000, limits={'wall_clock_seconds': 600})
+                process.assert_called_once()
+                self.assertIn(mesh, raised.exception.failure_output_paths)
+                for path in (mesh, bootstrap, diagnostic, crash_log):
+                    self.assertEqual(session.classify_file(path), 'required_evidence')
+                scratch = session.native_work_directory()
+                vendor = list(scratch.rglob('.contributions.1'))
+                self.assertEqual(len(vendor), 1)
+                self.assertNotIn(str(vendor[0]), session.file_roles)
+                self.assertFalse((root/'comsol_runtime').exists())
+                self.assertEqual(session.writers_stopped, stopped)
+                if stopped:
+                    session.discard_native_work()
+                    self.assertFalse(scratch.exists())
+                else:
+                    self.assertIn('Private COMSOL writer unconfirmed', raised.exception.__notes__[0])
+                    with self.assertRaisesRegex(ValueError, 'unconfirmed'):
+                        session.discard_native_work()
+                    self.assertTrue(vendor[0].is_file())
+
     def test_failed_basis_recovery_requires_declared_stopped_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve(); (root / 'results').mkdir()
@@ -198,7 +285,9 @@ class ComsolParticleTracingTests(unittest.TestCase):
 
     def test_prepare_preserves_background_and_rejects_mismatched_bases(self):
         assembly = SimpleNamespace(composition_plan={}, components_resolved={}, components_source={})
-        projection = {'outer_box_mm': {}, 'assembly_frame_id': 'world', 'members': []}
+        projection = {'outer_box_mm': {}, 'assembly_frame_id': 'world', 'members': [], 'electrode_groups': [
+            {'instance_id': 'oa', 'electrode_group_id': 'pulse'},
+            {'instance_id': 'tof', 'electrode_group_id': 'mirror'}]}
         off_request = {'group_voltages': [{'instance_id': 'oa', 'electrode_group_id': 'pulse', 'voltage_v': 0},
                                          {'instance_id': 'tof', 'electrode_group_id': 'mirror', 'voltage_v': 200}],
                        'relative_permittivity': 1, 'exterior': {}, 'mesh': {}, 'study': {}}
@@ -224,6 +313,12 @@ class ComsolParticleTracingTests(unittest.TestCase):
                 plan = prepare_assembly_pulse(assembly, None, None, **kwargs)
             self.assertEqual(plan['background']['request']['group_voltages'][1]['voltage_v'], 200)
             self.assertEqual(plan['native']['background_solution_tag'], 'sol_off')
+            self.assertEqual(plan['field_study'], 'transient')
+            rows = plan['native_electrode_voltages']
+            self.assertEqual([row['electrode_group_id'] for row in rows], ['pulse', 'mirror'])
+            self.assertEqual(rows[1]['waveform'], {'kind': 'constant', 'voltage_v': 200.0})
+            self.assertEqual(rows[0]['waveform'], {'kind': 'pulse', 'off_v': 0.0, 'on_v': 100.0,
+                             'start_us': 1.0, 'width_us': 1.0, 'rise_us': 0, 'fall_us': 0})
             missing_species = {key: value for key, value in source.items() if key != 'species'}
             with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[off, on]), \
                  self.assertRaisesRegex(ValueError, 'explicit species'):

@@ -70,6 +70,38 @@ class TraceTimingContractsTests(unittest.TestCase):
                     validate(pulse)
 
 
+class PrescribedVoltageTests(unittest.TestCase):
+    def test_constant_mixed_and_timed_without_actual_change(self):
+        from msplatform.contracts.pulse import pulse_voltage_waveform, voltage_drive_study
+
+        fixed = {'kind': 'constant', 'voltage_v': 200}
+        timing = {'mode': 'timed', 'time_us': 0.5, 'width_us': 10}
+        pulse = pulse_voltage_waveform(timing, off_v=500, on_v=750)
+        self.assertEqual(pulse, {'kind': 'pulse', 'off_v': 500, 'on_v': 750,
+                                 'start_us': 0.5, 'width_us': 10, 'rise_us': 0, 'fall_us': 0})
+        self.assertEqual(voltage_drive_study([fixed, pulse]), 'transient')
+        unchanged = pulse_voltage_waveform(timing, off_v=500, on_v=500)
+        self.assertEqual(voltage_drive_study([fixed, unchanged]), 'stationary')
+        for mode, value in (('held_off', 500), ('held_on', 750)):
+            self.assertEqual(pulse_voltage_waveform({'mode': mode}, off_v=500, on_v=750),
+                             {'kind': 'constant', 'voltage_v': value})
+
+    def test_edges_rf_and_tables_declare_prescribed_time_dependence(self):
+        from msplatform.contracts.pulse import voltage_waveform_study
+
+        ramp = {'kind': 'pulse', 'off_v': 500, 'on_v': -100,
+                'start_us': 0.5, 'width_us': 10, 'rise_us': 1, 'fall_us': 2}
+        sine = {'kind': 'sine', 'offset_v': 20, 'amplitude_v': 5, 'frequency_hz': 1e6, 'phase_rad': 0}
+        table = {'kind': 'table', 'times_us': [0, 1, 3], 'voltages_v': [4, 8, 4], 'extrapolation': 'hold'}
+        for row in (ramp, sine, table):
+            with self.subTest(row=row):
+                self.assertEqual(voltage_waveform_study(row), 'transient')
+        self.assertEqual(voltage_waveform_study(dict(sine, amplitude_v=0)), 'stationary')
+        for row in (dict(ramp, fall_us=10), dict(sine, frequency_hz=0), dict(table, times_us=[0, 1, 1]),
+                    dict(table, extrapolation='assumed_periodic'), {'kind': 'constant', 'voltage_v': 10**400}):
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                voltage_waveform_study(row)
+
 class AssemblyIdentityContractsTests(unittest.TestCase):
     def test_exact_order_repeats_and_rejected_sequences(self):
         from msplatform.assembly.identity import assembly_name
