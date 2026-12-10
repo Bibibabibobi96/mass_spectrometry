@@ -423,6 +423,46 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
                                  run_id=run_id, required_assets=(response["asset_id"],))
 
 
+def detector_mirror_direction(store, drift: Workpoint) -> dict:
+    """Derive TE1 at this drift point from its own guarded field samples."""
+    from msplatform.applications.mr_field_execution import hold_sampled_mirror_response_pair
+    from msplatform.applications.oa_mr_timing import derive_mirror_te1_voltage_delta
+    from msplatform.components.multi_reflection_tof.fixed_grid_voltage_correction import sampled_mirror_sensitivities
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
+    from msplatform.io.strict_json import load_json_object
+
+    with ExitStack() as held:
+        saved = held.enter_context(hold_published_workpoint(store, drift.run_id))
+        if saved != drift or saved.step is not Step.DRIFT_PERIOD:
+            raise ValueError("TE1 requires the exact sealed drift workpoint")
+        mirror = held.enter_context(hold_published_workpoint(store, saved.previous_run_id))
+        if mirror.step is not Step.MIRROR or mirror.design != saved.design:
+            raise ValueError("TE1 requires the same sampled mirror workpoint")
+        baseline = load_json_object(store.inspect_run(mirror.run_id) / "mirror.json")
+        selected = load_json_object(store.inspect_run(drift.run_id) / "drift_period.json")
+        response_run = baseline["response_run"]
+        if selected["response_run"] != response_run or selected["oa_focus_run"] != mirror.previous_run_id:
+            raise ValueError("TE1 requires the original held field samples and OA focus")
+        response = store.native_run_status(response_run)
+        if response is None or response["state"] != "ready":
+            raise ValueError("TE1 requires a stopped sampled mirror response")
+        sources, _, _, axis, transverse = hold_sampled_mirror_response_pair(
+            held, store, response["path"] / "runs" / response_run / "run_manifest.json",
+            oa_focus_run=mirror.previous_run_id)
+        contract = read_current_physical_model(sources["physical_model"]["path"]).document
+        fit = baseline["fit_options"]
+        voltages = selected["voltages_v"]
+        sensitivity = sampled_mirror_sensitivities(
+            contract, axis, transverse, voltages_v=voltages, fit_options=fit,
+            turning_points_mm=selected["turning_points_mm"], turning_bands_mm=selected["turning_bands_mm"])
+        fine = contract["downstream_fixed_grid_workpoint_profile"]["jacobian_relative_step_tiers"]["fine"]
+        delta = derive_mirror_te1_voltage_delta([0., *voltages],
+            sensitivity["slope_jacobian_per_v2"].tolist(),
+            sensitivity["gamma_trace_half_gradient_per_v"].tolist(), fine_fraction=fine)
+        return dict(mirror_voltages_v=[0., *voltages], te1_delta_b_to_e_v=delta,
+                    gamma_mean_trace_half=sensitivity["gamma_mean_trace_half"])
+
+
 def _prism_seed(state, contract, to_mr, *, prism_name, target_direction):
     from msplatform.components.multi_reflection_tof.prism_analytic import solve_triangular_prism_seed
     from msplatform.contracts.particle_physics import ELEMENTARY_CHARGE_C

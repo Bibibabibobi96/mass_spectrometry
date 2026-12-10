@@ -359,6 +359,102 @@ def slope_voltage_jacobian(
     return jacobian
 
 
+def sampled_mirror_sensitivities(
+    contract, axis_basis, transverse_basis, *, voltages_v, fit_options, turning_points_mm, turning_bands_mm,
+):
+    """Differentiate the selected drift mirror's L0 slopes and L1 trace-half, without qualifying TE1."""
+    from .mirror_sampled_axis import first_mirror_turns
+    from .mirror_sampled_l1 import _gamma_sample
+    from .physical_model import derive_mirror_voltage_bounds
+    from msplatform.contracts.particle_state import binary64_serialization_close
+
+    req = contract["mirror"]["theory_requirements"]
+    voltages = np.asarray(voltages_v, dtype=float)
+    energies = tuple(fit_options["energies_v"])
+    energy_step = fit_options["derivative_step_v"]
+    relative_step = fit_options["jacobian_relative_step"]
+    gamma_step = req["fixed_grid_multifidelity_correction_profile"]["gamma_gradient_voltage_step_v"]
+    if (voltages.shape != (4,) or not np.all(np.isfinite(voltages)) or len(energies) != 3
+            or any(not math.isfinite(v) for v in energies)
+            or not 0 < energy_step < energies[0] < energies[1] < energies[2]
+            or not 0 < relative_step < math.inf or not 0 < gamma_step < math.inf):
+        raise ModelContractError("selected mirror sensitivity controls are invalid")
+    if (not isinstance(axis_basis, AxisFieldResponseBasis) or not isinstance(transverse_basis, ResponseBasis)
+            or axis_basis.normalization_v != transverse_basis.normalization_v
+            or not np.array_equal(axis_basis.z_mm, transverse_basis.z_mm)
+            or transverse_basis.probe_y_mm != req["real_3d_l0_voltage_family_profile"]["axis_probe_y_mm"]):
+        raise ModelContractError("mirror sensitivity requires the admitted matching axial and transverse response")
+    lower, upper = derive_mirror_voltage_bounds(contract, selected_center_v=energies[1])
+    bounds = np.asarray([fit_options["bounds"][group] for group in GROUPS], dtype=float)
+    bands = np.asarray(turning_bands_mm, dtype=float)
+    turns = np.asarray(turning_points_mm, dtype=float)
+    if (bounds.shape != (4, 2) or not np.all(np.isfinite(bounds))
+            or np.any(bounds[:, 0] >= bounds[:, 1])
+            or bands.shape != (2, 2) or not np.all(np.isfinite(bands))
+            or not bands[0, 0] <= bands[0, 1] < 0 < bands[1, 0] <= bands[1, 1]
+            or turns.shape != (3, 2) or not np.all(np.isfinite(turns))):
+        raise ModelContractError("selected mirror sensitivity rails or turning authority are invalid")
+    low = np.maximum(lower, bounds[:, 0])
+    high = np.minimum(upper, bounds[:, 1])
+    steps = relative_step * np.maximum(np.abs(voltages), 1.)
+    clearance = np.maximum(steps, gamma_step)
+    if np.any(voltages - clearance < low) or np.any(voltages + clearance > high):
+        raise ModelContractError("mirror sensitivity stencil crosses the authored voltage rails")
+
+    def check_branch(trial, *, selected=False):
+        potential = axis_basis.potential(trial)
+        for index, energy in enumerate(energies):
+            for sample_energy in (energy - energy_step, energy, energy + energy_step):
+                pair = first_mirror_turns(potential, sample_energy)
+                if any(not lo <= turn <= hi for turn, (lo, hi) in zip(pair, bands, strict=True)):
+                    raise ModelContractError("mirror sensitivity stencil left the retained turning branch")
+                if selected and sample_energy == energy and not all(
+                    binary64_serialization_close(a, b) for a, b in zip(pair, turns[index], strict=True)
+                ):
+                    raise ModelContractError("mirror sensitivity does not reproduce the selected drift turns")
+
+    check_branch(voltages, selected=True)
+    stencil = []
+    for axis in range(4):
+        low_gamma, high_gamma = voltages.copy(), voltages.copy()
+        low_gamma[axis] -= gamma_step
+        high_gamma[axis] += gamma_step
+        for sign, trial in zip((-1, 1), (low_gamma, high_gamma), strict=True):
+            axial = voltages.copy()
+            axial[axis] += sign * steps[axis]
+            check_branch(axial)
+            check_branch(trial)
+        stencil.append((low_gamma, high_gamma))
+
+    l1 = req["l1_screen_profile"]
+    profile = req["real_3d_l1_screen_profile"]
+    trajectory = contract["simion"]["trajectory_profiles"][profile["screen_trajectory_profile_id"]]
+    species = contract["particle_source"]["species"]
+    controls = dict(particle_mass_th=species["mass_th"], particle_charge_e=species["charge_e"],
+                    relative_tolerance=profile["surrogate_relative_tolerance"],
+                    absolute_tolerance=profile["surrogate_absolute_tolerance"],
+                    maximum_step_us=trajectory["maximum_step_us"],
+                    maximum_leg_time_us=profile["maximum_leg_time_us"],
+                    central_plane_offset_mm=profile["central_plane_offset_mm"])
+
+    def gamma(trial):
+        sample = _gamma_sample(transverse_basis, [0., *trial], nominal_energy_v=energies[1],
+            position_probe_mm=l1["position_probe_mm"], angle_probe_rad=l1["angle_probe_rad"],
+            largest_scale=max(l1["probe_convergence_scale_factors"]), trace_controls=controls)
+        if min(sample["directional_stability_margin"]) <= profile["minimum_stability_margin"]:
+            raise ModelContractError("mirror sensitivity stencil lacks the authored transverse stability margin")
+        return sample["objective_mean_trace_half"]
+
+    center_gamma = gamma(voltages)
+    jacobian = slope_voltage_jacobian(axis_basis, voltages, energies, energy_step, relative_step)
+    gamma_samples = [(gamma(minus), gamma(plus)) for minus, plus in stencil]
+    gradient = np.array([(plus - minus) / (2. * gamma_step) for minus, plus in gamma_samples])
+    if not np.all(np.isfinite(jacobian)) or not np.all(np.isfinite(gradient)) or not math.isfinite(center_gamma):
+        raise ModelContractError("mirror sensitivity contains non-finite derivatives")
+    return dict(slope_jacobian_per_v2=jacobian, gamma_trace_half_gradient_per_v=gradient,
+                gamma_mean_trace_half=center_gamma)
+
+
 def _fine_gamma_trace(fixed_l1: Mapping[str, Any], nominal_energy: float) -> float:
     directions = fixed_l1.get("directions")
     if not isinstance(directions, Mapping):

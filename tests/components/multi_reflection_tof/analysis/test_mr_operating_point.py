@@ -790,6 +790,45 @@ class OperatingPointTests(unittest.TestCase):
                     with hold_published_workpoint(cold, run):
                         self.fail("unrelated drift was accepted")
 
+    def test_detector_mirror_direction_uses_selected_drift_and_original_response(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        import numpy as np
+        from msplatform.applications.mr_operating_point import detector_mirror_direction
+
+        drift = Workpoint("drift", self.design, Step.DRIFT_PERIOD, "mirror")
+        mirror = Workpoint("mirror", self.design, Step.MIRROR, "oa-focus")
+        upstream = {"response_run": "same-response", "fit_options": {"derivative_step_v": .05}}
+        selected = dict(response_run="same-response", oa_focus_run="oa-focus",
+                        voltages_v=[100., 200., 300., 400.],
+                        turning_points_mm=[(-2, 2)] * 3, turning_bands_mm=[[-3, -1], [1, 3]])
+        matrix = np.eye(4)[:3]
+        gamma = np.array([0., 0., 0., 1.])
+        policy = {"downstream_fixed_grid_workpoint_profile": {"jacobian_relative_step_tiers": {"fine": .0005}}}
+        store = SimpleNamespace(inspect_run=Mock(return_value=Path(".")),
+            native_run_status=Mock(return_value=dict(state="ready", path=Path("."))))
+        with (patch("msplatform.applications.mr_operating_point.hold_published_workpoint",
+                    side_effect=lambda _store, run: nullcontext({"drift": drift, "mirror": mirror}[run])),
+              patch("msplatform.io.strict_json.load_json_object",
+                    side_effect=lambda path: upstream if path.name == "mirror.json" else selected),
+              patch("msplatform.applications.mr_field_execution.hold_sampled_mirror_response_pair",
+                    return_value=({"physical_model": {"path": "same-model"}}, None, None, "axis", "transverse")) as hold,
+              patch("msplatform.inputs.mr_physical_model.read_current_physical_model",
+                    return_value=SimpleNamespace(document=policy)),
+              patch("msplatform.components.multi_reflection_tof.fixed_grid_voltage_correction.sampled_mirror_sensitivities",
+                    return_value=dict(slope_jacobian_per_v2=matrix, gamma_trace_half_gradient_per_v=gamma,
+                                      gamma_mean_trace_half=.2)) as measure):
+            result = detector_mirror_direction(store, drift)
+            self.assertEqual(result["te1_delta_b_to_e_v"], [-.05, -.05, -.05, 0.])
+            self.assertEqual(result["mirror_voltages_v"], [0., *selected["voltages_v"]])
+            self.assertEqual(hold.call_args.kwargs["oa_focus_run"], "oa-focus")
+            self.assertEqual(measure.call_args.args[1:], ("axis", "transverse"))
+            self.assertEqual(measure.call_args.kwargs["voltages_v"], selected["voltages_v"])
+            selected["response_run"] = "foreign"
+            with self.assertRaisesRegex(ValueError, "original held field samples"):
+                detector_mirror_direction(store, drift)
+            self.assertEqual(measure.call_count, 1)
+
     def test_detector_baseline_preserves_sealed_field_and_births(self):
         from types import SimpleNamespace
         from unittest.mock import Mock, patch
