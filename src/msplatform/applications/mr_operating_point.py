@@ -997,10 +997,10 @@ def _check_stripe_trial(held, store, inputs: _StripeInputs, reference, biases):
                             inputs.prism_fit["targets"], inputs.prism_fit["tolerances"], data=data)
     observation = _measure_stripe_trial(trajectory, inputs.model, inputs.particle_id, inputs.origin_target, data=data)
     phases = trajectory.metadata.get("transport_field_manifests", {})
-    if set(phases) != {"off", "on"}:
-        raise ValueError("Stripe trial lacks its stopped OFF/ON fields")
+    if set(phases) not in ({"steady"}, {"off", "on"}):
+        raise ValueError("Stripe trial lacks its stopped transport fields")
     field_assets = []
-    for phase in ("off", "on"):
+    for phase in phases:
         record = registered_native_manifest_record(store, phases[phase])
         status = store.native_run_status(Path(record["path"]).parent.name)
         field_assets.append(status["asset_id"])

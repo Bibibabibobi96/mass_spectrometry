@@ -91,14 +91,19 @@ def _native_birth_deadlines(rows, mother, policy):
 def plan_assembly_pulse_trace(*, particles, geometry, drive, clock_records, propagation, observations, numerics):
     """Plan one complete original-birth flight on the frozen Assembly clock."""
     _, species = _native_birth_rows_and_species(particles)
-    if not species or drive['pulse']['mode'] != 'timed':
-        raise ValueError('Assembly pulse trace requires nonempty original births and a timed pulse')
+    pulse = drive.get('pulse')
+    steady = pulse is None
+    if not species or (steady and any(group['kind'] != 'static' for groups in drive['groups'].values()
+                                      for group in groups.values())) or (not steady and pulse['mode'] != 'timed'):
+        raise ValueError('Assembly trace requires original births and a steady drive or a timed pulse')
     if (propagation['scope'] != 'continuous_assembly' or propagation['stop'] is not None
             or propagation['consumed_plane_events']):
         raise ValueError('Assembly pulse trace requires continuous original births without relaunch')
     pilot = observations.get('assembly_pulse_pilot')
     expected = {'plane_observations', 'observation_times_us'}
     if pilot is not None:
+        if steady:
+            raise ValueError('A steady Assembly drive does not have a pulse pilot')
         expected.add('assembly_pulse_pilot')
         from msplatform.contracts.pulse import field_reference_drive
         if set(pilot) != {'candidate_times_us', 'width_us'} or observations['plane_observations'] or observations['observation_times_us'] != pilot['candidate_times_us']:
@@ -115,7 +120,7 @@ def plan_assembly_pulse_trace(*, particles, geometry, drive, clock_records, prop
         clock_records=clock_records)
     deadlines, horizon = _native_birth_deadlines(rows, mother, propagation['end_policy'])
     flight_input = dict(numerics, maximum_flight_us=horizon,
-                        pulse={'mode': 'held_off'} if pilot is not None else drive['pulse'])
+                        pulse={'mode': 'held_off'} if steady or pilot is not None else pulse)
     if observations['observation_times_us']:
         flight_input['observation_times_us'] = observations['observation_times_us']
     flight = validate_native_flight(flight_input, requires_rf=False)

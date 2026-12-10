@@ -605,6 +605,10 @@ def transport_field_requests(field_request, *, drive, oa_instance, oa_electrodes
             or len(set(oa_electrodes.values())) != len(oa_electrodes)):
         raise ValueError('Transport drive must cover the authoritative OA groups once')
     phases = split_scalar_workpoints(dict(groups={oa_instance: groups}))
+    if 'pulse' not in drive:
+        if any(group['kind'] != 'static' for group in groups.values()):
+            raise ValueError('steady MR transport requires a static OA drive')
+        phases = {'steady': phases['off']}
     return {phase: dict(field_request, schema_version=1, role='mr_geometry_transport_field_request',
                        oa_voltages_v={str(number): values[(oa_instance, group)]
                                       for group, number in oa_electrodes.items()})
@@ -616,14 +620,14 @@ def hold_transport_fields(held, store, *, field_manifests, field_request, drive,
     requests = transport_field_requests(field_request, drive=drive, oa_instance=oa_instance,
                                         oa_electrodes=oa_electrodes)
     if set(field_manifests) != set(requests):
-        raise ValueError('Transport needs both explicit phase manifests')
+        raise ValueError('Transport needs the exact field manifests for the drive')
     return tuple(hold_transport_field(held, store, field_manifests[phase], request=request)
                  for phase, request in requests.items())
 
 
 def solve_transport_fields(context, *, artifact_store, focused_input_asset, field_request,
                            drive, oa_instance, oa_electrodes, field_manifests=None, approved_native=False):
-    """Reuse exact stopped assembly fields; produce only missing phases."""
+    """Reuse exact stopped Assembly fields; produce only missing workpoints."""
     from uuid import uuid4
     from msplatform.applications.mr_native_field import compile_request
     from msplatform.execution.native_artifact_controls import current_native_artifact_scope
@@ -636,7 +640,7 @@ def solve_transport_fields(context, *, artifact_store, focused_input_asset, fiel
                                         oa_electrodes=oa_electrodes)
     manifests = {phase: Path(path) for phase, path in (field_manifests or {}).items()}
     if set(manifests) - set(requests):
-        raise ValueError('MR transport fields accept only OFF and ON manifests')
+        raise ValueError('MR transport manifests differ from the requested drive')
     missing = {phase: request for phase, request in requests.items() if phase not in manifests}
     if missing and (approved_native is not True or not context.tools.get('simion')
                     or not context.tools['simion'].is_file()):
@@ -685,13 +689,13 @@ def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, na
     from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
     from msplatform.adapters.simion.tracing_workbench import plan_world_collision_carrier
 
-    off, on = scalar_fields
-    program, observations = render_assembly_pulse_controls(trace_plan, scalar_fields=(off, on),
+    field = scalar_fields[0]
+    program, observations = render_assembly_pulse_controls(trace_plan, scalar_fields=scalar_fields,
         collision_slots=['world'], drive=drive, geometry=trace_geometry, native_sources=native_sources,
         mirror_turn=mirror_turn)
-    grid = off['grid']
-    collision_gem, collision = build_static_c0_gem(off['geometry'], off['authority'],
-        dict(box_mm=off['authority']['boundary_contract']['box_mm'],
+    grid = field['grid']
+    collision_gem, collision = build_static_c0_gem(field['geometry'], field['authority'],
+        dict(box_mm=field['authority']['boundary_contract']['box_mm'],
              pitch_mm=grid['pitch_mm'], dimensions=grid['dimensions'],
              mirror_axes=['x'], surface='fractional'), boundary_mode='grounded_enclosure', collision_only=True)
     carrier_grid = dict(zip(("nx", "ny", "nz", "dx_mm", "dy_mm", "dz_mm"),
@@ -712,7 +716,7 @@ def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, na
         dict(native_id=number, instance_id=mr, electrode_group_id='detector')],
         members=[dict(instance_id=mr, electrode_group_id='detector', member_id='detector')])
     collision_nodes = math.prod(collision['dimensions'])
-    field_levels = tuple(level for phase in (off, on) for level in (phase, *phase['refinement_windows']))
+    field_levels = tuple(level for phase in scalar_fields for level in (phase, *phase['refinement_windows']))
     field_nodes = sum(math.prod(level['grid']['dimensions']) for level in field_levels)
     field_records = tuple(level['records'][key] for level in field_levels for key in ('scalar_pa', 'surface')
                           if level['records'][key] is not None)
@@ -991,7 +995,9 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         raise ValueError('MR prism transport requires the installed SIMION executable')
     if type(max_plane_records) is not int or max_plane_records < 2:
         raise ValueError('MR prism transport needs room to record the mirror return')
-    if set(field_manifests) - {'off', 'on'} or (set(field_manifests) != {'off', 'on'} and focused_input_asset is None):
+    field_phases = ('off', 'on') if 'pulse' in drive else ('steady',)
+    field_modes = set(field_phases)
+    if set(field_manifests) - field_modes or (set(field_manifests) != field_modes and focused_input_asset is None):
         raise ValueError('MR prism transport needs sealed fields or the focused assembly input to produce them')
     if type(plane_tolerance_mm) not in (int, float) or not math.isfinite(plane_tolerance_mm) or plane_tolerance_mm <= 0:
         raise ValueError('MR prism transport requires a positive plane tolerance')
@@ -1096,10 +1102,10 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 raise ValueError('MR detector base trial requires the exact sealed Stripe field and drive')
             if not detector_te1:
                 stripe_fields = stripe_trace.metadata.get('transport_field_manifests', {})
-                if set(stripe_fields) != {'off', 'on'} or any(
+                if set(stripe_fields) != field_modes or any(
                         phase not in stripe_fields or Path(path) != Path(stripe_fields[phase])
                         for phase, path in field_manifests.items()):
-                    raise ValueError('MR detector baseline requires the exact stopped Stripe OFF/ON fields')
+                    raise ValueError('MR detector baseline requires the exact stopped Stripe fields')
                 field_manifests = {phase: Path(path) for phase, path in stripe_fields.items()}
         detector_voltage_evidence = (dict(te1_coordinate=detector_te1,
                                           stripe_physical_sha256=physical_sha,
@@ -1114,13 +1120,13 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 *trial_mirror, *trial_mirror, *field_request['analyzer_voltages_v'][10:]])
             physical_sha = canonical_json_sha256(dict(field_request=field_request, drive=drive))
 
-        if set(field_manifests) != {'off', 'on'}:
+        if set(field_manifests) != field_modes:
             field_manifests = solve_transport_fields(context, artifact_store=artifact_store,
                 focused_input_asset=focused_input_asset, field_request=field_request, drive=drive,
                 oa_instance=oa, oa_electrodes=oa_electrodes, field_manifests=field_manifests,
                 approved_native=approved_native)
-        field_parents = [registered_native_manifest_record(artifact_store, str(field_manifests[key]))
-                         for key in ('off', 'on')]
+        field_parents = {phase: registered_native_manifest_record(artifact_store, str(field_manifests[phase]))
+                         for phase in field_phases}
         fields = hold_transport_fields(held, artifact_store, field_manifests=field_manifests,
             field_request=field_request, drive=drive, oa_instance=oa, oa_electrodes=oa_electrodes)
         planes = prism_transport_observation_planes(model, frame_id=frame)
@@ -1199,8 +1205,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             if stripe_trial:
                 trajectory['metadata'].update(stripe_biases_v=[s1, s2],
                     source_second_prism=p2_saved.run_id,
-                    transport_field_manifests={key: record['path'] for key, record in
-                                               zip(('off', 'on'), field_parents, strict=True)})
+                    transport_field_manifests={key: record['path'] for key, record in field_parents.items()})
             return traced
 
         with standalone_native_store(artifact_store, task_key='mr-prism-transport', budget=budget) as owned:
@@ -1215,11 +1220,11 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 commitment_inputs=[policy, author_record, geometry_record, model_record, source_record,
                                    file_record(artifact_store.inspect_run(saved.run_id) / 'run_manifest.json'),
                                    *parent_manifests,
-                                   *clock_records.values(), *native_sources.values(), *field_parents],
+                                   *clock_records.values(), *native_sources.values(), *field_parents.values()],
                 retention=stage['artifact_retention'], expected_operation_ids=ids,
                 operation_dependencies={child: [previous] for previous, child in zip(ids, ids[1:], strict=False)},
                 action=execute, action_record=file_record(Path(__file__), 'required_evidence'),
-                source_references=[{'manifest_record': record} for record in field_parents],
+                source_references=[{'manifest_record': record} for record in field_parents.values()],
                 use_short_execution_path=True, completion_api=lambda: native_completion, artifact_store=artifact_store)
             owned['reported_status'] = result['status']
         reference = dict(manifest=result['manifest'], product_id='trajectory')

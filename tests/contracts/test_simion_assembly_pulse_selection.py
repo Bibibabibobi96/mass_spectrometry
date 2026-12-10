@@ -176,6 +176,12 @@ class AssemblyPulseSelectionTests(unittest.TestCase):
             native_sources={name:(RESOURCES/name).read_text(encoding='utf-8') for name in (
                 'rf_tracing.lua','pulse_timing_hook.lua','voltage_waveforms.lua','scalar_field_adapter.lua',
                 'split_scalar_field.lua')})
+        steady_plan = dict(plan, flight=dict(plan["flight"], pulse=dict(mode="held_off")))
+        steady_program, _ = render_assembly_pulse_controls(steady_plan, scalar_fields=(off,),
+            collision_slots=["physical_mirror","physical_detector"], drive=dict(clock=dict(clock_epoch_id="experiment")),
+            geometry=dict(ideal_surface_projections=[]),
+            native_sources={name:(RESOURCES/name).read_text(encoding="utf-8") for name in (
+                "rf_tracing.lua","scalar_field_adapter.lua","split_scalar_field.lua")})
         self.assertEqual(metadata["native_instance_observations"]["slot_roles"],
                          ["physical_mirror","physical_detector"])
         self.assertEqual(metadata["source_clock"]["original_birth_times_us"], [12])
@@ -224,11 +230,20 @@ check(7,4,2)
 check(2,6,30)
 check(2,7,10)
 """.replace("PROGRAM", program).replace("FLY_SOURCE", fly2)
+        steady_source = source.split("check(beam.tob,4,2)", 1)[0].replace(program, steady_program)
+        steady_source += """check(0,4,2)
+assert(#query==1 and query[1]=='2_off.pa')
+check(2,4,2)
+assert(#query==2 and query[2]=='2_off.pa')
+ion_time_step=20;segment.tstep_adjust();assert(ion_time_step==20)
+"""
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/'replay.lua'
-            path.write_text(source, encoding='utf-8')
-            result = subprocess.run([str(LUA), str(path)], cwd=path.parent, capture_output=True, text=True, timeout=15)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for script in (source, steady_source):
+                path.write_text(script, encoding='utf-8')
+                result = subprocess.run([str(LUA), str(path)], cwd=path.parent,
+                                        capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     @unittest.skipUnless(LUA.is_file(), 'standalone Lua unavailable')
     def test_same_position_native_endpoints_canonical_clock_and_disjoint_windows(self):

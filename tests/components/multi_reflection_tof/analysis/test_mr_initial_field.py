@@ -184,7 +184,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         options = dict(artifact_store=store, drift=drift, field_manifests={"off": off}, focused_input_asset="focus",
                        field_request={"source_request": file_record(author), "analyzer_voltages_v":[2.]*20},
                        oa_electrodes={}, source_record=file_record(source),
-                       drive={}, clock_records={}, propagation={}, numerics={}, max_plane_records=2,
+                       drive={"pulse": {"mode": "timed", "time_us": 80., "width_us": 5.}},
+                       clock_records={}, propagation={}, numerics={}, max_plane_records=2,
                        plane_tolerance_mm=1e-8)
         with self.assertRaisesRegex(ValueError, "explicitly approved"):
             fields.trace_prism_transport(context, **options)
@@ -378,7 +379,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                              detector_workpoint=detector_checkpoint, detector_particle_ids=triplet)
             receipt = dict(stripe_biases_v=list(stripe_pair),
                            transport_field_manifests={"off": str(off), "on": str(on)},
-                           physical_source_sha256=canonical_json_sha256(dict(field_request=applied_field, drive={})))
+                           physical_source_sha256=canonical_json_sha256(dict(field_request=applied_field, drive=options["drive"])))
             reopened.side_effect = lambda _, run: nullcontext(
                 {drift.run_id: drift, p1_checkpoint.run_id: p1_checkpoint, p2_checkpoint.run_id: p2_checkpoint}[run])
             native_plane = PlaneSurface(phase_origin["frame_id"], (0., 0., -20.), (0., 0., 1.))
@@ -397,7 +398,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "exact sealed Stripe field and drive"):
                     fields.trace_prism_transport(context, approved_native=True,
                         **dict(selection, field_request=dict(detector_request, detector_voltage_v=-301.)))
-                with self.assertRaisesRegex(ValueError, "exact stopped Stripe OFF/ON fields"):
+                with self.assertRaisesRegex(ValueError, "exact stopped Stripe fields"):
                     fields.trace_prism_transport(context, approved_native=True,
                         **dict(selection, field_manifests={"off": on}))
                 self.assertEqual(calls, [])
@@ -824,6 +825,12 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                         groups=dict(accelerator={group: dict(kind="pulse", off_voltage_v=0., on_voltage_v=oa_drive[i])
                                                  for group, i in oa_electrodes.items()}))
             field_manifests = dict(off=self.root / "off/run_manifest.json", on=manifest)
+            steady_drive = dict(clock=drive["clock"], groups=dict(accelerator={
+                group: dict(kind="static", voltage_v=oa_drive[i]) for group, i in oa_electrodes.items()}))
+            self.assertEqual(fields.transport_field_requests(
+                {k: field_request[k] for k in ("source_request", "analyzer_voltages_v", "detector_voltage_v")},
+                drive=steady_drive, oa_instance="accelerator", oa_electrodes=oa_electrodes),
+                {"steady": field_request})
             off_pa = self.root / "off/c0_static.pa"
             off_pa.parent.mkdir()
             off_pa.write_bytes(b"held OFF test payload")
@@ -1093,8 +1100,12 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             transverse = next(i for i, extent in enumerate(edge['upstream_outward_normal']) if abs(extent) < 1e-12)
             transform['translation_mm'][transverse] += 10.0
             focus_file.write_text(json.dumps(dict(oa_pose=transform)), encoding='utf-8')
-            with self.assertRaisesRegex(ValueError, 'mating faces differ'):
-                operating.resolve_focused_assembly(store, point)
+            shifted = operating.resolve_focused_assembly(store, point)
+            shifted_edge, = shifted["composition"]["connections"]
+            offset = shifted_edge["transverse_offset_mm"]
+            self.assertAlmostEqual(abs(offset[transverse]), 10.0)
+            self.assertAlmostEqual(sum(delta * normal for delta, normal in
+                zip(offset, edge['upstream_outward_normal'], strict=True)), 0.0)
 
     def test_refined_mesh_reads_the_current_store_design_without_geometry_sidecar(self):
         from msplatform.storage import ArtifactStore
