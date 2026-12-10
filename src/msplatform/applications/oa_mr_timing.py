@@ -7,7 +7,7 @@ import json
 import math
 import sys
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Sequence
 import numpy as np
 from msplatform.results.mr_bunch_source import read_bunch_source_state_table
 from msplatform.io.strict_json import load_json_object, parse_json_object
@@ -262,6 +262,35 @@ def _detector_plane_initial_z_slope(path: Path) -> float:
     return slope
 
 
+def derive_mirror_te1_voltage_delta(
+    mirror_voltages_v: Sequence[float], jacobian: Sequence[Sequence[float]],
+    gamma_gradient: Sequence[float], *, fine_fraction: float,
+) -> list[float]:
+    """Compute the fine, gamma-orthogonal B–E voltage direction at this mirror point."""
+    base = _timing._finite_vector(list(mirror_voltages_v), 5, "mirror voltages")
+    if not isinstance(jacobian, (list, tuple)) or len(jacobian) != 3:
+        raise ModelContractError("mirror correction lacks a 3-by-4 Jacobian")
+    rows = [_timing._finite_vector(list(row) if isinstance(row, tuple) else row, 4, "mirror slope Jacobian row") for row in jacobian]
+    gamma = _timing._finite_vector(
+        list(gamma_gradient) if isinstance(gamma_gradient, tuple) else gamma_gradient, 4,
+        "mirror gamma gradient",
+    )
+    if not math.isfinite(fine_fraction) or not 0.0 < fine_fraction < 1.0:
+        raise ModelContractError("fine relative voltage step must be between zero and one")
+    if any(voltage == 0.0 for voltage in base[1:]):
+        raise ModelContractError("TE1 requires nonzero active mirror voltages")
+    system = np.asarray([*rows, gamma], dtype=float)
+    if np.linalg.matrix_rank(system) != 4:
+        raise ModelContractError("mirror TE1 Jacobian is not full rank")
+    direction = np.linalg.solve(system, np.asarray([1.0, 1.0, 1.0, 0.0]))
+    relative = np.abs(direction / np.asarray(base[1:], dtype=float))
+    scale = fine_fraction / float(np.max(relative))
+    delta = direction * scale
+    if delta[int(np.argmax(np.abs(delta / np.asarray(base[1:]))))] > 0.0:
+        delta *= -1.0
+    return delta.tolist()
+
+
 def build_te1_reference_from_mirror_jacobian(
     *, mirror_point_path: Path, mirror_correction_path: Path,
     contract_path: Path, output_path: Path,
@@ -272,13 +301,6 @@ def build_te1_reference_from_mirror_jacobian(
     contract = _load_object(contract_path, "MR-TOF contract")
     base = _timing._finite_vector(point.get("mirror_voltages_v"), 5, "mirror voltages")
     jacobian = correction.get("updated_local_slope_jacobian_per_v2")
-    if not isinstance(jacobian, list) or len(jacobian) != 3:
-        raise ModelContractError("mirror correction lacks a 3-by-4 Jacobian")
-    rows = [_timing._finite_vector(row, 4, "mirror slope Jacobian row") for row in jacobian]
-    gamma = _timing._finite_vector(
-        correction.get("updated_fine_gamma_gradient_per_v"), 4,
-        "mirror gamma gradient",
-    )
     try:
         fine_fraction = float(
             contract["downstream_fixed_grid_workpoint_profile"]
@@ -286,17 +308,10 @@ def build_te1_reference_from_mirror_jacobian(
         )
     except (KeyError, TypeError, ValueError) as error:
         raise ModelContractError("fine relative voltage step is invalid") from error
-    if not math.isfinite(fine_fraction) or not 0.0 < fine_fraction < 1.0:
-        raise ModelContractError("fine relative voltage step must be between zero and one")
-    system = np.asarray([*rows, gamma], dtype=float)
-    if np.linalg.matrix_rank(system) != 4:
-        raise ModelContractError("mirror TE1 Jacobian is not full rank")
-    direction = np.linalg.solve(system, np.asarray([1.0, 1.0, 1.0, 0.0]))
-    relative = np.abs(direction / np.asarray(base[1:], dtype=float))
-    scale = fine_fraction / float(np.max(relative))
-    delta = direction * scale
-    if delta[int(np.argmax(np.abs(delta / np.asarray(base[1:]))))] > 0.0:
-        delta *= -1.0
+    delta = derive_mirror_te1_voltage_delta(
+        base, jacobian, correction.get("updated_fine_gamma_gradient_per_v"),
+        fine_fraction=fine_fraction,
+    )
     target = [0.0, *(base[index + 1] + float(delta[index]) for index in range(4))]
     result = {
         "schema_version": 1,
@@ -307,7 +322,7 @@ def build_te1_reference_from_mirror_jacobian(
         "coordinate": 1.0,
         "base_mirror_voltages_v": base,
         "target_mirror_voltages_v": target,
-        "voltage_delta_v": delta.tolist(),
+        "voltage_delta_v": delta,
         "derivation": {
             "method": "current_mirror_l0_common_slope__gamma_orthogonal_jacobian_solve",
             "relative_voltage_step": fine_fraction,

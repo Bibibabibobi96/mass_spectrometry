@@ -397,6 +397,59 @@ def _central_plane_focus_history(
     return result
 
 
+def _signed_detector_slope(times, span):
+    return (times[2] - times[0]) / span
+
+
+def measure_typed_detector_focus(data, *, particle_ids, frame_id, clock, detector_identity):
+    """Measure signed dt/dz (us/mm) for ordered negative, center and positive births.
+
+    Consume the existing decoded SI particle product after Store admission. The
+    caller supplies the frozen original-source frame/clock and detector identity.
+    A missing, duplicate, or wrong-surface hit is never a zero residual.
+    """
+    ids = tuple(particle_ids)
+    if (len(ids) != 3 or len(set(ids)) != 3 or any(type(pid) is not int or pid <= 0 for pid in ids)
+            or len(detector_identity) != 3 or not all(isinstance(v, str) and v for v in detector_identity)):
+        raise ModelContractError("controlled typed detector focus identities are invalid")
+    metadata = data["metadata"]
+    integrity = data["data_integrity"]
+    coverage = integrity.get("detector_observation", {})
+    if (metadata.get("frame_id") != frame_id or metadata.get("clock") != clock
+            or data["execution_status"] != "succeeded" or integrity.get("status") != "complete"
+            or coverage.get("status") != "complete" or not set(ids) <= set(coverage.get("cohort_particle_ids", ()))):
+        raise ModelContractError("typed detector focus requires a complete matched frame, clock and census")
+    cohort = {row["particle_id"]: row for row in data["initial_states"]}
+    if not set(ids) <= cohort.keys():
+        raise ModelContractError("controlled typed detector focus original births are missing")
+    births = [cohort[pid] for pid in ids]
+    reference = births[1]
+    fixed = ("species_id", "mass_kg", "charge_state", "charge_c", "time_s", "velocity_m_s")
+    z = [row["position_m"][2] for row in births]
+    span = z[2] - z[0]
+    if (not all(math.isfinite(value) for value in z) or not z[0] < z[1] < z[2]
+            or not math.isclose((z[0]+z[2])/2, z[1], rel_tol=0., abs_tol=1e-15)
+            or any(row["lineage_status"] != "primary_birth" or row["parent_particle_id"] is not None
+                   or row["position_m"][:2] != reference["position_m"][:2]
+                   or any(row[key] != reference[key] for key in fixed) for row in births)):
+        raise ModelContractError("controlled typed detector focus changes variables other than original birth z")
+    times = []
+    for pid in ids:
+        events = [row for row in data["events"] if row["particle_id"] == pid and row["event_kind"] == "detector"]
+        terminal = [row for row in data["terminal_states"] if row["particle_id"] == pid]
+        identity = ("component_id", "electrode_id", "surface_id")
+        if (len(events) != 1 or len(terminal) != 1
+                or terminal[0]["physical_outcome"] != "detected"
+                or any(row["attribution_status"] != "known"
+                       or tuple(row[key] for key in identity) != tuple(detector_identity)
+                       for row in (*events, *terminal))
+                or not math.isfinite(events[0]["time_s"])
+                or not reference["time_s"] <= events[0]["time_s"] <= terminal[0]["time_s"]):
+            raise ModelContractError("controlled typed detector focus requires one witnessed detector hit per birth")
+        times.append(events[0]["time_s"])
+    return _signed_detector_slope(times, span) * 1e3
+
+
 def _controlled_detector_focus(
     *,
     pair: dict[str, Any] | None,
@@ -482,7 +535,7 @@ def _controlled_detector_focus(
         "center_detector_time_us": triplet_times[1],
         "three_point_detector_time_us": triplet_times,
         "dt_d_initial_z_us_per_mm": (
-            (triplet_times[2] - triplet_times[0]) / actual_span
+            _signed_detector_slope(triplet_times, actual_span)
         ),
         "second_order_center_deviation_us": (
             (triplet_times[2] + triplet_times[0]) / 2.0 - triplet_times[1]

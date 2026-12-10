@@ -790,6 +790,48 @@ class OperatingPointTests(unittest.TestCase):
                     with hold_published_workpoint(cold, run):
                         self.fail("unrelated drift was accepted")
 
+    def test_detector_baseline_preserves_sealed_field_and_births(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from msplatform.applications.mr_operating_point import measure_detector_baseline
+
+        stripe = Workpoint("stripe", self.design, Step.STRIPE_FOCUS, "p2")
+        clock = dict(clock_epoch_id="instrument", authority_sha256="b" * 64)
+        ids = (72, 81, 93)
+        source_rows = [dict(particle_id=pid) for pid in ids]
+        initial = dict(metadata=dict(frame_id="instrument", clock=clock), initial_states=source_rows)
+        stripe_trace = SimpleNamespace(metadata=dict(physical_source_sha256="a" * 64, drift_workpoint="drift"))
+        candidate = SimpleNamespace(metadata=dict(physical_source_sha256="a" * 64,
+            source_stripe_workpoint=stripe.run_id, detector_particle_ids=list(ids)))
+        detector_trial = Mock(return_value=dict(trajectory={"manifest": "same native trajectory"}))
+        store = SimpleNamespace(claim_verified=Mock(return_value=nullcontext(Path("."))))
+        composition = dict(scope=dict(instance_ids=["oa", "time-analyzer"]), components={
+            "oa": {"component_id": "orthogonal_accelerator"},
+            "time-analyzer": {"component_id": "multi_reflection_tof"}})
+        with (patch("msplatform.applications.mr_operating_point._hold_workpoint_result",
+                    return_value=nullcontext((stripe, stripe_trace))),
+              patch("msplatform.applications.mr_operating_point._read_prism_particle_data", return_value=initial),
+              patch("msplatform.applications.mr_bunch_source.admit_controlled_detector_births",
+                    return_value=ids) as admission,
+              patch("msplatform.io.strict_json.load_json_object"),
+              patch("msplatform.assembly.resolve_assembly.read_current_assembly_plan",
+                    return_value=composition),
+              patch("msplatform.applications.mr_operating_point.hold_first_prism_trajectory",
+                    return_value=(candidate, "sealed-native-asset")),
+              patch("msplatform.analysis.oa_mr_timing.measure_typed_detector_focus", return_value=-2.) as read):
+            measured = measure_detector_baseline(store, stripe, detector_trial,
+                                                 source_manifest={}, source_record={}, half_span_mm=.10)
+            detector_trial.assert_called_once_with(ids)
+            self.assertEqual(admission.call_args.kwargs["expected_half_span_mm"], .10)
+            read.assert_called_once_with(initial, particle_ids=ids, frame_id="instrument", clock=clock,
+                                         detector_identity=("time-analyzer", "detector", "detector_active_face"))
+            self.assertEqual(measured["detector_slope_us_per_mm"], -2.)
+            candidate.metadata["physical_source_sha256"] = "c" * 64
+            with self.assertRaisesRegex(ValueError, "keep its sealed physical state"):
+                measure_detector_baseline(store, stripe, detector_trial,
+                                          source_manifest={}, source_record={}, half_span_mm=.10)
+            self.assertEqual(read.call_count, 1)
+
     def test_stripe_fit_remeasures_with_authored_axes_phase_and_budget(self):
         from msplatform.applications.mr_operating_point import _select_stripe_trial
 

@@ -20,7 +20,7 @@ from msplatform.results.mr_bunch_source import (
 from msplatform.components.multi_reflection_tof.bunch_source import (
     validate_bunch_receipt_identity, validate_bunch_source_rows,
     deterministic_ideal_bunch_states, bunch_identity,
-    _SLOW_ENERGY_SAMPLING_METHOD, _SLOW_ENERGY_PAIRS_SAMPLING_METHOD,
+    _SAMPLING_METHOD, _SLOW_ENERGY_SAMPLING_METHOD, _SLOW_ENERGY_PAIRS_SAMPLING_METHOD,
     _ABERRATION_SENTINEL_SAMPLING_METHOD, _EXTENDED_ABERRATION_SENTINEL_SAMPLING_METHOD,
     _FORMAL_VOLUME_SAMPLING_METHOD, _GAUSSIAN_VOLUME_SAMPLING_METHOD,
     _CONTROLLED_DIAGNOSTIC_COHORT_ROLE, _FORMAL_VOLUME_COHORT_ROLE,
@@ -145,6 +145,11 @@ def load_verified_bunch_source_receipt(receipt_path: Path) -> dict[str, Any]:
 
 def read_published_workpoint_bunch_center(run: Path, receipt_path: Path) -> dict[str, Any]:
     """Read the exact immutable center from a published current MR bunch source."""
+    result, rows = _read_published_bunch_source(run, receipt_path)
+    return {**result, "center": rows[0]}
+
+
+def _read_published_bunch_source(run: Path, receipt_path: Path):
     from contextlib import ExitStack
     from msplatform.io.file_identity import guarded_file_identity
     from msplatform.io.manifest_records import record_path, verified_successful_run_reference
@@ -187,8 +192,51 @@ def read_published_workpoint_bunch_center(run: Path, receipt_path: Path) -> dict
                 path, expected_bytes=record["bytes"], expected_sha256=record["sha256"]))
         rows = _verify_bunch_source_payload(receipt)
         # Admission proves existing ordered IDs 1..N and their exact clock.
-        return {"receipt": receipt, "definition": load_json_object(Path(receipt["definition"]["path"])),
-                "center": rows[0]}
+        return {"receipt": receipt, "definition": load_json_object(Path(receipt["definition"]["path"]))}, rows
+
+
+def admit_controlled_detector_births(store, manifest_record: Mapping, birth_record: Mapping, *,
+                                     expected_half_span_mm: float, expected_clock) -> tuple[int, int, int]:
+    """Admit the sealed z-only detector triplet against the original canonical release."""
+    import math
+
+    from msplatform.contracts.clock import require_same_clock
+    from msplatform.contracts.particle_physics import speed_m_s_from_kinetic_energy_ev
+    from msplatform.execution.native_source_guard import guard_ready_store_evidence
+    from msplatform.io.manifest_records import guarded_input_records, record_path
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.particle_release.birth_admission import validate_birth_source
+
+    half_span = finite_source_value(expected_half_span_mm, "authored detector focus half-span")
+    if half_span <= 0:
+        raise ModelContractError("authored detector focus half-span must be positive")
+    run = record_path(manifest_record).resolve(strict=True).parent
+    with guard_ready_store_evidence(store, manifest_record), guarded_input_records([birth_record]):
+        source, bunch = _read_published_bunch_source(run, run / "results/bunch_source_receipt.json")
+        receipt = source["receipt"]
+        pair = receipt.get("controlled_focus_pair")
+        if (receipt.get("sampling_method") not in {
+                _ABERRATION_SENTINEL_SAMPLING_METHOD, _EXTENDED_ABERRATION_SENTINEL_SAMPLING_METHOD}
+                and receipt.get("sampling_method") != _SAMPLING_METHOD):
+            raise ModelContractError("sealed bunch is not an authored controlled focus cohort")
+        if not pair or not math.isclose(pair["coordinate_span_mm"], 2 * half_span, rel_tol=0., abs_tol=1e-12):
+            raise ModelContractError("sealed bunch lacks the authored detector focus span")
+        neg, center, pos = pair["negative_particle_id"], 1, pair["positive_particle_id"]
+        births, _, clock = validate_birth_source(load_json_object(record_path(birth_record)))
+        require_same_clock(expected_clock, clock)
+        if [row["particle_id"] for row in births] != receipt["expected_particle_ids"]:
+            raise ModelContractError("sealed bunch and canonical births differ in cohort or order")
+        for original, projected in zip(births, bunch, strict=True):
+            kinetic_speed = speed_m_s_from_kinetic_energy_ev(projected["mass_th"], projected["kinetic_energy_ev"])
+            if (original["frame_id"] != receipt["frame_id"] or original["parent_particle_id"] is not None
+                    or original["mass_amu"] != projected["mass_th"] or original["charge_state"] != projected["charge_e"]
+                    or original["instrument_time_us"] != projected["tob_us"]
+                    or any(not math.isclose(original[f"position_{axis}_mm"], projected[f"{axis}_mm"], rel_tol=0., abs_tol=1e-12)
+                           or not math.isclose(original[f"velocity_{axis}_m_s"], projected[f"direction_{axis}"] * kinetic_speed,
+                                               rel_tol=1e-12, abs_tol=1e-9)
+                           for axis in "xyz")):
+                raise ModelContractError("sealed bunch does not match the canonical original birth state")
+        return neg, center, pos
 
 
 def resolve_bunch_source_interval(*, receipt_path: Path, particle_id_min: int, particle_id_max: int) -> dict[str, Any]:

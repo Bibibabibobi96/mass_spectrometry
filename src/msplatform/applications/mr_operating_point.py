@@ -1016,6 +1016,49 @@ def fit_stripe_workpoint(store, second_prism: Workpoint, run_trial, *, maximum_t
                                      run_id=run, required_assets=(selected["trajectory_asset_id"],))
 
 
+def measure_detector_baseline(store, stripe: Workpoint, run_trial, *,
+                              source_manifest, source_record, half_span_mm: float):
+    """Measure detector focus at a sealed Stripe state without changing the voltages."""
+    from msplatform.analysis.oa_mr_timing import measure_typed_detector_focus
+    from msplatform.applications.mr_bunch_source import admit_controlled_detector_births
+    from msplatform.assembly.resolve_assembly import read_current_assembly_plan
+    from msplatform.contracts.clock import ClockIdentity
+    from msplatform.io.strict_json import load_json_object
+
+    with ExitStack() as held:
+        parent, stripe_trace = held.enter_context(_hold_workpoint_result(
+            store, stripe.run_id, expected_step=Step.STRIPE_FOCUS))
+        if parent != stripe:
+            raise ValueError("detector baseline requires the exact sealed Stripe workpoint")
+        original = _read_prism_particle_data(stripe_trace)
+        metadata = original["metadata"]
+        clock = metadata["clock"]
+        detector_particles = admit_controlled_detector_births(
+            store, source_manifest, source_record, expected_half_span_mm=half_span_mm,
+            expected_clock=ClockIdentity(clock["clock_epoch_id"], clock["authority_sha256"]))
+        if set(detector_particles) != {row["particle_id"] for row in original["initial_states"]}:
+            raise ValueError("detector baseline needs exactly the original controlled triplet")
+
+        assembly = held.enter_context(store.claim_verified(parent.design.assembly_asset_id))
+        plan = read_current_assembly_plan(load_json_object(assembly / "composition_plan.json"))
+        detector_instance, = (name for name in plan["scope"]["instance_ids"]
+                              if plan["components"][name]["component_id"] == "multi_reflection_tof")
+        reference = run_trial(detector_particles)["trajectory"]
+        trajectory, asset = hold_first_prism_trajectory(
+            held, store, reference, drift_run=stripe_trace.metadata["drift_workpoint"])
+        if (trajectory.metadata["physical_source_sha256"] != stripe_trace.metadata["physical_source_sha256"]
+                or trajectory.metadata.get("source_stripe_workpoint") != stripe.run_id
+                or trajectory.metadata.get("detector_particle_ids") != list(detector_particles)):
+            raise ValueError("detector trial must keep its sealed physical state and original controlled triplet")
+        data = _read_prism_particle_data(trajectory)
+        if data["initial_states"] != original["initial_states"]:
+            raise ValueError("detector trial changed the original release")
+        slope = measure_typed_detector_focus(data, particle_ids=detector_particles,
+            frame_id=metadata["frame_id"], clock=clock,
+            detector_identity=(detector_instance, "detector", "detector_active_face"))
+        return dict(trajectory=reference, trajectory_asset_id=asset, detector_slope_us_per_mm=slope)
+
+
 def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances, *, data=None):
     """Validate the selected native observation against the two declared fit limits."""
     metadata = trajectory.metadata

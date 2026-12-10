@@ -21,7 +21,7 @@ from msplatform.applications.mr_bunch_source import resolve_bunch_source_interva
 from msplatform.analysis.oa_mr_timing import _association, _distribution, _time_plane_distribution, _controlled_fast_turn_history, _joint_initial_state_timing, analyze_source_z_energy_timing_events, candidate_focus_decision, candidate_focus_configuration, classify_z0_focus
 from msplatform.applications.oa_mr_timing import candidate_policy, candidate_qualification
 from msplatform.analysis.mr_condition_comparison import project_detector_comparison, compare_condition_grid
-from msplatform.applications.oa_mr_timing import _load_source_rows_from_paths, analyze_completed_source_z_energy_timing, analyze_controlled_aberration_first_batch, analyze_source_z_energy_timing, build_te1_reference_from_mirror_jacobian, compare_te1_diagnostics, materialize_scaled_te1_variation, materialize_te1_fine_probe, materialize_te1_variation_from_diagnostics, main
+from msplatform.applications.oa_mr_timing import _load_source_rows_from_paths, analyze_completed_source_z_energy_timing, analyze_controlled_aberration_first_batch, analyze_source_z_energy_timing, build_te1_reference_from_mirror_jacobian, compare_te1_diagnostics, derive_mirror_te1_voltage_delta, materialize_scaled_te1_variation, materialize_te1_fine_probe, materialize_te1_variation_from_diagnostics, main
 
 
 PEAK_CONTRACT = json.loads((Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").read_text(encoding="utf-8"))["peak_analysis"]
@@ -796,6 +796,17 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
         self.assertEqual(result["voltage_delta_v"], [-0.05, -0.05, -0.05, -0.0])
         self.assertEqual(result["derivation"]["relative_voltage_step"], 0.0005)
 
+    def test_te1_voltage_delta_retains_gamma_and_rejects_rank_deficiency(self) -> None:
+        voltages = (0.0, -100.0, -200.0, 300.0, 400.0)
+        slopes = ((1., 0., 0., 0.), (0., 1., 0., 0.), (0., 0., 1., 0.))
+        gamma = (1., 2., 3., 4.)
+        delta = derive_mirror_te1_voltage_delta(voltages, slopes, gamma, fine_fraction=0.0005)
+        for actual, expected in zip(delta, (-0.05, -0.05, -0.05, 0.075), strict=True):
+            self.assertAlmostEqual(actual, expected)
+        self.assertAlmostEqual(sum(gradient * step for gradient, step in zip(gamma, delta, strict=True)), 0.0)
+        with self.assertRaisesRegex(ModelContractError, "not full rank"):
+            derive_mirror_te1_voltage_delta(voltages, slopes, slopes[0], fine_fraction=0.0005)
+
     def test_scales_measured_te1_direction_continuously(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1179,6 +1190,43 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
             result["central_plane_focus_history"]["target_return_crossing"]["status"],
             "observed",
         )
+
+    def test_typed_detector_focus_requires_actual_bound_hits(self):
+        from copy import deepcopy
+        from msplatform.analysis.oa_mr_timing import measure_typed_detector_focus
+
+        ids = (7, 41, 93)
+        frame, clock = 'mr', {'clock_epoch_id': 'frozen'}
+        detector = ('mr', 'detector', 'detector_active_face')
+        initial = [dict(particle_id=pid, species_id='ion', mass_kg=1e-25, charge_state=1,
+                        charge_c=1.6e-19, time_s=2e-6, velocity_m_s=[0., 0., 1.],
+                        position_m=[0., 0., z], lineage_status='primary_birth', parent_particle_id=None)
+                   for pid, z in zip(ids, (-.001, 0., .001), strict=True)]
+        events = [dict(particle_id=pid, event_kind='detector', time_s=t, physical_outcome='unknown',
+                       attribution_status='known', component_id=detector[0], electrode_id=detector[1],
+                       surface_id=detector[2])
+                  for pid, t in zip(ids, (10e-6, 9e-6, 6e-6), strict=True)]
+        data = dict(initial_states=initial, events=events,
+                    terminal_states=[dict(row, physical_outcome='detected') for row in events], execution_status='succeeded',
+                    metadata=dict(frame_id=frame, clock=clock),
+                    data_integrity=dict(status='complete', detector_observation=dict(
+                        status='complete', cohort_particle_ids=list(ids))))
+        args = dict(particle_ids=ids, frame_id=frame, clock=clock, detector_identity=detector)
+        self.assertAlmostEqual(measure_typed_detector_focus(data, **args), -2.)
+        for wrong in ('missing', 'duplicate', 'wrong_surface', 'non_z', 'terminal_unknown'):
+            invalid = deepcopy(data)
+            if wrong == 'missing':
+                invalid['events'].pop()
+            elif wrong == 'duplicate':
+                invalid['events'].append(dict(events[-1]))
+            elif wrong == 'wrong_surface':
+                invalid['events'][-1]['surface_id'] = 'not_the_detector'
+            elif wrong == 'non_z':
+                invalid['initial_states'][-1]['position_m'][0] = 1e-6
+            else:
+                invalid['terminal_states'][-1]['physical_outcome'] = 'unknown'
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                measure_typed_detector_focus(invalid, **args)
 
     def test_controlled_z_pair_reports_detector_focus_without_cohort_regression(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
