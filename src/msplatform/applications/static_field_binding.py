@@ -365,10 +365,13 @@ def read_native_scalar_binding(path: Path, *, hold=None) -> dict[str, Any]:
     descriptor = _record(owner, path)
     verify_record("native scalar descriptor", descriptor, base_dir=owner.parent)
     if hold is not None:
-        paths = {Path(spec[key]) for spec in (binding["parent"], *binding["refinement_windows"])
-                 for key in ("pa_path", "surface_path", "voltage_authority_path",
-                             "geometry_authority_path", "numerical_plan_path") if spec[key] is not None}
-        hold([_sealed_record(owner, item) for item in sorted(paths)], outputs_only=True)
+        levels = (binding["parent"], *binding["refinement_windows"])
+        for keys, outputs_only in (
+            (("pa_path", "surface_path"), True),
+            (("voltage_authority_path", "geometry_authority_path", "numerical_plan_path"), False),
+        ):
+            paths = {Path(spec[key]) for spec in levels for key in keys if spec[key] is not None}
+            hold([_sealed_record(owner, item) for item in sorted(paths)], outputs_only=outputs_only)
     base, windows = _load_native_scalar_levels(binding)
     return dict(base, refinement_windows=windows, descriptor_record=descriptor)
 

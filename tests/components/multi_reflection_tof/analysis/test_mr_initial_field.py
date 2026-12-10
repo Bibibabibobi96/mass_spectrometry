@@ -804,8 +804,10 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 "pa_path", "surface_path", "voltage_authority_path", "geometry_authority_path", "numerical_plan_path"
             )} | {descriptor, frozen / "numerical_contract.json", frozen / "request.json"}
             manifest = stage / "run_manifest.json"
-            manifest.write_text(json.dumps(dict(status="success", outputs=[file_record(p) for p in sorted(paths)])),
-                                encoding="utf-8")
+            sources = dict(status="success", project="multi_reflection_tof",
+                           inputs={p.stem: file_record(p) for p in sorted(paths) if p.parent == frozen},
+                           outputs=[file_record(p) for p in sorted(paths) if p.parent != frozen])
+            manifest.write_text(json.dumps(sources), encoding="utf-8")
             scalar = read_native_scalar_binding(descriptor)
             self.assertEqual(scalar["records"]["scalar_pa"], file_record(Path(bound["parent"]["pa_path"])))
             self.assertEqual([row["name"] for row in scalar["refinement_windows"]],
@@ -814,8 +816,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             with (patch.object(mr_condition_sources, "registered_native_manifest_record",
                                return_value=file_record(manifest)),
                   patch.object(mr_condition_sources, "enter_native_stage",
-                               return_value=(None, dict(project="multi_reflection_tof", outputs=[
-                                   file_record(p) for p in sorted(paths)]), None, None, lambda *a, **kw: None)),
+                               return_value=(None, sources, None, None, lambda *a, **kw: None)),
                   ExitStack() as held):
                 mismatched = dict(field_request, source_request=file_record(source_file))
                 with self.assertRaisesRegex(ValueError, "differs from the exact requested source or drive"):
@@ -1050,14 +1051,12 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertIn(json.dumps(str(scratch / "world_surface.csv"), ensure_ascii=False),
                               (owned / "inputs/tracing_iob.lua").read_text(encoding="utf-8"))
                 self.assertEqual(prepared["observations"]["native_instance_observations"]["slot_roles"], ["world"])
-            sources = dict(status="success", project="multi_reflection_tof",
-                           outputs=[file_record(p) for p in sorted(paths)])
             manifest_record = file_record(manifest)
 
-            def hold(records, *, outputs_only):
-                self.assertTrue(outputs_only)
+            def hold(records, *, outputs_only=False):
+                allowed = sources["outputs"] if outputs_only else sources["inputs"].values()
                 for record in records:
-                    self.assertIn(record, sources["outputs"])
+                    self.assertIn(record, allowed)
                     self.assertEqual(file_record(Path(record["path"])), record)
 
             from msplatform.applications import mr_condition_sources as stage_sources

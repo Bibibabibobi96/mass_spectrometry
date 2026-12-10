@@ -588,7 +588,11 @@ def hold_transport_field(held: ExitStack, store: ArtifactStore, manifest_path: P
         hold(matches, outputs_only=True)
         return path
 
-    if load_json_object(output('inputs/request.json')) != request:
+    frozen_request = manifest.get('inputs', {}).get('request')
+    if not frozen_request or Path(frozen_request['path']) != root / 'inputs/request.json':
+        raise ValueError('Transport field lacks its canonical inputs/request.json')
+    hold([frozen_request])
+    if load_json_object(Path(frozen_request['path'])) != request:
         raise ValueError('Transport field differs from the exact requested source or drive')
     return read_native_scalar_binding(output('results/field_binding.json'), hold=hold)
 
