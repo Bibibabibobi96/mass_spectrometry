@@ -13,7 +13,7 @@
 不再接受新发布、追加写入或晋升操作。
 
 新根布局是 `runs/<scope>/<operation>/run-<number>/`、`assets/<kind>/<scope>/asset-<number>/`、
-`work/<operation>-<number>/`、`cache/` 和 `catalog.sqlite`。run_id 是短独立身份；创建月固定，UTC 完整时间入 manifest。
+`work/<operation>-<number>/`、`cache/` 和 `catalog.sqlite`。run_id 是独立身份；路径一经登记不变，清单保留 UTC 时间。
 资产不可变，task key 与文件摘要证明内容；同 key 并发生产可有不同发布身份，不相互覆盖。
 作者输入与机器解析结果的格式和交接按[数据格式与传递](#数据格式与传递)。
 

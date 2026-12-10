@@ -9,19 +9,19 @@
 `new_work()` 创建当前实例私有写区；`put_asset_claimed(kind,key,work)` 在发布 ready 的同一事务取得保护；
 `claim_key(key)` 校验全部文件并在消费期间持权，损坏/缺件/并发回收为 MISS。
 `claim(asset_id)` 适用于已知精确身份；`pin` 与必要 run 引用阻止回收。
-`publish_run(work, required_assets=(), provenance_assets=())` 固定月桶和独立 JSON manifest；
-`inspect_run` 复核 SQL/JSON 及载荷；`discard_work` 只清当前实例创建的精确私有写区。
-新 run 在 `begin_run` 登记时固定 `runs/<scope>/<operation>/run-<number>`，跨月发布或恢复仍使用该登记路径；
-单步 `publish_run` 在其创建运行身份时固定月桶。资产采用
-目录编号由同一 Store 的 SQLite 台账分配，与稳定 run/asset ID 和内容校验值分离；
-历史目录通过台账按登记路径读取，不自动移动或改写已封存清单。可用
-`msplatform results list --artifact-root <store> --scope orthogonal-accelerator-single-reflection-tof` 查找，
-或加 `--asset-kind native_stage` 查看原生阶段资产；
-`msplatform results inspect run-0042 --artifact-root <store>` 复读同一份发布。
+`publish_run(work, required_assets=(), provenance_assets=())` 发布文件和独立 JSON manifest；
+`inspect_run` 复核台账、清单及载荷；`discard_work` 只清当前实例创建的精确私有写区。
 
-`assets/<kind>/<sha256(key)前两位>/<asset_id>`，写区为 `work/<operation>-<number>`，元数据保存在
-`catalog.sqlite`。历史 Store 的登记路径由数据库作为权威，读取、恢复和回收不重排旧文件；
-manifest 当前的 `created_utc` 记录发布时刻，不能据此反推已经登记的创建月桶。
+新目录采用 Jenkins 的[任务名 → 编号 → 归档产物](https://plugins.jenkins.io/pipeline-rest-api/)查找方式，不依赖 Jenkins：
+在 [受管布局](LIFECYCLE.md#新参考链-artifactstore) 中，项目与操作组成任务名，`run-<number>` 定位归档。
+同一 Store 的 SQLite 台账分配号码；它与运行身份及内容校验值不同。暂存区和资源会占用号码，因此同一任务可以跳号。
+新运行在 `begin_run` 时登记路径；未预登记的单步发布在发布时分配。重开、恢复和回收使用原登记路径，包括历史目录；
+不会迁移已封存文件。可用：
+
+- `msplatform results list --artifact-root <store> --scope orthogonal-accelerator-single-reflection-tof` 查运行；
+- 加 `--asset-kind native_stage` 查原生阶段资产；
+- `msplatform results inspect run-0042 --artifact-root <store>` 按列出的编号复读发布产物。
+
 `reference_tracing` 的 run 自含证据，因此其性能缓存用 provenance 引用。
 `inplace_asset(kind, key, run_id=...)` 为需要稳定绝对路径的原生 owner 提供原位写入基础：先登记
 publishing 与持有 claim，返回最终路径，调用者证明所有 writer 和 native binding 已停止后
