@@ -258,7 +258,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
               patch("msplatform.applications.mr_condition_sources.registered_native_manifest_record", side_effect=refs) as registered,
               patch("msplatform.applications.simion_tracing_plan.plan_assembly_pulse_trace",
                     return_value={"rows": [{"particle_id": 91}]}) as planner,
-              patch.object(fields, "run_managed_stage", side_effect=owner),
+              patch.object(fields, "run_managed_stage", side_effect=owner) as managed,
               patch.object(fields, "solve_transport_fields", side_effect=solve_fields),
               patch.object(fields, "hold_transport_fields", side_effect=open_fields),
               patch.object(fields, "plan_transport_pulse", return_value={}) as prepare,
@@ -313,6 +313,34 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(trial["observation"], post_prism)
             self.assertEqual(trial["prism_biases_v"], list(trial_pair))
             self.assertEqual(trial["trajectory_asset_id"], "native-trajectory")
+            prior = managed.call_args.kwargs
+            seed_request = self.root / "seed_execution_request.json"
+            replay_manifest = {"inputs": {"execution_request": file_record(author) | {"path": str(seed_request)}}}
+            archival_request = dict(payload=prior["payload"], capacity=dict(
+                source_references=prior["source_references"], commitment_inputs=prior["commitment_inputs"]))
+            seed_request.write_text(json.dumps(archival_request), encoding="utf-8")
+            replay_product = SimpleNamespace(metadata=dict(product["metadata"],
+                physical_source_sha256=prior["payload"]["physical_sha256"]),
+                data_records={"particle_data_execution_json": policy},
+                data_path=lambda name: session.result_dir / "particle_data" / "execution.json")
+            with (patch("msplatform.applications.mr_condition_sources.enter_native_stage",
+                        return_value=(None, replay_manifest, None, None, lambda *args, **kwargs: None)),
+                  patch.object(operating, "hold_first_prism_trajectory",
+                               return_value=(replay_product, "native-trajectory")),
+                  patch(bounds_path, return_value=((-60., -1.), (1., 60.)))):
+                calls.clear()
+                registered.side_effect = [*refs, *refs]
+                actual = fields.trace_prism_transport(context, approved_native=True, **options,
+                    trial_prism_biases_v=trial_pair, recorded_trial_reference=trial["trajectory"])
+                self.assertEqual(actual, trial)
+                self.assertEqual(calls, ["field_proof"])
+                calls.clear()
+                registered.side_effect = [*refs, *refs]
+                with self.assertRaisesRegex(ValueError, "resolved current transport request"):
+                    fields.trace_prism_transport(context, approved_native=True,
+                        **dict(options, propagation={"end_policy": {"maximum_particle_age_us": 50.}}),
+                        trial_prism_biases_v=trial_pair, recorded_trial_reference=trial["trajectory"])
+                self.assertEqual(calls, ["field_proof"])
             calls.clear()
             registered.side_effect = refs
             measure.return_value = (entry, None)
@@ -488,6 +516,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             p1, p2 = trial_prism_biases_v
             self.assertIs(inputs["drift"], drift)
             self.assertTrue(inputs["approved_native"])
+            self.assertEqual(inputs.get("recorded_trial_reference"),
+                             options.get("initial_trial_reference") if (p1, p2) == (140., -140.) else None)
             requested.append((p1, p2))
             return {"trajectory": len(requested), "trajectory_asset_id": "sealed", "prism_biases_v": [p1, p2],
                     "observation": {
@@ -507,6 +537,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 fields.fit_prism_transport(SimpleNamespace(), **options)
             measured.assert_not_called()
             drift_result.write_text(json.dumps(drift_record), encoding="utf-8")
+            options["initial_trial_reference"] = {"manifest": {"sha256": "a" * 64}, "product_id": "trajectory"}
             self.assertEqual(fields.fit_prism_transport(SimpleNamespace(), **options), "sealed-fit")
             seed.assert_called_once_with(store, first_prism)
             self.assertEqual(requested[0], (140., -140.))

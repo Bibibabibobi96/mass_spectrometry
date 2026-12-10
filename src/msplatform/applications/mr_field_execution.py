@@ -959,7 +959,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                           max_plane_records=None,
                           focused_input_asset=None, approved_native=False, trial_prism_biases_v=None,
                           stripe_workpoint=None, trial_stripe_biases_v=None, detector_workpoint=None,
-                          detector_particle_ids=None, detector_te1=0.):
+                          detector_particle_ids=None, detector_te1=0., recorded_trial_reference=None):
     """Publish P1 or measure one P, S, or local detector TE1 trial from the same birth."""
     detector_trial = detector_workpoint is not None
     if (type(detector_te1) not in (int, float) or not -1. <= detector_te1 <= 1.
@@ -974,6 +974,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         raise ValueError('MR Stripe voltage trial requires a sealed second prism and no replacement prism biases')
     if approved_native is not True:
         raise ValueError('MR prism transport requires its explicitly approved native run')
+    if recorded_trial_reference is not None and (trial_prism_biases_v is None or stripe_trial or detector_trial):
+        raise ValueError('A saved prism trial can only supply the exact P2 fit seed')
     from uuid import uuid4
     from msplatform.adapters.simion import native_completion
     from msplatform.adapters.simion.resources import native_resource_path
@@ -1128,6 +1130,24 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 *trial_mirror, *trial_mirror, *field_request['analyzer_voltages_v'][10:]])
             physical_sha = canonical_json_sha256(dict(field_request=field_request, drive=drive))
 
+        if recorded_trial_reference is not None:
+            from msplatform.applications.mr_condition_sources import enter_native_stage
+
+            if (not isinstance(recorded_trial_reference, Mapping)
+                    or set(recorded_trial_reference) != {'manifest', 'product_id'}
+                    or recorded_trial_reference['product_id'] != 'trajectory'):
+                raise ValueError('Saved prism trial requires one exact trajectory reference')
+            _, seed_manifest, _, _, hold_seed_outputs = enter_native_stage(
+                held, artifact_store, recorded_trial_reference['manifest'], mode='mr_prism_transport', ready=True)
+            seed_request = load_json_object(Path(seed_manifest['inputs']['execution_request']['path']))
+            references = [row['manifest_record'] for row in seed_request['capacity']['source_references']]
+            if len(references) != len(field_phases):
+                raise ValueError('Saved prism trial does not bind the exact field phases')
+            seed_fields = {phase: Path(registered_native_manifest_record(artifact_store, record['path'])['path'])
+                           for phase, record in zip(field_phases, references, strict=True)}
+            if any(seed_fields.get(phase) != Path(path) for phase, path in field_manifests.items()):
+                raise ValueError('Saved prism trial uses different field producers')
+            field_manifests = seed_fields
         if set(field_manifests) != field_modes:
             field_manifests = solve_transport_fields(context, artifact_store=artifact_store,
                 focused_input_asset=focused_input_asset, field_request=field_request, drive=drive,
@@ -1222,19 +1242,51 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                     transport_field_manifests={key: record['path'] for key, record in field_parents.items()})
             return traced
 
+        trace_payload = dict(action='trace_prism_transport', physical_sha256=physical_sha, drive=drive,
+                             propagation=propagation, numerics=numerics, observations=observations,
+                             reference_particle_id=reference_particle_id, plane_tolerance_mm=plane_tolerance_mm,
+                             mirror_turn=phase_origin, **detector_voltage_evidence)
+        trace_inputs = [author_record, geometry_record, model_record, source_record,
+                        file_record(artifact_store.inspect_run(saved.run_id) / 'run_manifest.json'),
+                        *parent_manifests, *clock_records.values(), *native_sources.values(), *field_parents.values()]
+        if recorded_trial_reference is not None:
+            from msplatform.applications.mr_condition_sources import same_stage_record
+
+            recorded = seed_request['payload']
+            commitments = seed_request['capacity']['commitment_inputs']
+            frozen_fields = seed_request['capacity']['source_references']
+            def identity(record):
+                return Path(record['path']).name, record['bytes'], record['sha256'].upper()
+
+            if (any(recorded.get(name) != value for name, value in trace_payload.items())
+                    or not {identity(row) for row in trace_inputs} <= {identity(row) for row in commitments}
+                    or any(not same_stage_record(row['manifest_record'], field_parents[phase])
+                           for phase, row in zip(field_phases, frozen_fields, strict=True))):
+                raise ValueError('Saved prism trial differs from the resolved current transport request')
+            trajectory, asset = hold_first_prism_trajectory(
+                held, artifact_store, recorded_trial_reference, drift_run=saved.run_id)
+            hold_seed_outputs([record for name, record in trajectory.data_records.items()
+                               if name.startswith('particle_data_')], outputs_only=True)
+            entry, post_prism = read_prism_transport_observations(
+                trajectory.data_path('particle_data_execution_json').parent,
+                reference_particle_id=reference_particle_id, to_mr=RigidTransform.identity(frame),
+                physical_model=model, plane_tolerance_mm=plane_tolerance_mm,
+                post_prism_declaration=phase_origin, stripe_gap=stripe_gap)
+            meta = trajectory.metadata
+            if (post_prism is None or meta.get('physical_source_sha256') != physical_sha
+                    or meta.get('prism_biases_v') != [p1, p2]
+                    or meta.get('second_prism_entry') != {key: entry[key] for key in ('particle_id', 'surface_id', 'time_s')}
+                    or meta.get('post_prism_observation') != post_prism):
+                raise ValueError('Saved prism trial does not reproduce its sealed P2 observations')
+            return dict(trajectory=recorded_trial_reference, trajectory_asset_id=asset,
+                        observation=post_prism, prism_biases_v=[p1, p2])
+
         with standalone_native_store(artifact_store, task_key='mr-prism-transport', budget=budget) as owned:
             result = run_managed_stage(context,
                 descriptor=dict(project='multi_reflection_tof', mode='mr_prism_transport', software=['SIMION']),
                 run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__mr-prism-' + uuid4().hex[:12],
-                payload=dict(action='trace_prism_transport', physical_sha256=physical_sha, drive=drive,
-                             stage_policy=stage, propagation=propagation, numerics=numerics, observations=observations,
-                             reference_particle_id=reference_particle_id, plane_tolerance_mm=plane_tolerance_mm,
-                             mirror_turn=phase_origin, **detector_voltage_evidence),
-                committed_new_bytes=budget,
-                commitment_inputs=[policy, author_record, geometry_record, model_record, source_record,
-                                   file_record(artifact_store.inspect_run(saved.run_id) / 'run_manifest.json'),
-                                   *parent_manifests,
-                                   *clock_records.values(), *native_sources.values(), *field_parents.values()],
+                payload=dict(trace_payload, stage_policy=stage),
+                committed_new_bytes=budget, commitment_inputs=[policy, *trace_inputs],
                 retention=stage['artifact_retention'], expected_operation_ids=ids,
                 operation_dependencies={child: [previous] for previous, child in zip(ids, ids[1:], strict=False)},
                 action=execute, action_record=file_record(Path(__file__), 'required_evidence'),
@@ -1277,7 +1329,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
 def fit_prism_transport(
     context, *, artifact_store, first_prism,
     turn_y_tolerance_mm, tangent_ratio_tolerance,
-    voltage_relative_step, maximum_trials, approved_native=False, **trace_inputs,
+    voltage_relative_step, maximum_trials, approved_native=False, initial_trial_reference=None, **trace_inputs,
 ):
     """Fit and publish the measured P1/P2 result for the next stage."""
     import numpy as np
@@ -1321,6 +1373,7 @@ def fit_prism_transport(
         targets = np.array([definition['target_project_y_mm'], tangent_ratio])
         tolerances = np.array([turn_y_tolerance_mm, tangent_ratio_tolerance])
         trials = {}
+        replay = ({'recorded_trial_reference': initial_trial_reference} if initial_trial_reference is not None else {})
 
         def residual(voltages):
             pair = tuple(float(value) for value in voltages)
@@ -1328,7 +1381,8 @@ def fit_prism_transport(
                 if len(trials) >= maximum_trials:
                     raise ValueError('MR prism fitting exhausted the native trial budget without convergence')
                 trial = trace_prism_transport(context, artifact_store=artifact_store, drift=saved,
-                    trial_prism_biases_v=pair, approved_native=True, **trace_inputs)
+                    trial_prism_biases_v=pair, approved_native=True,
+                    **(replay if pair == seed else {}), **trace_inputs)
                 measured = trial['observation']
                 if trial['prism_biases_v'] != list(pair):
                     raise ValueError('MR prism trial observation belongs to a different voltage pair')
@@ -1338,6 +1392,8 @@ def fit_prism_transport(
                 trials[pair] = trial, (observed - targets) / tolerances
             return trials[pair][1]
 
+        if replay:
+            residual(seed)
         result = least_squares(residual, seed, bounds=(lower, upper), diff_step=voltage_relative_step,
                                max_nfev=maximum_trials)
         selected = tuple(float(value) for value in result.x)
