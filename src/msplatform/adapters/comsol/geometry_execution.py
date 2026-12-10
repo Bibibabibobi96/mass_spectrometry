@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping, Sequence
+from contextlib import ExitStack
 import json
 import math
 from pathlib import Path
@@ -11,7 +12,8 @@ from typing import Any
 from msplatform.assembly.model import Assembly
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.native_execution import (
-    declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
+    declare_launcher_diagnostics, freeze_native_sources, matlab_text, observe_private_comsol_writer,
+    require_launcher_completion,
 )
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.execution.run_session import RunSession
@@ -89,13 +91,14 @@ def execute_geometry(session: RunSession, *, projection: Mapping[str, Any],
     host = json.dumps({name: str(getattr(session.context, name)) for name in
                        ('workspace', 'python_executable', 'host_state_path', 'policy_path')})
     reports, first, persisted = {}, None, []
+    scratch = session.native_work_directory()
     for operation, mode in (('build_geometry', 'build'), ('reopen_geometry', 'reopen')):
         report = session.declare_file(session.result_dir / (operation + '.json'), 'required_evidence')
         bootstrap = session.declare_file(session.log_dir / (operation + '.bootstrap.log'), 'required_evidence')
         completion = session.declare_file(session.log_dir / (operation + '.launcher.json'), 'required_evidence')
         task = session.declare_file(session.input_dir / (operation + '.m'), 'required_evidence')
-        runtime = session.run_dir / 'comsol_runtime' / operation
-        runtime.mkdir(parents=True)
+        runtime = scratch / operation
+        runtime.mkdir()
         call = 'assembly_geometry_stage(' + ','.join(map(matlab_text, (scene, model, descriptor, sanity, mode))) + ')'
         task.write_text('addpath(' + matlab_text(matlab) + ');\nresult=' + call + ';\n'
                         'fid=fopen(' + matlab_text(report) + ",'w','n','UTF-8');\n"
@@ -108,14 +111,19 @@ def execute_geometry(session: RunSession, *, projection: Mapping[str, Any],
                 '-StartupAttempts', '1', '-RunId', session.run_id, '-RunDir', str(runtime), '-CompletionPath', str(completion)]
         primary = None
         try:
-            session.run_process(operation, executable=session.context.powershell_executable, arguments=args,
-                                role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
+            with ExitStack() as nested:
+                try:
+                    session.run_process(operation, executable=session.context.powershell_executable, arguments=args,
+                                        role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards,
+                                        run_in_native_work=True)
+                finally:
+                    nested.enter_context(observe_private_comsol_writer(session, completion))
         except BaseException as error:
             primary = error
             raise
         finally:
             try:
-                declare_runtime_files(session, runtime, bootstrap=bootstrap)
+                declare_launcher_diagnostics(session, bootstrap=bootstrap)
             except BaseException as error:
                 if primary is None:
                     raise
