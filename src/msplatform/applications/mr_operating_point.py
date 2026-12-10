@@ -507,6 +507,22 @@ def second_prism_phase_origin_observation(physical_model, field_geometry, *, fra
                  target_half_oscillation_count=phase.target_half_oscillation_count))
 
 
+def planar_return_stripe_face(physical_model, field_geometry, *, frame_id: str):
+    """Observe the outer face only when the effective geometry actually has a flat face."""
+    from msplatform.components.multi_reflection_tof.resolved_geometry import (
+        compile_dual_stripe_edge_evaluators, compile_return_stripe_entry_gap,
+    )
+
+    edge = physical_model["dual_stripe"]["theory_profile"]["set_1"]["upper_edge"]
+    if edge["basis"] != "constant_z":
+        return None
+    evaluator = compile_dual_stripe_edge_evaluators(physical_model, "set_1", 1)
+    y0, y1 = evaluator.active_y_span_mm
+    z = evaluator.upper_z_mm((y0 + y1) / 2)
+    gap = compile_return_stripe_entry_gap(physical_model, field_geometry)
+    return PlaneSurface(frame_id, (0., 0., z), (0., 0., 1.)), gap
+
+
 def _post_prism_measurement(entry, arm, turn):
     vy, vz = arm["velocity_m_s"][1:]
     if (not entry["time_s"] < arm["time_s"] < turn["time_s"]
@@ -518,7 +534,8 @@ def _post_prism_measurement(entry, arm, turn):
                 tangent_ratio_vy_over_vz=vy / vz, positive_mirror_turn_y_mm=turn["position_m"][1] * 1000.0)
 
 
-def _post_prism_observations(events, entry: dict, declaration: dict) -> dict | None:
+def _post_prism_observations(events, entry: dict, declaration: dict, *,
+                             stripe_gap=None, plane_tolerance_mm: float = 0.0) -> dict | None:
     """Pair the localized turn with the first accepted post-P2 crossing."""
     pid = entry["particle_id"]
     if declaration["particle_id"] != pid:
@@ -541,12 +558,28 @@ def _post_prism_observations(events, entry: dict, declaration: dict) -> dict | N
     mirror = declaration["mirror_regions"]["positive"]
     if arm is None or not mirror["z_min_mm"] <= turn["position_m"][2] * 1000.0 <= mirror["z_max_mm"]:
         raise ValueError("localized mirror turn lacks the ordered post-P2 reference crossing")
-    return _post_prism_measurement(entry, arm, turn)
+    measured = _post_prism_measurement(entry, arm, turn)
+    if stripe_gap is not None:
+        for row in rows:
+            if (row["event_kind"] != "observation" or row["surface_id"] != "return_stripe_outer_face"
+                    or row["time_s"] <= turn["time_s"] or row["component_id"] != turn["component_id"]
+                    or row["crossing_direction"] != -1 or row["velocity_m_s"][2] >= 0.0):
+                continue
+            gap = stripe_gap(*(value * 1000.0 for value in row["position_m"]))
+            if gap is not None and abs(gap) <= plane_tolerance_mm:
+                # This identifies only a geometric crossing, not an open native
+                # interval, completed Stripe pass, or field-action threshold.
+                measured["stripe_geometric_entry_candidate"] = {
+                    key: row[key] for key in ("particle_id", "surface_id", "time_s")
+                }
+                break
+    return measured
 
 
 def read_prism_transport_observations(
     directory, *, reference_particle_id: int, to_mr: RigidTransform,
     physical_model: dict, plane_tolerance_mm: float, post_prism_declaration: dict | None = None,
+    stripe_gap=None,
 ):
     """Read the P2 entry and any post-P2 observations in one continuous flight.
 
@@ -591,7 +624,8 @@ def read_prism_transport_observations(
                     return row, None
                 if to_mr != RigidTransform.identity(post_prism_declaration["frame_id"]):
                     raise ValueError("post-P2 observations must be stored in the MR frame")
-                return row, _post_prism_observations(data["events"], row, post_prism_declaration)
+                return row, _post_prism_observations(data["events"], row, post_prism_declaration,
+                    stripe_gap=stripe_gap, plane_tolerance_mm=plane_tolerance_mm)
             raise ValueError("second-prism observation is outside the resolved upstream prism entrance")
     raise ValueError("second-prism entry lacks a same-particle P1 exit and ordered mirror observations")
 

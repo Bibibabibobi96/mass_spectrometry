@@ -25,6 +25,7 @@ from msplatform.applications.oa_focus_model import derive_focus_pa as derive_oa_
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import derive_shielded_rectangular_enclosure
 from msplatform.components.multi_reflection_tof.resolved_geometry import (
     compile_dual_stripe_edge_evaluators,
+    compile_return_stripe_entry_gap,
     dual_stripe_width_at_y_mm,
     geometry_fingerprint,
     geometry_receipt,
@@ -1093,6 +1094,43 @@ class MRTransportPhysicsTests(unittest.TestCase):
         validation["status"] = "validated"
         with self.assertRaisesRegex(ModelContractError, "user-owned threshold and nodes"):
             resolve_geometry(missing_threshold_authority, **pure_geometry_inputs(missing_threshold_authority))
+
+    def test_return_stripe_entry_uses_resolved_slot_and_curved_positive_outer_face(self):
+        contract = read_current_physical_model(PROJECT / "config/mr_physical_model_v2.json").document
+        resolved = resolve_geometry(contract, **pure_geometry_inputs(contract))
+        gap = compile_return_stripe_entry_gap(contract, resolved)
+        x0, y0, _, x1, y1, _ = resolved["stripe_slot"]
+        edge = compile_dual_stripe_edge_evaluators(contract, "set_1", 1)
+        # Independent y coordinates use the actual curve, not a nominal z plane.
+        for y in (25.0, 170.0, 360.0):
+            with self.subTest(y=y):
+                face = edge.upper_z_mm(y)
+                self.assertEqual(gap(0.0, y, face), 0.0)
+                self.assertGreater(gap(0.0, y, face + 0.25), 0.0)
+                self.assertLess(gap(0.0, y, face - 0.25), 0.0)
+                self.assertIsNone(gap(0.0, y, -face))
+                for x in (x0, x1, x1 + 0.25):
+                    self.assertIsNone(gap(x, y, face))
+        changed = copy.deepcopy(contract)
+        set_1 = changed["dual_stripe"]["theory_profile"]["set_1"]
+        curved = copy.deepcopy(set_1["lower_edge"])
+        baseline = edge.upper_z_mm(170.0)
+        for point in curved["control_points_yz_mm"]:
+            point[1] = baseline - 0.5 + point[0] / 1000.0
+        set_1["upper_edge"] = curved
+        curved_resolved = resolve_geometry(changed, **pure_geometry_inputs(changed))
+        curved_gap = compile_return_stripe_entry_gap(changed, curved_resolved)
+        curved_edge = compile_dual_stripe_edge_evaluators(changed, "set_1", 1)
+        self.assertEqual(curved_gap(0.0, 25.0, curved_edge.upper_z_mm(25.0)), 0.0)
+        self.assertLess(curved_gap(0.0, 170.0, curved_edge.upper_z_mm(25.0)), 0.0)
+        for y in (y0, y1, edge.active_y_span_mm[0], edge.active_y_span_mm[1]):
+            self.assertIsNone(gap(0.0, y, edge.upper_z_mm(170.0)))
+        # Change only the resolved aperture in this unit check, not the authored curve.
+        narrowed = dict(resolved, stripe_slot=[x0 / 2, *resolved["stripe_slot"][1:3],
+                                              x1 / 2, *resolved["stripe_slot"][4:]])
+        face = edge.upper_z_mm(170.0)
+        self.assertEqual(gap(x1 * 0.75, 170.0, face), 0.0)
+        self.assertIsNone(compile_return_stripe_entry_gap(contract, narrowed)(x1 * 0.75, 170.0, face))
 
     def test_native_stripe_edge_compiler_preserves_derivatives_width_and_z_mirror(self) -> None:
         contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document

@@ -812,7 +812,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
     from msplatform.applications.mr_condition_sources import registered_native_manifest_record
     from msplatform.applications.mr_operating_point import (
         Step, first_prism_seed, hold_first_prism_trajectory, hold_published_workpoint,
-        prism_transport_observation_planes, publish_workpoint, read_prism_transport_observations,
+        planar_return_stripe_face, prism_transport_observation_planes, publish_workpoint, read_prism_transport_observations,
         second_prism_phase_origin_observation,
     )
     from msplatform.applications.simion_tracing_plan import plan_assembly_pulse_trace
@@ -903,6 +903,10 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         phase_plane, phase_origin = second_prism_phase_origin_observation(
             model, fields[0]['geometry'], frame_id=frame, reference_particle_id=reference_particle_id)
         planes[phase_origin['arm_observation_id']] = phase_plane
+        stripe = planar_return_stripe_face(model, fields[0]['geometry'], frame_id=frame)
+        stripe_gap = None
+        if stripe is not None:
+            planes['return_stripe_outer_face'], stripe_gap = stripe
         geometry = dict(role='simion_assembly_pulse_geometry', composition_plan=composition,
                         native_frame_id=frame, birth_instance_id=oa, ideal_surface_projections=[],
                         passive_observation_planes={mr: planes})
@@ -930,7 +934,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             try:
                 event, post_prism = read_prism_transport_observations(session.result_dir / 'particle_data',
                     reference_particle_id=reference_particle_id, to_mr=RigidTransform.identity(frame),
-                    physical_model=model, plane_tolerance_mm=plane_tolerance_mm, post_prism_declaration=phase_origin)
+                    physical_model=model, plane_tolerance_mm=plane_tolerance_mm,
+                    post_prism_declaration=phase_origin, stripe_gap=stripe_gap)
                 if trial_prism_biases_v is not None and post_prism is None:
                     raise ValueError('P1/P2 trial did not observe the first post-P2 positive-mirror turn')
             except ValueError as failure:

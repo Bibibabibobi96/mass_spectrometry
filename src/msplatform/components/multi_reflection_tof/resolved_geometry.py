@@ -512,6 +512,42 @@ def compile_dual_stripe_edge_evaluators(
     )
 
 
+def compile_return_stripe_entry_gap(
+    contract: dict[str, Any], resolved: dict[str, Any],
+) -> Callable[[float, float, float], float | None]:
+    """Return the signed project-z gap to the outer positive Stripe face, in mm.
+
+    Pass the same effective physical model used to resolve the geometry. A
+    positive gap lies on the incoming side. Zero is the curved reference surface,
+    not a transit verdict. None excludes points outside the strict beam slot
+    and active-y span. The caller must separately prove a same-ion inward
+    crossing and exclude other conductors; this does not define a field onset.
+    """
+    edge = compile_dual_stripe_edge_evaluators(contract, "set_1", 1)
+    slot = resolved["stripe_slot"]
+    if not isinstance(slot, (list, tuple)) or len(slot) != 6:
+        raise ModelContractError("resolved Stripe beam slot must be a finite six-coordinate box")
+    x0, y0, z0, x1, y1, z1 = (
+        _number(value, "resolved Stripe beam slot coordinate") for value in slot
+    )
+    y0, y1 = max(y0, edge.active_y_span_mm[0]), min(y1, edge.active_y_span_mm[1])
+    if not x0 < x1 or not y0 < y1 or not max(0.0, z0) < z1:
+        raise ModelContractError("resolved Stripe beam slot has no positive-side active aperture")
+
+    def gap(x_mm: float, y_mm: float, z_mm: float) -> float | None:
+        x = _number(x_mm, "return Stripe x")
+        y = _number(y_mm, "return Stripe y")
+        z = _number(z_mm, "return Stripe z")
+        if not (x0 < x < x1 and y0 < y < y1 and max(0.0, z0) < z < z1):
+            return None
+        face = edge.upper_z_mm(y)
+        if not max(0.0, z0) < face < z1:
+            return None
+        return z - face
+
+    return gap
+
+
 def compile_dual_stripe_path_length_evaluator(
     contract: dict[str, Any], set_name: str,
 ) -> Callable[[float], float]:

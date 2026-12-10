@@ -436,6 +436,41 @@ class OperatingPointTests(unittest.TestCase):
             with self.subTest(rows=rows), self.assertRaisesRegex(ValueError, "ordered post-P2"):
                 _post_prism_observations(rows, entry, declaration)
 
+    def test_return_stripe_candidate_needs_original_ion_in_slot_after_positive_turn(self):
+        from msplatform.applications.mr_operating_point import _post_prism_observations
+
+        entry = dict(particle_id=91, time_s=1e-6)
+        declaration = dict(particle_id=91, arm_observation_id="p2_low_field_reference",
+            arm_aperture_mm=dict(x_mm=[-1., 1.], y_mm=[0., 3.]),
+            mirror_regions=dict(positive=dict(z_min_mm=100., z_max_mm=300.)))
+        arm = dict(particle_id=91, event_kind="observation", surface_id="p2_low_field_reference",
+                   crossing_direction=1, time_s=2e-6, position_m=[0., .001, .015],
+                   velocity_m_s=[0., 20., 100.], component_id="mr")
+        turn = dict(particle_id=91, event_kind="mr_phase_origin", time_s=3e-6,
+                    position_m=[0., .002, .15], velocity_m_s=[0., 20., 0.], component_id="mr")
+        stripe = dict(arm, surface_id="return_stripe_outer_face", crossing_direction=-1,
+                      time_s=5e-6, position_m=[0., .004, .095], velocity_m_s=[0., 20., -100.])
+
+        def gap(x, y, z):
+            return z - 95. if -1. < x < 1. and 3. < y < 10. else None
+
+        def candidate(rows):
+            measured = _post_prism_observations(rows, entry, declaration, stripe_gap=gap,
+                                                  plane_tolerance_mm=1e-8)
+            return measured.get("stripe_geometric_entry_candidate")
+
+        negatives = [dict(stripe, time_s=2.5e-6), dict(stripe, particle_id=90),
+                     dict(stripe, component_id="oa"), dict(stripe, crossing_direction=1),
+                     dict(stripe, velocity_m_s=[0., 20., 100.]),
+                     dict(stripe, position_m=[.001, .004, .095]),
+                     dict(stripe, position_m=[0., .004, .096])]
+        for wrong in negatives:
+            with self.subTest(wrong=wrong):
+                self.assertIsNone(candidate([arm, turn, wrong]))
+        self.assertIsNone(candidate([arm, turn]))
+        self.assertEqual(candidate([arm, turn, *negatives, stripe]),
+            dict(particle_id=91, surface_id="return_stripe_outer_face", time_s=5e-6))
+
     def test_second_prism_entry_uses_the_same_continuous_reflected_particle(self):
         from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.results.particle_data import write_particle_data
