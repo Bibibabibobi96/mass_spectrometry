@@ -41,13 +41,17 @@ def collision_pa_header(path: Path, *, definition: bool = False) -> PaHeader:
     return header
 
 
-def contact_electrode_number(carrier: Path, definition: Path, grid_point: tuple[float, float, float]) -> int | None:
+def contact_electrode_number(carrier: Path, definition: Path, grid_point: tuple[float, float, float],
+                             *, x_mirror: bool = False) -> int | None:
     """Read the uniquely labeled metal in a witnessed contact's native voxel.
 
     The caller must bind both files to the actual PA slot and establish native
-    contact first. Fly uses the unmirrored 3D PA's discrete occupancy even when
-    Refine uses a fractional-surface companion. This identifies the electrode
-    actually hit by Fly, not a sub-grid CAD face.
+    contact first. x_mirror explicitly describes that mounted slot; signed x
+    is in PA grid units relative to its native x=0 symmetry plane. SIMION 2020
+    lib/python/SIMION/PA.py decodes planar symmetry and mirror bits 0/1/2.
+    The SIMION manual's Potential Array Mirroring maps a mirrored negative
+    coordinate to its positive stored image. The discrete occupancy identifies
+    compatible electrode labels, not a sub-grid CAD face.
     """
     occupancy = collision_pa_header(carrier)
     labels = collision_pa_header(definition, definition=True)
@@ -55,9 +59,15 @@ def contact_electrode_number(carrier: Path, definition: Path, grid_point: tuple[
     if ((labels.nx, labels.ny, labels.nz) != dimensions or
             (labels.dx_mm, labels.dy_mm, labels.dz_mm) != (occupancy.dx_mm, occupancy.dy_mm, occupancy.dz_mm)):
         raise ValueError("collision occupancy and electrode definition grids differ")
-    if (min(dimensions) < 2 or (occupancy.raw_mirror | labels.raw_mirror) & 7
-            or any(not math.isfinite(v) or not 0 <= v <= n - 1
-                   for v, n in zip(grid_point, dimensions, strict=True))):
+    if type(x_mirror) is not bool:
+        raise TypeError("collision x mirroring must be explicitly boolean")
+    expected = int(x_mirror)
+    if min(dimensions) < 2 or (occupancy.raw_mirror & 7, labels.raw_mirror & 7) != (expected, expected):
+        return None
+    if x_mirror:
+        grid_point = (abs(grid_point[0]), grid_point[1], grid_point[2])
+    if any(not math.isfinite(v) or not 0 <= v <= n - 1
+           for v, n in zip(grid_point, dimensions, strict=True)):
         return None
     ranges = [range(math.floor(value), math.ceil(value) + 1) for value in grid_point]
     label = None
@@ -87,9 +97,15 @@ def contact_member(sources, terminal):
     if terminal['instance'] not in sources:
         return None
     instance, definition, geometry = sources[terminal['instance']]
-    point = tuple((terminal[f'{axis}_mm'] - instance['placement'][f'{axis}_mm']) /
+    placement = instance['placement']
+    mirrored = instance.get('x_mirror', False)
+    if (type(mirrored) is not bool or any(placement.get(axis, 0) != 0 for axis in ('az_deg', 'el_deg', 'rt_deg'))
+            or placement.get('scale', 1) != 1 or (mirrored and placement['x_mm'] != 0)):
+        return None
+    point = tuple((terminal[f'{axis}_mm'] - placement[f'{axis}_mm']) /
                   instance['grid'][f'd{axis}_mm'] for axis in 'xyz')
-    number = contact_electrode_number(Path(instance['source_record']['path']), Path(definition['path']), point)
+    number = contact_electrode_number(Path(instance['source_record']['path']), Path(definition['path']), point,
+                                      x_mirror=mirrored)
     if number is None or any(row['native_id'] == number for row in geometry.get('ideal_surface_projection', ())):
         return None
     groups = [row for row in geometry['electrode_mapping'] if row['native_id'] == number]

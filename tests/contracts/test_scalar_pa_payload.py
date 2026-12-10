@@ -77,6 +77,51 @@ class ScalarPaPayloadTests(unittest.TestCase):
         definition.write_bytes(head + struct.pack('<18d', *label_values))
         self.assertIsNone(contact_electrode_number(carrier, definition, (1., 1., 0.)))
 
+    def test_x_mirrored_contact_requires_bound_symmetry_and_unique_occupancy_label(self):
+        carrier, definition = self.root / 'mirror.pa', self.root / 'mirror.pa#'
+        payload = [0.] * 18
+        labels = [0.] * 18
+        payload[1] = payload[4] = 200.
+        labels[1], labels[4] = 225., 217.
+
+        def write(path, values, flags, symmetry=1):
+            header = PaHeader(-2, symmetry, 100., 3, 3, 2, flags, .5, 1., 1.)
+            path.write_bytes(header.pack() + struct.pack('<18d', *values))
+
+        write(carrier, payload, COLLISION_NOTREFINABLE_FLAG | 1)
+        write(definition, labels, 1)
+        for x in (-1., 1.):
+            self.assertEqual(contact_electrode_number(carrier, definition, (x, 0., 0.), x_mirror=True), 25)
+        self.assertIsNone(contact_electrode_number(carrier, definition, (-1., .5, 0.), x_mirror=True))
+        self.assertIsNone(contact_electrode_number(carrier, definition, (1., 0., 0.)))
+        self.assertIsNone(contact_electrode_number(carrier, definition, (-2.1, 0., 0.), x_mirror=True))
+
+        member = dict(instance_id='mr', electrode_group_id='detector', member_id='detector')
+        geometry = dict(electrode_mapping=[dict(member, native_id=25)], members=[member])
+        placement = dict(x_mm=0., y_mm=4., z_mm=5., az_deg=0., el_deg=0., rt_deg=0., scale=1.)
+        instance = dict(source_record=dict(path=carrier), placement=placement, x_mirror=True,
+                        grid=dict(dx_mm=.5, dy_mm=1., dz_mm=1.))
+        source = {1: (instance, dict(path=definition), geometry)}
+        terminal = dict(instance=1, x_mm=-.5, y_mm=4., z_mm=5.)
+        self.assertEqual(contact_member(source, terminal),
+                         dict(component_id='mr', electrode_id='detector', native_entity_id='25'))
+        for field, value in (('x_mm', 1.), ('az_deg', 90.), ('scale', 2.)):
+            with self.subTest(field=field):
+                instance['placement'] = dict(placement, **{field: value})
+                self.assertIsNone(contact_member(source, terminal))
+
+        for flags in (0, 2, 3, 4, 5):
+            with self.subTest(flags=flags):
+                write(definition, labels, flags)
+                self.assertIsNone(contact_electrode_number(carrier, definition, (-1., 0., 0.), x_mirror=True))
+        write(carrier, payload, 2)
+        write(definition, labels, 2)
+        self.assertIsNone(contact_electrode_number(carrier, definition, (1., 0., 0.), x_mirror=True))
+        write(carrier, payload, 1, symmetry=0)
+        write(definition, labels, 1, symmetry=0)
+        with self.assertRaisesRegex(ValueError, 'invalid ordinary collision occupancy'):
+            contact_electrode_number(carrier, definition, (-1., 0., 0.), x_mirror=True)
+
     def test_zero_values_choose_positive_header_maximum(self):
         self.raw([0.0]*60,[0.0]*60);finalize_scalar_pair(self.v,self.mask,self.grid)
         self.assertEqual(collision_pa_header(self.v).max_voltage,1.0)

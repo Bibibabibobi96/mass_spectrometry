@@ -623,6 +623,18 @@ def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, na
     carrier = plan_world_collision_carrier(gem=collision_gem, grid=carrier_grid,
         physical_samples=collision["physical_samples"], run_directory=run_directory,
         native_work_directory=native_work_directory, native_path_resource=native_path_resource, x_mirror=True)
+    composition = trace_geometry['composition_plan']
+    mr, = (name for name in composition['scope']['instance_ids']
+           if composition['components'][name]['component_id'] == 'multi_reflection_tof')
+    labels = collision['collision_native_ids']
+    detector, = (row for row in labels if row['component_namespace'] == 'detector'
+                 and row['component_electrode_id'] == collision['detector']['id'])
+    number = detector['native_electrode_id']
+    if sum(row['native_electrode_id'] == number for row in labels) != 1:
+        raise ValueError('World collision detector native label is not unique.')
+    contact_geometry = dict(electrode_mapping=[
+        dict(native_id=number, instance_id=mr, electrode_group_id='detector')],
+        members=[dict(instance_id=mr, electrode_group_id='detector', member_id='detector')])
     collision_nodes = math.prod(collision['dimensions'])
     field_levels = tuple(level for phase in (off, on) for level in (phase, *phase['refinement_windows']))
     field_nodes = sum(math.prod(level['grid']['dimensions']) for level in field_levels)
@@ -636,14 +648,10 @@ def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, na
     capacity_floor = dict(transient_run_directory_bytes=16 * collision_nodes,
         process_tree_working_set_bytes=10 * max(2 * collision_nodes, collision_nodes + field_nodes))
     return dict(program=program, observations=observations, carrier=carrier, collision=collision,
-                capacity_floor=capacity_floor, field_records=field_records)
+                capacity_floor=capacity_floor, field_records=field_records, contact_geometry=contact_geometry)
 
 
-def plan_transport_workbench(prepared, *, carrier_records, geometry_identity, source_identity,
-                             source_rows, run_directory, native_path_resource):
-    """Mount the generated world carrier at frozen physical coordinates."""
-    from msplatform.adapters.simion.tracing_workbench import plan_assembly_pulse_tracing_workbench
-
+def _transport_world_instance(prepared, carrier_records):
     carrier, witness, state = map(Path, prepared['carrier'].declared_outputs)
     expected = dict(source_record=carrier, witness_record=witness, state_record=state)
     if 'surface_record' in carrier_records:
@@ -657,9 +665,20 @@ def plan_transport_workbench(prepared, *, carrier_records, geometry_identity, so
     grid = dict(zip(("nx", "ny", "nz", "dx_mm", "dy_mm", "dz_mm"),
                     (*mesh["dimensions"], *mesh["pitch_mm"]), strict=True))
     samples = mesh['physical_samples']
-    world = dict(carrier_records, role='world', x_mirror=True, grid=grid,
+    return dict(carrier_records, role='world', x_mirror=True, grid=grid,
         placement=dict(x_mm=x0, y_mm=y0, z_mm=z0, az_deg=0, el_deg=0, rt_deg=0, scale=1),
         active_box_mm=[[-x1, x1], [y0, y1], [z0, z1]], physical_samples=samples)
+
+
+def plan_transport_workbench(prepared, *, carrier_records, geometry_identity, source_identity,
+                             source_rows, run_directory, native_path_resource):
+    """Mount the generated world carrier at frozen physical coordinates."""
+    from msplatform.adapters.simion.tracing_workbench import plan_assembly_pulse_tracing_workbench
+
+    world = _transport_world_instance(prepared, carrier_records)
+    mesh = prepared['collision']
+    x0, y0, z0 = mesh['box_mm'][:3]
+    samples = world['physical_samples']
     probes = []
     for metal in (True, False):
         sample = next(row for row in samples if row['metal'] == metal)
@@ -686,6 +705,17 @@ def prepare_transport_workbench(session, prepared, *, geometry_identity, source_
     for key, floor in prepared['capacity_floor'].items():
         if type(limits.get(key)) is not int or limits[key] < floor:
             raise ValueError(f'Transport {key} is below the array payload floor ({floor} bytes).')
+
+    carrier = prepared['carrier']
+    raster, translate = carrier.operations
+    raw, wire = map(Path, raster['outputs'][:2])
+    raw_surface = Path(raster['optional_surface'])
+    scratch = session.native_work_directory()
+    if any(item.parent != scratch for item in (raw, wire, raw_surface)):
+        raise ValueError('Transport intermediates must use this run’s private Store scratch.')
+    args = translate['arguments']
+    if (Path(args[5]) != raw or session.canonical_path(Path(args[6])) != session.canonical_path(carrier.declared_outputs[0]) or args[-1] != 'x'):
+        raise ValueError('World collision translation differs from the planned mirrored definition and carrier.')
 
     executable = session.context.tools['simion']
     native_dir = session.input_dir / 'native_sources'
@@ -728,20 +758,14 @@ def prepare_transport_workbench(session, prepared, *, geometry_identity, source_
         require_tracing_workbench_completion((session.log_dir / f'operation_{ordinal:04d}.stdout.log').read_bytes(),
                                               operation)
 
-    carrier = prepared['carrier']
-    controls = materialize(carrier)
-    raster, translate = carrier.operations
-    raw, wire = map(Path, raster['outputs'][:2])
-    raw_surface = Path(raster['optional_surface'])
-    scratch = session.native_work_directory()
-    if any(item.parent != scratch for item in (raw, wire, raw_surface)):
-        raise ValueError('Transport intermediates must use this run’s private Store scratch.')
     path, witness, state = (owned(path, 'solver_native_binary' if Path(path).suffix == '.pa' else 'required_evidence')
                             for path in carrier.declared_outputs)
     surface = owned(translate['optional_surface'], 'solver_native_binary')
+    controls = materialize(carrier)
     run(raster, list(controls.values()), private_work=True)
     close_surface_capture(wire, witness)
-    inputs = [file_record(raw, 'solver_native_binary'), file_record(state)]
+    definition = file_record(raw, 'solver_native_binary')
+    inputs = [definition, file_record(state)]
     if raw_surface.exists():
         inputs.append(file_record(raw_surface, 'solver_native_binary'))
     run(translate, inputs, private_work=True)
@@ -770,8 +794,9 @@ def prepare_transport_workbench(session, prepared, *, geometry_identity, source_
         restore=companions)
     iob_record = file_record(session.canonical_path(iob), 'solver_native_binary')
     run(workbench.operations[1], [*verification_inputs, *controls.values(), iob_record])
+    contacts = {1: (_transport_world_instance(prepared, records), definition, prepared['contact_geometry'])}
     return iob, _unique_inputs([*retained_inputs, *controls.values(), *borrowed, *frozen,
-                                iob_record, *prepared['field_records']])
+                                iob_record, definition, *prepared['field_records']]), contacts
 
 
 def execute_transport_pulse(session, *, prepared, trace_plan, geometry, drive, physical_sha,
@@ -790,13 +815,13 @@ def execute_transport_pulse(session, *, prepared, trace_plan, geometry, drive, p
     binary = file_record(session.context.tools['simion'], 'solver_native_binary')
     metadata = dict(prepared['observations'], terminal_evidence=dict(schema_version=1, native_run=session.run_id))
     records = bind_assembly_pulse_evidence(session, trace_plan, metadata)
-    iob, guards = prepare_transport_workbench(session, dict(prepared, program=program),
+    iob, guards, contacts = prepare_transport_workbench(session, dict(prepared, program=program),
         geometry_identity=geometry_identity, source_identity=source_identity,
         source_rows=trace_plan['native_source_rows'], limits=limits, allow_asynchronous_io=allow_asynchronous_io,
         borrowed=(*borrowed, recorder_record, *records.values()))
     return fly_assembly_pulse(session, plan=trace_plan, geometry=geometry, drive=drive, physical_sha=physical_sha,
         iob=iob, binary=binary, build_metadata=metadata, records=records, immutable_inputs=guards,
-        limits=limits, allow_asynchronous_io=allow_asynchronous_io)
+        limits=limits, allow_asynchronous_io=allow_asynchronous_io, collision_sources=contacts)
 
 
 def trace_prism_transport(context, *, artifact_store, drift, field_manifests, field_request, oa_electrodes,

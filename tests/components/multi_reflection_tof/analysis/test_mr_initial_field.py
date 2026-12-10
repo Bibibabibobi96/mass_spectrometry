@@ -90,6 +90,20 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         iob = self.root / "fixture.iob"
         for path in (binary, iob):
             path.write_bytes(path.name.encode())
+        from struct import pack
+        from msplatform.adapters.simion.standalone_pa_composition import PaHeader
+
+        scratch = self.root / "private"
+        scratch.mkdir()
+        carrier, raw = self.root / "world.pa", scratch / "world.pa#"
+        head = PaHeader(-2, 1, 100., 3, 3, 2, 1, 1., 1., 1.).pack()
+        carrier.write_bytes(head + pack("<18d", 0., 225., 0., 0., 217., *([0.] * 13)))
+        raw.write_bytes(carrier.read_bytes())
+        definition = file_record(raw, "solver_native_binary")
+        mounted = dict(source_record=file_record(carrier, "solver_native_binary"), x_mirror=True,
+                       placement=dict(x_mm=0., y_mm=0., z_mm=0.), grid=dict(dx_mm=1., dy_mm=1., dz_mm=1.))
+        member = dict(instance_id="mr", electrode_group_id="detector", member_id="detector")
+        contacts = {1: (mounted, definition, dict(electrode_mapping=[dict(member, native_id=25)], members=[member]))}
         sealed_iob = file_record(iob, "solver_native_binary")
         calls, bound = [], {}
         ids = ("raster_world_collision", "build_world_collision", "build_tracing_iob", "verify_tracing_iob", "fly")
@@ -100,21 +114,30 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             expected_operation_ids=ids, log_dir=self.root, canonical_path=Path, run_process=child,
             input_dir=self.root, declare_file=lambda path, role: path, add_inputs=bound.update)
         plan = dict(rows=[dict(particle_id=42)], native_source_rows=[{"native_row": 42}],
-                    flight={}, source_provenance={"software_fixture": 42})
+                    flight={}, observations={}, source_provenance={"software_fixture": 42})
         payload = dict(prepared=dict(program="-- pulse", observations={}), trace_plan=plan,
                        geometry=dict(native_frame_id="instrument"), drive=dict(clock={}), physical_sha="fixture",
                        geometry_identity={}, source_identity={}, limits={}, allow_asynchronous_io=None)
         publisher = SimpleNamespace(data_integrity={"status": "synthetic"})
-        with (patch.object(fields, "prepare_transport_workbench", return_value=(iob, [sealed_iob])) as prepare,
+
+        def capture(*args, contact_attribution, **kwargs):
+            contact = dict(instance=1, x_mm=-1., y_mm=0., z_mm=0.)
+            self.assertEqual(contact_attribution(contact),
+                             dict(component_id="mr", electrode_id="detector", native_entity_id="25"))
+            self.assertIsNone(contact_attribution(dict(contact, instance=2)))
+            self.assertIsNone(contact_attribution(dict(contact, y_mm=1.)))
+            return publisher, "test"
+        with (patch.object(fields, "prepare_transport_workbench", return_value=(iob, [sealed_iob, definition], contacts)) as prepare,
               patch.object(shared, "collect_tracing_logs", create=True, return_value={}) as collect,
-              patch.object(shared, "_publish_split_particle_data", return_value=(publisher, "test")) as publish,
+              patch.object(shared, "_publish_split_particle_data", side_effect=capture) as publish,
               patch.object(shared, "_publish_tracing_collection", create=True, return_value={}) as publish_facts):
             result = fields.execute_transport_pulse(session, **payload)
             self.assertEqual([name for name, _ in calls], ["fly"])
             self.assertIn(str(iob), calls[0][1]["arguments"])
             self.assertEqual(set(bound), {"source_provenance", "tracing_protocol"})
             self.assertEqual(prepare.call_args.kwargs["borrowed"][-2:], tuple(bound.values()))
-            self.assertEqual(calls[0][1]["immutable_input_records"], [sealed_iob, *bound.values()])
+            self.assertEqual(calls[0][1]["immutable_input_records"], [sealed_iob, definition, *bound.values()])
+            self.assertNotIn(definition, bound.values())
             self.assertEqual(json.loads(Path(bound["source_provenance"]["path"]).read_text(encoding="utf-8")),
                              plan["source_provenance"])
             self.assertEqual(json.loads(Path(bound["tracing_protocol"]["path"]).read_text(encoding="utf-8"))
@@ -865,9 +888,16 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                     fields.prepare_transport_workbench(session, prepared, **launch,
                         limits=dict(bounds, process_tree_working_set_bytes=bounds["process_tree_working_set_bytes"] - 1))
                 self.assertEqual(observed, [])
+                from dataclasses import replace
+                raster, translation = action_carrier.operations
+                wrong = dict(translation, arguments=[*translation["arguments"][:-1], "y"])
+                with self.assertRaisesRegex(ValueError, "planned mirrored definition"):
+                    fields.prepare_transport_workbench(session,
+                        dict(prepared, carrier=replace(action_carrier, operations=(raster, wrong))), **launch, limits=bounds)
+                self.assertEqual(observed, [])
                 with patch("msplatform.adapters.simion.tracing_workbench.render_restart_fly2",
                            return_value="particles{coordinates=0}"):
-                    iob, guards = fields.prepare_transport_workbench(session, prepared, **launch, limits=bounds)
+                    iob, guards, contacts = fields.prepare_transport_workbench(session, prepared, **launch, limits=bounds)
                 self.assertEqual(iob, iob_path)
                 self.assertEqual(tuple(phase for phase, _ in observed), tuple(phases))
                 self.assertTrue(all(step["arguments"][step["arguments"].index("lua") + 1]
@@ -881,7 +911,20 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertTrue({str(off_pa), scalar["records"]["scalar_pa"]["path"]} <= {row["path"] for row in guards})
                 self.assertEqual(len(prepared["field_records"]), 2 * sum(
                     int(row["records"]["surface"] is not None) + 1 for row in (scalar, *scalar["refinement_windows"])))
-                self.assertFalse(any(Path(row["path"]).is_relative_to(scratch) for row in guards))
+                mounted, definition, contact_geometry = contacts[1]
+                raw_path = Path(action_carrier.operations[0]["outputs"][0])
+                self.assertEqual(set(contacts), {1})
+                self.assertEqual(definition, file_record(raw_path, "solver_native_binary"))
+                self.assertEqual(mounted["source_record"]["path"], action_carrier.declared_outputs[0])
+                self.assertTrue(mounted["x_mirror"])
+                self.assertEqual(mounted["placement"]["x_mm"], 0)
+                self.assertEqual([row for row in guards if Path(row["path"]).is_relative_to(scratch)], [definition])
+                self.assertIn(definition, observed[1][1]["immutable_input_records"])
+                expected_label, = (row["native_electrode_id"] for row in occupancy["collision_native_ids"]
+                                   if row["component_namespace"] == "detector")
+                self.assertEqual(contact_geometry["electrode_mapping"],
+                                 [dict(native_id=expected_label, instance_id=mr["instance_id"],
+                                       electrode_group_id="detector")])
                 self.assertFalse(list(owned.rglob("*.csv")))
                 self.assertEqual([step["run_in_native_work"] for _, step in observed], [True, True, False, False])
                 from msplatform.io.simion_surface_samples import read_surface_samples
