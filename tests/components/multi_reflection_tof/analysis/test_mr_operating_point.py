@@ -399,7 +399,8 @@ class OperatingPointTests(unittest.TestCase):
         inputs["initial_states"][0].update(position_m=[0., 0., 0.], velocity_m_s=[-1e3, 0., 0.])
         inputs["surfaces"] = [dict(surface_id=name, component_id="reference_cell", electrode_id=None,
                                    axis=0, position_m=x, kind="observation")
-                              for name, x in (("p1_exit", -.0005), ("negative_mirror", -.002), ("entry", -.001))]
+                              for name, x in (("first_prism_exit", -.0005), ("negative_mirror_entrance", -.002),
+                                              ("second_prism_entry", -.001))]
         result = trace_particles(inputs)
         self.assertEqual([row["crossing_direction"] for row in result.events], [-1, -1, -1, 1, 1, 1])
         with TemporaryDirectory() as folder:
@@ -412,23 +413,23 @@ class OperatingPointTests(unittest.TestCase):
                 "prisms": {"electrodes": [{"id": 17, "station": "P2"}],
                            "ground_shields": [{"station": "P2", "prism_clearance_polygon_yz_mm": [
                                [19., -1.], [21., -1.], [20., .5]]}]}}
-            options = dict(to_mr=to_mr, first_prism_exit_id="p1_exit", mirror_interface_id="negative_mirror",
-                           second_prism_entry_id="entry",
-                           physical_model=physical_model, plane_tolerance_mm=1e-8)
+            from msplatform.applications.mr_operating_point import prism_transport_observation_planes
+            planes = prism_transport_observation_planes(physical_model, frame_id="mr")
+            in_run = [to_mr.inverse().transform_plane(plane) for plane in planes.values()]
+            self.assertEqual([plane.center_mm[0] for plane in in_run], [-.5, -2., -1.])
+            self.assertEqual([plane.normal for plane in in_run], [(1., 0., 0.)] * 3)
+            options = dict(to_mr=to_mr, physical_model=physical_model, plane_tolerance_mm=1e-8)
             row = second_prism_entry_from_trace(Path(folder), reference_particle_id=1, **options)
             self.assertEqual(row, result.events[-2])
-            with self.assertRaisesRegex(ValueError, "lacks a same-particle P1 exit"):
-                second_prism_entry_from_trace(Path(folder), reference_particle_id=1,
-                                              **dict(options, first_prism_exit_id="unobserved"))
             with self.assertRaisesRegex(ValueError, "same-particle"):
                 second_prism_entry_from_trace(Path(folder), reference_particle_id=2, **options)
             physical_model["mirror"]["inner_face_z_mm"] = 2.2
-            with self.assertRaisesRegex(ValueError, "negative_mirror observation is outside its physical plane"):
+            with self.assertRaisesRegex(ValueError, "negative_mirror_entrance observation is outside its physical plane"):
                 second_prism_entry_from_trace(Path(folder), reference_particle_id=1, **options)
             physical_model["mirror"]["inner_face_z_mm"] = 2.
             physical_model["prisms"]["ground_shields"][0]["prism_clearance_polygon_yz_mm"] = [
                 [19., -.5], [21., -.5], [20., .5]]
-            with self.assertRaisesRegex(ValueError, "entry observation is outside its physical plane"):
+            with self.assertRaisesRegex(ValueError, "second_prism_entry observation is outside its physical plane"):
                 second_prism_entry_from_trace(Path(folder), reference_particle_id=1, **options)
 
     def test_drift_root_keeps_frozen_energy_and_requires_a_valid_bracket(self):
