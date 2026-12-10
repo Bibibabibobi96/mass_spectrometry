@@ -755,6 +755,7 @@ def execute_transport_pulse(session, *, prepared, trace_plan, geometry, drive, p
 
 def trace_prism_transport(context, *, artifact_store, field_manifests, field_request, oa_electrodes,
                           source_record, drive, clock_records, propagation, numerics, max_plane_records,
+                          reference_particle_id, plane_tolerance_mm,
                           approved_native=False):
     """Run one original-birth fly through the three physical MR handoff stations."""
     if approved_native is not True:
@@ -763,8 +764,11 @@ def trace_prism_transport(context, *, artifact_store, field_manifests, field_req
     from msplatform.adapters.simion import native_completion
     from msplatform.adapters.simion.resources import native_resource_path
     from msplatform.applications.mr_condition_sources import registered_native_manifest_record
-    from msplatform.applications.mr_operating_point import prism_transport_observation_planes
+    from msplatform.applications.mr_operating_point import (
+        prism_transport_observation_planes, second_prism_entry_from_trace,
+    )
     from msplatform.applications.simion_tracing_plan import plan_assembly_pulse_trace
+    from msplatform.contracts.rigid_transform import RigidTransform
     from msplatform.execution.owner import standalone_native_store
     from msplatform.execution.resources import resource_path
     from msplatform.execution.stage_policy import read_stage_policy
@@ -782,6 +786,10 @@ def trace_prism_transport(context, *, artifact_store, field_manifests, field_req
         raise ValueError('MR prism transport requires the installed SIMION executable')
     if set(field_manifests) != {'off', 'on'} or type(max_plane_records) is not int or max_plane_records < 2:
         raise ValueError('MR prism transport needs both sealed field phases and room to record the mirror return')
+    if (type(reference_particle_id) is not int or reference_particle_id <= 0
+            or type(plane_tolerance_mm) not in (int, float) or not math.isfinite(plane_tolerance_mm)
+            or plane_tolerance_mm <= 0):
+        raise ValueError('MR prism transport requires its reference particle and positive plane tolerance')
     field_parents = [registered_native_manifest_record(artifact_store, str(field_manifests[key]))
                      for key in ('off', 'on')]
     native_sources = {name: file_record(native_resource_path(name), 'required_evidence')
@@ -810,6 +818,8 @@ def trace_prism_transport(context, *, artifact_store, field_manifests, field_req
             for name in prism_transport_observation_planes(model, frame_id=frame)], observation_times_us=[])
         plan = plan_assembly_pulse_trace(particles=load_json_object(Path(source_record['path'])), geometry=geometry,
             drive=drive, clock_records=clock_records, propagation=propagation, observations=observations, numerics=numerics)
+        if reference_particle_id not in {row['particle_id'] for row in plan['rows']}:
+            raise ValueError('MR prism transport reference particle is absent from the frozen birth cohort')
         ids = ('raster_world_collision', 'build_world_collision', 'build_tracing_iob', 'verify_tracing_iob', 'fly')
         plan['expected_operation_ids'] = ids
         physical_sha = canonical_json_sha256(dict(field_request=field_request, drive=drive))
@@ -822,17 +832,30 @@ def trace_prism_transport(context, *, artifact_store, field_manifests, field_req
                                 for key, value in native_sources.items()},
                 run_directory=session.run_dir, native_work_directory=session.native_work_directory(),
                 native_path_resource=resource_path('native_run_path.lua'))
-            return execute_transport_pulse(session, prepared=prepared, trace_plan=plan, geometry=geometry,
+            traced = execute_transport_pulse(session, prepared=prepared, trace_plan=plan, geometry=geometry,
                 drive=drive, physical_sha=physical_sha, geometry_identity=geometry_record, source_identity=source_record,
                 limits=stage['limits'], allow_asynchronous_io=asynchronous,
                 borrowed=(author_record, model_record, *clock_records.values(), *native_sources.values()))
+            try:
+                event = second_prism_entry_from_trace(session.result_dir / 'particle_data',
+                    reference_particle_id=reference_particle_id, to_mr=RigidTransform.identity(frame),
+                    physical_model=model, plane_tolerance_mm=plane_tolerance_mm)
+            except ValueError as failure:
+                # The completed flight remains diagnostic evidence even when it cannot advance the design.
+                failure.failure_output_paths = traced['required_output_paths']
+                raise
+            trajectory = traced['manifest_extra_fields']['products']['trajectory']
+            # Keep an exact row selector, not a second copy of the trajectory/event table.
+            trajectory['metadata']['second_prism_entry'] = {key: event[key] for key in ('particle_id', 'surface_id', 'time_s')}
+            return traced
 
         with standalone_native_store(artifact_store, task_key='mr-prism-transport', budget=budget) as owned:
             result = run_managed_stage(context,
                 descriptor=dict(project='multi_reflection_tof', mode='mr_prism_transport', software=['SIMION']),
                 run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__mr-prism-' + uuid4().hex[:12],
                 payload=dict(action='trace_prism_transport', physical_sha256=physical_sha, drive=drive,
-                             stage_policy=stage, propagation=propagation, numerics=numerics, observations=observations),
+                             stage_policy=stage, propagation=propagation, numerics=numerics, observations=observations,
+                             reference_particle_id=reference_particle_id, plane_tolerance_mm=plane_tolerance_mm),
                 committed_new_bytes=budget,
                 commitment_inputs=[policy, author_record, geometry_record, model_record, source_record,
                                    *clock_records.values(), *field_parents],

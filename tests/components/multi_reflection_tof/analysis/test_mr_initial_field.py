@@ -144,26 +144,35 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         stage = dict(limits={"transient_run_directory_bytes": 700}, artifact_retention={}, runtime={})
         policy = file_record(author)
         refs = [file_record(off), file_record(on)]
-        session = SimpleNamespace(run_dir=self.root, native_work_directory=lambda: self.root / "scratch")
+        session = SimpleNamespace(run_dir=self.root, result_dir=self.root / "results",
+                                  native_work_directory=lambda: self.root / "scratch")
         options = dict(artifact_store=store, field_manifests={"off": off, "on": on},
                        field_request={"source_request": file_record(author)}, oa_electrodes={}, source_record=file_record(source),
-                       drive={}, clock_records={}, propagation={}, numerics={}, max_plane_records=2)
+                       drive={}, clock_records={}, propagation={}, numerics={}, max_plane_records=2,
+                       reference_particle_id=91, plane_tolerance_mm=1e-8)
         with self.assertRaisesRegex(ValueError, "explicitly approved"):
             fields.trace_prism_transport(context, **options)
+        entry = dict(particle_id=91, surface_id="second_prism_entry", time_s=81e-6)
+        product = dict(metadata={})
+        traced = dict(status="success", required_output_paths=["fixture"], manifest_extra_fields={
+            "products":{"trajectory": product}})
         def owner(ctx, **spec):
             self.assertIs(ctx, context)
             self.assertEqual(spec["source_references"], [{"manifest_record": row} for row in refs])
             self.assertEqual(spec["operation_dependencies"]["fly"], ["verify_tracing_iob"])
             self.assertEqual(spec["expected_operation_ids"][0], "raster_world_collision")
-            self.assertEqual(spec["action"](session), {"status": "software_fixture"})
+            self.assertIs(spec["action"](session), traced)
+            self.assertEqual(product["metadata"]["second_prism_entry"], entry)
             return dict(status="success", manifest=refs[0])
         with (patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, policy)),
               patch("msplatform.execution.owner.standalone_native_store", return_value=nullcontext(parent)) as scope,
               patch("msplatform.applications.mr_condition_sources.registered_native_manifest_record", side_effect=refs),
-              patch("msplatform.applications.simion_tracing_plan.plan_assembly_pulse_trace", return_value={}) as planner,
+              patch("msplatform.applications.simion_tracing_plan.plan_assembly_pulse_trace",
+                    return_value={"rows": [{"particle_id": 91}]}) as planner,
               patch.object(fields, "run_managed_stage", side_effect=owner),
               patch.object(fields, "plan_transport_pulse", return_value={}) as prepare,
-              patch.object(fields, "execute_transport_pulse", return_value={"status": "software_fixture"}) as fly,
+              patch.object(fields, "execute_transport_pulse", return_value=traced) as fly,
+              patch.object(operating, "second_prism_entry_from_trace", return_value=entry) as measure,
               patch("msplatform.results.artifacts.open_artifact", return_value="trajectory") as read):
             self.assertEqual(fields.trace_prism_transport(context, approved_native=True, **options), "trajectory")
             scope.assert_called_once_with(store, task_key="mr-prism-transport", budget=700)
@@ -171,6 +180,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertNotIn("detector_instance", planner.call_args.kwargs["geometry"])
             self.assertEqual(len(planner.call_args.kwargs["observations"]["plane_observations"]), 3)
             self.assertIs(fly.call_args.kwargs["geometry"], prepare.call_args.kwargs["trace_geometry"])
+            self.assertEqual(measure.call_args.args[0], session.result_dir / "particle_data")
+            self.assertEqual(measure.call_args.kwargs["reference_particle_id"], 91)
             read.assert_called_once_with({"manifest": refs[0], "product_id": "trajectory"},
                                          expected_kind="trajectory_result")
         log = self.root / "native.log"
