@@ -2,7 +2,9 @@
 import copy
 import unittest
 from pathlib import Path
-from msplatform.adapters.simion.rf_tracing_collection import _collect_assembly_observations, _assembly_observation_contract
+from msplatform.adapters.simion.rf_tracing_collection import (
+    _collect_assembly_observations, _assembly_observation_contract, _mr_phase_origin,
+)
 
 
 class AssemblyCollectionTests(unittest.TestCase):
@@ -30,3 +32,34 @@ class AssemblyCollectionTests(unittest.TestCase):
         for kind, original, changes in [('transition',self.transition,dict(old_role='wrong')),('transition',self.transition,dict(new_instance=3)),('transition',self.transition,dict(old_instance=2)),('transition',self.transition,dict(start_position_mm=[True,0,0])),('surface',self.sheet,dict(member_id='other')),('surface',self.sheet,dict(direction='outward')),('surface',self.sheet,dict(occurrence=2)),('surface',self.sheet,dict(position_mm=[.1,0,0])),('surface',self.sheet,dict(position_mm=[0,2,0])),('surface',self.sheet,dict(end_time_us=3)),('surface',self.sheet,dict(instrument_time_us=float('nan'))),('surface',self.sheet,dict(particle_id=8)),('surface',self.sheet,dict(ion=True))]:
             with self.subTest(changes=changes),self.assertRaises(ValueError):self.collect([(kind,dict(original,**changes))])
         with self.assertRaisesRegex(ValueError,'occurrence'):self.collect([('surface',self.sheet),('surface',self.sheet)])
+
+    def test_mr_turn_needs_same_particle_crossing_and_continued_native_lifetime(self):
+        declaration = dict(frame_id='mr', particle_id=7, arm_observation_id='p2_exit',
+                           mirror_regions=dict(positive=dict(z_min_mm=8, z_max_mm=12)))
+        plane = dict(observation_id='p2_exit', particle_id=7, direction='outward', instrument_time_us=4.)
+        turn = dict(ion=1, particle_id=7, instrument_time_us=6., position_mm=[0, 1, 10],
+                    velocity_mm_per_us=[0, 2, 0], bracket_start_us=5., bracket_end_us=7.,
+                    localization='linear_bracket')
+
+        def admit(rows, *, frame='mr', crossing=plane):
+            raw = [(row, [7, 8]) for row in rows]
+            return _mr_phase_origin(raw, declaration, frame, dict(status='complete', rows=[crossing]),
+                                    {7: dict(instrument_time_us=1)}, {7: dict(instrument_time_us=9)})
+
+        result = admit([turn])
+        self.assertEqual((result['z_mm'], result['instrument_time_us'], result['vz_mm_per_us']), (10, 6, 0))
+        self.assertIsNone(admit([]))
+        self.assertEqual(admit([dict(turn, bracket_start_us=6., localization='sampled_zero')])['localization'],
+                         'sampled_zero')
+        for changed in (dict(ion=2), dict(particle_id=8), dict(position_mm=[0, 1, 13]),
+                        dict(velocity_mm_per_us=[0, 2, 0.1]), dict(bracket_start_us=3),
+                        dict(bracket_end_us=10), dict(localization='sampled_zero')):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                admit([dict(turn, **changed)])
+        for crossing in (dict(plane, particle_id=8), dict(plane, direction='inward')):
+            with self.subTest(crossing=crossing), self.assertRaises(ValueError):
+                admit([turn], crossing=crossing)
+        with self.assertRaisesRegex(ValueError, 'duplicated'):
+            admit([turn, turn])
+        with self.assertRaisesRegex(ValueError, 'local frame'):
+            admit([turn], frame='other')

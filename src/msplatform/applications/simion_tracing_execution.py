@@ -36,7 +36,7 @@ def _finish_rf_tracing_collection(source_provenance, flight, cohort_scope, *,
                                   ordered, births, terminals, focus_stops, cuts, ends, deadlines,
                                   strict_birth_and_observations, contacts, observation, dynamics, events, shared,
                                   assembly_raw, assembly_metadata, logs, incomplete, diagnostic_shared,
-                                  diagnostic_planes, ip_mr, policy):
+                                  diagnostic_planes, ip_mr, policy, mirror_turn):
     from msplatform.adapters.simion.rf_tracing_collection import _collect_assembly_observations
     from msplatform.results.terminal_facts import classify_tracing_terminals
 
@@ -67,6 +67,8 @@ def _finish_rf_tracing_collection(source_provenance, flight, cohort_scope, *,
                       propagation_scope='original_birth_to_native_terminal')
         result['assembly_observations'] = _collect_assembly_observations(assembly_raw, assembly_metadata, births, terminals)
         result['assembly_observations']['raw_logs'] = [str(path) for path in logs]
+        if mirror_turn is not None:
+            result['mr_phase_origin'] = mirror_turn
         result['census']['role']='assembly_full_mother_census'
         result['census']['terminal_taxonomy']['role']='assembly_raw_terminal_taxonomy'
     if strict_birth_and_observations:
@@ -589,7 +591,8 @@ def _particle_observation_bindings(plan, geometry):
         elif (type(row.get('schema_version')) is int and row['schema_version'] == 2 and face
               and (instance, row.get('surface_id')) == (face['instance_id'], face['surface_id'])):
             kind, surface = 'detector', face['surface_id']
-        elif type(row.get('schema_version')) is int and row['schema_version'] == 3:
+        elif (type(row.get('schema_version')) is int and row['schema_version'] == 3
+              and isinstance(row.get('surface_id'), str) and row['surface_id']):
             from msplatform.adapters.simion.tracing_program import resolved_passive_plane
             surface = row['surface_id']
             resolved_passive_plane(geometry, instance, surface)
@@ -902,6 +905,7 @@ def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, bin
                                              build_metadata=build_metadata)])
     executable_identity = {key: binary[key] for key in ('bytes', 'sha256')}
     result, version = _publish_split_particle_data(session, plan, collection, geometry, {'drive': drive}, executable_identity, records)
+    collection.pop('mr_phase_origin', None)  # The canonical event is in events.parquet; the native bracket is in stdout.
     collection_metadata = _publish_tracing_collection(session, collection, records, execution_ids=list(rows), rf=True)
     data = {key: record for key, record in records.items() if not key.startswith(('resource_', 'tracing_control_', 'seed_'))}
     paths = [record['path'] for record in data.values()]

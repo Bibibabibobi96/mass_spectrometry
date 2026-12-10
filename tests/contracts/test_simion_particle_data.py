@@ -86,6 +86,27 @@ class SimionParticleDataTests(unittest.TestCase):
         bindings = dict(d=dict(component_id='tof', surface_id='detector', electrode_id=None, kind='detector'))
         return source, collection, bindings
 
+    def test_mr_turn_round_trips_as_event_without_changing_detector_or_terminal(self):
+        source, collection, bindings = self.collected_fixture()
+        plane = dict(collection['plane_observations']['rows'][0], observation_id='p2_exit', instrument_time_us=1.25)
+        collection['plane_observations']['rows'].append(plane)
+        collection['mr_phase_origin'] = dict(plane, instrument_time_us=1.5, z_mm=12., localization='linear_bracket')
+        bindings['p2_exit'] = dict(component_id='mr', surface_id='p2_exit', electrode_id=None, kind='observation')
+        result = build_simion_trace_result(source, collection, backend_version='fixture-version',
+            observation_bindings=bindings, observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+        with TemporaryDirectory() as directory:
+            write_particle_data(Path(directory), result, metadata=dict(
+                schema_version=2, initial_state_basis='native_birth_verified', frame_id='mr',
+                clock=dict(basis='experiment_relative', unit='s', clock_epoch_id='epoch', authority_sha256='a'*64),
+                species=fixture_ion_species_from_amu(source.values())))
+            data = read_particle_data(Path(directory))
+        self.assertEqual([row['event_kind'] for row in data['events']], ['observation', 'mr_phase_origin', 'detector'])
+        self.assertEqual([row['event_sequence'] for row in data['events']], [1, 2, 3])
+        self.assertEqual(data['events'][1]['crossing_direction'], 0)
+        self.assertEqual(data['events'][1]['position_m'][2], .012)
+        self.assertEqual(data['events'][1]['component_id'], 'mr')
+        self.assertEqual(data['terminal_states'][0]['physical_outcome'], 'detected')
+
     def test_neutral_without_detector_keeps_unknown_terminal_and_real_samples(self):
         # Synthetic native callback evidence; this is not a vendor Fly.
         source, collection, _ = self.collected_fixture()

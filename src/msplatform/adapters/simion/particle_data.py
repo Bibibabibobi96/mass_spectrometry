@@ -97,6 +97,9 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
         if pid not in by_particle or name not in observation_bindings or row['direction'] not in {'inward','outward'}:
             raise ValueError('plane observation identity/direction lacks its explicit binding')
         by_particle[pid].append((row, observation_bindings[name]))
+    phase_origin = collection.get('mr_phase_origin')
+    if phase_origin is not None and phase_origin['particle_id'] not in by_particle:
+        raise ValueError('MR mirror turn references a foreign particle')
     samples = {}
     for row in collection.get('native_shared_states', []):
         key = (row['particle_id'], row['instrument_time_us'])
@@ -167,17 +170,27 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
                           electrode_id=binding['electrode_id'], surface_id=binding['surface_id'],
                           attribution_method='declared_plane_observation', attribution_status='known')
         terminal_rows.append(result)
-        for index, (row, binding) in enumerate(crossings, start=1):
+        particle_events = []
+        for row, binding in crossings:
             if (row['instrument_time_us'] < source['instrument_time_us'] or
                     (row['instrument_time_us'] > end_time and not
                      (category == 'programmatic_focus_stop' and _close(row['instrument_time_us'],end_time)))):
                 raise ValueError('plane observation outside native lifetime')
             event = _state_row(pid, species, row, backend_version=backend_version)
-            event.update(event_kind=binding['kind'], event_sequence=index,
+            event.update(event_kind=binding['kind'],
                          crossing_direction=1 if row['direction'] == 'outward' else -1,
                          component_id=binding['component_id'], electrode_id=binding['electrode_id'],
                          surface_id=binding['surface_id'], attribution_method=row['method'], attribution_status='known')
-            event_rows.append(event)
+            particle_events.append(event)
+        if phase_origin is not None and phase_origin['particle_id'] == pid:
+            binding = observation_bindings[phase_origin['observation_id']]
+            turn = _state_row(pid, species, phase_origin, backend_version=backend_version)
+            turn.update(event_kind='mr_phase_origin', crossing_direction=0,
+                        component_id=binding['component_id'], attribution_status='known',
+                        attribution_method=phase_origin['localization'])
+            particle_events.append(turn)
+        event_rows.extend(dict(event, event_sequence=index)
+                          for index, event in enumerate(sorted(particle_events, key=lambda event: event['time_s']), start=1))
         for time in requested:
             if source['instrument_time_us'] <= time <= end_time:
                 key = (pid, time)

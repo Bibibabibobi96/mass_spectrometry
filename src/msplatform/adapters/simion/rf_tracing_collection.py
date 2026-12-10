@@ -131,6 +131,53 @@ def _assembly_detector_read_options(metadata, source_provenance):
     return dict(plane_authority=authority, native_frame_id=frame)
 
 
+def _mr_phase_origin(raw, declaration, frame, observation, births, terminals):
+    """Authenticate the one physical mirror turn against its accepted P2 flight."""
+    if declaration is None:
+        if raw:
+            raise ValueError('MR mirror turn has no frozen observation declaration')
+        return None
+    if declaration.get('frame_id') != frame or not frame:
+        raise ValueError('MR mirror turn requires the frozen MR local frame')
+    if not raw:
+        return None
+    if len(raw) != 1:
+        raise ValueError('MR mirror turn is duplicated')
+    row, ids = raw[0]
+    keys = {'ion', 'particle_id', 'instrument_time_us', 'position_mm', 'velocity_mm_per_us',
+            'bracket_start_us', 'bracket_end_us', 'localization'}
+    pid = declaration['particle_id']
+    if (set(row) != keys or type(row['ion']) is not int or not 1 <= row['ion'] <= len(ids)
+            or type(row['particle_id']) is not int or row['particle_id'] != pid or ids[row['ion'] - 1] != pid):
+        raise ValueError('MR mirror turn particle identity differs')
+    time, start, end = (row[name] for name in ('instrument_time_us', 'bracket_start_us', 'bracket_end_us'))
+    position, velocity = row['position_mm'], row['velocity_mm_per_us']
+    if (any(type(value) not in (int, float) or not math.isfinite(value) for value in (time, start, end))
+            or any(not isinstance(vector, list) or len(vector) != 3 or any(
+                type(value) not in (int, float) or not math.isfinite(value) for value in vector)
+                for vector in (position, velocity))):
+        raise ValueError('MR mirror turn requires finite coordinates and bracket times')
+    region = declaration['mirror_regions']['positive']
+    if (position[2] <= 0 or not region['z_min_mm'] <= position[2] <= region['z_max_mm']
+            or velocity[1] <= 0 or velocity[2] != 0):
+        raise ValueError('MR mirror turn differs from the positive mirror region or direction')
+    arm = next((plane for plane in (observation or {}).get('rows', ())
+                if plane['observation_id'] == declaration['arm_observation_id']
+                and plane['particle_id'] == pid and plane['direction'] == 'outward'), None)
+    localization = row['localization']
+    if (arm is None or (observation or {}).get('status') != 'complete'
+            or not births[pid]['instrument_time_us'] <= arm['instrument_time_us'] <= start
+            or not arm['instrument_time_us'] < time
+            or not start <= time < end <= terminals[pid]['instrument_time_us']
+            or not ((localization == 'linear_bracket' and start < time)
+                    or (localization == 'sampled_zero' and start == time))):
+        raise ValueError('MR mirror turn lacks its ordered accepted P2 crossing and native time bracket')
+    return dict(particle_id=pid, instrument_time_us=time, localization=localization,
+                observation_id=declaration['arm_observation_id'],
+                **dict(zip(('x_mm', 'y_mm', 'z_mm', 'vx_mm_per_us', 'vy_mm_per_us', 'vz_mm_per_us'),
+                           (*position, *velocity), strict=True)))
+
+
 def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batches,cohort_scope='complete'):
     from msplatform.adapters.simion.tracing_observations import read_plane_observations,read_cut_stop_events
     if len(log_paths)!=len(batches) or not batches:raise ValueError('RF log/unit binding differs')
@@ -140,6 +187,7 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
     consumed=[]
     assembly = flight.get('tracing_kind') == 'assembly_pulse'
     assembly_raw = []
+    mirror_raw = []
     assembly_metadata = batches[0]['build_metadata']
     detector_options = {}
     if assembly:
@@ -178,7 +226,7 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
         if metadata.get('plane_observations')!=definitions or metadata.get('propagation_stop')!=policy:
             raise ValueError('RF units disagree on observations/stop')
         if assembly and any(metadata.get(k) != assembly_metadata.get(k) for k in (
-                'native_instance_observations', 'ideal_surface_observations', 'plane_observation_authority')):
+                'native_instance_observations', 'ideal_surface_observations', 'plane_observation_authority', 'mirror_turn')):
             raise ValueError('Assembly units disagree on native observation metadata')
         clock=metadata['source_clock'];birth_values=clock['original_birth_times_us'];deadline_values=clock['absolute_deadlines_us']
         if birth_values!=[mothers[pid]['particle_birth_time_us'] for pid in ids] or len(deadline_values)!=len(ids):
@@ -198,6 +246,10 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
                     if marker in line:
                         row = parse_json_object(line.split(marker, 1)[1].encode('utf-8'), source=f'{path}:{number}')
                         assembly_raw.append((kind, row, ids, path, number))
+                marker = 'MR_MIRROR_TURN_V1:'
+                if marker in line:
+                    row = parse_json_object(line.split(marker, 1)[1].encode('utf-8'), source=f'{path}:{number}')
+                    mirror_raw.append((row, ids))
             if focus and 'OA_FOCUS_INCOMPLETE_V1:' in line:
                 raise ValueError('OA focus callback history or terminal endpoint is incomplete')
             if focus and 'OA_FOCUS_STOP_V1:' in line:
@@ -344,7 +396,9 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
                 if (row['step_start_instrument_time_us']<births[pid]['instrument_time_us'] or
                         (row['step_end_instrument_time_us']>terminals[pid]['instrument_time_us'] and not reconciled)):
                     raise ValueError('IP–MR plane observation exceeds native lifetime')
-    return dict(ordered=ordered, births=births, terminals=terminals,
+    mirror_turn = _mr_phase_origin(mirror_raw, assembly_metadata.get('mirror_turn'),
+                                   source_provenance.get('target_frame_id'), observation, births, terminals) if assembly else None
+    return dict(ordered=ordered, births=births, terminals=terminals, mirror_turn=mirror_turn,
                 focus_stops=focus_stops, cuts=cuts, ends=ends,
                 deadlines=deadlines, strict_birth_and_observations=strict_birth_and_observations, contacts=contacts,
                 observation=observation, dynamics=dynamics, events=events,
