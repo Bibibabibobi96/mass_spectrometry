@@ -8339,6 +8339,7 @@
       "repository_gate_group": "regression",
       "owner_kind": "component",
       "matches": [
+        {"exact": "src/msplatform/applications/results_export.py", "reason": "ip_numbered_run_export_changed"},
         {"exact": "src/msplatform/visualization/ip_field_diagnostics.py", "reason": "ion_processor_field_visualization_changed"},
         {"exact": "src/msplatform/results/ip_frozen_runtime.py", "reason": "ion_processor_frozen_runtime_changed"},
         {
@@ -8511,6 +8512,11 @@
         "roots": ["tests/components/ion_processor/"],
         "scope": "tests/components/ion_processor/",
         "dependencies": [
+          {
+            "matches": [{"exact": "src/msplatform/applications/results_export.py", "reason": "ip_numbered_run_export_changed"}],
+            "modules": ["tests/components/ion_processor/test_ip_post_extraction_products.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"exact": "src/msplatform/io/ip_collision_observations.py", "reason": "ion_processor_collision_observation_codec_changed"}],
             "modules": [
