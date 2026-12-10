@@ -161,14 +161,6 @@ def evaluate_functional_contrast(
     }
 
 
-def write_response(path: Path, response: list[dict[str, Any]]) -> None:
-    """Write the complete grouped response as CSV."""
-    with path.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(response[0]))
-        writer.writeheader()
-        writer.writerows(response)
-
-
 def export_response_figure(
     path: Path,
     response: list[dict[str, Any]],

@@ -4543,8 +4543,11 @@ assert [row['transmission_fraction'] for row in scan_response]==[0.,1.,0.]
 scan_analysis=response_analysis.prepare_response_analysis(scan_response)
 assert scan_analysis['status']=='computed' and scan_analysis['observed_half_maximum_band_Th']==[100.,100.]
 assert scan_analysis['interpolated_main_peak_fwhm_Th']==4. and scan_analysis['resolution_claim_allowed'] is False
-response_analysis.write_response(mass_scan_root/'response.csv',scan_response)
-assert len(list(csv.DictReader((mass_scan_root/'response.csv').open(encoding='utf-8'))))==3
+from msplatform.results import rf_mass_filter_response as response_product
+assert pathlib.Path(response_product.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
+scan_table_path=mass_scan_root/response_product.FILENAMES['SIMION']
+scan_reference=response_product.write_response_samples(scan_table_path,scan_response,solver='SIMION')
+assert response_product.read_response_reference(mass_scan_root,scan_reference,solver='SIMION')==scan_response
 try:response_analysis.aggregate_response({1:100.},{2:'transmitted'})
 except ValueError as error:assert 'IDs differ' in str(error)
 else:raise AssertionError('mass response accepted mismatched particle identities')
