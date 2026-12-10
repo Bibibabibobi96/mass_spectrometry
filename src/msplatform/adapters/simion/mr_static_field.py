@@ -152,8 +152,6 @@ def prepare_consumer_view(plan, run_directory):
     write_json(inputs / "resolved_geometry.json", plan["resolved_geometry"])
     write_json(inputs / "source_authority.json", plan["source_authority"])
     manifest = str((run_directory / "run_manifest.json").resolve())
-    is_response = plan.get("role") == "mrtof_mirror_response_basis_plan"
-    scalar_only = plan.get("role") == "mrtof_geometry_transport_field_plan"
     for label, value in plan["levels"].items():
         (run_directory / "simion" / label).mkdir(parents=True, exist_ok=True)
         value.update(
@@ -502,8 +500,6 @@ def validate_refined_field_payloads(plan: dict[str, Any], run_directory: Path) -
             reused.append(label)
             continue
         path = run_directory / "simion" / label / ("c0_static.pa" if label == "parent" else "c0_local.pa")
-        surface = Path(str(path.resolve()) + "-surf")
-        empty_allowed = (is_response or scalar_only) and label != "parent" and "crop" not in spec
         validated[label] = validate_standalone_pa_payload(path)
     return dict(schema_version=1, role="mrtof_native_refined_field_payload_validation", status="PASS",
                 scope="new_ordinary_scalar_field_levels_only", levels=validated, reused_levels=reused)
@@ -513,6 +509,8 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
                  replacement_occupancy: tuple[tuple[str, str], ...] = ()) -> dict[str, Any]:
     """Describe new fields; a geometry rebuild also replaces analyzer collision occupancy."""
     manifest = str((run_directory / "run_manifest.json").resolve())
+    is_response = plan.get("role") == "mrtof_mirror_response_basis_plan"
+    scalar_only = plan.get("role") == "mrtof_geometry_transport_field_plan"
     if plan.get("operation") == "collision_overlay":
         return dict(schema_version=1, role="mrtof_native_collision_overlay_binding", manifest=manifest,
                     source_binding=dict(plan["source_binding_record"], manifest=plan["source_descriptor_owner"]),
@@ -527,6 +525,8 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
             return copy.deepcopy(spec["reuse_source"])
         grid = spec.get("consumer_grid", spec)
         path = run_directory / "simion" / label / ("c0_static.pa" if label == "parent" else "c0_local.pa")
+        surface = Path(str(path.resolve()) + "-surf")
+        empty_allowed = (is_response or scalar_only) and label != "parent" and "crop" not in spec
         return {
             "manifest": manifest,
             "pa_path": str(path.resolve()),
