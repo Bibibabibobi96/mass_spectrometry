@@ -1478,17 +1478,23 @@ def _hold_focused_mirror_request(store, oa, *, controls, x_grid, z_grid):
         if saved != oa:
             raise ValueError('Mirror response requires the same sealed OA focus')
         composition = resolve_focused_assembly(store, saved)
+        if 'oa_geometry_profile_id' in controls:
+            raise ValueError('OA geometry profile is selected by the sealed Assembly, not mirror controls')
+        oa_id = next(member['instance_id'] for member in composition['composition']['instances']
+                     if member['component_id'] == 'orthogonal_accelerator')
+        profile_id = composition['components'][oa_id].get('geometry_profile_id')
         focus = load_json_object(store.inspect_run(saved.run_id) / 'oa_focus.json')
         with (store.claim_verified(saved.design.conditions_asset_id) as inputs,
               hold_focus_trace(store, focus['source_run_id']) as observed):
             profile = load_json_object(inputs / 'oa_component_contract.json')['geometry_profiles'].get(
-                controls['oa_geometry_profile_id'])
+                profile_id)
             # For the closed two-zone OA, the provider profile owns the physical
             # solids. Placement, numerical grid and particle release may differ.
             if (file_sha256(observed['manifest_path']) != focus['source_manifest_sha256']
-                    or profile != observed['authority']['geometry_profile']):
+                    or profile is None or profile != observed['authority'].get('geometry_profile')):
                 raise ValueError('Measured OA focus is not from the selected MR accelerator geometry')
-            source = dict(controls, schema_version=1, role=GEOMETRY_MIRROR_RESPONSE_ROLE,
+            source = dict({'oa_geometry_profile_id': profile_id, **controls},
+                          schema_version=1, role=GEOMETRY_MIRROR_RESPONSE_ROLE,
                           response_groups=['B', 'C', 'D', 'E'], basis_normalization_v=10000.,
                           diagnostic_ground_oa_detector=True)
             source.update({role: file_record(inputs / (role + '.json')) for role in _MIRROR_GEOMETRY_INPUTS})

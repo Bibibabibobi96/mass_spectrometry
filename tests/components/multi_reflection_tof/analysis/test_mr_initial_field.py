@@ -1160,7 +1160,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         focus = operating.Workpoint(focus_run, operating.Design("fixture-assembly", input_id),
                                     operating.Step.OA_FOCUS, None)
         composition = json.loads(self.paths["composition_plan"].read_text())
-        controls = {k: self.request[k] for k in ("oa_geometry_profile_id", "surface_allowance_bytes_per_level",
+        controls = {k: self.request[k] for k in ("surface_allowance_bytes_per_level",
                     "resource_limits", "resource_budget", "refine_iteration_budget")}
         controls.update(grid=dict(parent=dict(box_mm=[0, -162, -360, 96, 478, 360], pitch_mm=[1.] * 3),
                                   windows=dict(five_region_margin_mm=5.)), maximum_committed_new_bytes=10**14)
@@ -1175,6 +1175,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             with store.claim_verified(focused_input_asset) as root:
                 self.assertEqual(req.request, root / "request.json")
                 authored = json.loads(req.request.read_text())
+                self.assertEqual(authored["oa_geometry_profile_id"], profile_id)
                 self.assertEqual(authored["composition_plan"], file_record(root / "composition_plan.json"))
                 self.assertEqual(json.loads((root / "composition_plan.json").read_text()), composition)
                 sampling = json.loads(req.sampling_plan.read_text())
@@ -1183,18 +1184,26 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertNotIn("exact_k_manifest", authored)
             return focused_input_asset
 
+        observed_authority = {"geometry_profile": profile}
         # Substitute admitted OA and final managed launch boundaries only;
         # the native input compiler, lattice ownership and both Store seals are real.
         with patch.object(operating, "hold_published_workpoint", return_value=nullcontext(focus)), patch.object(
                 operating, "resolve_focused_assembly", return_value=composition), patch.object(
                 fields, "run_mirror_response_basis", side_effect=inspect_request) as runner, patch(
                 "msplatform.applications.oa_focus_results.hold_focus_trace", return_value=nullcontext({
-                    "manifest_path": source_manifest, "authority": {"geometry_profile": profile}})):
+                    "manifest_path": source_manifest, "authority": observed_authority})):
             result = fields.run_focused_mirror_response(store, focus, approved_native=True, **options)
             self.assertEqual(fields.run_focused_mirror_response(store, focus, approved_native=True, **options), result)
-            profile["gap_1_mm"] += 1.
-            with self.assertRaisesRegex(ValueError, "selected MR accelerator geometry"):
-                fields.run_focused_mirror_response(store, focus, approved_native=True, **options)
+            with self.assertRaisesRegex(ValueError, "selected by the sealed Assembly"):
+                fields.run_focused_mirror_response(store, focus, approved_native=True,
+                    **dict(options, controls=dict(controls, oa_geometry_profile_id=profile_id)))
+            for invalid_profile in (None, dict(profile, gap_1_mm=profile["gap_1_mm"] + 1.)):
+                with self.subTest(observed_profile=invalid_profile is not None), self.assertRaisesRegex(
+                        ValueError, "selected MR accelerator geometry"):
+                    observed_authority.clear()
+                    if invalid_profile is not None:
+                        observed_authority["geometry_profile"] = invalid_profile
+                    fields.run_focused_mirror_response(store, focus, approved_native=True, **options)
             self.assertEqual(runner.call_count, 2)
 
     def test_transport_resume_binds_exact_focused_request_and_stopped_original_birth(self):
