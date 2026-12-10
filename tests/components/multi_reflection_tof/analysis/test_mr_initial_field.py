@@ -201,13 +201,17 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         field_pair = (dict(geometry=field_geometry), object())
         calls = []
         trial_pair, stripe_pair, p2_checkpoint, detector_checkpoint = None, None, None, None
+        te1_expected = None
         def solve_fields(*args, **kwargs):
             self.assertEqual(kwargs["field_manifests"], {"off": off})
             self.assertEqual(kwargs["focused_input_asset"], "focus")
             s1, s2 = stripe_pair or (14., 15.)
+            mirror = te1_expected or [0., -8., 17., 22., 31.]
             self.assertEqual(kwargs["field_request"]["analyzer_voltages_v"], [
-                0., -8., 17., 22., 31., 0., -8., 17., 22., 31., s1, s1, s2, s2, 2.,
+                *mirror, *mirror, s1, s1, s2, s2, 2.,
                 *(trial_pair or (-37., 2.)), 2., 2., 2.])
+            if detector_checkpoint is not None:
+                self.assertEqual(kwargs["field_request"]["detector_voltage_v"], -300.)
             calls.append("solve_missing")
             return {"off": off, "on": on}
         def open_fields(*args, **kwargs):
@@ -229,6 +233,9 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             if detector_checkpoint is not None:
                 expected.update(source_stripe_workpoint=detector_checkpoint.run_id,
                                 detector_particle_ids=[810, 91, 825])
+                if te1_expected is not None:
+                    expected.update(te1_coordinate=.5, mirror_voltages_v=te1_expected)
+                    self.assertNotEqual(spec["payload"]["physical_sha256"], receipt["physical_source_sha256"])
             elif stripe_pair is not None:
                 expected.update(stripe_biases_v=list(stripe_pair), source_second_prism=p2_checkpoint.run_id)
             self.assertEqual(product["metadata"], expected)
@@ -394,6 +401,46 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                         if row["surface_id"] == "detector_active_face"]
             self.assertEqual([row["particle_id"] for row in selected], triplet)
             self.assertTrue(all(row["schema_version"] == 3 for row in selected))
+            def verify_te1():
+                nonlocal te1_expected
+                mirror_point = operating.Workpoint("mirror", design, operating.Step.MIRROR, "oa-focus")
+                reopened.side_effect = lambda _, run: nullcontext({drift.run_id: drift, p1_checkpoint.run_id: p1_checkpoint,
+                    p2_checkpoint.run_id: p2_checkpoint, mirror_point.run_id: mirror_point}[run])
+                mirror_document = self.root / "mirror.json"
+                def mirror_bounds(b_hi):
+                    mirror_document.write_text(json.dumps(dict(fit_options=dict(bounds={
+                        "mirror_B": [-10., b_hi], "mirror_C": [0., 40.], "mirror_D": [0., 40.], "mirror_E": [29., 40.]}))), encoding="utf-8")
+                mirror_bounds(-7.9)
+                direction = dict(mirror_voltages_v=[0., -8, 17, 22, 31], te1_delta_b_to_e_v=[.5, -.4, 0., .2])
+                calls.clear()
+                product["metadata"].clear()
+                registered.side_effect = refs
+                with (patch.object(operating, "_hold_workpoint_result", return_value=nullcontext(
+                           (detector_checkpoint, SimpleNamespace(metadata=receipt)))),
+                      patch.object(operating, "hold_return_stripe_entry",
+                           return_value=nullcontext((p2_checkpoint, entry, trial_pair, 0.))),
+                      patch.object(operating, "detector_mirror_direction", return_value=direction) as te1,
+                      patch("msplatform.components.multi_reflection_tof.physical_model.derive_mirror_voltage_bounds",
+                            return_value=([-20., -20., -20., 25.], [50., 50., 50., 50.])),
+                      patch.object(fields, "_transport_detector_plane", return_value=(
+                          dict(surface_id="detector_active_face", member_id="detector"), native_plane))):
+                    with self.assertRaisesRegex(ValueError, "one authored fine step"):
+                        fields.trace_prism_transport(context, approved_native=True, detector_te1=1.1, **selection)
+                    te1.assert_not_called()
+                    with self.assertRaisesRegex(ValueError, "working voltage bounds"):
+                        fields.trace_prism_transport(context, approved_native=True, detector_te1=.5, **selection)
+                    mirror_bounds(-7.)
+                    te1.return_value = dict(direction, mirror_voltages_v=[0., -8, 17, 22, 32])
+                    with self.assertRaisesRegex(ValueError, "does not bind the selected drift"):
+                        fields.trace_prism_transport(context, approved_native=True, detector_te1=.5, **selection)
+                    self.assertEqual(calls, [])
+                    te1.return_value = direction
+                    te1_expected = [0., -7.75, 16.8, 22., 31.1]
+                    result = fields.trace_prism_transport(context, approved_native=True, detector_te1=.5, **selection)
+                self.assertEqual(result["mirror_voltages_v"], te1_expected)
+                self.assertEqual(result["te1_coordinate"], .5)
+
+            verify_te1()
             publish.assert_called_once()
         log = self.root / "native.log"
         log.write_text("TRACE: detector_crossing ion=1 t=1 x=0 y=0 z=0\n", encoding="utf-8")

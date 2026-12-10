@@ -842,14 +842,41 @@ def execute_transport_pulse(session, *, prepared, trace_plan, geometry, drive, p
         contact_detector=contact_detector)
 
 
+def _detector_te1_trial_voltages(held, store, drift, model, drift_result, coordinate):
+    """Apply one bounded step along this saved mirror's own TE1 direction."""
+    from msplatform.applications.mr_operating_point import Step, detector_mirror_direction, hold_published_workpoint
+    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS
+    from msplatform.components.multi_reflection_tof.physical_model import derive_mirror_voltage_bounds
+
+    base = [0., *drift_result['voltages_v']]
+    direction = detector_mirror_direction(store, drift)
+    delta = direction['te1_delta_b_to_e_v']
+    if (direction['mirror_voltages_v'] != base or len(delta) != 4
+            or any(type(v) not in (int, float) or not math.isfinite(v) for v in delta) or not any(delta)):
+        raise ValueError('MR detector TE1 direction does not bind the selected drift mirror')
+    mirror = held.enter_context(hold_published_workpoint(store, drift.previous_run_id))
+    if mirror.step is not Step.MIRROR or mirror.design != drift.design:
+        raise ValueError('MR detector TE1 requires the same sealed mirror working bounds')
+    fit = load_json_object(store.inspect_run(mirror.run_id) / 'mirror.json')['fit_options']
+    lower, upper = derive_mirror_voltage_bounds(model, selected_center_v=drift_result['axial_energy_per_charge_v'])
+    trial = [v + coordinate * dv for v, dv in zip(base[1:], delta, strict=True)]
+    if trial == base[1:] or any(not max(lo, fit['bounds'][group][0]) <= value <= min(hi, fit['bounds'][group][1])
+            for group, lo, value, hi in zip(GROUPS, lower, trial, upper, strict=True)):
+        raise ValueError('MR detector TE1 step is unresolved or exceeds the physical and working voltage bounds')
+    return [0., *trial]
+
+
 def trace_prism_transport(context, *, artifact_store, drift, field_manifests, field_request, oa_electrodes,
                           source_record, drive, clock_records, propagation, numerics, max_plane_records,
                           plane_tolerance_mm,
                           focused_input_asset=None, approved_native=False, trial_prism_biases_v=None,
                           stripe_workpoint=None, trial_stripe_biases_v=None, detector_workpoint=None,
-                          detector_particle_ids=None):
-    """Publish P1 or measure one P, S, or frozen-base detector trial from the same birth."""
+                          detector_particle_ids=None, detector_te1=0.):
+    """Publish P1 or measure one P, S, or local detector TE1 trial from the same birth."""
     detector_trial = detector_workpoint is not None
+    if (type(detector_te1) not in (int, float) or not -1. <= detector_te1 <= 1.
+            or (detector_te1 != 0. and not detector_trial)):
+        raise ValueError('MR detector TE1 trial is limited to one authored fine step from the sealed Stripe point')
     if (detector_trial != (detector_particle_ids is not None)
             or (detector_trial and any(value is not None for value in
                     (stripe_workpoint, trial_stripe_biases_v, trial_prism_biases_v)))):
@@ -991,6 +1018,15 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 raise ValueError('MR detector trial requires exactly the admitted z triplet centred on the original reference')
             if stripe_trace.metadata.get('physical_source_sha256') != physical_sha:
                 raise ValueError('MR detector base trial requires the exact sealed Stripe field and drive')
+        detector_voltage_evidence = {}
+        if detector_te1:
+            trial_mirror = _detector_te1_trial_voltages(held, artifact_store, saved, model, drift_result, detector_te1)
+            # The same B--E values are applied to both mirrors. A stays grounded;
+            # P/S and every non-mirror physical field are already frozen above.
+            field_request = dict(field_request, analyzer_voltages_v=[
+                *trial_mirror, *trial_mirror, *field_request['analyzer_voltages_v'][10:]])
+            physical_sha = canonical_json_sha256(dict(field_request=field_request, drive=drive))
+            detector_voltage_evidence = dict(te1_coordinate=detector_te1, mirror_voltages_v=trial_mirror)
 
         if set(field_manifests) != {'off', 'on'}:
             field_manifests = solve_transport_fields(context, artifact_store=artifact_store,
@@ -1073,7 +1109,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 trajectory['metadata']['post_prism_observation'] = post_prism
             if detector_trial:
                 trajectory['metadata'].update(source_stripe_workpoint=detector_parent.run_id,
-                    detector_particle_ids=list(detector_particle_ids))
+                    detector_particle_ids=list(detector_particle_ids), **detector_voltage_evidence)
             if stripe_trial:
                 trajectory['metadata'].update(stripe_biases_v=[s1, s2],
                     source_second_prism=p2_saved.run_id)
@@ -1086,7 +1122,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 payload=dict(action='trace_prism_transport', physical_sha256=physical_sha, drive=drive,
                              stage_policy=stage, propagation=propagation, numerics=numerics, observations=observations,
                              reference_particle_id=reference_particle_id, plane_tolerance_mm=plane_tolerance_mm,
-                             mirror_turn=phase_origin),
+                             mirror_turn=phase_origin, **detector_voltage_evidence),
                 committed_new_bytes=budget,
                 commitment_inputs=[policy, author_record, geometry_record, model_record, source_record,
                                    file_record(artifact_store.inspect_run(saved.run_id) / 'run_manifest.json'),
@@ -1106,9 +1142,11 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         if detector_trial:
             if (trajectory.metadata.get('source_stripe_workpoint') != detector_parent.run_id
                     or trajectory.metadata.get('detector_particle_ids') != list(detector_particle_ids)
-                    or trajectory.metadata.get('physical_source_sha256') != physical_sha):
+                    or trajectory.metadata.get('physical_source_sha256') != physical_sha
+                    or any(trajectory.metadata.get(key) != value for key, value in detector_voltage_evidence.items())):
                 raise ValueError('recorded detector trial differs from its admitted cohort, field or sealed Stripe parent')
-            return dict(trajectory=reference, trajectory_asset_id=asset, detector_particle_ids=list(detector_particle_ids))
+            return dict(trajectory=reference, trajectory_asset_id=asset, detector_particle_ids=list(detector_particle_ids),
+                        **detector_voltage_evidence)
         if stripe_trial:
             if (trajectory.metadata.get('stripe_biases_v') != [s1, s2]
                     or trajectory.metadata.get('source_second_prism') != p2_saved.run_id):
