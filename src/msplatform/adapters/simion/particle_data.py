@@ -203,6 +203,8 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
                      (category == 'programmatic_focus_stop' and _close(row['instrument_time_us'],end_time)))):
                 raise ValueError('plane observation outside native lifetime')
             event = _state_row(pid, species, row, backend_version=backend_version)
+            if detected and binding['kind'] == 'detector':
+                event['physical_outcome'] = result['physical_outcome']
             event.update(event_kind=binding['kind'], event_sequence=index,
                          crossing_direction=1 if row['direction'] == 'outward' else -1,
                          component_id=binding['component_id'], electrode_id=binding['electrode_id'],

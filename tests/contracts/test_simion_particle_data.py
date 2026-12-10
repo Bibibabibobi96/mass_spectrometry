@@ -22,6 +22,8 @@ def source_line(ion, pid, velocity):
 class SimionParticleDataTests(unittest.TestCase):
     def test_split_publisher_uses_fixture_evidence_and_cold_reads(self):
         # Synthetic native logs: this exercises publication, not a SIMION Fly.
+        from msplatform.analysis.native_detector_peak import analyze_native_detector_peak
+        from msplatform.analysis.peak_metrics import AnalysisSettings
         from msplatform.applications.simion_tracing_execution import _publish_split_particle_data
         from msplatform.io.manifest_records import file_record
         source, collection, _ = self.collected_fixture()
@@ -52,6 +54,10 @@ class SimionParticleDataTests(unittest.TestCase):
             self.assertEqual(len(records), 5)
             data = read_particle_data(root / 'particle_data')
             self.assertEqual(data['events'][0]['surface_id'], 'detector')
+            peak = analyze_native_detector_peak(data, species_id='s91', surface_id='detector',
+                nominal_mass_da=100., settings=AnalysisSettings(), declared_surface_ids=('detector',))
+            self.assertEqual(peak['reason'], 'fewer_than_three_detector_events')
+            self.assertEqual(peak['summary']['detector_observed_count'], 1)
             self.assertEqual([row['particle_id'] for row in data['initial_states']], [91, 7, 103])
             self.assertEqual(len(data['terminal_states']), 3)
             self.assertEqual(data['trajectories']['particle_id'].tolist(), [91, 7, 103])
@@ -277,8 +283,8 @@ class SimionParticleDataTests(unittest.TestCase):
         observed = build_simion_trace_result(source, mixed, observation_bindings=bindings, **options)
         self.assertEqual(observed.data_integrity['detector_observation']['status'], 'complete')
         self.assertEqual(observed.terminal_states[0]['physical_outcome'], 'detected')
-        self.assertEqual([(row['event_kind'], row['surface_id']) for row in observed.events],
-                         [('observation', 'axial_exit'), ('detector', 'detector')])
+        self.assertEqual([(row['event_kind'], row['surface_id'], row['physical_outcome']) for row in observed.events],
+                         [('observation', 'axial_exit', 'unknown'), ('detector', 'detector', 'detected')])
 
         with self.assertRaisesRegex(ValueError, 'bound detector instance/event'):
             native_result_rows(source, unobserved, observation_bindings=port, **dict(options, detector_instance=3))
