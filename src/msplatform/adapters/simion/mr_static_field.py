@@ -152,6 +152,8 @@ def prepare_consumer_view(plan, run_directory):
     write_json(inputs / "resolved_geometry.json", plan["resolved_geometry"])
     write_json(inputs / "source_authority.json", plan["source_authority"])
     manifest = str((run_directory / "run_manifest.json").resolve())
+    is_response = plan.get("role") == "mrtof_mirror_response_basis_plan"
+    scalar_only = plan.get("role") == "mrtof_geometry_transport_field_plan"
     for label, value in plan["levels"].items():
         (run_directory / "simion" / label).mkdir(parents=True, exist_ok=True)
         value.update(
@@ -500,6 +502,8 @@ def validate_refined_field_payloads(plan: dict[str, Any], run_directory: Path) -
             reused.append(label)
             continue
         path = run_directory / "simion" / label / ("c0_static.pa" if label == "parent" else "c0_local.pa")
+        surface = Path(str(path.resolve()) + "-surf")
+        empty_allowed = (is_response or scalar_only) and label != "parent" and "crop" not in spec
         validated[label] = validate_standalone_pa_payload(path)
     return dict(schema_version=1, role="mrtof_native_refined_field_payload_validation", status="PASS",
                 scope="new_ordinary_scalar_field_levels_only", levels=validated, reused_levels=reused)
@@ -526,10 +530,7 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
         return {
             "manifest": manifest,
             "pa_path": str(path.resolve()),
-            "surface_path": (
-                None if plan.get("role") == "mrtof_mirror_response_basis_plan" and not Path(str(path) + "-surf").is_file()
-                else str(path.resolve()) + "-surf"
-            ),
+            "surface_path": None if empty_allowed and path.is_file() and not surface.exists() else str(surface),
             "voltage_authority_path": str((run_directory / "inputs/frozen_input.json").resolve()),
             "geometry_authority_path": str((run_directory / "inputs/resolved_geometry.json").resolve()),
             "numerical_plan_path": str(
@@ -545,8 +546,6 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
             },
         }
 
-    is_response = plan.get("role") == "mrtof_mirror_response_basis_plan"
-    scalar_only = plan.get("role") == "mrtof_geometry_transport_field_plan"
     if (is_response or scalar_only) and (plan.get("collision_instances") != [] or replacement_occupancy
             or plan.get("fly_authorized") is not False or plan.get("qualification_passed") is not False):
         raise ValueError("standalone scalar fields cannot publish collision instances or flight qualification")

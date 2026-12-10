@@ -54,6 +54,7 @@ $isCollisionOverlay=$plan.operation-eq'collision_overlay'
 $occupancyNames=@('collision','ip_collision','detector','analyzer_collision_patch')
 $isResponse=$plan.ContainsKey('response_basis')-and$null-ne$plan.response_basis
 $isMirrorResponse=$plan['role']-ceq'mrtof_mirror_response_basis_plan'
+$isTransportScalar=$plan['role']-ceq'mrtof_geometry_transport_field_plan'
 $newLevels=@($plan.execution_order|Where-Object{-not$plan.levels[$_].ContainsKey('reuse_source')})
 $cropWork=$null
 $croppedLevels=@($newLevels|Where-Object{$isConsumerView-or$plan.levels[$_].ContainsKey('crop')})
@@ -236,9 +237,8 @@ try{
         $timings[$stage]=$timer.Elapsed.TotalSeconds
         if($step.exit_code-ne0-or-not(Test-Path -LiteralPath $pa -PathType Leaf)){throw 'gem2pa failed or ordinary PA absent.'}
         $sidecar=$pa+'-surf'
-        # These newly generated local response PAs can have no sidecar. Once
-        # SIMION writes one, require it to remain available for this level.
-        $surfaceRequired=-not$isMirrorResponse-or$label-eq'parent'-or$level.ContainsKey('crop')-or(Test-Path -LiteralPath $sidecar)
+        # A fresh uncropped scalar window may have no fractional offsets.
+        $surfaceRequired=-not($isMirrorResponse-or$isTransportScalar)-or$label-eq'parent'-or$level.ContainsKey('crop')-or(Test-Path -LiteralPath $sidecar)
         if($surfaceRequired-and(-not(Test-Path -LiteralPath $sidecar -PathType Leaf)-or(Get-Item -LiteralPath $sidecar).Length-le0)){
             throw 'Required fractional companion is absent or empty.'
         }
@@ -264,6 +264,10 @@ try{
             if($label-eq'parent'){$arguments=@($arguments[0..3])+@('--skipped-point='+$skippedPointText)+@($arguments[4])}
             else{$arguments+=@($skippedPointText)}
         }
+        if(-not$surfaceRequired){
+            if(-not$plan.refine_options.ContainsKey('skipped_point')){$arguments+=@('default')}
+            $arguments+=@('verify-empty-surface')
+        }
         $step=Invoke-ResourceBudgetedProcess @processArgs -ArgumentList $arguments -RedirectStandardOutput (Join-Path $RunDirectory ('logs/'+$stage+'.log')) -RedirectStandardError (Join-Path $RunDirectory ('logs/'+$stage+'.stderr.log'))
         $timings[$stage]=$timer.Elapsed.TotalSeconds
         if($null-ne$parentGuard){$parentGuard.Dispose();$parentGuard=$null}
@@ -271,6 +275,13 @@ try{
         if(($surfaceRequired-or(Test-Path -LiteralPath $sidecar))-and
            (-not(Test-Path -LiteralPath $sidecar -PathType Leaf)-or(Get-Item -LiteralPath $sidecar).Length-le0)){
             throw 'Fractional companion lost during Native Refine.'
+        }
+        if(-not$surfaceRequired-and-not(Test-Path -LiteralPath $sidecar)){
+            $nodes=[long]$level.dimensions[0]*$level.dimensions[1]*$level.dimensions[2]
+            if(-not(Select-String -LiteralPath (Join-Path $RunDirectory ('logs/'+$stage+'.log')) -Pattern ('^EMPTY_FRACTIONAL_SURFACE_NODES='+$nodes+'$') -Quiet)){
+                throw 'Missing native zero-offset evidence for this scalar level.'
+            }
+            $levelStatus[$label].empty_surface_nodes=$nodes
         }
         $levelStatus[$label].refine_completed=$true
         if($label-eq'parent'){$parentDone=$true}

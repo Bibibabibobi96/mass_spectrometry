@@ -37,6 +37,45 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
 class ScalarAdapterResourceTest(unittest.TestCase):
+    def test_native_local_surface_absence_requires_sealed_zero_offset_evidence(self):
+        from msplatform.io.manifest_records import file_record
+
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            label = "window_0"
+            pa = root / "simion" / label / "c0_local.pa"
+            plan = root / "inputs" / f"{label}_plan.json"
+            compile_log = root / "logs" / f"{label}_gem2pa.log"
+            refine_log = root / "logs" / f"{label}_refine.log"
+            summary = root / "summary.json"
+            manifest = root / "run_manifest.json"
+            for path, content in (
+                (pa, "inert PA fixture"), (plan, json.dumps(dict(dimensions=[3, 3, 3]))),
+                (compile_log, "compiled"), (refine_log, "EMPTY_FRACTIONAL_SURFACE_NODES=27\n"),
+                (summary, json.dumps(dict(status="success", writers_stopped=True,
+                    failure_stage=None, execution_order=[label], levels={
+                        label: dict(completed=True, refine_completed=True, empty_surface_nodes=27)}))),
+            ):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+
+            def seal():
+                manifest.write_text(json.dumps(dict(status="success", outputs=[
+                    file_record(path) for path in (pa, plan, compile_log, refine_log, summary)
+                ])), encoding="utf-8")
+
+            seal()
+            field_lineage._validate_native_surface_absence(manifest, pa)
+            companion = Path(str(pa) + "-surf")
+            companion.touch()
+            with self.assertRaisesRegex(ValueError, "absence conflicts"):
+                field_lineage._validate_native_surface_absence(manifest, pa)
+            companion.unlink()
+            refine_log.write_text("EMPTY_FRACTIONAL_SURFACE_NODES=26\n", encoding="utf-8")
+            seal()
+            with self.assertRaisesRegex(ValueError, "complete zero-offset evidence"):
+                field_lineage._validate_native_surface_absence(manifest, pa)
+
     def test_scalar_transport_has_one_adapter_owner_and_frozen_source(self):
         from importlib.resources import files
         from msplatform.adapters.simion import scalar_binding_transport as transport

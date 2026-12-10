@@ -22,12 +22,12 @@ if arg[6]~=nil then
     'Refine convergence must be finite and positive')
 end
 local skipped_point
-if arg[7]~=nil then
+if arg[7]~=nil and arg[7]~='default' then
   assert(convergence~=nil, 'explicit skipped point policy requires convergence')
   assert(arg[7]=='0' or arg[7]=='1', 'Refine skipped point must be 0 or 1')
   skipped_point=arg[7]=='1'
 end
-assert(arg[8]==nil, 'unexpected extra argument')
+assert(arg[8]==nil or (arg[8]=='verify-empty-surface' and arg[9]==nil), 'unexpected extra argument')
 
 local function split(text, separator_pattern)
   local values={}
@@ -65,6 +65,16 @@ end
 local target=assert(simion.pas:open(output_path), 'cannot open pre-biased local response PA')
 assert(target.dx_mm>0 and target.dy_mm>0 and target.dz_mm>0,
   'local PA scale must be positive')
+if arg[8] then
+  local scanned=0
+  for x,y,z in target:points() do
+    local sx,sy,sz=target:surface_info(x,y,z)
+    assert(sx==nil and sy==nil and sz==nil, 'missing companion with fractional offsets')
+    scanned=scanned+1
+  end
+  assert(scanned==target.nx*target.ny*target.nz, 'incomplete surface scan')
+  print('EMPTY_FRACTIONAL_SURFACE_NODES='..scanned)
+end
 target.refined=false
 target.refinable=true
 

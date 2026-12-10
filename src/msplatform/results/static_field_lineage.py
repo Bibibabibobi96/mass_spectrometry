@@ -2,6 +2,7 @@
 from __future__ import annotations
 import copy
 import json
+import math
 from contextvars import ContextVar
 from functools import wraps
 from pathlib import Path
@@ -116,6 +117,29 @@ def _validate_native_surface_absence(manifest: Path, pa: Path) -> None:
     summary_path = manifest.parent / "summary.json"
     verify_record("summary", _record(manifest, summary_path), base_dir=manifest.parent)
     summary = _read(summary_path)
+    if "levels" in summary:
+        # Multi-level native provider. The local PA, plan and native receipts
+        # must all belong to this successful, stopped writer.
+        label = pa.parent.name
+        root = manifest.parent.resolve()
+        if (pa.resolve() != root / "simion" / label / "c0_local.pa"
+                or label not in summary.get("execution_order", ())
+                or summary.get("status") != "success" or summary.get("writers_stopped") is not True
+                or summary.get("failure_stage") is not None):
+            raise ValueError("native empty surface requires a successful stopped local Refine")
+        level = summary["levels"].get(label, {})
+        plan = root / "inputs" / (label + "_plan.json")
+        compile_log = root / "logs" / (label + "_gem2pa.log")
+        refine_log = root / "logs" / (label + "_refine.log")
+        for path in (plan, compile_log, refine_log):
+            verify_record("local surface evidence", _record(manifest, path), base_dir=root)
+        grid = _read(plan)
+        nodes = math.prod(grid["dimensions"])
+        if (nodes <= 0 or grid.get("crop") is not None or level.get("completed") is not True
+                or level.get("refine_completed") is not True or level.get("empty_surface_nodes") != nodes
+                or f"EMPTY_FRACTIONAL_SURFACE_NODES={nodes}" not in refine_log.read_text(encoding="utf-8").splitlines()):
+            raise ValueError("native empty surface lacks complete zero-offset evidence")
+        return
     if summary.get("refine_performed") is False:
         receipt_path = manifest.parent / "results" / "crop_receipt.json"
         plan_path = manifest.parent / "results" / "consumer_plan.json"
