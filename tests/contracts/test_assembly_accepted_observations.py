@@ -219,6 +219,74 @@ segment.terminate()
         self.assertEqual(pre_crossing['instrument_time_us'], 4.375)
         self.assertLess(pre_crossing['end_time_us'], args['drive']['pulse']['time_us'])
 
+
+    def test_mr_turn_is_one_accepted_event_after_the_original_particle_crosses_p2(self):
+        from msplatform.contracts.rigid_transform import PlaneSurface
+        from tests.test_support.standalone_lua import standalone_lua
+
+        lua = standalone_lua()
+        if lua is None:
+            self.skipTest('standalone Lua unavailable')
+        args = arguments()
+        args['geometry']['ideal_surface_projections'] = []
+        args['plan']['rows'][0].update(velocity_x_m_s=0, velocity_y_m_s=1000, velocity_z_m_s=3000)
+        args['geometry']['passive_observation_planes'] = {
+            'tof': {'p2_exit': PlaneSurface('world', (0, 0, 10), (0, 0, 1))}}
+        args['plan']['observations']['plane_observations'] = [
+            dict(schema_version=3, observation_id='p2_exit', source_instance_id='tof',
+                 surface_id='p2_exit', particle_id=91, max_records=8)]
+        args['native_sources']['mirror_cycle_counter.lua'] = (
+            RESOURCES / 'mirror_cycle_counter.lua').read_text(encoding='utf-8')
+        args['mirror_turn'] = dict(particle_id=91, arm_observation_id='p2_exit', frame_id='world',
+            mirror_regions=dict(negative=dict(z_min_mm=-20, z_max_mm=-10), positive=dict(z_min_mm=10, z_max_mm=20)),
+            target_half_oscillation_count=3)
+        program, metadata = render(args)
+        self.assertEqual(metadata['mirror_turn'], args['mirror_turn'])
+        prefix = '''segment={};simion={workbench_program=function() end};sim_grouped=0
+ion_number=1;ion_instance=2;ion_time_of_flight=0;ion_time_step=.1
+ion_px_mm=0;ion_py_mm=0;ion_pz_mm=8;ion_vx_mm=0;ion_vy_mm=1;ion_vz_mm=3
+ion_mass=100;ion_charge=1;ion_splat=0
+'''
+        suffix = '''
+local function step(t,z,vz)
+  ion_time_of_flight=t;ion_py_mm=t;ion_pz_mm=z;ion_vz_mm=vz;segment.other_actions()
+end
+segment.initialize_run();segment.initialize()
+step(1,11,1);step(2,14,-1)
+if arg[1]=='retract' then
+  ion_time_of_flight=1.25;ion_pz_mm=12.;ion_vz_mm=.5;ion_py_mm=1.25
+else
+  step(3,13,-2);step(4,12,-3)
+end
+segment.terminate()
+'''
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'mirror.lua'
+            def run(generated, protocol, *flags):
+                path.write_text(prefix + generated + suffix, encoding='utf-8')
+                replay = subprocess.run([str(lua), str(path), *flags], cwd=folder,
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(replay.returncode, 0, replay.stdout + replay.stderr)
+                self.assertIn('PLANE_OBSERVATION_V1: observation_id=p2_exit', replay.stdout)
+                log = Path(folder) / 'mirror.log'
+                log.write_text(replay.stdout + 'status,Fly completed. 1 splats\n', encoding='utf-8')
+                row = dict(args['plan']['rows'][0], position_x_mm=0, position_y_mm=0, position_z_mm=8,
+                           mass_amu=100, charge_state=1)
+                facts = read_rf_tracing_facts([log], source_rows={91: row}, source_provenance=dict(
+                    state_kind='source_birth', execution_particle_ids=[91], mother_particle_ids=[91],
+                    mother_records=[dict(particle_id=91, particle_birth_time_us=4)], target_frame_id='world'),
+                    flight=dict(tracing_kind='assembly_pulse'), batches=[dict(source_row_range=[1, 1],
+                        expected_particle_ids=[91], build_metadata=protocol)])
+                return facts['mirror_turn'], facts
+
+            turn, facts = run(program, metadata)
+            self.assertEqual((turn['particle_id'], turn['instrument_time_us'], turn['z_mm'],
+                              turn['vz_mm_per_us'], turn['localization']), (91, 5.5, 12.5, 0, 'linear_bracket'))
+            self.assertEqual(facts['observation']['rows'][0]['observation_id'], 'p2_exit')
+            self.assertIsNone(run(program, metadata, 'retract')[0])
+            args['mirror_turn']['mirror_regions']['positive']['z_min_mm'] = 13
+            self.assertIsNone(run(*render(args))[0])
+
     @unittest.skipUnless(LUA.is_file(),'standalone Lua unavailable')
     def test_committed_crossings_slots_aperture_duplicates_and_terminal(self):
         program,_=render(arguments())

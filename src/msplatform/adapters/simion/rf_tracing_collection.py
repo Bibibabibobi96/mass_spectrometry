@@ -116,18 +116,19 @@ def _collect_assembly_observations(raw, metadata, births, terminals):
                 order=order, raw_logs=list(dict.fromkeys(str(item[3]) for item in raw)))
 
 
-def _assembly_detector_read_options(metadata, source_provenance):
-    detector_ids = {row['observation_id'] for row in metadata.get('plane_observations') or ()
-                    if row.get('schema_version') == 2}
-    if not detector_ids:
+def _assembly_plane_read_options(metadata, source_provenance):
+    base = {'frame_id', 'center_mm', 'normal'}
+    keys = {row['observation_id']: base | ({'radius_mm'} if row['schema_version'] == 2 else set())
+            for row in metadata.get('plane_observations') or () if row.get('schema_version') in (2, 3)}
+    if not keys:
         return {}
     authority = metadata.get('plane_observation_authority')
     frame = source_provenance.get('target_frame_id')
     if (not isinstance(frame, str) or not frame or not isinstance(authority, dict)
-            or set(authority) != detector_ids or any(
-                not isinstance(face, dict) or set(face) != {'frame_id', 'center_mm', 'normal', 'radius_mm'}
-                or face['frame_id'] != frame for face in authority.values())):
-        raise ValueError('Assembly detector observation lacks its frozen native surface authority and source frame')
+            or set(authority) != set(keys) or any(
+                not isinstance(face, dict) or set(face) != keys[observation_id] or face['frame_id'] != frame
+                for observation_id, face in authority.items())):
+        raise ValueError('Assembly plane observation lacks its frozen native surface authority and source frame')
     return dict(plane_authority=authority, native_frame_id=frame)
 
 
@@ -189,10 +190,10 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
     assembly_raw = []
     mirror_raw = []
     assembly_metadata = batches[0]['build_metadata']
-    detector_options = {}
+    plane_options = {}
     if assembly:
         _assembly_observation_contract(assembly_metadata)
-        detector_options = _assembly_detector_read_options(assembly_metadata, source_provenance)
+        plane_options = _assembly_plane_read_options(assembly_metadata, source_provenance)
     fields={'event','reason','particle_id','ion','instrument_time_us','x_mm','y_mm','z_mm',
         'vx_mm_per_us','vy_mm_per_us','vz_mm_per_us','mass_amu','charge_state','instance'}
     mothers={r['particle_id']:r for r in source_provenance['mother_records']}
@@ -321,7 +322,7 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
     if seen!=ordered or len(set(seen))!=len(seen) or set(births)!=set(ordered) or set(terminals)!=set(ordered):
         raise ValueError('RF logs omit/duplicate source cohort actual births or native terminals')
     observation = (read_plane_observations(logs, ordered, counts, definitions, consumed_plane_events=consumed,
-                                          allow_focus_boundary=focus, **detector_options)
+                                          allow_focus_boundary=focus, **plane_options)
                    if definitions else None)
     if focus:
         if observation is None or observation['status'] != 'complete':

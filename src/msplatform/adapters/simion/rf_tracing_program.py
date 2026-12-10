@@ -175,7 +175,7 @@ def _native_birth_program_prefix(plan, domains):
 
 
 def render_assembly_pulse_controls(plan, *, binding=None, drive, geometry, native_sources,
-                                   scalar_fields=None, collision_slots=None):
+                                   scalar_fields=None, collision_slots=None, mirror_turn=None):
     """Use one birth/terminal Program for both spatial field-selection modes."""
     from msplatform.adapters.simion.tracing_program import render_assembly_pulse_selection, render_native_pulse_scalar
     from msplatform.contracts.pulse import validate_pulse_timing
@@ -273,8 +273,60 @@ end
     declaration = 'local function rf_observe_extra(p,e)'
     if program.count(declaration) != 1:
         raise ValueError('Assembly accepted observation hook differs')
-    program = program.replace(declaration, 'local function assembly_observe_planes(p,e)', 1)
+    plane_declaration = 'local function assembly_observe_planes(p,e'
+    program = program.replace(declaration, plane_declaration+')', 1)
     observer = 'local assembly_observed_surfaces='+lua_value(surfaces)+'\n'
+    if mirror_turn is not None:
+        if (not isinstance(mirror_turn, Mapping)
+                or set(mirror_turn) != {'particle_id', 'arm_observation_id', 'frame_id', 'mirror_regions',
+                                        'target_half_oscillation_count'}
+                or type(mirror_turn['particle_id']) is not int or mirror_turn['particle_id'] not in ids
+                or not isinstance(mirror_turn['frame_id'], str) or not mirror_turn['frame_id']
+                or mirror_turn['frame_id'] != geometry.get('native_frame_id')
+                or sum(item['observation_id'] == mirror_turn['arm_observation_id']
+                       and item['schema_version'] == 3 and item.get('particle_id') == mirror_turn['particle_id']
+                       for item in definitions or ()) != 1):
+            raise ValueError('MR mirror turn requires an exact native-frame particle and arm-plane binding')
+        plane_emit = "          single_flight_write_trace(string.format('PLANE_OBSERVATION_V1:"
+        if program.count(plane_emit) != 1:
+            raise ValueError('MR turn arm-plane observation insertion point differs')
+        program = program.replace(plane_declaration+')', plane_declaration+',arm_mirror)', 1)
+        projected_axes = """            p.t+f*(time-p.t),p.x+f*(ion_px_mm-p.x),p.y+f*(ion_py_mm-p.y),p.z+f*(ion_pz_mm-p.z),
+            p.vx+f*(ion_vx_mm-p.vx),p.vy+f*(ion_vy_mm-p.vy),p.vz+f*(ion_vz_mm-p.vz),"""
+        if program.count(projected_axes) != 1:
+            raise ValueError('MR accepted plane projection differs')
+        program = program.replace(plane_emit, r"""          local t,x,y,z,vx,vy,vz=
+"""+projected_axes.strip().removesuffix(',')+r"""
+          if arm_mirror then
+            arm_mirror(plane.observation_id,direction,occurrence,
+              {t_us=t,x_mm=x,y_mm=y,z_mm=z,vx_mm_us=vx,vy_mm_us=vy,vz_mm_us=vz})
+          end
+"""+plane_emit, 1)
+        program = program.replace(projected_axes, '            t,x,y,z,vx,vy,vz,', 1)
+        observer += ('local mr_counter_factory=(function()\n'+native_sources['mirror_cycle_counter.lua']
+                     +'\nend)()\nlocal mr_turn_config='+lua_value(mirror_turn)+'\n')
+        observer += r"""local mr_counter,mr_turn_emitted=nil,false
+local function arm_mirror(id,direction,occurrence,hit)
+  if not mr_counter and id==mr_turn_config.arm_observation_id and direction=='outward' and occurrence==1
+      and single_flight_canonical_particle_id()==mr_turn_config.particle_id then
+    mr_counter=mr_counter_factory.new(mr_turn_config.mirror_regions,1,-1,mr_turn_config.target_half_oscillation_count)
+    mr_counter:arm_main_drift(hit)
+  end
+end
+local function observe_mr_turn(e)
+  if not mr_counter or mr_turn_emitted or single_flight_canonical_particle_id()~=mr_turn_config.particle_id then return end
+  for _,event in ipairs(mr_counter:sample({t_us=e.t,x_mm=e.x,y_mm=e.y,z_mm=e.z,
+      vx_mm_us=e.vx,vy_mm_us=e.vy,vz_mm_us=e.vz})) do
+    if event.kind=='mirror_turn' and event.accepted and event.is_phase_origin_turn and event.side==1 then
+      single_flight_write_trace(string.format('MR_MIRROR_TURN_V1: {"ion":%d,"particle_id":%.0f,"instrument_time_us":%.17g,"position_mm":[%.17g,%.17g,%.17g],"velocity_mm_per_us":[%.17g,%.17g,%.17g],"bracket_start_us":%.17g,"bracket_end_us":%.17g,"localization":%q}',
+        ion_number,single_flight_canonical_particle_id(),event.t_us,event.x_mm,event.y_mm,event.z_mm,
+        event.vx_mm_us,event.vy_mm_us,event.vz_mm_us,event.bracket_start_us,event.bracket_end_us,event.localization))
+      mr_turn_emitted=true
+      return
+    end
+  end
+end
+"""
     observer += r"""local assembly_sheet_pending,assembly_sheet_counts={},{}
 local assembly_observation_initialize_run=segment.initialize_run
 function segment.initialize_run()
@@ -337,6 +389,11 @@ end
     anchor = 'local function rf_observe_interval(p,e)'
     if program.count(anchor) != 1:
         raise ValueError('Assembly accepted interval hook differs')
+    if mirror_turn is not None:
+        observer = observer.replace('  assembly_observe_planes(p,e)\n',
+            '  assembly_observe_planes(p,e,arm_mirror)\n  observe_mr_turn(e)\n', 1)
+        observer = observer.replace('  return assembly_observation_initialize_run()\n',
+            '  mr_counter,mr_turn_emitted=nil,false\n  return assembly_observation_initialize_run()\n', 1)
     program = program.replace(anchor, observer+anchor, 1)
     metadata = dict(tracing_kind='assembly_pulse', plane_observations=definitions or None,
         native_instance_observations=dict(marker='ASSEMBLY_NATIVE_INSTANCE_TRANSITION_V1',
@@ -346,6 +403,8 @@ end
         consumed_plane_events=[], propagation_stop=None,
         source_clock=dict(original_birth_times_us=[row['particle_birth_time_us'] for row in plan['rows']],
                           absolute_deadlines_us=[plan['absolute_deadlines_us_by_particle_id'][pid] for pid in ids]))
+    if mirror_turn is not None:
+        metadata['mirror_turn'] = dict(mirror_turn)
     verified_ids = [row['observation_id'] for row in definitions or () if row['schema_version'] in (2, 3)]
     if verified_ids:
         metadata['plane_observation_authority'] = {
