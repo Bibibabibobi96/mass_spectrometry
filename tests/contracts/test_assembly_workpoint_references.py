@@ -207,7 +207,10 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                 calls.append(('build', spec['role']))
                 return geom[spec['role']]
 
-            def trace(_request, _particles, *, geometry_sources, field_sources, **_kwargs):
+            carrier = object()
+
+            def trace(_request, _particles, *, geometry_sources, field_sources, carriers, **_kwargs):
+                self.assertIs(carriers, carrier)
                 self.assertEqual(geometry_sources, geom)
                 self.assertEqual(field_sources, field)
                 calls.append(('trace', 'all'))
@@ -218,7 +221,7 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                     role: {'geometry': {'reference': geom[role].reference}, 'fields': {'reference': field[role].reference}}
                     for role in roles}}
                 return native_tracing._run_simion_assembly_pulse_stages(
-                    inputs, None, (), context=None, invoke=lambda action: action(),
+                    inputs, None, (), context=SimpleNamespace(tools={'simion': root/'simion.exe'}), invoke=lambda action: action(),
                     stage_cache=lambda _name, _key, _kind, produce: (produce(), {}),
                     implementation={}, resources=root)
 
@@ -232,10 +235,13 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                     (simion_operations, 'build_geometry', build),
                     (simion_operations, 'solve_assembly_local', solve),
                     (simion_operations, 'solve_assembly_background', lambda *args, **kwargs: self.fail('background solved')),
+                    (simion_operations, 'prepare_assembly_collision_carriers', lambda **_: carrier),
                     (simion_operations, 'trace_assembly_pulse', trace),
                 ]:
                     stack.enter_context(patch.object(module, name, side_effect=side_effect))
                 stack.enter_context(patch('msplatform.results.artifacts.open_artifact', side_effect=resolve))
+                stack.enter_context(patch('msplatform.applications.simion_tracing_execution.assembly_collision_carrier_identity',
+                                          return_value={'identity': 'collision-fixture'}))
                 self.assertEqual(run(('background', 'oa'))[0], 'trajectory')
                 self.assertEqual(calls, [('build', 'tof'), ('solve', 'tof'), ('trace', 'all')])
                 calls.clear()

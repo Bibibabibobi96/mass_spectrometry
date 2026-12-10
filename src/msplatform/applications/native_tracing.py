@@ -160,7 +160,7 @@ def _simion_assembly_pulse_selected(inputs):
 
 
 def _run_simion_assembly_pulse_stages(inputs, instrument, particles, *, context, invoke, stage_cache,
-                                    implementation, resources, pilot=None, selection=None):
+                                    implementation, resources, pilot=None, selection=None, parallel=False, dispatch_profiles=()):
     from msplatform.applications import simion_operations as simion
     from msplatform.applications.assembly_fields import compile_simion_pulse_assembly
     from msplatform.results.artifacts import open_artifact
@@ -231,12 +231,11 @@ def _run_simion_assembly_pulse_stages(inputs, instrument, particles, *, context,
     trace_key = _trace_cache_key(field_key=canonical_json_sha256(dict(workpoints=keys, collision_carriers=carrier_key)),
         particles=particle_document(particles),
         propagation=propagation, observations=observations, numerics=inputs['numerics']['tracing']['simion'],
-        inputs=inputs, implementation=implementation, tracing_execution={'assembly_pulse_selection': selection}
-        if selection is not None else None)
+        inputs=inputs, implementation=implementation, tracing_execution=dict(assembly_pulse_selection=selection, parallel=parallel))
     trajectory, receipts['trace'] = stage_cache('trace', trace_key, 'trajectory_result', lambda: invoke(lambda:
         simion.trace_assembly_pulse(request, particles, geometry_sources=geometry, field_sources=fields, carriers=carriers,
             propagation=propagation, observations=observations, clock_records=clock_files, context=context,
-            selected_pilot=selected)))
+            selected_pilot=selected, parallel=parallel, dispatch_profiles=dispatch_profiles)))
     return trajectory, receipts
 
 
@@ -820,6 +819,8 @@ def _trace_cache_key(*, field_key, particles, propagation, observations, numeric
         "numerics": numerics, "implementation": _stage_implementation(implementation, "trace")}
     if tracing_execution is not None:
         execution_key = {}
+        if tracing_execution.get("parallel"):
+            execution_key["parallel"] = True
         if tracing_execution.get("unit_size") is not None:
             execution_key["unit_size"] = tracing_execution["unit_size"]
         predecessor = tracing_execution.get("recovery_reference")
@@ -916,7 +917,14 @@ def run_native_trace(request: native_trace_request.NativeTraceRequest, *, contex
     inputs = request.to_dict()
     if tracing_execution is not None:
         primary = set(tracing_execution) if isinstance(tracing_execution, dict) else set()
-        if primary in ({"assembly_pulse_pilot"}, {"assembly_pulse_selection"}):
+        pulse_controls = primary & {"assembly_pulse_pilot", "assembly_pulse_selection"}
+        assembly_pulse = _simion_assembly_pulse_selected(inputs)
+        if assembly_pulse and isinstance(tracing_execution, dict):
+            if len(pulse_controls) > 1 or primary - pulse_controls - {"parallel", "dispatch_profiles"}:
+                raise ValueError("Assembly pulse controls permit one pilot or selection and optional parallel dispatch")
+            if "dispatch_profiles" in primary and not tracing_execution.get("parallel"):
+                raise ValueError("Assembly dispatch profiles require parallel tracing")
+        if pulse_controls and len(pulse_controls) == 1 and not primary - pulse_controls - {"parallel", "dispatch_profiles"}:
             frozen = inputs["field_source"].get("assembly_workpoints", {})
             if (not _simion_assembly_pulse_selected(inputs) or set(frozen) != {"background", "oa", "tof"}
                     or inputs["drive"]["pulse"]["mode"] != "timed"):
@@ -935,9 +943,12 @@ def run_native_trace(request: native_trace_request.NativeTraceRequest, *, contex
                         or not Path(validate_file_record(selection["manifest"], "held-OFF pilot manifest")["path"]).is_absolute()):
                     raise ValueError("Assembly pulse selection requires an explicit trajectory manifest")
         elif (not isinstance(tracing_execution, dict)
-                or set(tracing_execution) - {"unit_size", "recovery_reference", "dispatch_profiles"}):
-            raise ValueError("tracing_execution permits only unit_size, recovery_reference and dispatch_profiles")
+                or primary - {"parallel", "unit_size", "recovery_reference", "dispatch_profiles"}):
+            raise ValueError("tracing_execution permits only parallel, unit_size, recovery_reference and dispatch_profiles")
         tracing_execution = copy.deepcopy(tracing_execution)
+        parallel = tracing_execution.get("parallel", False)
+        if type(parallel) is not bool or (parallel and primary & {"unit_size", "recovery_reference"}):
+            raise ValueError("parallel tracing requires a boolean and cannot change a fixed recovery partition")
         unit_size = tracing_execution.get("unit_size")
         if unit_size is not None and (type(unit_size) is not int or unit_size <= 0):
             raise ValueError("tracing execution unit_size must be a positive integer")
@@ -952,10 +963,9 @@ def run_native_trace(request: native_trace_request.NativeTraceRequest, *, contex
                     or len(recovery["sha256"]) != 64
                     or any(c not in "0123456789abcdefABCDEF" for c in recovery["sha256"])):
                 raise ValueError("tracing execution recovery requires an absolute manifest file record")
-        if not primary & {"assembly_pulse_pilot", "assembly_pulse_selection"} and (
+        if not pulse_controls and (
                 inputs["particle_tracer"] != "simion" or inputs["field_source"]["kind"] != "simion_native"
                 or inputs["gas_environment"]["status"] == "sds"
-                or _simion_assembly_pulse_selected(inputs)
                 or inputs["resolved_release"].get("role") == "canonical_mass_scan_request"
                 or inputs["drive"].get("pulse", {}).get("mode") == "discover"
                 or "oa_focus_campaign" in inputs["model_input_sources"]
@@ -1309,7 +1319,9 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
                         return result
                     stage_options = ({'resources': resources, 'implementation': implementation,
                                       'pilot': (tracing_execution or {}).get('assembly_pulse_pilot'),
-                                      'selection': (tracing_execution or {}).get('assembly_pulse_selection')} if assembly_pulse else
+                                      'selection': (tracing_execution or {}).get('assembly_pulse_selection'),
+                                      'parallel': (tracing_execution or {}).get('parallel', False),
+                                      'dispatch_profiles': (tracing_execution or {}).get('dispatch_profiles', ())} if assembly_pulse else
                         dict(epoch_record=file_record(resources / 'instrument_epoch_v1.json'), implementation=field_implementation,
                              **({'resource_root': resources} if scalar else {})))
                     trajectory, batch_receipts = run_stages(case_recipe, instrument, particles, context=context,

@@ -127,7 +127,8 @@ def plan_assembly_pulse_trace(*, particles, geometry, drive, clock_records, prop
         flight['actual_observation_endpoints'] = True
     return dict(rows=rows, native_source_rows=native, source_provenance=provenance, species=species,
         absolute_deadlines_us_by_particle_id=deadlines, flight=flight, observations=copy.deepcopy(observations),
-        expected_operation_ids=('build_tracing_iob', 'verify_tracing_iob', 'fly'))
+        numerics=numerics, unit_size=None, expected_operation_ids=('build_tracing_iob', 'verify_tracing_iob', 'fly'),
+        operation_dependencies={'verify_tracing_iob': ['build_tracing_iob'], 'fly': ['verify_tracing_iob']})
 
 
 def _split_tracing_contract(geometry: Mapping, propagation: Mapping, observations: Mapping) -> int:
@@ -179,7 +180,7 @@ def plan_tracing_execution(model, **options):
 
 
 def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propagation: Mapping,
-                            observations: Mapping, numerics: Mapping, unit_size=None,
+                            observations: Mapping, numerics: Mapping, unit_size=None, batch_counts=(),
                             reused_unit_keys=(), field_manifest_record=None, field_product_id=None, birth_source_authority=None, hs1_request=None, ip_mr_field_reference=None, neutral_sampled_field_reference=None, focus_testplane_record=None,
                             birth_authority_validator: Callable[..., dict] | None = None,
                             discovery_resolver: Callable[..., dict] | None = None,
@@ -419,7 +420,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
         return focus_runtime['planes']
     result = dict(source_realization=copy.deepcopy(particles),
         schema_version=1,role='simion_tracing_plan',model_identity_sha256=document['model_identity_sha256'],
-        execution_profile='explicit_one_complete_cohort_unit_v1' if unit_size is None else 'explicit_fixed_ordinal_tracing_units_v1',
+        execution_profile='explicit_one_complete_cohort_unit_v1' if unit_size is None and not batch_counts else 'explicit_fixed_ordinal_tracing_units_v1',
         rows=rows,native_source_rows=native,source_provenance=provenance,
         absolute_deadlines_us_by_particle_id=deadlines,flight=flight,propagation=copy.deepcopy(dict(propagation)),
         observations=copy.deepcopy(dict(observations)),numerics=copy.deepcopy(dict(numerics)),
@@ -449,7 +450,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
             raise ValueError('RF-IP HS1 requires sequential particle processing')
         result['hs1_identity'] = hs1['identity']
     from msplatform.adapters.simion.tracing_units import partition_tracing_units
-    result.update(partition_tracing_units(result,unit_size=unit_size,reused_unit_keys=reused_unit_keys))
+    result.update(partition_tracing_units(result,unit_size=unit_size,batch_counts=batch_counts,reused_unit_keys=reused_unit_keys))
     result['field_manifest_identity'] = ({key:field_manifest_record[key] for key in ('bytes','sha256')}
                                          if field_manifest_record is not None else None)
     result['native_requested'] = bool(result['expected_operation_ids'])

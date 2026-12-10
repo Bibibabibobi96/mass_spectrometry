@@ -6,15 +6,23 @@ from pathlib import Path
 from msplatform.io.manifest_records import file_record, verify_record
 
 
-def partition_tracing_units(plan, *, unit_size=None, reused_unit_keys=()):
+def partition_tracing_units(plan, *, unit_size=None, batch_counts=(), reused_unit_keys=()):
     """Slice insertion-order source ordinals, preserving every scientific ID."""
     count = len(plan['rows'])
     if unit_size is not None and (type(unit_size) is not int or unit_size <= 0):
         raise ValueError('tracing unit_size must be a positive integer')
-    size = unit_size if unit_size is not None else max(count, 1)
+    if batch_counts:
+        if (unit_size is not None or any(type(size) is not int or size <= 0 for size in batch_counts)
+                or sum(batch_counts) != count):
+            raise ValueError('tracing batch counts must cover the original cohort exactly')
+        unit_size = max(batch_counts)
+    else:
+        size = unit_size if unit_size is not None else max(count, 1)
+        batch_counts = (min(size, count-start) for start in range(0, count, size))
     units = []
-    for index, start in enumerate(range(0, count, size), 1):
-        high = min(start+size, count)
+    start = 0
+    for index, size in enumerate(batch_counts, 1):
+        high = start+size
         key = f'unit_{index:04d}'
         names = (['build_tracing_iob','verify_tracing_iob','tracing_fly'] if unit_size is None
                  else [f'{name}__{key}' for name in ('build_tracing_iob','verify_tracing_iob','tracing_fly')])
@@ -22,6 +30,7 @@ def partition_tracing_units(plan, *, unit_size=None, reused_unit_keys=()):
             expected_particle_ids=[row['particle_id'] for row in plan['rows'][start:high]],
             operation_ids=names,scheduler_batch=dict(index=index,count=high-start,
                 particle_id_min=start+1,particle_id_max=high,simion_particle_id_offset=start)))
+        start = high
     reused = set(reused_unit_keys)
     if len(reused) != len(tuple(reused_unit_keys)) or not reused <= {unit['key'] for unit in units}:
         raise ValueError('tracing reused unit keys differ from the frozen ordinal partition')

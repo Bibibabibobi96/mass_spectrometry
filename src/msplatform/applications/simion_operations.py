@@ -861,7 +861,8 @@ def prepare_assembly_collision_carriers(*, compiled, workpoints, identity, geome
 
 
 def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sources, field_sources, carriers,
-                         propagation, observations, clock_records, context, artifact_store=None, selected_pilot=None):
+                         propagation, observations, clock_records, context, artifact_store=None, selected_pilot=None,
+                         parallel=False, dispatch_profiles=()):
     """Trace original births through one authenticated three-domain SIMION Assembly."""
     from datetime import datetime
     from functools import partial
@@ -871,7 +872,8 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
     from msplatform.applications.simion_tracing_plan import plan_assembly_pulse_trace
     from msplatform.applications.assembly_fields import _request_assembly, compile_simion_pulse_assembly
     from msplatform.applications.simion_tracing_execution import (
-        assembly_collision_carrier_identity, execute_assembly_pulse, resolve_assembly_pulse_selection,
+        assembly_collision_carrier_identity, assembly_fly_applicability, automatic_fly_batch_counts,
+        execute_assembly_pulse, resolve_assembly_pulse_selection,
     )
     from msplatform.assembly.detector_surface import resolve_detector_surface
     from msplatform.execution.native_source_guard import registered_store_stage
@@ -953,19 +955,28 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
             plan['pulse_selection_use'] = selected
             plan['flight']['pulse'] = selected['effective_pulse']
             source_manifests.append(reference)
+        if parallel:
+            from msplatform.adapters.simion.tracing_units import partition_tracing_units
+
+            if any(spec.get('schema_version') == 3 for spec in observations['plane_observations']):
+                raise ContractError('parallel Assembly pulse tracing does not partition particle-specific plane observations')
+            counts = automatic_fly_batch_counts(plan, assembly_fly_applicability(plan, physical_sha), dispatch_profiles)
+            if counts:
+                plan.update(partition_tracing_units(plan, batch_counts=counts))
         ids = plan['expected_operation_ids']
         result = run_managed_stage(context,
             descriptor=dict(project='instrument_assembly', mode='assembly_pulse_tracing', software=['SIMION']),
             run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__pulse-' + uuid4().hex[:12],
             payload=dict(action='trace_assembly_pulse', physical_sha256=physical_sha, source_manifests=source_manifests,
-                         source_provenance=plan['source_provenance'], particle_rows=plan['rows'], stage_policy=stage),
+                         source_provenance=plan['source_provenance'], particle_rows=plan['rows'], stage_policy=stage,
+                         **({'parallel': True, 'unit_size': plan['unit_size'], 'dispatch_profiles': list(dispatch_profiles)} if parallel else {})),
             committed_new_bytes=budget, commitment_inputs=[
                 authority, *source_manifests, carriers.reference['manifest'], *clock_records.values()],
             retention=stage['artifact_retention'], expected_operation_ids=ids,
-            operation_dependencies={child: [parent] for parent, child in zip(ids, ids[1:], strict=False)},
+            operation_dependencies=plan['operation_dependencies'],
             action=partial(execute_assembly_pulse, plan=plan, compiled=compiled, geometry=geometry,
                 workpoints=workpoints, carriers=carriers, drive=drive, physical_sha=physical_sha,
-                limits=stage['limits'], allow_asynchronous_io=asynchronous),
+                limits=stage['limits'], allow_asynchronous_io=asynchronous, dispatch_profiles=dispatch_profiles),
             action_record=file_record(Path(execute_assembly_pulse.__code__.co_filename).resolve(), 'required_evidence'),
             source_references=[{'manifest_record': record}
                                for record in (*source_manifests, carriers.reference['manifest'])],
@@ -1271,7 +1282,7 @@ def trace_particles(fields: OpenedArtifact | Mapping[str, Any],
           propagation: Mapping[str, Any], observations: Mapping[str, Any],
           numerics: Mapping[str, Any], context: ExecutionContext,
           unit_size: int | None = None, recovery_reference: Mapping[str, Any] | None = None,
-          dispatch_profiles: Sequence[Mapping[str, Any]] = (),
+          dispatch_profiles: Sequence[Mapping[str, Any]] = (), parallel: bool = False,
           birth_source_authority: Mapping[str, Any] | None = None, hs1_request: Mapping[str, Any] | None = None,
           scalar_field_basis: Mapping[str, Any] | None = None, artifact_store=None) -> OpenedArtifact:
     """Trace a complete source while protecting recovery and discovery inputs before parsing."""
@@ -1282,7 +1293,7 @@ def trace_particles(fields: OpenedArtifact | Mapping[str, Any],
     from msplatform.execution.owner import current_managed_native_store
     options = dict(propagation=propagation, observations=observations, numerics=numerics, context=context,
         unit_size=unit_size, recovery_reference=recovery_reference,
-        dispatch_profiles=dispatch_profiles, birth_source_authority=birth_source_authority,
+        dispatch_profiles=dispatch_profiles, parallel=parallel, birth_source_authority=birth_source_authority,
         hs1_request=hs1_request, scalar_field_basis=scalar_field_basis, artifact_store=artifact_store)
     discovery = observations.get('pulse_discovery') if isinstance(observations, Mapping) else None
     selected_discovery = isinstance(discovery, Mapping) and discovery.get('phase') == 'selected'
@@ -1314,7 +1325,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
           propagation: Mapping[str, Any], observations: Mapping[str, Any],
           numerics: Mapping[str, Any], context: ExecutionContext,
           unit_size: int | None = None, recovery_reference: Mapping[str, Any] | None = None,
-          dispatch_profiles: Sequence[Mapping[str, Any]] = (),
+          dispatch_profiles: Sequence[Mapping[str, Any]] = (), parallel: bool = False,
           birth_source_authority: Mapping[str, Any] | None = None, hs1_request: Mapping[str, Any] | None = None,
           scalar_field_basis: Mapping[str, Any] | None = None, artifact_store=None) -> OpenedArtifact:
     """Publish an explicit fixed-field flight, preserving its original cohort/clock.
@@ -1441,7 +1452,18 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
                     **({'field_product_id': source.reference['product_id']} if 'pulse_discovery' in observations else {}),
                     **({'focus_testplane_record': focus_testplane_record, 'focus_authority_validator': validate_focus_authority}
                        if focus_testplane_record is not None else {}))
+    if type(parallel) is not bool or (parallel and (unit_size is not None or recovery is not None)):
+        raise ContractError('parallel tracing cannot change a fixed recovery partition')
     graph = plan_tracing_execution(model, **planning)
+    batch_counts, dispatch_identity = (), None
+    if parallel:
+        from msplatform.applications.simion_tracing_execution import automatic_fly_batch_counts
+
+        dispatch_identity = tracing_applicability(graph)
+        batch_counts = automatic_fly_batch_counts(graph, dispatch_identity, profiles)
+        if batch_counts:
+            planning['batch_counts'] = batch_counts
+            graph = plan_tracing_execution(model, **planning)
     if scalar_field_basis is not None:
         if hs1_request is not None:
             raise ContractError('scalar basis requires an original-birth assembly flight')
@@ -1567,6 +1589,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
                 propagation=copy.deepcopy(dict(propagation)), observations=copy.deepcopy(dict(observations)),
                 numerics=copy.deepcopy(dict(numerics)),
                 unit_size=unit_size, recovery_reference=recovery, dispatch_profiles=copy.deepcopy(profiles),
+                **({'batch_counts': batch_counts, 'dispatch_identity': dispatch_identity} if batch_counts else {}),
                 **({'scalar_field_basis': graph['scalar_field_basis']} if scalar_field_basis is not None else {}),
                 **({'birth_source_authority': birth_authority} if birth_authority is not None else {}),
                 **({'hs1_identity': graph['hs1_identity'], 'hs1_vendor_record': dict(hs1_request['vendor_record']),
@@ -1587,6 +1610,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
                 propagation=graph["propagation"], observations=graph["observations"], numerics=graph["numerics"],
                 limits=stage["limits"],
                 unit_size=unit_size, recovery_reference=recovery, dispatch_profiles=profiles,
+                batch_counts=batch_counts, dispatch_identity=dispatch_identity,
                 **({'birth_source_authority': birth_authority} if birth_authority is not None else {}),
                 **({'focus_testplane_record': focus_testplane_record, 'focus_authority_validator': validate_focus_authority}
                        if focus_testplane_record is not None else {}),

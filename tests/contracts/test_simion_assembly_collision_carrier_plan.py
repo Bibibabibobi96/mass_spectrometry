@@ -198,7 +198,7 @@ class CarrierIdentityTests(unittest.TestCase):
             return cache[cache_id], {'reused': reused, 'task_key': key}
 
         carrier = object()
-        first_trace, second_trace = object(), object()
+        first_trace, second_trace, parallel_trace = object(), object(), object()
         with (
             patch.object(native_tracing.native_trace_request, 'NativeTraceRequest', return_value=object()),
             patch.object(assembly_fields, 'compile_simion_pulse_assembly',
@@ -207,7 +207,7 @@ class CarrierIdentityTests(unittest.TestCase):
             patch.object(native_tracing, '_flight_request', return_value=({}, {})),
             patch.object(simion_operations, 'validate_assembly_workpoint_sources', return_value=self.workpoints),
             patch.object(simion_operations, 'prepare_assembly_collision_carriers', return_value=carrier) as prepare,
-            patch.object(simion_operations, 'trace_assembly_pulse', side_effect=(first_trace, second_trace)) as fly,
+            patch.object(simion_operations, 'trace_assembly_pulse', side_effect=(first_trace, second_trace, parallel_trace)) as fly,
             patch.object(simion_operations, 'build_geometry') as build,
         ):
             cohorts = ([{'particle_id': 7}], [{'particle_id': 11}])
@@ -218,11 +218,16 @@ class CarrierIdentityTests(unittest.TestCase):
                 )
                 for particles in cohorts
             ]
+            parallel = native_tracing._run_simion_assembly_pulse_stages(
+                inputs, object(), cohorts[0], context=context, invoke=lambda produce: produce(),
+                stage_cache=cached_stage, implementation={}, resources=self.root, parallel=True,
+            )
 
         build.assert_not_called()
         prepare.assert_called_once()
-        self.assertEqual(fly.call_count, 2)
-        self.assertEqual([call.args[1] for call in fly.call_args_list], list(cohorts))
+        self.assertEqual(fly.call_count, 3)
+        self.assertEqual([call.args[1] for call in fly.call_args_list], [*cohorts, cohorts[0]])
+        self.assertEqual([call.kwargs['parallel'] for call in fly.call_args_list], [False, False, True])
         self.assertTrue(all(call.kwargs['carriers'] is carrier for call in fly.call_args_list))
         self.assertIs(first[0], first_trace)
         self.assertIs(second[0], second_trace)
@@ -230,3 +235,61 @@ class CarrierIdentityTests(unittest.TestCase):
         self.assertTrue(second[1]['collision_carriers']['reused'])
         self.assertEqual(first[1]['collision_carriers']['task_key'], second[1]['collision_carriers']['task_key'])
         self.assertNotEqual(first[1]['trace']['task_key'], second[1]['trace']['task_key'])
+        self.assertNotEqual(first[1]['trace']['task_key'], parallel[1]['trace']['task_key'])
+        self.assertIs(parallel[0], parallel_trace)
+        self.assertTrue(parallel[1]['collision_carriers']['reused'])
+
+    def test_partitioned_fly_collects_once_after_all_fixed_ordinals_stop(self):
+        from msplatform.adapters.simion.tracing_units import partition_tracing_units
+        from msplatform.applications import simion_tracing_execution as execution
+
+        plan = dict(rows=[{'particle_id': pid} for pid in (37, 8, 276)], numerics={'trajectory_quality': 0},
+                    flight={}, source_provenance={}, observations={'plane_observations': []})
+        plan.update(partition_tracing_units(plan, batch_counts=(2, 1)))
+        partition = [(unit, self.root/(unit['key'] + '.iob'), {'coordinates': 'world'}) for unit in plan['units']]
+        names = [unit['operation_ids'][2] for unit in plan['units']]
+        for name in names:
+            ordinal = plan['expected_operation_ids'].index(name) + 1
+            self.record(f'operation_{ordinal:04d}.stdout.log')
+        observations = {name: dict(exit_code=0, root_process_id=index, root_process_started_at_utc_ticks=17)
+                        for index, name in enumerate(names, 1)}
+        receipt = dict(observations=observations, not_started=[],
+                       host_release=dict(error=None, inherited=False, token='owner',
+                                         result=dict(status='released', token='owner')))
+        session = SimpleNamespace(context=SimpleNamespace(tools={'simion': self.executable}), input_dir=self.root,
+                                  log_dir=self.root, expected_operation_ids=plan['expected_operation_ids'],
+                                  declare_file=lambda path, role: path, canonical_path=lambda path: path,
+                                  add_input=lambda *args: None)
+        def dispatch(specs, **kwargs):
+            self.assertEqual([spec['operation_id'] for spec in specs], names)
+            self.assertEqual([spec['scheduler_batch']['count'] for spec in specs], [2, 1])
+            self.assertEqual(kwargs['observed_operation_id'], names[0])
+            self.assertEqual(len(kwargs['immutable_input_records']), 2)
+            return receipt
+        session.run_process_group = dispatch
+        binary = file_record(self.executable)
+        configuration = dict(session=session, plan=plan, geometry={'native_frame_id': 'world'},
+                             drive={'clock': 'clock'}, physical_sha='a'*64, iob=None, binary=binary,
+                             build_metadata={}, immutable_inputs=[binary], limits={}, allow_asynchronous_io=False,
+                             partition=partition)
+        with (patch.object(execution, 'collect_tracing_logs', return_value={
+                   'uncommitted_observations': {'planes': []}}) as collect,
+              patch.object(execution, '_publish_split_particle_data',
+                           return_value=(SimpleNamespace(data_integrity='verified'), 'test')) as publish,
+              patch.object(execution, '_publish_tracing_collection', return_value={})):
+            result = execution.fly_assembly_pulse(**configuration, records={})
+            self.assertEqual(result['summary']['execution_count'], 3)
+            collect.assert_called_once()
+            publish.assert_called_once()
+            self.assertEqual(list(collect.call_args.kwargs['source_rows']), [37, 8, 276])
+            self.assertEqual([item['expected_particle_ids'] for item in collect.call_args.kwargs['batches']],
+                             [[37, 8], [276]])
+            self.assertEqual([item['source_row_range'] for item in collect.call_args.kwargs['batches']], [[1, 2], [3, 3]])
+            self.assertTrue(set(result['manifest_extra_fields']['products']['trajectory']['data']) >= {
+                            'native_stdout__unit_0001', 'native_stdout__unit_0002'})
+            (self.root/'tracing_dispatch.json').unlink()
+            receipt['not_started'] = [names[1]]
+            with self.assertRaisesRegex(ValueError, 'lack successful native completion'):
+                execution.fly_assembly_pulse(**configuration, records={})
+            self.assertEqual(collect.call_count, 1)
+            self.assertEqual(publish.call_count, 1)
