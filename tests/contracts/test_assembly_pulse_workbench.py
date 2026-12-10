@@ -1,8 +1,12 @@
 """Pure pulse workbench projection; no native execution."""
 import copy
+import os
+import shutil
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from msplatform.adapters.simion.tracing_workbench import plan_assembly_pulse_tracing_workbench
 
@@ -43,6 +47,57 @@ class AssemblyPulseWorkbenchTests(unittest.TestCase):
             self.assertEqual(plan.operations[1]['success_marker'],'ASSEMBLY_PULSE_TRACING_IOB_REOPEN=PASS')
             self.assertEqual(args['instances'][0].keys(),self.arguments(Path(directory))['instances'][0].keys())
             self.assertFalse(any('refine' in str(op).lower() for op in plan.operations))
+
+    def test_native_path_is_only_an_exact_named_view_of_the_borrowed_pa(self):
+        from msplatform.adapters.simion.lua_serialization import lua_value
+        from msplatform.execution.run_paths import create_execution_alias, remove_execution_alias
+        from msplatform.io.manifest_records import file_record
+
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as cleanup:
+            root = Path(directory)
+            producer = root / 'producer'
+            producer.mkdir()
+            args = self.arguments(producer)
+            row = args['instances'][0]
+            pa, surface = producer / 'background.pa', producer / 'background.pa-surf'
+            pa.write_bytes(b'carrier'); surface.write_bytes(b'native surface')
+            row.update(source_record=file_record(pa), surface_record=file_record(surface))
+            if os.name == 'nt':
+                powershell = shutil.which('pwsh')
+                if not powershell:
+                    self.skipTest('PowerShell required for a real Windows junction')
+                context = SimpleNamespace(powershell_executable=Path(powershell), execution_root=root / 'exec')
+                alias = Path(create_execution_alias(context, producer)['execution_alias'])
+                cleanup.callback(remove_execution_alias, context, alias, producer)
+            else:
+                alias = root / 'alias'
+                alias.symlink_to(producer, target_is_directory=True)
+                cleanup.callback(alias.unlink)
+            args['native_carrier_paths'] = {'background': alias / pa.name}
+            with patch('msplatform.adapters.simion.tracing_workbench.lua_value', wraps=lua_value) as encode:
+                self.plan(args)
+            projected = encode.call_args.args[0]['instances']
+            self.assertEqual(projected[0]['path'], str(alias / pa.name))
+            self.assertEqual(projected[0]['fractional_surface'], str(alias / surface.name))
+            self.assertEqual(projected[0]['source_record'], row['source_record'])
+            self.assertEqual(projected[0]['surface_record'], row['surface_record'])
+            self.assertEqual(projected[1]['path'], args['instances'][1]['source_record']['path'])
+            self.assertNotIn('path', row)
+
+            wrong = root / pa.name
+            wrong.write_bytes(pa.read_bytes())
+            with self.assertRaisesRegex(ValueError, 'canonical file'):
+                self.plan(dict(args, native_carrier_paths={'background': wrong}))
+            with self.assertRaisesRegex(ValueError, 'declared roles'):
+                self.plan(dict(args, native_carrier_paths={'forged': alias / pa.name}))
+            missing_record = copy.deepcopy(args)
+            missing_record['instances'][0].pop('surface_record')
+            with self.assertRaisesRegex(ValueError, 'has no canonical record'):
+                self.plan(missing_record)
+            cleanup.close()
+            self.assertFalse(alias.exists())
+            self.assertEqual(pa.read_bytes(), b'carrier')
+            self.assertEqual(surface.read_bytes(), b'native surface')
 
     def test_one_mirrored_world_slot_uses_shared_builder_and_cold_reopen(self):
         with tempfile.TemporaryDirectory() as directory:

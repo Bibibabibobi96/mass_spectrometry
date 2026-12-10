@@ -287,16 +287,20 @@ def plan_world_collision_carrier(*, gem, grid, physical_samples, run_directory, 
 
 
 def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, source_identity,
-        cold_probes, run_directory, program, native_source_rows, native_path_resource):
+        cold_probes, run_directory, program, native_source_rows, native_path_resource,
+        native_carrier_paths: Mapping[str, Path | str] | None = None):
     """Plan a pulse workbench with either one world carrier or split carriers.
 
     Rows carry manifest-bound collision PA, surface state/offsets and witness
     records. The solved OFF/ON arrays belong to the Program binding, not slots.
+    The owner can supply disposable native paths for specific collision roles;
+    only the vendor spelling changes, never the canonical borrowed records.
     Cold probes describe raw native slot selection only; they do not prove the
     Program's instance_adjust active-window selection during particle flight.
     """
     import copy
     import math
+    from msplatform.adapters.simion.native_plan_primitives import native_ascii_path
     from msplatform.io.manifest_records import validate_file_record
     if not program or not native_source_rows:
         raise ValueError('assembly pulse tracing requires Program and original births')
@@ -309,6 +313,10 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
         raise ValueError('assembly pulse requires a world slot or background, oa and tof slots')
     count = len(instances)
     roles = ('world',) if count == 1 else ('background', 'oa', 'tof')
+    if native_carrier_paths is None:
+        native_carrier_paths = {}
+    elif not isinstance(native_carrier_paths, Mapping) or set(native_carrier_paths) - set(roles):
+        raise ValueError('native collision carrier paths must name declared roles')
     def vector(value):
         return isinstance(value, list) and len(value) == 3 and all(
             type(v) in (int, float) and math.isfinite(v) for v in value)
@@ -318,9 +326,17 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
         if row.get('role') != role:
             raise ValueError('assembly pulse collision roles differ from declared slot order')
         record = validate_file_record(row['source_record'], role)
-        if Path(record['path']).suffix.lower() != '.pa' or not Path(record['path']).is_absolute():
+        canonical = Path(record['path'])
+        if canonical.suffix.lower() != '.pa' or not canonical.is_absolute():
             raise ValueError('assembly collision carrier requires an absolute standalone .pa')
-        row.update(path=record['path'], instance_index=index, priority_number=index)
+        native = canonical
+        if role in native_carrier_paths:
+            native = native_ascii_path(native_carrier_paths[role])
+            if ('..' in native.parts or native.name != canonical.name
+                    or not native.is_file() or native.resolve(strict=True) != canonical.resolve(strict=True)):
+                raise ValueError('native collision carrier path differs from its canonical file')
+        row.update(path=str(native) if role in native_carrier_paths else record['path'],
+                   instance_index=index, priority_number=index)
         grid = row['grid']
         if (set(grid) != {'nx', 'ny', 'nz', 'dx_mm', 'dy_mm', 'dz_mm'}
                 or any(type(grid[k]) is not int or grid[k] < 3 for k in ('nx','ny','nz'))
@@ -340,12 +356,19 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
         row['rotation'] = [[1,0,0],[0,1,0],[0,0,1]]
         witness = validate_file_record(row['witness_record'], role+' witnesses')
         state = validate_file_record(row['state_record'], role+' surface state')
+        native_surface = native.with_suffix('.pa-surf')
         row.update(surface_witnesses=witness['path'], surface_state=state['path'],
-                   fractional_surface=str(Path(record['path']).with_suffix('.pa-surf')))
+                   fractional_surface=str(native_surface))
         if row.get('surface_record') is not None:
             surface = validate_file_record(row['surface_record'], role+' surface')
-            if Path(surface['path']).resolve() != Path(row['fractional_surface']).resolve():
+            canonical_surface = canonical.with_suffix('.pa-surf')
+            if Path(surface['path']).resolve() != canonical_surface.resolve():
                 raise ValueError('collision fractional surface must be the adjacent companion')
+            if role in native_carrier_paths and (Path(surface['path']).name != native_surface.name
+                    or not native_surface.is_file() or native_surface.resolve(strict=True) != canonical_surface.resolve(strict=True)):
+                raise ValueError('native collision fractional surface differs from its canonical file')
+        elif role in native_carrier_paths and (native_surface.exists() or native_surface.is_symlink()):
+            raise ValueError('native collision fractional surface has no canonical record')
         if not row.get('physical_samples'):
             raise ValueError('collision carrier requires exact physical node samples')
         for sample in row['physical_samples']:

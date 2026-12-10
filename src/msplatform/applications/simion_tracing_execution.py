@@ -971,7 +971,8 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, car
         workbench = plan_assembly_pulse_tracing_workbench(instances=instances,
             geometry_identity=workpoints['background']['compiled_record'], source_identity=records['source_provenance'],
             cold_probes=probe_specs, run_directory=root, program=unit_program,
-            native_source_rows=source_rows, native_path_resource=native_path)
+            native_source_rows=source_rows, native_path_resource=native_path,
+            native_carrier_paths=native_carrier_paths)
         controls = materialize(workbench, 'tracing_control_' + suffix, surface_wires=surface_wires)
         iob = Path(workbench.declared_outputs[0])
         restored_by_save = [controls[iob.with_suffix(ext)] for ext in ('.lua', '.fly2')]
@@ -992,29 +993,58 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, car
                 borrowed.append(iob_record)
         return iob
 
-    partition = []
-    if plan['unit_size'] is None:
-        iob = prepare(session.run_dir, program, plan['native_source_rows'], plan['expected_operation_ids'][:2])
-    else:
-        iob = None
-        for unit in plan['units']:
-            low, high = unit['source_row_range']
-            subset = dict(plan, rows=plan['rows'][low-1:high], native_source_rows=plan['native_source_rows'][low-1:high])
-            unit_program, metadata = render(subset)
-            unit_iob = prepare(session.run_dir / unit['key'], unit_program, subset['native_source_rows'],
-                               unit['operation_ids'][:2], suffix=unit['key']+'_')
-            partition.append((unit, unit_iob, metadata))
-    # SIMION Fly does not use the Refine-only fractional surface offsets:
-    # https://simion.com/info/surface_enhancement.html#status
-    contacts = {slot: (row, workpoints[row['role']]['raw_definition'], compiled[row['role']]['rendered'])
-                for slot, row in enumerate(instances, 1)}
-    for slot, (instance, definition, _) in contacts.items():
-        session.add_input(f'collision_definition_{slot}', definition)
-        borrowed.append(definition)
-    return fly_assembly_pulse(session, plan=plan, geometry=geometry, drive=drive, physical_sha=physical_sha,
-        iob=iob, binary=binary, build_metadata=build_metadata, records=records,
-        immutable_inputs=(*borrowed, *solved_records), limits=limits, allow_asynchronous_io=allow_asynchronous_io,
-        collision_sources=contacts, partition=partition, dispatch_profiles=dispatch_profiles)
+    # SIMION serializes same-volume PA paths relative to its IOB. Give the
+    # already-owned producer one sibling execution view so cold loading never
+    # has to traverse the long persistent Store layout.
+    from msplatform.execution.run_paths import create_execution_alias, remove_execution_alias
+
+    carrier_files = [Path(row[field]['path']) for row in instances
+                     for field in ('source_record', 'surface_record') if field in row]
+    carrier_parent = carrier_files[0].parent
+    if any(path.parent != carrier_parent for path in carrier_files):
+        raise ValueError('SIMION collision carriers must share their managed producer directory')
+    if session.run_dir.parent != session.context.execution_root:
+        raise ValueError('SIMION collision workbench requires a managed short execution view')
+    carrier_alias = Path(create_execution_alias(session.context, carrier_parent,
+        expected_relative_paths=tuple(path.name for path in carrier_files))['execution_alias'])
+    native_carrier_paths = {row['role']: carrier_alias / Path(row['source_record']['path']).name
+                            for row in instances}
+    error = None
+    try:
+        partition = []
+        if plan['unit_size'] is None:
+            iob = prepare(session.run_dir, program, plan['native_source_rows'], plan['expected_operation_ids'][:2])
+        else:
+            iob = None
+            for unit in plan['units']:
+                low, high = unit['source_row_range']
+                subset = dict(plan, rows=plan['rows'][low-1:high], native_source_rows=plan['native_source_rows'][low-1:high])
+                unit_program, metadata = render(subset)
+                unit_iob = prepare(session.run_dir / unit['key'], unit_program, subset['native_source_rows'],
+                                   unit['operation_ids'][:2], suffix=unit['key']+'_')
+                partition.append((unit, unit_iob, metadata))
+        # SIMION Fly does not use the Refine-only fractional surface offsets:
+        # https://simion.com/info/surface_enhancement.html#status
+        contacts = {slot: (row, workpoints[row['role']]['raw_definition'], compiled[row['role']]['rendered'])
+                    for slot, row in enumerate(instances, 1)}
+        for slot, (instance, definition, _) in contacts.items():
+            session.add_input(f'collision_definition_{slot}', definition)
+            borrowed.append(definition)
+        return fly_assembly_pulse(session, plan=plan, geometry=geometry, drive=drive, physical_sha=physical_sha,
+            iob=iob, binary=binary, build_metadata=build_metadata, records=records,
+            immutable_inputs=(*borrowed, *solved_records), limits=limits, allow_asynchronous_io=allow_asynchronous_io,
+            collision_sources=contacts, partition=partition, dispatch_profiles=dispatch_profiles)
+    except BaseException as failure:
+        error = failure
+        raise
+    finally:
+        if session.writers_stopped:
+            try:
+                remove_execution_alias(session.context, carrier_alias, carrier_parent)
+            except Exception as cleanup_failure:
+                if error is None:
+                    raise
+                error.add_note(f'SIMION carrier execution alias cleanup failed: {cleanup_failure!r}')
 
 
 def bind_assembly_pulse_evidence(session, plan, build_metadata):
