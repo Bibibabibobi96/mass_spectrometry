@@ -77,6 +77,47 @@ class ScalarPaPayloadTests(unittest.TestCase):
         definition.write_bytes(head + struct.pack('<18d', *label_values))
         self.assertIsNone(contact_electrode_number(carrier, definition, (1., 1., 0.)))
 
+    def test_shared_voltage_contact_is_local_to_the_collidable_nodes(self):
+        carrier = self.root / 'carrier.pa'
+        definition = self.root / 'electrodes.pa#'
+        header = PaHeader(-2, 1, 100., 3, 3, 2, 0, 1., 1., 1.).pack()
+        collision, labels = [0.] * 18, [0.] * 18
+        for index in (1, 4):
+            collision[index], labels[index] = 200., 226.
+        carrier.write_bytes(header + struct.pack('<18d', *collision))
+        definition.write_bytes(header + struct.pack('<18d', *labels))
+        pose = dict(schema_version=1, role='rigid_transform', from_frame_id='component', to_frame_id='assembly',
+                    rotation=[[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation_mm=[9, 0, 0])
+
+        def member(component, group, name, center):
+            return dict(instance_id=component, electrode_group_id=group, member_id=name, transform=pose,
+                        representation_role='physical_solid',
+                        shape=dict(kind='box', center_mm=center, size_mm=[.5, .5, .5]))
+
+        shield = member('tof', 'ground', 'shield', [1., 0., 0.])
+        plate = member('tof', 'ground', 'plate', [1., 1., 0.])
+        neighbor = member('oa', 'ground', 'neighbor', [1., 1., 0.])
+        geometry = dict(domain=dict(frame_id='assembly'),
+                        electrode_mapping=[dict(instance_id='tof', electrode_group_id='ground', native_id=26)],
+                        members=[shield, plate], physical_members=[shield, plate],
+                        ideal_surface_projection=[dict(native_id=26)])
+        instance = dict(source_record=dict(path=carrier), placement=dict(x_mm=9., y_mm=0., z_mm=0.),
+                        grid=dict(dx_mm=1., dy_mm=1., dz_mm=1.))
+        sources = {2: (instance, dict(path=definition), geometry)}
+
+        def identify(y):
+            return contact_member(sources, dict(instance=2, x_mm=9.9, y_mm=y, z_mm=0.))
+
+        self.assertEqual(identify(0.)['electrode_id'], 'shield')
+        self.assertEqual(identify(1.)['electrode_id'], 'plate')
+        self.assertEqual(identify(.5),
+                         dict(component_id='tof', electrode_id=None, native_entity_id='26'))
+        geometry['same_static_voltage_overlaps'] = [dict(first=plate, second=neighbor)]
+        geometry['members'].append(neighbor)
+        geometry['physical_members'].append(neighbor)
+        self.assertIsNone(identify(1.))
+        self.assertEqual(identify(0.)['electrode_id'], 'shield')
+
     def test_x_mirrored_contact_requires_bound_symmetry_and_unique_occupancy_label(self):
         carrier, definition = self.root / 'mirror.pa', self.root / 'mirror.pa#'
         payload = [0.] * 18

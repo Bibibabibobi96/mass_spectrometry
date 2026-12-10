@@ -43,6 +43,13 @@ def collision_pa_header(path: Path, *, definition: bool = False) -> PaHeader:
 
 def contact_electrode_number(carrier: Path, definition: Path, grid_point: tuple[float, float, float],
                              *, x_mirror: bool = False) -> int | None:
+    """Return the common electrical label of the witnessed collision nodes."""
+    contact = _contact_nodes(carrier, definition, grid_point, x_mirror=x_mirror)
+    return None if contact is None else contact[0]
+
+
+def _contact_nodes(carrier: Path, definition: Path, grid_point: tuple[float, float, float],
+                   *, x_mirror: bool):
     """Read the uniquely labeled metal in a witnessed contact's native voxel.
 
     The caller must bind both files to the actual PA slot and establish native
@@ -71,6 +78,7 @@ def contact_electrode_number(carrier: Path, definition: Path, grid_point: tuple[
         return None
     ranges = [range(math.floor(value), math.ceil(value) + 1) for value in grid_point]
     label = None
+    nodes = []
     with carrier.open("rb") as actual, definition.open("rb") as source:
         for z in ranges[2]:
             for y in ranges[1]:
@@ -89,7 +97,29 @@ def contact_electrode_number(carrier: Path, definition: Path, grid_point: tuple[
                             or not number.is_integer() or (label is not None and number != label)):
                         return None
                     label = int(number)
-    return label
+                    nodes.append((x, y, z))
+    return None if label is None else (label, nodes)
+
+
+def _solid_members_at_nodes(members, nodes, placement, grid, frame_id):
+    """Find all solid owners of the native metal nodes, not the nearest CAD face."""
+    from msplatform.components.shape_query import query_members
+
+    owners = set()
+    for node in nodes:
+        point = tuple(placement[axis + '_mm'] + index * grid['d' + axis + '_mm']
+                      for axis, index in zip('xyz', node, strict=True))
+        matches = set()
+        for member in members:
+            status = query_members((member,), point, frame_id=frame_id)['status']
+            if status == 'unsupported':
+                return None
+            if status != 'outside':
+                matches.add((member['instance_id'], member['electrode_group_id'], member['member_id']))
+        if not matches:
+            return None
+        owners.update(matches)
+    return owners
 
 
 def contact_member(sources, terminal):
@@ -104,25 +134,46 @@ def contact_member(sources, terminal):
         return None
     point = tuple((terminal[f'{axis}_mm'] - placement[f'{axis}_mm']) /
                   instance['grid'][f'd{axis}_mm'] for axis in 'xyz')
-    number = contact_electrode_number(Path(instance['source_record']['path']), Path(definition['path']), point,
-                                      x_mirror=mirrored)
-    if number is None or any(row['native_id'] == number for row in geometry.get('ideal_surface_projection', ())):
+    contact = _contact_nodes(Path(instance['source_record']['path']), Path(definition['path']), point,
+                             x_mirror=mirrored)
+    if contact is None:
         return None
+    number, nodes = contact
     groups = [row for row in geometry['electrode_mapping'] if row['native_id'] == number]
     if len(groups) != 1:
         return None
     group = groups[0]
     key = (group['instance_id'], group['electrode_group_id'])
+    contenders = {key}
     for obligation in ('same_static_voltage_overlaps', 'contact_obligations'):
-        if any((side['instance_id'], side['electrode_group_id']) == key
-               for row in geometry.get(obligation, ()) for side in (row['first'], row['second'])):
-            return None
+        for row in geometry.get(obligation, ()):
+            pair = {(side['instance_id'], side['electrode_group_id']) for side in (row['first'], row['second'])}
+            if key in pair:
+                contenders.update(pair)
     members = [row['member_id'] for row in geometry['members']
                if (row['instance_id'], row['electrode_group_id']) == key]
     if not members:
         return None
-    return dict(component_id=key[0], electrode_id=members[0] if len(members) == 1 else None,
-                native_entity_id=str(number))
+    projected = any(row['native_id'] == number for row in geometry.get('ideal_surface_projection', ()))
+    electrode = members[0] if len(members) == 1 and not projected and contenders == {key} else None
+    solids = [row for row in geometry.get('physical_members', ())
+              if (row['instance_id'], row['electrode_group_id']) in contenders
+              and row['representation_role'] == 'physical_solid']
+    owners = None
+    if electrode is None and not mirrored and solids:
+        # Ideal field sheets are not physical solids in the mounted collision
+        # carrier; their shared label does not disqualify a solid elsewhere.
+        expected = {(row['instance_id'], row['electrode_group_id'], row['member_id']) for row in geometry['members']
+                    if (row['instance_id'], row['electrode_group_id']) in contenders}
+        if {(row['instance_id'], row['electrode_group_id'], row['member_id']) for row in solids} == expected:
+            owners = _solid_members_at_nodes(solids, nodes, placement, instance['grid'], geometry['domain']['frame_id'])
+    if owners and {owner[:2] for owner in owners} == {key} and len(owners) == 1:
+        electrode = next(iter(owners))[2]
+    if (contenders != {key} or projected) and (not owners or {owner[0] for owner in owners} != {key[0]}):
+        return None
+    # Field-only groups cannot prove physical contact. A shared physical group
+    # can identify the component without claiming a particular solid.
+    return dict(component_id=key[0], electrode_id=electrode, native_entity_id=str(number))
 
 
 def collision_carrier_bounds(instance, *, carrier_bounds):
