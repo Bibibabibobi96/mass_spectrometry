@@ -222,18 +222,22 @@ class SimionParticleDataTests(unittest.TestCase):
                 ('exact', age, True), ('late', age.replace('deadline_instrument_time_us=2', 'deadline_instrument_time_us=1.75'), False),
                 ('other_slot', age.replace('callback_instance=4', 'callback_instance=3'), False),
                 ('other_state', age.replace('callback_x_mm=1', 'callback_x_mm=0'), False),
-                ('native_contact', conflict, False)):
+                ('native_contact', conflict, False),
+                ('contact_different_slot', conflict.replace('splat=-1 instance=4 ', 'splat=-1 instance=3 '), False)):
             with self.subTest(name=name):
                 log = SimpleNamespace(read_text=lambda **kwargs: line)
                 taxonomy = read_native_events([log], 100., [pid])['terminal_outcomes'][pid]
-                evidence['splat'] = -1 if name == 'native_contact' else 1
+                is_contact = 'contact' in name
+                evidence['splat'] = -1 if is_contact else 1
                 collection['census']['terminal_taxonomy']['particle_outcomes'] = [taxonomy]
                 terminal = native_result_rows({pid: source[pid]}, collection, backend_version='SIMION 8.2',
                     observation_bindings={}, observation_times_us=(), constants=CONSTANTS,
                     detector_instance=None)['terminal_rows'][0]
                 self.assertEqual('alive_at_time_limit' in terminal['detail'], alive)
-                self.assertEqual(terminal['stop_reason'], 'normal' if name == 'native_contact' else 'time_limit')
-                self.assertEqual(terminal['physical_outcome'], 'unknown')
+                self.assertEqual(terminal['stop_reason'], 'normal' if is_contact else 'time_limit')
+                self.assertEqual(terminal['physical_outcome'], 'surface_hit' if name == 'native_contact' else 'unknown')
+                self.assertIsNone(terminal['component_id'])
+                self.assertIsNone(terminal['electrode_id'])
 
     def test_zero_hit_and_incomplete_or_contradictory_evidence(self):
         source, collection, bindings = self.collected_fixture()
