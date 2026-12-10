@@ -105,7 +105,7 @@ class StationaryRecoveryManagedTests(unittest.TestCase):
             matlab.parent.mkdir()
             matlab.write_bytes(b'inert MATLAB fixture')
             context = replace(helper._context(root), capacity_policy_path=capacity,
-                host_state_path=Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']),
+                host_state_path=Path(os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH', root / 'host_resources.sqlite3')),
                 tools={'comsol_launcher': Path(sys.executable), 'matlab_root': root})
             context.workspace.mkdir(parents=True)
             limits = {'wall_clock_seconds': 120, 'transient_run_directory_bytes': 64 * 1024**2,
@@ -248,7 +248,7 @@ class StationaryRecoveryManagedTests(unittest.TestCase):
             matlab.parent.mkdir()
             matlab.write_bytes(b'inert MATLAB fixture')
             context = replace(helper._context(root), capacity_policy_path=capacity,
-                host_state_path=Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']),
+                host_state_path=Path(os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH', root / 'host_resources.sqlite3')),
                 tools={'comsol_launcher': Path(sys.executable), 'matlab_root': root})
             context.workspace.mkdir(parents=True)
             limits = {'wall_clock_seconds': 120, 'transient_run_directory_bytes': 64 * 1024**2,

@@ -55,6 +55,6 @@ $code=if(($control.case -eq 'compute_failure' -and $op -eq 'solve_stationary') -
 $child=Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList @('-NoProfile','-Command',"Start-Sleep -Milliseconds 250; exit $code") -WindowStyle Hidden -PassThru
 $ticks=$child.StartTime.ToUniversalTime().Ticks
 $child.WaitForExit()
-$receipt=@{schema_version=1;role='comsol_launcher_completion';run_id=$RunId;operations=@(@{observation=@{exit_confirmed=$true;returncode=$child.ExitCode;process_id=$child.Id;process_started_at_utc_ticks=$ticks}});host_release=@{inherited=$true;token=$null;result=$null;error=$null}}
+$receipt=@{schema_version=1;role='comsol_launcher_completion';run_id=$RunId;operations=@(@{operation_id=$op;observation=@{exit_confirmed=$true;returncode=$child.ExitCode;process_id=$child.Id;process_started_at_utc_ticks=$ticks}});host_release=@{inherited=$true;token=$env:MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN;result=$null;error=$null}}
 $receipt | ConvertTo-Json -Depth 10 -Compress | Set-Content -LiteralPath $CompletionPath -Encoding utf8NoBOM
 if($code -ne 0) {exit $code}
