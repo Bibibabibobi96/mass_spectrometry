@@ -11,7 +11,7 @@ from typing import Any
 from msplatform.assembly.model import Assembly
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.native_execution import (
-    declare_runtime_files, freeze_native_sources, matlab_text, observe_private_comsol_writer,
+    declare_runtime_files, freeze_native_sources, matlab_text, run_private_comsol_process,
     private_comsol_runtime, require_launcher_completion,
 )
 from msplatform.contracts.machine_contracts import ContractError
@@ -108,10 +108,8 @@ def execute_geometry(session: RunSession, *, projection: Mapping[str, Any],
                 '-StartupAttempts', '1', '-RunId', session.run_id, '-RunDir', str(runtime), '-CompletionPath', str(completion)]
         primary = None
         try:
-            with observe_private_comsol_writer(session, completion):
-                session.run_process(operation, executable=session.context.powershell_executable, arguments=args,
-                                    role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards,
-                                    run_in_native_work=True)
+            run_private_comsol_process(session, operation, completion, executable=session.context.powershell_executable, arguments=args,
+                                       role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
         except BaseException as error:
             primary = error
             raise

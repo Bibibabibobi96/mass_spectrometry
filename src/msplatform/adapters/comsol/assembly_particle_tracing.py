@@ -288,7 +288,7 @@ def prepare_basis_model(model: Mapping[str, Any] | OpenedArtifact, *, on_request
 def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
                    projection: dict, maximum_mesh_elements: int, limits: dict) -> dict:
     from msplatform.adapters.comsol.native_execution import (declare_runtime_files, freeze_native_sources, matlab_text,
-                                                               observe_private_comsol_writer, private_comsol_runtime,
+                                                               private_comsol_runtime, run_private_comsol_process,
                                                                require_launcher_completion)
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.manifest_records import file_record, verify_record
@@ -336,10 +336,8 @@ def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
                 '-StartupAttempts', '1', '-RunId', session.run_id, '-RunDir', str(runtime), '-CompletionPath', str(completion)]
         primary = None
         try:
-            with observe_private_comsol_writer(session, completion):
-                session.run_process(operation, executable=session.context.powershell_executable, arguments=args,
-                                    role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards,
-                                    run_in_native_work=True)
+            run_private_comsol_process(session, operation, completion, executable=session.context.powershell_executable, arguments=args,
+                                       role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
         except BaseException as error:
             primary = error
             if mesh_facts.is_file():
@@ -515,9 +513,8 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
                             epoch_us: float, position_atol_m: float, velocity_atol_m_s: float,
                             limits: dict) -> dict:
     import csv
-    from contextlib import ExitStack
     from msplatform.adapters.comsol.native_execution import (declare_runtime_files, freeze_native_sources, matlab_text,
-                                                               observe_private_comsol_writer, private_comsol_runtime,
+                                                               private_comsol_runtime, run_private_comsol_process,
                                                                require_launcher_completion)
     from msplatform.adapters.comsol.particle_data import read_observations
     from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -580,15 +577,10 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
         with release.open('x', newline='', encoding='utf-8') as stream:
             csv.writer(stream).writerows(birth_rows)
         release_wire_record = file_record(release, 'required_evidence')
-        with guarded_input_records((release_wire_record,), output_paths=(native_release, wire_output)), ExitStack() as nested:
-            try:
-                session.run_process('trace_assembly_particles', executable=session.context.powershell_executable,
-                    arguments=args, role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards,
-                    environment={private_root: str(scratch)}, run_in_native_work=True)
-            finally:
-                # The outer owner meters while active. Independently validate the
-                # nested launcher on unwind, with the original error still intact.
-                nested.enter_context(observe_private_comsol_writer(session, completion))
+        with guarded_input_records((release_wire_record,), output_paths=(native_release, wire_output)):
+            run_private_comsol_process(session, 'trace_assembly_particles', completion,
+                executable=session.context.powershell_executable, arguments=args, role='COMSOL', stage='solver',
+                limits=limits, immutable_input_records=guards, environment={private_root: str(scratch)})
     except BaseException as error:
         primary = error
         error.failure_output_paths = [*getattr(error, 'failure_output_paths', ()),
@@ -769,7 +761,7 @@ def _execute_basis_recovery(session: Any, *, source: OpenedArtifact, inputs: dic
                             report: dict, computed: dict, limits: dict, failed_manifest: Mapping[str, Any],
                             captured_at: str) -> dict:
     from msplatform.adapters.comsol.native_execution import (declare_runtime_files, freeze_native_sources, matlab_text,
-                                                               observe_private_comsol_writer, private_comsol_runtime,
+                                                               private_comsol_runtime, run_private_comsol_process,
                                                                require_launcher_completion)
     from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
     from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
@@ -834,10 +826,8 @@ def _execute_basis_recovery(session: Any, *, source: OpenedArtifact, inputs: dic
             '-RunDir', str(runtime), '-CompletionPath', str(completion)]
     primary = None
     try:
-        with observe_private_comsol_writer(session, completion):
-            session.run_process('reopen_pulse_basis', executable=session.context.powershell_executable, arguments=args,
-                                role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards,
-                                run_in_native_work=True)
+        run_private_comsol_process(session, 'reopen_pulse_basis', completion, executable=session.context.powershell_executable, arguments=args,
+                                   role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
     except BaseException as error:
         primary = error; raise
     finally:

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 from msplatform.adapters.comsol.native_execution import (declare_runtime_files, freeze_native_sources, matlab_text,
-                                                              observe_private_comsol_writer, private_comsol_runtime,
+                                                              private_comsol_runtime, run_private_comsol_process,
                                                               require_launcher_completion)
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.execution.completion import no_particle_batch_completion_api
@@ -166,10 +166,8 @@ def execute_model(session, *, source, projection, request, limits):
         args=['-NoProfile','-File',str(launcher),'-HostContextJson',host,'-WorkingDirectory',str(session.run_dir),'-ComsolLauncherPath',str(session.context.tools['comsol_launcher']),'-MatlabRootPath',str(session.context.tools['matlab_root']),'-TaskScript',str(task),'-ReportPath',str(bootstrap),'-StartupAttempts','1','-RunId',session.run_id,'-RunDir',str(runtime),'-CompletionPath',str(completion)]
         primary=None
         try:
-            with observe_private_comsol_writer(session, completion):
-                session.run_process(operation, executable=session.context.powershell_executable, arguments=args,
-                                    role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards,
-                                    run_in_native_work=True)
+            run_private_comsol_process(session, operation, completion, executable=session.context.powershell_executable, arguments=args,
+                                       role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
         except BaseException as error:primary=error;raise
         finally:
             try:declare_runtime_files(session,None,bootstrap=bootstrap)

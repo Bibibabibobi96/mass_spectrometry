@@ -277,13 +277,15 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
             session = SimpleNamespace(expected_operation_ids=('build_geometry', 'reopen_geometry'),
                 input_dir=root / 'inputs', result_dir=root / 'results', log_dir=root / 'logs', run_dir=root,
                 context=context, run_id='fixture', declare_file=declare,
-                native_work_directory=lambda: root / 'private', mark_native_work_writer_uncertain=lambda value: None,
+                native_work_directory=lambda: root / 'private', writer_uncertain=False,
                 add_input=lambda name, record: inputs.update({name: record}))
+            session.mark_native_work_writer_uncertain = lambda value: setattr(session, 'writer_uncertain', value)
             model = root / 'geometry-only.mph'
             descriptor = root / 'results' / 'geometry-descriptor.json'
             def simulate(operation, **kwargs):
                 args = kwargs['arguments']
                 self.assertTrue(kwargs['run_in_native_work'])
+                self.assertFalse(session.writer_uncertain, 'outer process must admit a single known writer')
                 self.assertEqual(Path(args[args.index('-WorkingDirectory') + 1]), root)
                 runtime = Path(args[args.index('-RunDir') + 1])
                 self.assertEqual(runtime, root / 'private' / 'comsol_runtime' / operation)

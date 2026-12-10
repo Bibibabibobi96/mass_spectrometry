@@ -1,6 +1,6 @@
 """Shared source materialization and receipt checks for COMSOL operations."""
 from __future__ import annotations
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 from pathlib import Path
 from msplatform.io.manifest_records import freeze_file
@@ -88,6 +88,17 @@ def observe_private_comsol_writer(session, completion: Path):
         raise
     validate_stopped_cold_launcher(completion, session.run_id)
     session.mark_native_work_writer_uncertain(False)
+
+
+def run_private_comsol_process(session, operation, completion: Path, **process):
+    """Admit the metered outer process, then enforce its nested writer receipt."""
+    with ExitStack() as nested:
+        try:
+            return session.run_process(operation, run_in_native_work=True, **process)
+        finally:
+            # RunSession guards the active process. Do not declare an unknown
+            # nested writer before it admits this operation.
+            nested.enter_context(observe_private_comsol_writer(session, completion))
 
 
 def private_comsol_runtime(session, operation: str) -> Path:
