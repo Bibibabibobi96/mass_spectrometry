@@ -442,7 +442,7 @@ class OperatingPointTests(unittest.TestCase):
             row = second_prism_entry_from_trace(Path(folder), reference_particle_id=1, **options)
             self.assertEqual(row, result.events[-2])
             from types import SimpleNamespace
-            from unittest.mock import patch
+            from unittest.mock import Mock, patch
             from msplatform.applications import mr_operating_point
             from msplatform.components.multi_reflection_tof.prism_analytic import trace_triangular_hard_boundary_prism
             from msplatform.contracts.particle_physics import ELEMENTARY_CHARGE_C
@@ -467,12 +467,25 @@ class OperatingPointTests(unittest.TestCase):
             ray = trace_triangular_hard_boundary_prism(
                 triangle, (20., -1.), (0., 1.), energy, expected_voltage, charge_sign=1)
             vy, vz = ray.resulting_unit_direction_yz
-            args = (object(), point, physical_model, to_mr)
-            with patch.object(mr_operating_point, "_hold_workpoint_result",
-                              return_value=nullcontext((point, trajectory))):
+            store = Mock()
+            store.claim_verified.return_value = nullcontext(Path(folder))
+            args = (store, point)
+            with (
+                patch.object(mr_operating_point, "_hold_workpoint_result",
+                             return_value=nullcontext((point, trajectory))),
+                patch.object(mr_operating_point, "_mr_mount", return_value=to_mr.inverse()) as mount,
+                patch("msplatform.inputs.mr_physical_model.read_current_physical_model",
+                      return_value=SimpleNamespace(document=physical_model)) as read_model,
+            ):
                 seed = second_prism_seed(*args, target_tangent_ratio_vy_over_vz=vy / vz)
                 self.assertAlmostEqual(seed.prism_bias_v, expected_voltage)
                 self.assertAlmostEqual(seed.incident_kinetic_energy_per_charge_v, energy)
+                mount.assert_called_once_with(store, point.design)
+                store.claim_verified.assert_called_once_with(point.design.conditions_asset_id)
+                read_model.assert_called_once_with(Path(folder) / "physical_model.json")
+                wrong = Workpoint(point.run_id, Design("shifted-mount", "inputs"), point.step, point.previous_run_id)
+                with self.assertRaisesRegex(ValueError, "same sealed first-prism workpoint"):
+                    second_prism_seed(store, wrong, target_tangent_ratio_vy_over_vz=vy / vz)
                 with self.assertRaisesRegex(ValueError, "Mirror–Stripe"):
                     second_prism_seed(*args, target_tangent_ratio_vy_over_vz=-.1)
                 selector["time_s"] = row["time_s"] + 1.

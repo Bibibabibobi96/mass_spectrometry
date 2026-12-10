@@ -552,10 +552,11 @@ def hold_first_prism_trajectory(held, store, reference, *, drift_run):
 
 
 def second_prism_seed(
-    store, first_prism: Workpoint, contract, to_mr: RigidTransform, *,
+    store, first_prism: Workpoint, *,
     target_tangent_ratio_vy_over_vz: float,
 ):
-    """Seed P2 from the saved original ion, not a new birth or an ideal ray."""
+    """Seed P2 from the original ion and its sealed design, without overrides."""
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
     from msplatform.results.particle_data import read_particle_data
 
     ratio = target_tangent_ratio_vy_over_vz
@@ -597,7 +598,12 @@ def second_prism_seed(
                 raise ValueError("second prism requires the original ion entering along positive MR z")
             return ratio, 1.
 
-        return _prism_seed(state, contract, to_mr, prism_name="second_prism", target_direction=target)
+        mount = _mr_mount(store, saved.design)
+        to_mr = (RigidTransform.identity(state["frame_id"])
+                 if state["frame_id"] == mount.from_frame_id else mount.inverse())
+        with store.claim_verified(saved.design.conditions_asset_id) as inputs:
+            contract = read_current_physical_model(inputs / "physical_model.json").document
+            return _prism_seed(state, contract, to_mr, prism_name="second_prism", target_direction=target)
 
 
 @contextmanager
