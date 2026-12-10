@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from msplatform.adapters.comsol.native_execution import (
-    declare_runtime_files, freeze_native_sources, matlab_text, observe_private_comsol_writer, require_launcher_completion,
+    declare_launcher_diagnostics, freeze_native_sources, matlab_text, observe_private_comsol_writer, require_launcher_completion,
 )
 from msplatform.components.rf_multipole.source_validation import validate_source
 from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -50,8 +50,8 @@ def _write_task(session: Any, operation: str, body: str) -> tuple[Path, Path, Pa
     task = session.declare_file(session.input_dir / f"{operation}.m", "required_evidence")
     bootstrap = session.declare_file(session.log_dir / f"{operation}.bootstrap.log", "required_evidence")
     completion = session.declare_file(session.log_dir / f"{operation}.launcher.json", "required_evidence")
-    runtime = session.run_dir / "comsol_runtime" / operation
-    runtime.mkdir(parents=True)
+    runtime = session.native_work_directory() / operation
+    runtime.mkdir()
     task.write_text(body, encoding="utf-8", newline="\n")
     return task, bootstrap, completion, runtime, session.log_dir / f"{operation}.json"
 
@@ -71,7 +71,7 @@ def _launcher_arguments(session: Any, launcher: Path, task: Path, bootstrap: Pat
 
 def _solve_task(session: Any, *, science_task: Path, matlab: Path, resolved: Path, numerics: Path,
                 source: Path, metadata: Path, model: Path) -> str:
-    runtime = session.run_dir / "particle_runtime"
+    runtime = session.native_work_directory() / "particle_runtime"
     progress = session.log_dir / "solver_progress"
     progress.mkdir(parents=True, exist_ok=True)
     values: dict[str, Path | str] = {
@@ -153,7 +153,7 @@ def _prepare_inputs(session: Any, runtime: Mapping[str, Any]) -> dict[str, Any]:
     return dict(resolved=design_path, numerics=numerics_path, source=source, metadata=metadata_path)
 
 
-def _capture_stationary_samples(session: Any, operation: str, completion: Path, **options) -> None:
+def _run_private_stationary_operation(session: Any, operation: str, completion: Path, **options) -> None:
     with ExitStack() as nested:
         try:
             session.run_process(operation, run_in_native_work=True, **options)
@@ -192,12 +192,9 @@ def run_field_operations(session: Any, *, runtime: Mapping[str, Any], science_ta
             options = dict(executable=session.context.powershell_executable,
                 arguments=_launcher_arguments(session, launcher, task, bootstrap, completion, runtime_dir),
                 role="COMSOL", stage="solver", limits=limits, immutable_input_records=guards)
-            if operation == "verify_stationary_fields":
-                _capture_stationary_samples(session, operation, completion, **options)
-            else:
-                session.run_process(operation, **options)
+            _run_private_stationary_operation(session, operation, completion, **options)
         finally:
-            declare_runtime_files(session, runtime_dir, bootstrap=bootstrap)
+            declare_launcher_diagnostics(session, bootstrap=bootstrap)
             progress = session.log_dir / "solver_progress"
             if progress.is_dir():
                 for path in progress.rglob("*"):
@@ -232,8 +229,8 @@ def run_saved_export(session: Any, *, model_record: Mapping[str, Any], resolved:
     bootstrap = session.declare_file(session.log_dir / 'saved_stationary.bootstrap.log', 'required_evidence')
     completion = session.declare_file(session.log_dir / 'saved_stationary.launcher.json', 'required_evidence')
     task = session.declare_file(session.input_dir / 'saved_stationary_export.m', 'required_evidence')
-    runtime = session.run_dir / 'comsol_runtime' / 'saved_stationary'
-    runtime.mkdir(parents=True)
+    runtime = session.native_work_directory() / 'saved_stationary'
+    runtime.mkdir()
     matlab = launcher.parent.parent / 'matlab'
     native = lambda value: project_run_path(value, session.artifact_run_dir, session.run_dir)
     task.write_text('addpath(' + matlab_text(matlab) + ");\nrequest=struct('model_path'," + matlab_text(model_record['path']) + ",'points_path'," + matlab_text(native(Path(points["path"]))) + ",'output_path'," + matlab_text(native(samples)) + ');\nreceipt=read_rf_saved_stationary_solution(request);\nfid=fopen(' + matlab_text(native(report)) + ",'w','n','UTF-8');\nassert(fid>=0);cleanup=onCleanup(@() fclose(fid));fprintf(fid,'%s',jsonencode(receipt));\n", encoding='utf-8', newline='\n')
@@ -241,12 +238,12 @@ def run_saved_export(session: Any, *, model_record: Mapping[str, Any], resolved:
     arguments = ['-NoProfile', '-File', str(launcher), '-HostContextJson', host, '-WorkingDirectory', str(session.run_dir), '-ComsolLauncherPath', str(session.context.tools['comsol_launcher']), '-MatlabRootPath', str(session.context.tools['matlab_root']), '-TaskScript', native(task), '-ReportPath', native(bootstrap), '-StartupAttempts', '1', '-RunId', session.run_id, '-RunDir', str(runtime), '-CompletionPath', native(completion)]
     guards = [*sources, dict(model_record), resolved, plan, file_record(task, 'required_evidence'), points, authority]
     try:
-        _capture_stationary_samples(session, 'export_saved_stationary', completion,
+        _run_private_stationary_operation(session, 'export_saved_stationary', completion,
             executable=session.context.powershell_executable, arguments=arguments, role='COMSOL',
             stage='solver', limits=limits, immutable_input_records=guards)
         require_launcher_completion(completion, session.run_id)
         if 'STATUS=PASS' not in bootstrap.read_text(encoding='utf-8-sig'):
             raise ValueError('Saved stationary export bootstrap failed')
     finally:
-        declare_runtime_files(session, runtime, bootstrap=bootstrap)
+        declare_launcher_diagnostics(session, bootstrap=bootstrap)
     return dict(samples=samples, report=report)
