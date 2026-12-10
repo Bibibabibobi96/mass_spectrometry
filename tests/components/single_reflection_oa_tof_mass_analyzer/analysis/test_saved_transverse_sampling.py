@@ -215,7 +215,14 @@ class SavedTransverseSamplingTests(unittest.TestCase):
                 owner.assertIn(file_record(model),kwargs['immutable_input_records'])
                 output=self.private/'accelerator_transverse_field_samples.native.csv'
                 owner.assertIn(str(output),text)
-                owner.assertTrue(self.uncertain)
+                owner.assertIs(kwargs['run_in_native_work'], True)
+                owner.assertIsNone(self.uncertain)
+                runtime=Path(args[args.index('-RunDir')+1])
+                owner.assertEqual(runtime,self.private/'sample_transverse')
+                temp=runtime/'comsol_tmp';temp.mkdir()
+                (temp/'inert.tmp').write_text('vendor scratch',encoding='utf-8')
+                log=Path(args[args.index('-ReportPath')+1]+'.launcher.attempt1.stdout.log')
+                log.write_text('inert diagnostic',encoding='utf-8')
                 if self.fail:
                     output.write_text('partial private wire',encoding='utf-8')
                     raise RuntimeError('inert native process failure')
@@ -260,5 +267,7 @@ class SavedTransverseSamplingTests(unittest.TestCase):
                 self.assertTrue(metrics['curve_product']['rows'])
                 with self.assertRaises((ValueError, AssertionError)):
                     read_transverse_samples({**record,'sha256':'0'*64})
+            self.assertTrue((session.log_dir/'transverse_sampling.txt.launcher.attempt1.stdout.log').is_file())
+            self.assertFalse(list(session.run_dir.rglob('inert.tmp')))
             self.assertFalse(list(session.run_dir.rglob('*.csv')))
             self.assertEqual(len(session.calls),1);self.assertEqual(model.read_bytes(),before)
