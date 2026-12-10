@@ -156,6 +156,15 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         product = dict(metadata={})
         traced = dict(status="success", required_output_paths=["fixture"], manifest_extra_fields={
             "products":{"trajectory": product}})
+        field_pair = (object(), object())
+        calls = []
+        def open_fields(*args, **kwargs):
+            calls.append("field_proof")
+            return field_pair
+        def open_store(*args, **kwargs):
+            self.assertEqual(calls, ["field_proof"])
+            calls.append("store")
+            return nullcontext(parent)
         def owner(ctx, **spec):
             self.assertIs(ctx, context)
             self.assertEqual(spec["source_references"], [{"manifest_record": row} for row in refs])
@@ -165,11 +174,12 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(product["metadata"]["second_prism_entry"], entry)
             return dict(status="success", manifest=refs[0])
         with (patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, policy)),
-              patch("msplatform.execution.owner.standalone_native_store", return_value=nullcontext(parent)) as scope,
+              patch("msplatform.execution.owner.standalone_native_store", side_effect=open_store) as scope,
               patch("msplatform.applications.mr_condition_sources.registered_native_manifest_record", side_effect=refs),
               patch("msplatform.applications.simion_tracing_plan.plan_assembly_pulse_trace",
                     return_value={"rows": [{"particle_id": 91}]}) as planner,
               patch.object(fields, "run_managed_stage", side_effect=owner),
+              patch.object(fields, "hold_transport_fields", side_effect=open_fields),
               patch.object(fields, "plan_transport_pulse", return_value={}) as prepare,
               patch.object(fields, "execute_transport_pulse", return_value=traced) as fly,
               patch.object(operating, "second_prism_entry_from_trace", return_value=entry) as measure,
@@ -180,6 +190,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertNotIn("detector_instance", planner.call_args.kwargs["geometry"])
             self.assertEqual(len(planner.call_args.kwargs["observations"]["plane_observations"]), 3)
             self.assertIs(fly.call_args.kwargs["geometry"], prepare.call_args.kwargs["trace_geometry"])
+            self.assertIs(prepare.call_args.kwargs["scalar_fields"], field_pair)
             self.assertEqual(measure.call_args.args[0], session.result_dir / "particle_data")
             self.assertEqual(measure.call_args.kwargs["reference_particle_id"], 91)
             read.assert_called_once_with({"manifest": refs[0], "product_id": "trajectory"},
@@ -423,19 +434,19 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                               observations=dict(plane_observations=definitions))
             common = {k: field_request[k] for k in ("source_request", "analyzer_voltages_v", "detector_voltage_v")}
             resources = REPO / "src/msplatform/adapters/simion/resources"
-            options = dict(field_manifests=field_manifests, field_request=common, drive=drive,
-                oa_instance="accelerator", oa_electrodes=oa_electrodes, trace_plan=trace_plan,
+            options = dict(field_request=common, drive=drive, trace_plan=trace_plan,
                 run_directory=stage, native_work_directory=self.root / "private",
                 native_path_resource=resources / "native_run_path.lua",
                 native_sources={name:(resources/name).read_text(encoding="utf-8") for name in (
                     "rf_tracing.lua", "pulse_timing_hook.lua", "voltage_waveforms.lua",
                     "scalar_field_adapter.lua", "split_scalar_field.lua")})
-            with (patch.object(fields, "hold_transport_field", side_effect=[off, scalar]), ExitStack() as held,
-                  self.assertRaisesRegex(ValueError, "differs from the frozen field geometry")):
-                fields.plan_transport_pulse(held, store, trace_geometry=dict(trace_geometry, composition_plan=original),
-                                            **options)
             with patch.object(fields, "hold_transport_field", side_effect=[off, scalar]) as protect, ExitStack() as held:
-                prepared = fields.plan_transport_pulse(held, store, trace_geometry=trace_geometry, **options)
+                pair = fields.hold_transport_fields(held, store, field_manifests=field_manifests,
+                        field_request=common, drive=drive, oa_instance="accelerator", oa_electrodes=oa_electrodes)
+                with self.assertRaisesRegex(ValueError, "differs from the frozen field geometry"):
+                    fields.plan_transport_pulse(scalar_fields=pair,
+                        trace_geometry=dict(trace_geometry, composition_plan=original), **options)
+                prepared = fields.plan_transport_pulse(scalar_fields=pair, trace_geometry=trace_geometry, **options)
                 from msplatform.applications.simion_tracing_execution import _particle_observation_bindings
 
                 authority = prepared["observations"]["plane_observation_authority"]

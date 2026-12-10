@@ -517,13 +517,8 @@ def hold_transport_field(held: ExitStack, store: ArtifactStore, manifest_path: P
     return read_native_scalar_binding(output('results/field_binding.json'), hold=hold)
 
 
-def plan_transport_pulse(held, store, *, field_manifests, field_request, drive, oa_instance,
-                         oa_electrodes, trace_plan, trace_geometry, native_sources,
-                         run_directory, native_work_directory, native_path_resource):
-    """Prepare one continuous Program with the exact OA drive and physically independent collision GEM."""
-    from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
-    from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
-    from msplatform.adapters.simion.tracing_workbench import plan_world_collision_carrier
+def hold_transport_fields(held, store, *, field_manifests, field_request, drive, oa_instance, oa_electrodes):
+    """Admit both exact voltage phases before the trace allocates a run."""
     from msplatform.assembly.models.oa_tof.split_fields import split_scalar_workpoints
 
     if (set(field_manifests) != {'off', 'on'} or set(field_request) != {
@@ -537,8 +532,18 @@ def plan_transport_pulse(held, store, *, field_manifests, field_request, drive, 
     requests = {phase: dict(field_request, schema_version=1, role='mr_geometry_transport_field_request',
                 oa_voltages_v={str(number): values[(oa_instance, group)] for group, number in oa_electrodes.items()})
                 for phase, values in phases.items()}
-    off, on = (hold_transport_field(held, store, field_manifests[phase], request=requests[phase])
-               for phase in ('off', 'on'))
+    return tuple(hold_transport_field(held, store, field_manifests[phase], request=requests[phase])
+                 for phase in ('off', 'on'))
+
+
+def plan_transport_pulse(*, scalar_fields, field_request, drive, trace_plan, trace_geometry, native_sources,
+                         run_directory, native_work_directory, native_path_resource):
+    """Prepare one continuous Program with the exact OA drive and physically independent collision GEM."""
+    from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
+    from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
+    from msplatform.adapters.simion.tracing_workbench import plan_world_collision_carrier
+
+    off, on = scalar_fields
     if any(row.get('schema_version') == 3 for row in trace_plan['observations']['plane_observations']):
         from msplatform.applications.mr_operating_point import prism_transport_observation_planes
         from msplatform.contracts.rigid_transform import RigidTransform
@@ -824,9 +829,11 @@ def trace_prism_transport(context, *, artifact_store, field_manifests, field_req
         plan['expected_operation_ids'] = ids
         physical_sha = canonical_json_sha256(dict(field_request=field_request, drive=drive))
 
+        fields = hold_transport_fields(held, artifact_store, field_manifests=field_manifests,
+            field_request=field_request, drive=drive, oa_instance=oa, oa_electrodes=oa_electrodes)
+
         def execute(session):
-            prepared = plan_transport_pulse(held, artifact_store, field_manifests=field_manifests,
-                field_request=field_request, drive=drive, oa_instance=oa, oa_electrodes=oa_electrodes,
+            prepared = plan_transport_pulse(scalar_fields=fields, field_request=field_request, drive=drive,
                 trace_plan=plan, trace_geometry=geometry,
                 native_sources={key: Path(value['path']).read_text(encoding='utf-8-sig')
                                 for key, value in native_sources.items()},
