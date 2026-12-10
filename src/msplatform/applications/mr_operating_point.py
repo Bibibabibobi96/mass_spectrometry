@@ -1502,7 +1502,11 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
                 return fit_stripe_workpoint(store, start, trial, maximum_trials=request.stripe_maximum_trials)
 
         def focus_detector(self, _chosen, start):
+            from msplatform.applications.oa_mr_timing import detector_plane_secant
+
             fit = options(request.detector_fit, "detector fit")
+            limit = fit["maximum_abs_slope_us_per_mm"]
+            _require_detector_focus(0., limit)  # Validate the authored limit before any trial.
             with (hold(start.previous_run_id) as second, hold(second.previous_run_id) as first,
                   hold(first.previous_run_id) as drift, transport_inputs(drift) as inputs):
                 record = load_json_object(store.inspect_run(drift.run_id) / "drift_period.json")
@@ -1511,13 +1515,29 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
                     return trace(drift, inputs, detector_workpoint=start, detector_particle_ids=particle_ids,
                                  detector_te1=coordinate)
 
-                coordinate = fit["te1_coordinate"]
-                measured = measure_detector_focus(
-                    store, start, trial, reference_particle_id=record["reference_particle_id"],
-                    half_span_mm=fit["half_span_mm"], te1_coordinate=coordinate)
+                def measure(coordinate):
+                    return measure_detector_focus(
+                        store, start, trial, reference_particle_id=record["reference_particle_id"],
+                        half_span_mm=fit["half_span_mm"], te1_coordinate=coordinate)
+
+                coordinate = 0.
+                measured = measure(coordinate)
+                baseline = measured["detector_slope_us_per_mm"]
+                if abs(baseline) > limit:
+                    coordinate = fit.get("te1_coordinate")
+                    if type(coordinate) not in (int, float) or not -1. <= coordinate <= 1. or coordinate == 0.:
+                        raise ValueError("detector tuning requires an authored nonzero signed TE1 probe within one fine step")
+                    measured = measure(coordinate)
+                    response = measured["detector_slope_us_per_mm"]
+                    if abs(response) > limit:
+                        proposed = detector_plane_secant(0., coordinate, baseline, response)
+                        if not -1. <= proposed <= 1. or proposed in (0., coordinate):
+                            raise ValueError("detector TE1 root does not give a new coordinate within one fine step")
+                        coordinate = proposed
+                        measured = measure(coordinate)
                 return publish_detector_workpoint(
                     store, start, trajectory_reference=measured["trajectory"], te1_coordinate=coordinate,
-                    maximum_abs_slope_us_per_mm=fit["maximum_abs_slope_us_per_mm"])
+                    maximum_abs_slope_us_per_mm=limit)
 
     design = (Design(request.assembly_asset_id, request.conditions_asset_id)
               if request.assembly_asset_id is not None else None)

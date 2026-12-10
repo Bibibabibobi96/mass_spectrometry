@@ -114,7 +114,10 @@ class OperatingPointTests(unittest.TestCase):
             self.assertEqual(drift.run_id, drift_id)
             self.assertIs(inputs["source_record"], birth)
             self.assertIs(inputs["field_request"]["source_request"], source_request)
-            if "stripe_workpoint" in inputs or "detector_workpoint" in inputs:
+            if "detector_workpoint" in inputs:
+                self.assertEqual(inputs["detector_particle_ids"], (6, 7, 8))
+                return {"trajectory": ("native-trace", inputs["detector_te1"])}
+            if "stripe_workpoint" in inputs:
                 return {"trajectory": "native-trace"}
             return saved.tune_first_prism(self.design, drift)
 
@@ -127,10 +130,21 @@ class OperatingPointTests(unittest.TestCase):
             self.assertEqual(trial((1., 2.)), "native-trace")
             return saved.focus_stripes(self.design, start)
 
+        detector_slopes = {0.: .25}
+        detector_calls, detector_publications = [], []
+
         def detector(_store, start, trial, **inputs):
             self.assertEqual(inputs["reference_particle_id"], 7)
-            self.assertEqual(inputs["te1_coordinate"], 0.)
-            return trial((6, 7, 8), 0.)
+            coordinate = inputs["te1_coordinate"]
+            detector_calls.append(coordinate)
+            return dict(trajectory=trial((6, 7, 8), coordinate)["trajectory"],
+                        detector_slope_us_per_mm=detector_slopes[coordinate])
+
+        def publish_detector(_store, start, *, trajectory_reference, te1_coordinate, maximum_abs_slope_us_per_mm):
+            self.assertEqual(trajectory_reference, ("native-trace", te1_coordinate))
+            operating._require_detector_focus(detector_slopes[te1_coordinate], maximum_abs_slope_us_per_mm)
+            detector_publications.append(te1_coordinate)
+            return saved.focus_detector(self.design, start)
 
         with (
             TemporaryDirectory() as folder,
@@ -140,8 +154,7 @@ class OperatingPointTests(unittest.TestCase):
             patch.object(fields, "fit_prism_transport", side_effect=prism),
             patch.object(operating, "fit_stripe_workpoint", side_effect=stripes),
             patch.object(operating, "measure_detector_focus", side_effect=detector),
-            patch.object(operating, "publish_detector_workpoint",
-                         side_effect=lambda _, start, **inputs: saved.focus_detector(self.design, start)),
+            patch.object(operating, "publish_detector_workpoint", side_effect=publish_detector),
         ):
             (Path(folder) / "drift_period.json").write_text('{"reference_particle_id":7}', encoding="utf-8")
             request = MrOperatingPointRequest(
@@ -153,6 +166,33 @@ class OperatingPointTests(unittest.TestCase):
             self.assertEqual(calculate(MrOperatingPointRequest(resume=result["run_id"]),
                 artifact_store=Store(), context=None, approved_native=True), result)
             self.assertEqual(len(saved.calls), 4)
+            self.assertEqual(detector_calls, [0.])
+            self.assertEqual(detector_publications, [0.])
+
+            stripe_id = saved.runs[result["run_id"]].previous_run_id
+            for probe, slopes, expected, error in (
+                (-.5, {0.: 1., -.5: -.6, -.3125: .2}, [0., -.5, -.3125], None),
+                (-.5, {0.: 1., -.5: -.2}, [0., -.5], None),
+                (0., {0.: 1.}, [0.], "authored nonzero signed TE1 probe"),
+                (1., {0.: 1., 1.: .75}, [0., 1.], "within one fine step"),
+                (-.5, {0.: 1., -.5: -.6, -.3125: .5}, [0., -.5, -.3125], "measured detector slope"),
+            ):
+                with self.subTest(probe=probe, slopes=slopes):
+                    detector_slopes.clear()
+                    detector_slopes.update(slopes)
+                    detector_calls.clear()
+                    detector_publications.clear()
+                    next_request = MrOperatingPointRequest(
+                        resume=stripe_id, transport=request.transport,
+                        detector_fit={**request.detector_fit, "te1_coordinate": probe})
+                    if error is None:
+                        focused = calculate(next_request, artifact_store=Store(), context=None, approved_native=True)
+                        self.assertEqual(focused["step"], Step.DETECTOR_FOCUS.value)
+                    else:
+                        with self.assertRaisesRegex(ValueError, error):
+                            calculate(next_request, artifact_store=Store(), context=None, approved_native=True)
+                    self.assertEqual(detector_calls, expected)
+                    self.assertEqual(detector_publications, [expected[-1]] if error is None else [])
 
     def test_native_fresh_entry_keeps_store_limits_and_stops_a_failed_fit(self):
         from unittest.mock import patch

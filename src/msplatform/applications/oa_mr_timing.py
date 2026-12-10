@@ -466,6 +466,22 @@ def materialize_te1_fine_probe(
     )
 
 
+def detector_plane_secant(first_coordinate: float, second_coordinate: float,
+                          first_slope: float, second_slope: float) -> float:
+    """Find the continuous detector-plane slope zero from two measured points."""
+    if not all(math.isfinite(value) for value in (first_coordinate, second_coordinate)):
+        raise ModelContractError("TE1 diagnostic coordinates must be finite")
+    if first_coordinate == second_coordinate:
+        raise ModelContractError("TE1 diagnostic coordinates must differ")
+    slope_delta = second_slope - first_slope
+    if slope_delta == 0.0:
+        raise ModelContractError("detector-plane dt/dz slopes must differ")
+    root = first_coordinate - first_slope * (second_coordinate - first_coordinate) / slope_delta
+    if not math.isfinite(root):
+        raise ModelContractError("TE1 detector-plane root coordinate is not finite")
+    return root
+
+
 def materialize_te1_variation_from_diagnostics(
     *, reference_path: Path, first_diagnostic_path: Path, first_coordinate: float,
     second_diagnostic_path: Path, second_coordinate: float, output_path: Path,
@@ -475,22 +491,11 @@ def materialize_te1_variation_from_diagnostics(
 ) -> dict[str, Any]:
     """Fit detector-plane dt/dz=0 and write one continuous schema-1 TE1 variation."""
     coordinates = (float(first_coordinate), float(second_coordinate))
-    if not all(math.isfinite(value) for value in coordinates):
-        raise ModelContractError("TE1 diagnostic coordinates must be finite")
-    if coordinates[0] == coordinates[1]:
-        raise ModelContractError("TE1 diagnostic coordinates must differ")
     slopes = (
         _detector_plane_initial_z_slope(first_diagnostic_path),
         _detector_plane_initial_z_slope(second_diagnostic_path),
     )
-    slope_delta = slopes[1] - slopes[0]
-    if slope_delta == 0.0:
-        raise ModelContractError("detector-plane dt/dz slopes must differ")
-    unconstrained_root_coordinate = coordinates[0] - slopes[0] * (
-        coordinates[1] - coordinates[0]
-    ) / slope_delta
-    if not math.isfinite(unconstrained_root_coordinate):
-        raise ModelContractError("TE1 detector-plane root coordinate is not finite")
+    unconstrained_root_coordinate = detector_plane_secant(*coordinates, *slopes)
     if contract_path is None:
         raise ModelContractError(
             "TE1 detector-plane root requires the relative voltage trust-region contract"
