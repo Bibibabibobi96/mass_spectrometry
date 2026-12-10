@@ -60,10 +60,25 @@ def _state_row(pid: int, species: str, state: Mapping[str, Any], *, backend_vers
                 backend_version=backend_version, native_termination_code=None, native_entity_id=None, detail=None)
 
 
+def _accepted_detector_contact(row, final, contact_step, contains):
+    callback_time, step = contact_step
+    start = row.get('step_start_instrument_time_us')
+    end = row.get('step_end_instrument_time_us')
+    before, after = row.get('signed_distance_before_mm'), row.get('signed_distance_after_mm')
+    return (row['method'] == 'accepted_step_linear_interpolation' and row['direction'] == 'inward'
+            and all(type(v) in (int, float) and math.isfinite(v) for v in (start, end, before, after))
+            and step > 0 and before > 0 >= after
+            and start < row['instrument_time_us'] <= end
+            and end == callback_time == final['instrument_time_us']
+            and _close(start, callback_time - step)
+            and all(row.get(f'step_end_{key}') == final[key] for key in COORDINATES)
+            and contains(tuple(row[key] for key in ('x_mm', 'y_mm', 'z_mm'))) is True)
+
+
 def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection: Mapping[str, Any], *,
                        backend_version: str, observation_bindings: Mapping[str, Mapping[str, Any]],
                        observation_times_us: Sequence[float], constants: Mapping[str, Any],
-                       detector_instance: int | None, contact_attribution=None) -> dict[str, Any]:
+                       detector_instance: int | None, contact_attribution=None, contact_detector=None) -> dict[str, Any]:
     """Project verified SIMION births and native 6D observations into SI rows.
 
     Each plane ID requires an explicit physical binding. This projection does
@@ -97,6 +112,24 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
                 or binding['kind'] not in {'detector','observation'}
                 or (binding['electrode_id'] is not None and not isinstance(binding['electrode_id'], str))):
             raise ValueError('plane identity binding is incomplete or invalid')
+    contact_bindings = {}
+    if contact_detector is not None:
+        if (detector_requested or not isinstance(contact_detector, Mapping)
+                or set(contact_detector) != {'observation_ids', 'instance', 'electrode_id', 'contains'}
+                or type(contact_detector['instance']) is not int or contact_detector['instance'] <= 0
+                or not isinstance(contact_detector['electrode_id'], str) or not contact_detector['electrode_id']
+                or not callable(contact_detector['contains']) or not callable(contact_attribution)):
+            raise ValueError('contact detector requires one explicitly bound native slot and active aperture')
+        selected = contact_detector['observation_ids']
+        if (not isinstance(selected, Mapping) or set(selected) != set(ids)
+                or any(type(pid) is not int or not isinstance(name, str) or name not in observation_bindings
+                       for pid, name in selected.items())
+                or len(set(selected.values())) != len(ids)):
+            raise ValueError('contact detector requires distinct observations for the exact birth cohort')
+        contact_bindings = {pid: observation_bindings[name] for pid, name in selected.items()}
+        identities = {(row['component_id'], row['surface_id']) for row in contact_bindings.values()}
+        if len(identities) != 1 or any(row['kind'] != 'observation' for row in contact_bindings.values()):
+            raise ValueError('contact detector requires its exact accepted-step observation bindings')
     requested = list(observation_times_us)
     if any(type(t) not in (int, float) or not math.isfinite(t) for t in requested) or requested != sorted(set(requested)):
         raise ValueError('selected experiment times must be unique, finite and sorted')
@@ -183,6 +216,7 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
                     == final['instrument_time_us'] and request.get('callback_instance') == final['instance']
                     and all(request.get('callback_' + key) == final[key] for key in COORDINATES)):
                 result['detail'] += '; alive_at_time_limit'
+        contact_step = None
         contact = taxonomy[pid].get('native_preaction_contact')
         if (taxonomy[pid].get('terminal_event') == 'non_detector_splat'
                 and isinstance(contact, Mapping) and contact.get('splat') == -1
@@ -190,6 +224,7 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
                 and _matches_final_native_step(contact, final, time_key='callback_instrument_time_us',
                                                step_key='callback_step_us')):
             result.update(physical_outcome='surface_hit', native_termination_code='-1')
+            contact_step = (contact['callback_instrument_time_us'], contact.get('callback_step_us', 0.0))
         # The common native recorder also covers Programs without an analyzer-specific outcome.
         if category in {'unknown_native_terminal', 'native_splat_observed'}:
             before, after = (phases.get(name) for name in ('other_actions_before', 'other_actions_after'))
@@ -199,8 +234,10 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
                         for row in (before, after))):
                 if before['splat'] == -1 and final['instance'] > 0:
                     result.update(physical_outcome='surface_hit', native_termination_code='-1')
+                    contact_step = (before['instrument_time_us'], before.get('raw_step_us', 0.0))
                 elif before['splat'] == -3 and final['instance'] == 0:
                     result.update(physical_outcome='escaped', native_termination_code='-3')
+        promoted = None
         if detected:
             binding = detection[0][1]
             result.update(physical_outcome='detected', component_id=binding['component_id'],
@@ -210,6 +247,19 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
             if attribution := contact_attribution(final):
                 result.update(attribution, attribution_method='native_collision_pa_definition',
                               attribution_status='known')
+            contact_binding = contact_bindings.get(pid)
+            if contact_binding is not None and final['instance'] == contact_detector['instance']:
+                if result['electrode_id'] is None:
+                    missing_detector.append(pid)
+                elif (result['component_id'], result['electrode_id']) == (
+                        contact_binding['component_id'], contact_detector['electrode_id']):
+                    accepted = [row for row, _ in crossings if row['observation_id'] == selected[pid]
+                                and _accepted_detector_contact(row, final, contact_step, contact_detector['contains'])]
+                    if len(accepted) == 1:
+                        promoted = accepted[0]
+                        result.update(physical_outcome='detected', surface_id=contact_binding['surface_id'])
+                    else:
+                        missing_detector.append(pid)
         terminal_rows.append(result)
         particle_events = []
         for row, binding in crossings:
@@ -222,6 +272,8 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
                          crossing_direction=1 if row['direction'] == 'outward' else -1,
                          component_id=binding['component_id'], electrode_id=binding['electrode_id'],
                          surface_id=binding['surface_id'], attribution_method=row['method'], attribution_status='known')
+            if row is promoted:
+                event.update(event_kind='detector', electrode_id=result['electrode_id'])
             particle_events.append(event)
         if phase_origin is not None and phase_origin['particle_id'] == pid:
             binding = observation_bindings[phase_origin['observation_id']]
@@ -248,5 +300,5 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
                     raise ValueError('selected native trajectory observation is missing')
                 sample_rows.append((pid, *_coordinates(samples[key])))
     return dict(initial_rows=initial_rows, terminal_rows=terminal_rows, event_rows=event_rows,
-        sample_rows=sample_rows, ids=ids, detector_requested=detector_requested,
+        sample_rows=sample_rows, ids=ids, detector_requested=detector_requested or bool(contact_bindings),
         missing_detector=missing_detector, detector_records_present=detector_records_present)

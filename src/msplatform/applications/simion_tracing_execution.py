@@ -561,14 +561,15 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
 
 
 def build_simion_trace_result(source_rows, collection, *, backend_version, observation_bindings,
-                              observation_times_us, constants, detector_instance, contact_attribution=None):
+                              observation_times_us, constants, detector_instance, contact_attribution=None, contact_detector=None):
     """Materialize the neutral result from explicitly verified SIMION rows."""
     from msplatform.adapters.simion.particle_data import native_result_rows
     from msplatform.results.model import _trace_result_from_recorded_si
 
     rows = native_result_rows(source_rows, collection, backend_version=backend_version,
         observation_bindings=observation_bindings, observation_times_us=observation_times_us,
-        constants=constants, detector_instance=detector_instance, contact_attribution=contact_attribution)
+        constants=constants, detector_instance=detector_instance, contact_attribution=contact_attribution,
+        contact_detector=contact_detector)
     return _trace_result_from_recorded_si(**rows)
 
 
@@ -606,7 +607,7 @@ def _particle_observation_bindings(plan, geometry):
 
 
 def _publish_split_particle_data(session, plan, collection, geometry, document, executable_identity, records, *,
-                                 recovery=None, contact_attribution=None):
+                                 recovery=None, contact_attribution=None, contact_detector=None):
     from msplatform.io.manifest_records import file_record
     from msplatform.contracts.particle_physics import CONSTANTS
     from msplatform.results.particle_data import read_particle_data, write_particle_data
@@ -629,7 +630,8 @@ def _publish_split_particle_data(session, plan, collection, geometry, document, 
     result = build_simion_trace_result({row['particle_id']: row for row in plan['rows']}, collection,
         backend_version=version, observation_bindings=bindings,
         observation_times_us=plan['observations'].get('observation_times_us', []), constants=CONSTANTS,
-        detector_instance=plan['flight'].get('detector_instance'), contact_attribution=contact_attribution)
+        detector_instance=plan['flight'].get('detector_instance'), contact_attribution=contact_attribution,
+        contact_detector=contact_detector)
     directory = session.result_dir/'particle_data'
     directory.mkdir(parents=True, exist_ok=True)
     names = ('initial_states.parquet', 'terminal_states.parquet', 'events.parquet', 'trajectories.h5', 'execution.json')
@@ -915,7 +917,7 @@ def bind_assembly_pulse_evidence(session, plan, build_metadata):
 
 
 def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, binary, build_metadata,
-                       records, immutable_inputs, limits, allow_asynchronous_io, collision_sources=None):
+                       records, immutable_inputs, limits, allow_asynchronous_io, collision_sources=None, contact_detector=None):
     """Fly the cold-verified workbench and publish the existing typed trace product."""
     from contextlib import ExitStack
     from msplatform.adapters.simion.collision_pa import contact_member
@@ -948,7 +950,7 @@ def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, bin
             return contact_member(sources, final)
 
         result, version = _publish_split_particle_data(session, plan, collection, geometry, {'drive': drive},
-            executable_identity, records, contact_attribution=attribute_contact)
+            executable_identity, records, contact_attribution=attribute_contact, contact_detector=contact_detector)
     collection.pop('mr_stripe_phase', None)
     collection.pop('mr_phase_origin', None)  # The canonical event is in events.parquet; the native bracket is in stdout.
     collection_metadata = _publish_tracing_collection(session, collection, records, execution_ids=list(rows), rf=True)

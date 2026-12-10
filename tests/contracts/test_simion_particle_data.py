@@ -324,6 +324,66 @@ class SimionParticleDataTests(unittest.TestCase):
         witness.assert_called_once()
         self.assertEqual([row['electrode_id'] for row in labelled['terminal_rows']], ['ground', None, None])
 
+    def test_contact_detector_promotes_only_exact_inward_terminal_interval(self):
+        from msplatform.results.model import _trace_result_from_recorded_si
+
+        source, collection, _ = self.collected_fixture()
+        collection.update(canonical_events=[], native_shared_states=[])
+        collection['census']['terminal_taxonomy']['particle_outcomes'][0]['category'] = 'native_splat_observed'
+        records = collection['terminal_evidence']['particle_evidence'][0]['raw']['records']
+        records[-1]['splat'] = -1
+        records[1:1] = [dict(records[-1], event=name, raw_step_us=.5)
+                         for name in ('other_actions_before', 'other_actions_after')]
+        row = collection['plane_observations']['rows'][0]
+        row.update(direction='inward', signed_distance_before_mm=.25, signed_distance_after_mm=-.25,
+                   step_start_instrument_time_us=1.5, step_end_instrument_time_us=2.,
+                   step_end_x_mm=1., step_end_y_mm=0., step_end_z_mm=0.,
+                   step_end_vx_mm_per_us=1., step_end_vy_mm_per_us=0., step_end_vz_mm_per_us=0.)
+        selected = {91: 'd', 7: 'd7', 103: 'd103'}
+        binding = {name: dict(component_id='mr', surface_id='active', electrode_id=None, kind='observation')
+                   for name in selected.values()}
+        detector = dict(observation_ids=selected, instance=4, electrode_id='detector',
+                        contains=lambda position: position == (.75, 0., 0.))
+        contact = dict(component_id='mr', electrode_id='detector', native_entity_id='30')
+
+        def run(facts, identity=contact):
+            return native_result_rows(source, facts, backend_version='SIMION 8.2', observation_bindings=binding,
+                observation_times_us=(), constants=CONSTANTS, detector_instance=None, contact_detector=detector,
+                contact_attribution=lambda terminal: identity)
+
+        projected = run(collection)
+        with self.assertRaisesRegex(ValueError, 'exact birth cohort'):
+            native_result_rows(source, collection, backend_version='SIMION 8.2', observation_bindings=binding,
+                observation_times_us=(), constants=CONSTANTS, detector_instance=None,
+                contact_attribution=lambda terminal: contact,
+                contact_detector=dict(detector, observation_ids={91: 'd'}))
+        self.assertEqual(projected['missing_detector'], [])
+        self.assertEqual(projected['terminal_rows'][0]['physical_outcome'], 'detected')
+        self.assertEqual(projected['terminal_rows'][0]['time_s'], 2e-6)
+        event, = projected['event_rows']
+        self.assertEqual((event['event_kind'], event['surface_id'], event['electrode_id'], event['crossing_direction']),
+                         ('detector', 'active', 'detector', -1))
+        self.assertAlmostEqual(event['time_s'], 1.75e-6)
+        self.assertEqual(_trace_result_from_recorded_si(**projected).data_integrity['detector_observation']['status'],
+                         'complete')
+
+        for mutation in (dict(direction='outward'), dict(y_mm=1.), dict(step_end_instrument_time_us=1.9),
+                         dict(step_start_instrument_time_us=1.4), dict(step_end_vy_mm_per_us=1.),
+                         dict(method='callback_step_linear_projection'), dict(signed_distance_before_mm=0.)):
+            with self.subTest(mutation=mutation):
+                invalid = copy.deepcopy(collection)
+                invalid['plane_observations']['rows'][0].update(mutation)
+                actual = run(invalid)
+                self.assertEqual(actual['terminal_rows'][0]['physical_outcome'], 'surface_hit')
+                self.assertEqual(actual['event_rows'][0]['event_kind'], 'observation')
+                self.assertEqual(actual['missing_detector'], [91])
+                self.assertEqual(_trace_result_from_recorded_si(**actual).data_integrity[
+                    'detector_observation']['status'], 'incomplete')
+        self.assertEqual(run(collection, None)['missing_detector'], [91])
+        other = run(collection, dict(contact, electrode_id='shield'))
+        self.assertEqual(other['terminal_rows'][0]['physical_outcome'], 'surface_hit')
+        self.assertEqual(other['missing_detector'], [])
+
     def test_zero_hit_and_incomplete_or_contradictory_evidence(self):
         source, collection, bindings = self.collected_fixture()
         collection['census']['terminal_taxonomy']['particle_outcomes'][0]['category'] = 'programmatic_age_stop'

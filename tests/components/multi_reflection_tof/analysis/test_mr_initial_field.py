@@ -200,7 +200,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             transit_aperture_project_mm=dict(x_mm=[-1, 1], y_mm=[0, 2])))
         field_pair = (dict(geometry=field_geometry), object())
         calls = []
-        trial_pair, stripe_pair, p2_checkpoint = None, None, None
+        trial_pair, stripe_pair, p2_checkpoint, detector_checkpoint = None, None, None, None
         def solve_fields(*args, **kwargs):
             self.assertEqual(kwargs["field_manifests"], {"off": off})
             self.assertEqual(kwargs["focused_input_asset"], "focus")
@@ -226,9 +226,14 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertIs(spec["action"](session), traced)
             expected = dict(second_prism_entry=entry, drift_workpoint="drift",
                             prism_biases_v=list(trial_pair or (-37., 2.)), post_prism_observation=post_prism)
-            if stripe_pair is not None:
+            if detector_checkpoint is not None:
+                expected.update(source_stripe_workpoint=detector_checkpoint.run_id,
+                                detector_particle_ids=[810, 91, 825])
+            elif stripe_pair is not None:
                 expected.update(stripe_biases_v=list(stripe_pair), source_second_prism=p2_checkpoint.run_id)
             self.assertEqual(product["metadata"], expected)
+            if detector_checkpoint is not None:
+                product["metadata"]["physical_source_sha256"] = spec["payload"]["physical_sha256"]
             return dict(status="success", manifest=refs[0])
         with (patch.object(operating, "hold_published_workpoint", return_value=nullcontext(drift)) as reopened,
               patch.object(operating, "first_prism_seed", return_value=SimpleNamespace(prism_bias_v=-37.)) as seed,
@@ -346,6 +351,49 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertAlmostEqual(result["observation"]["Stripe_target_phase_y_minus_origin_mm"], 1.)
             self.assertEqual(result["observation"]["first_slow_turn_signature"]["phase_key"],
                              dict(fast_turn_numbers=[0, 1], direction_z=-1, sampled_vy_signs=[1, -1]))
+            publish.assert_called_once()
+            from msplatform.contracts.rigid_transform import PlaneSurface
+            from msplatform.io.file_identity import canonical_json_sha256
+            detector_checkpoint = operating.Workpoint("stripe", design, operating.Step.STRIPE_FOCUS, p2_checkpoint.run_id)
+            triplet = [810, 91, 825]
+            source.write_text(json.dumps({"rows": [{"particle_id": pid} for pid in triplet]}), encoding="utf-8")
+            recorded["births_sha256"] = file_record(source)["sha256"]
+            drift_document.write_text(json.dumps(recorded), encoding="utf-8")
+            detector_request = dict(options["field_request"], detector_voltage_v=-300.)
+            applied_field = dict(detector_request, analyzer_voltages_v=[
+                0., -8, 17, 22, 31, 0., -8, 17, 22, 31, *([stripe_pair[0]] * 2), *([stripe_pair[1]] * 2), 2.,
+                *trial_pair, 2., 2., 2.])
+            selection = dict(options, source_record=file_record(source), field_request=detector_request,
+                             detector_workpoint=detector_checkpoint, detector_particle_ids=triplet)
+            receipt = dict(stripe_biases_v=list(stripe_pair),
+                           physical_source_sha256=canonical_json_sha256(dict(field_request=applied_field, drive={})))
+            reopened.side_effect = lambda _, run: nullcontext(
+                {drift.run_id: drift, p1_checkpoint.run_id: p1_checkpoint, p2_checkpoint.run_id: p2_checkpoint}[run])
+            native_plane = PlaneSurface(phase_origin["frame_id"], (0., 0., -20.), (0., 0., 1.))
+            calls.clear()
+            product["metadata"].clear()
+            registered.side_effect = refs
+            with (patch.object(operating, "_hold_workpoint_result", return_value=nullcontext(
+                       (detector_checkpoint, SimpleNamespace(metadata=receipt)))),
+                  patch.object(operating, "hold_return_stripe_entry",
+                       return_value=nullcontext((p2_checkpoint, entry, trial_pair, 0.))),
+                  patch.object(fields, "_transport_detector_plane", return_value=(
+                      dict(surface_id="detector_active_face", member_id="detector"), native_plane))):
+                with self.assertRaisesRegex(ValueError, "exactly the admitted z triplet"):
+                    fields.trace_prism_transport(context, approved_native=True,
+                        **dict(selection, detector_particle_ids=[91, 810, 825]))
+                with self.assertRaisesRegex(ValueError, "exact sealed Stripe field and drive"):
+                    fields.trace_prism_transport(context, approved_native=True,
+                        **dict(selection, field_request=dict(detector_request, detector_voltage_v=-301.)))
+                self.assertEqual(calls, [])
+                result = fields.trace_prism_transport(context, approved_native=True, **selection)
+            self.assertEqual(result["detector_particle_ids"], triplet)
+            bound = fly.call_args.kwargs["contact_detector"]
+            self.assertEqual(bound["observation_ids"], {pid: f"detector_active_face:{pid}" for pid in triplet})
+            selected = [row for row in planner.call_args.kwargs["observations"]["plane_observations"]
+                        if row["surface_id"] == "detector_active_face"]
+            self.assertEqual([row["particle_id"] for row in selected], triplet)
+            self.assertTrue(all(row["schema_version"] == 3 for row in selected))
             publish.assert_called_once()
         log = self.root / "native.log"
         log.write_text("TRACE: detector_crossing ion=1 t=1 x=0 y=0 z=0\n", encoding="utf-8")
@@ -734,6 +782,13 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                                 surface_id=name, particle_id=91, max_records=2) for name in stations]
             from msplatform.contracts.rigid_transform import RigidTransform
             pose = RigidTransform.from_contract(mr["transform"])
+            from msplatform.assembly.detector_surface import detector_surface_contains
+            face, detector_plane = fields._transport_detector_plane(composition, scalar["geometry"], mr["instance_id"], pose)
+            geometry_detector = scalar["geometry"]["detector"]
+            self.assertEqual(face["electrode_id"], geometry_detector["id"])
+            self.assertAlmostEqual(detector_plane.center_mm[2], geometry_detector["box"][5])
+            self.assertEqual(detector_plane.frame_id, pose.from_frame_id)
+            self.assertTrue(detector_surface_contains(face, face["center_mm"], plane_tolerance_mm=1e-9))
             physical_model = read_current_physical_model(Path(focused_request["physical_model"]["path"])).document
             planes = operating.prism_transport_observation_planes(physical_model, frame_id=pose.from_frame_id)
             trace_geometry = dict(role="simion_assembly_pulse_geometry", composition_plan=composition,

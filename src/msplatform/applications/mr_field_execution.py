@@ -799,8 +799,25 @@ def prepare_transport_workbench(session, prepared, *, geometry_identity, source_
                                 iob_record, definition, *prepared['field_records']]), contacts
 
 
+def _transport_detector_plane(composition, resolved, mr, pose):
+    """Project the actual mounted detector and express its face in the Fly frame."""
+    from types import SimpleNamespace
+
+    from msplatform.assembly.detector_surface import resolve_detector_surface
+    from msplatform.components.multi_reflection_tof.geometry_members import iter_geometry_members
+    from msplatform.contracts.rigid_transform import PlaneSurface
+
+    snapshot = SimpleNamespace(composition_plan=composition, components_resolved={mr: resolved})
+    members = [dict(row, instance_id=mr, transform=pose.to_contract())
+               for row in iter_geometry_members(resolved) if row['member_id'] == 'detector']
+    face = resolve_detector_surface(snapshot, members, instance_id=mr)
+    mounted = PlaneSurface(face['frame_id'], tuple(face['center_mm']), tuple(face['normal']))
+    return face, pose.inverse().transform_plane(mounted)
+
+
 def execute_transport_pulse(session, *, prepared, trace_plan, geometry, drive, physical_sha,
-                            geometry_identity, source_identity, limits, allow_asynchronous_io, borrowed=()):
+                            geometry_identity, source_identity, limits, allow_asynchronous_io, borrowed=(),
+                            contact_detector=None):
     """Continue the managed MR run from preparation to a single native Fly."""
     from msplatform.adapters.simion.resources import native_resource_path
     from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
@@ -821,15 +838,22 @@ def execute_transport_pulse(session, *, prepared, trace_plan, geometry, drive, p
         borrowed=(*borrowed, recorder_record, *records.values()))
     return fly_assembly_pulse(session, plan=trace_plan, geometry=geometry, drive=drive, physical_sha=physical_sha,
         iob=iob, binary=binary, build_metadata=metadata, records=records, immutable_inputs=guards,
-        limits=limits, allow_asynchronous_io=allow_asynchronous_io, collision_sources=contacts)
+        limits=limits, allow_asynchronous_io=allow_asynchronous_io, collision_sources=contacts,
+        contact_detector=contact_detector)
 
 
 def trace_prism_transport(context, *, artifact_store, drift, field_manifests, field_request, oa_electrodes,
                           source_record, drive, clock_records, propagation, numerics, max_plane_records,
                           plane_tolerance_mm,
                           focused_input_asset=None, approved_native=False, trial_prism_biases_v=None,
-                          stripe_workpoint=None, trial_stripe_biases_v=None):
-    """Publish P1 or measure one explicit P or S voltage trial from the same birth."""
+                          stripe_workpoint=None, trial_stripe_biases_v=None, detector_workpoint=None,
+                          detector_particle_ids=None):
+    """Publish P1 or measure one P, S, or frozen-base detector trial from the same birth."""
+    detector_trial = detector_workpoint is not None
+    if (detector_trial != (detector_particle_ids is not None)
+            or (detector_trial and any(value is not None for value in
+                    (stripe_workpoint, trial_stripe_biases_v, trial_prism_biases_v)))):
+        raise ValueError('MR detector trial requires the sealed Stripe workpoint and admitted cohort, without voltage overrides')
     stripe_trial = stripe_workpoint is not None
     if stripe_trial != (trial_stripe_biases_v is not None) or (stripe_trial and trial_prism_biases_v is not None):
         raise ValueError('MR Stripe voltage trial requires a sealed second prism and no replacement prism biases')
@@ -840,7 +864,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
     from msplatform.adapters.simion.resources import native_resource_path
     from msplatform.applications.mr_condition_sources import registered_native_manifest_record
     from msplatform.applications.mr_operating_point import (
-        Step, first_prism_seed, hold_first_prism_trajectory, hold_published_workpoint, hold_return_stripe_entry,
+        Step, _hold_workpoint_result, first_prism_seed, hold_first_prism_trajectory, hold_published_workpoint, hold_return_stripe_entry,
         planar_return_stripe_face, prism_transport_observation_planes, publish_workpoint, read_prism_transport_observations,
         second_prism_phase_origin_observation,
     )
@@ -879,15 +903,23 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             raise ValueError('MR prism transport requires a sealed drift workpoint')
         drift_result = load_json_object(artifact_store.inspect_run(saved.run_id) / 'drift_period.json')
         reference_particle_id = drift_result['reference_particle_id']
-        stripe_manifest = None
-        if stripe_trial:
+        parent_manifests = []
+        if detector_trial:
+            detector_parent, stripe_trace = held.enter_context(_hold_workpoint_result(
+                artifact_store, detector_workpoint.run_id, expected_step=Step.STRIPE_FOCUS))
+            if detector_parent != detector_workpoint or detector_parent.design != saved.design:
+                raise ValueError('MR detector trial requires the sealed Stripe result for this design')
+            stripe_workpoint = held.enter_context(hold_published_workpoint(artifact_store, detector_parent.previous_run_id))
+            trial_stripe_biases_v = stripe_trace.metadata['stripe_biases_v']
+            parent_manifests.append(file_record(artifact_store.inspect_run(detector_parent.run_id) / 'run_manifest.json'))
+        if stripe_trial or detector_trial:
             p2_saved, stripe_entry, prism_biases, p2_origin_target_y = held.enter_context(
                 hold_return_stripe_entry(artifact_store, stripe_workpoint))
             first = held.enter_context(hold_published_workpoint(artifact_store, p2_saved.previous_run_id))
             if (p2_saved.design != saved.design or first.previous_run_id != saved.run_id
                     or stripe_entry['particle_id'] != reference_particle_id):
                 raise ValueError('MR Stripe trial requires the same sealed design, drift and reference particle')
-            stripe_manifest = file_record(artifact_store.inspect_run(p2_saved.run_id) / 'run_manifest.json')
+            parent_manifests.append(file_record(artifact_store.inspect_run(p2_saved.run_id) / 'run_manifest.json'))
         if str(drift_result['births_sha256']).upper() != str(source_record['sha256']).upper():
             raise ValueError('MR prism transport requires the original OA birth packet')
         held.enter_context(guarded_input_records([author_record, source_record, *clock_records.values(),
@@ -908,7 +940,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         instance, = (row for row in composition['composition']['instances'] if row['instance_id'] == mr)
         to_mr = RigidTransform.from_contract(instance['transform']).inverse()
         base = field_request['analyzer_voltages_v']
-        if stripe_trial:
+        if stripe_trial or detector_trial:
             p1, p2 = prism_biases
         elif trial_prism_biases_v is None:
             p1 = first_prism_seed(drift_result, model, to_mr).prism_bias_v
@@ -922,7 +954,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                    for value, (lo, hi) in zip((p1, p2), bounds, strict=True)):
                 raise ValueError('P1/P2 trial voltages exceed the declared initial search window')
         s1, s2 = drift_result['stripe_seed_biases_v']
-        if stripe_trial:
+        if stripe_trial or detector_trial:
             from msplatform.components.multi_reflection_tof.prism_handoff import audit_two_prism_voltage_definition
             from msplatform.components.multi_reflection_tof.workpoint_math import resolve_numerics
             from msplatform.contracts.drift_phase_contract import resolve_drift_phase_contract
@@ -947,8 +979,18 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             mirror_voltages_v=[0., *drift_result['voltages_v']])
         field_request = dict(field_request, analyzer_voltages_v=voltages['analyzer_electrode_voltages_v'])
         particles = load_json_object(Path(source_record['path']))
-        if reference_particle_id not in {row['particle_id'] for row in particles['rows']}:
+        cohort = [row['particle_id'] for row in particles['rows']]
+        if reference_particle_id not in cohort:
             raise ValueError('MR prism transport reference particle is absent from the frozen birth cohort')
+        physical_sha = canonical_json_sha256(dict(field_request=field_request, drive=drive))
+        if detector_trial:
+            if (not isinstance(detector_particle_ids, (list, tuple)) or len(detector_particle_ids) != 3
+                    or any(type(pid) is not int or pid <= 0 for pid in detector_particle_ids)
+                    or len(cohort) != 3 or set(detector_particle_ids) != set(cohort)
+                    or len(set(cohort)) != 3 or detector_particle_ids[1] != reference_particle_id):
+                raise ValueError('MR detector trial requires exactly the admitted z triplet centred on the original reference')
+            if stripe_trace.metadata.get('physical_source_sha256') != physical_sha:
+                raise ValueError('MR detector base trial requires the exact sealed Stripe field and drive')
 
         if set(field_manifests) != {'off', 'on'}:
             field_manifests = solve_transport_fields(context, artifact_store=artifact_store,
@@ -976,11 +1018,29 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             dict(schema_version=3, observation_id=name, source_instance_id=mr, surface_id=name,
                  particle_id=reference_particle_id, max_records=max_plane_records)
             for name in planes], observation_times_us=[])
+        contact_detector = None
+        if detector_trial:
+            from msplatform.assembly.detector_surface import detector_surface_contains
+            from msplatform.contracts.rigid_transform import FramedPosition
+
+            pose = to_mr.inverse()
+            face, native_plane = _transport_detector_plane(composition, fields[0]['geometry'], mr, pose)
+            surface = face['surface_id']
+            planes[surface] = native_plane
+            selection = {pid: f'{surface}:{pid}' for pid in detector_particle_ids}
+            observations['plane_observations'].extend(
+                dict(schema_version=3, observation_id=obs, source_instance_id=mr, surface_id=surface,
+                     particle_id=pid, max_records=max_plane_records) for pid, obs in selection.items())
+            def contains(position):
+                mounted = pose.transform_position(FramedPosition(frame, position)).coordinates_mm
+                return detector_surface_contains(face, mounted, plane_tolerance_mm=plane_tolerance_mm)
+
+            contact_detector = dict(observation_ids=selection, instance=1, electrode_id=face['member_id'],
+                                    contains=contains)
         plan = plan_assembly_pulse_trace(particles=particles, geometry=geometry,
             drive=drive, clock_records=clock_records, propagation=propagation, observations=observations, numerics=numerics)
         ids = ('raster_world_collision', 'build_world_collision', 'build_tracing_iob', 'verify_tracing_iob', 'fly')
         plan['expected_operation_ids'] = ids
-        physical_sha = canonical_json_sha256(dict(field_request=field_request, drive=drive))
 
         def execute(session):
             prepared = plan_transport_pulse(scalar_fields=fields, drive=drive,
@@ -992,7 +1052,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             traced = execute_transport_pulse(session, prepared=prepared, trace_plan=plan, geometry=geometry,
                 drive=drive, physical_sha=physical_sha, geometry_identity=geometry_record, source_identity=source_record,
                 limits=stage['limits'], allow_asynchronous_io=asynchronous,
-                borrowed=(author_record, model_record, *clock_records.values(), *native_sources.values()))
+                borrowed=(author_record, model_record, *clock_records.values(), *native_sources.values()),
+                **({'contact_detector': contact_detector} if detector_trial else {}))
             try:
                 event, post_prism = read_prism_transport_observations(session.result_dir / 'particle_data',
                     reference_particle_id=reference_particle_id, to_mr=RigidTransform.identity(frame),
@@ -1010,6 +1071,9 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 second_prism_entry={key: event[key] for key in ('particle_id', 'surface_id', 'time_s')})
             if post_prism is not None:
                 trajectory['metadata']['post_prism_observation'] = post_prism
+            if detector_trial:
+                trajectory['metadata'].update(source_stripe_workpoint=detector_parent.run_id,
+                    detector_particle_ids=list(detector_particle_ids))
             if stripe_trial:
                 trajectory['metadata'].update(stripe_biases_v=[s1, s2],
                     source_second_prism=p2_saved.run_id)
@@ -1026,7 +1090,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 committed_new_bytes=budget,
                 commitment_inputs=[policy, author_record, geometry_record, model_record, source_record,
                                    file_record(artifact_store.inspect_run(saved.run_id) / 'run_manifest.json'),
-                                   *([stripe_manifest] if stripe_manifest is not None else []),
+                                   *parent_manifests,
                                    *clock_records.values(), *native_sources.values(), *field_parents],
                 retention=stage['artifact_retention'], expected_operation_ids=ids,
                 operation_dependencies={child: [previous] for previous, child in zip(ids, ids[1:], strict=False)},
@@ -1039,6 +1103,12 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         applied = trajectory.metadata['prism_biases_v']
         if applied != [p1, p2]:
             raise ValueError('recorded P1/P2 voltages differ from the applied pair')
+        if detector_trial:
+            if (trajectory.metadata.get('source_stripe_workpoint') != detector_parent.run_id
+                    or trajectory.metadata.get('detector_particle_ids') != list(detector_particle_ids)
+                    or trajectory.metadata.get('physical_source_sha256') != physical_sha):
+                raise ValueError('recorded detector trial differs from its admitted cohort, field or sealed Stripe parent')
+            return dict(trajectory=reference, trajectory_asset_id=asset, detector_particle_ids=list(detector_particle_ids))
         if stripe_trial:
             if (trajectory.metadata.get('stripe_biases_v') != [s1, s2]
                     or trajectory.metadata.get('source_second_prism') != p2_saved.run_id):
