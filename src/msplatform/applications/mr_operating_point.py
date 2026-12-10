@@ -507,6 +507,17 @@ def second_prism_phase_origin_observation(physical_model, field_geometry, *, fra
                  target_half_oscillation_count=phase.target_half_oscillation_count))
 
 
+def _post_prism_measurement(entry, arm, turn):
+    vy, vz = arm["velocity_m_s"][1:]
+    if (not entry["time_s"] < arm["time_s"] < turn["time_s"]
+            or arm["crossing_direction"] != 1 or arm["component_id"] != turn["component_id"]
+            or min(vy, vz) <= 0 or turn["position_m"][2] <= 0
+            or turn["velocity_m_s"][1] <= 0 or turn["velocity_m_s"][2] != 0.):
+        raise ValueError("localized mirror turn lacks the ordered post-P2 reference crossing")
+    return dict(reference_time_s=arm["time_s"], turn_time_s=turn["time_s"],
+                tangent_ratio_vy_over_vz=vy / vz, positive_mirror_turn_y_mm=turn["position_m"][1] * 1000.0)
+
+
 def _post_prism_observations(events, entry: dict, declaration: dict) -> dict | None:
     """Pair the localized turn with the first accepted post-P2 crossing."""
     pid = entry["particle_id"]
@@ -527,14 +538,9 @@ def _post_prism_observations(events, entry: dict, declaration: dict) -> dict | N
                 and all(aperture[axis][0] < coord * 1000.0 < aperture[axis][1]
                         for axis, coord in zip(("x_mm", "y_mm"), row["position_m"][:2], strict=True))), None)
     mirror = declaration["mirror_regions"]["positive"]
-    if (arm is None or not entry["time_s"] < arm["time_s"] < turn["time_s"]
-            or arm["component_id"] != turn["component_id"]
-            or not mirror["z_min_mm"] <= turn["position_m"][2] * 1000.0 <= mirror["z_max_mm"]
-            or turn["velocity_m_s"][1] <= 0.0 or turn["velocity_m_s"][2] != 0.0):
+    if arm is None or not mirror["z_min_mm"] <= turn["position_m"][2] * 1000.0 <= mirror["z_max_mm"]:
         raise ValueError("localized mirror turn lacks the ordered post-P2 reference crossing")
-    vy, vz = arm["velocity_m_s"][1:]
-    return dict(reference_time_s=arm["time_s"], turn_time_s=turn["time_s"],
-                tangent_ratio_vy_over_vz=vy / vz, positive_mirror_turn_y_mm=turn["position_m"][1] * 1000.0)
+    return _post_prism_measurement(entry, arm, turn)
 
 
 def read_prism_transport_observations(
@@ -618,11 +624,36 @@ def prism_target_tangent_ratio(drift_result: dict) -> float:
     return ratio
 
 
+def _read_prism_particle_data(trajectory):
+    from msplatform.results.particle_data import read_particle_data
+
+    names = ("initial_states.parquet", "terminal_states.parquet", "events.parquet",
+             "trajectories.h5", "execution.json")
+    paths = [trajectory.data_path("particle_data_" + name.replace(".", "_")) for name in names]
+    directory = paths[0].parent
+    if paths != [directory / name for name in names]:
+        raise ValueError("prism workpoint requires the declared particle data set")
+    data = read_particle_data(directory)
+    if (data["execution_status"] != "succeeded" or data["data_integrity"]["status"] != "complete"
+            or data["metadata"]["frame_id"] != trajectory.metadata["frame_id"]):
+        raise ValueError("prism workpoint requires a completed trace in its published frame")
+    return data
+
+
+def _select_prism_entry(events, selector):
+    if selector["surface_id"] != "second_prism_entry":
+        raise ValueError("the sealed prism trace selects a different observation")
+    rows = [row for row in events if row["event_kind"] == "observation"
+            and all(row[key] == selector[key] for key in ("particle_id", "surface_id", "time_s"))]
+    if len(rows) != 1:
+        raise ValueError("the sealed prism trace lacks one uniquely selected P2 entry")
+    return rows[0]
+
+
 def second_prism_seed(store, first_prism: Workpoint):
     """Seed P2 from the original ion and its sealed design, without overrides."""
     from msplatform.inputs.mr_physical_model import read_current_physical_model
     from msplatform.io.strict_json import load_json_object
-    from msplatform.results.particle_data import read_particle_data
 
     if first_prism.step is not Step.FIRST_PRISM:
         raise ValueError("second prism requires a saved first-prism workpoint")
@@ -633,25 +664,9 @@ def second_prism_seed(store, first_prism: Workpoint):
         if drift.design != saved.design or drift.step is not Step.DRIFT_PERIOD:
             raise ValueError("second prism requires the matching drift workpoint")
         ratio = prism_target_tangent_ratio(load_json_object(store.inspect_run(drift.run_id) / "drift_period.json"))
-        names = ("initial_states.parquet", "terminal_states.parquet", "events.parquet",
-                 "trajectories.h5", "execution.json")
-        paths = [trajectory.data_path("particle_data_" + name.replace(".", "_")) for name in names]
-        directory = paths[0].parent
-        if paths != [directory / name for name in names]:
-            raise ValueError("second prism requires the declared particle data set")
-        data = read_particle_data(directory)
+        data = _read_prism_particle_data(trajectory)
         metadata = trajectory.metadata
-        if (data["execution_status"] != "succeeded" or data["data_integrity"]["status"] != "complete"
-                or data["metadata"]["frame_id"] != metadata["frame_id"]):
-            raise ValueError("second prism requires the completed first-prism trace in its published frame")
-        selector = metadata["second_prism_entry"]
-        if selector["surface_id"] != "second_prism_entry":
-            raise ValueError("the sealed first-prism trace selects a different observation")
-        rows = [row for row in data["events"] if row["event_kind"] == "observation"
-                and all(row[key] == selector[key] for key in ("particle_id", "surface_id", "time_s"))]
-        if len(rows) != 1:
-            raise ValueError("the sealed first-prism trace lacks one uniquely selected P2 entry")
-        entry, = rows
+        entry = _select_prism_entry(data["events"], metadata["second_prism_entry"])
         initial, = (row for row in data["initial_states"] if row["particle_id"] == entry["particle_id"])
         if initial["species_id"] != entry["species_id"] or entry["time_s"] <= initial["time_s"]:
             raise ValueError("the P2 entry must follow the birth of the same species and particle")
@@ -702,6 +717,18 @@ def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances):
     if (not isinstance(biases, list) or len(biases) != 2
             or any(type(value) not in (int, float) or not math.isfinite(value) for value in biases)):
         raise ValueError("fitted prism trajectory lacks the measured voltage pair")
+    events = _read_prism_particle_data(trajectory)["events"]
+    entry = _select_prism_entry(events, entry)
+    rows = [row for row in events if row["particle_id"] == particle_id]
+    reference = [row for row in rows if row["event_kind"] == "observation"
+                 and row["surface_id"] == "p2_low_field_reference"
+                 and row["time_s"] == observation.get("reference_time_s")]
+    turns = [row for row in rows if row["event_kind"] == "mr_phase_origin"]
+    if len(reference) != 1 or len(turns) != 1:
+        raise ValueError("fitted prism trace must retain the original reference and localized positive-mirror turn")
+    measured = _post_prism_measurement(entry, reference[0], turns[0])
+    if any(observation.get(key) != value for key, value in measured.items()):
+        raise ValueError("fitted prism trace does not reproduce the recorded angle and positive-mirror turn")
 
 
 def publish_second_prism_workpoint(store, first_prism: Workpoint, *, trajectory_reference, targets, tolerances):

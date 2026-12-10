@@ -663,9 +663,9 @@ class OperatingPointTests(unittest.TestCase):
             manifest.write_text("{}", encoding="utf-8")
             record = file_record(manifest)
             reference = dict(manifest=record, product_id="trajectory")
+            entry = dict(surface_id="second_prism_entry", particle_id=9, time_s=1e-6)
             trajectory = SimpleNamespace(producer=dict(mode="mr_prism_transport", status="success"),
-                metadata=dict(drift_workpoint=drift.run_id, frame_id="mr",
-                              second_prism_entry=dict(surface_id="second_prism_entry", particle_id=9)))
+                metadata=dict(drift_workpoint=drift.run_id, frame_id="mr", second_prism_entry=entry))
             run, work = store.begin_run()
             with store.run_writer(run):
                 store.mark_running(run)
@@ -674,12 +674,21 @@ class OperatingPointTests(unittest.TestCase):
                                   required_assets=(assets[2],))
             cold = ArtifactStore(root / "store")
             fitted_reference = dict(manifest=record, product_id="fitted")
-            observation = dict(positive_mirror_turn_y_mm=3.25, tangent_ratio_vy_over_vz=.3, prism_biases_v=[150, -200])
+            observation = dict(positive_mirror_turn_y_mm=3.25, tangent_ratio_vy_over_vz=.3, prism_biases_v=[150, -200],
+                               reference_time_s=2e-6, turn_time_s=3e-6)
+            turn = dict(event_kind="mr_phase_origin", particle_id=9, component_id="mr", time_s=3e-6,
+                        position_m=[0., .00325, .12], velocity_m_s=[0., 30., 0.])
+            events = [dict(entry, event_kind="observation"),
+                      dict(event_kind="observation", surface_id="p2_low_field_reference", particle_id=9,
+                           component_id="mr", time_s=2e-6, crossing_direction=1, velocity_m_s=[0., 30., 100.]),
+                      turn]
             fitted = SimpleNamespace(producer=trajectory.producer, metadata=dict(
                 trajectory.metadata, post_prism_observation=observation))
             with (patch.object(cold, "native_run_status", return_value=dict(state="ready", asset_id=assets[2])),
                   patch("msplatform.applications.mr_condition_sources.registered_native_manifest_record",
                         return_value=record),
+                  patch("msplatform.applications.mr_operating_point._read_prism_particle_data",
+                        return_value=dict(events=events)),
                   patch("msplatform.results.artifacts.open_artifact",
                         side_effect=lambda ref, **_: fitted if ref == fitted_reference else trajectory) as opened):
                 with hold_published_workpoint(cold, run) as point:
@@ -690,6 +699,16 @@ class OperatingPointTests(unittest.TestCase):
                     tolerances=dict(positive_mirror_turn_y_mm=.1, tangent_ratio_vy_over_vz=.01))
                 with hold_published_workpoint(cold, second) as resumed:
                     self.assertEqual(resumed, Workpoint(second, design, Step.SECOND_PRISM, run))
+                turn["position_m"][1] = .00322
+                with self.assertRaisesRegex(ValueError, "does not reproduce the recorded angle and positive-mirror turn"):
+                    with hold_published_workpoint(cold, second):
+                        self.fail("summary without matching events was accepted")
+                turn["position_m"][1] = .00325
+                turn["particle_id"] = 10
+                with self.assertRaisesRegex(ValueError, "must retain the original reference"):
+                    with hold_published_workpoint(cold, second):
+                        self.fail("a different particle's turning event was accepted")
+                turn["particle_id"] = 9
                 observation["positive_mirror_turn_y_mm"] = 8
                 with self.assertRaisesRegex(ValueError, "does not meet positive_mirror_turn_y_mm"):
                     with hold_published_workpoint(cold, second):
