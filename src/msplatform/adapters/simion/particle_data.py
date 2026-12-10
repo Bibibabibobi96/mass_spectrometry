@@ -115,10 +115,16 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
         raise ValueError('MR mirror turn references a foreign particle')
     samples = {}
     for row in collection.get('native_shared_states', []):
-        key = (row['particle_id'], row['instrument_time_us'])
-        if key[0] not in source_rows or key[1] not in requested or key in samples:
+        pid, actual_time = row['particle_id'], row['instrument_time_us']
+        target = actual_time
+        if target not in requested and row.get('reason') == 'accepted_native_endpoint':
+            matches = [time for time in requested if binary64_serialization_close(actual_time, time)]
+            if len(matches) == 1:
+                target = matches[0]
+        key = (pid, target)
+        if pid not in source_rows or target not in requested or key in samples:
             raise ValueError('native trajectory sample identity/time is undeclared or duplicate')
-        if not source_rows[key[0]]['instrument_time_us'] <= key[1] <= terminal[key[0]]['instrument_time_us']:
+        if not source_rows[pid]['instrument_time_us'] <= actual_time <= terminal[pid]['instrument_time_us']:
             raise ValueError('native trajectory sample is outside the actual lifetime')
         samples[key] = row
     detector_events = _unique([row for row in collection.get('canonical_events', [])

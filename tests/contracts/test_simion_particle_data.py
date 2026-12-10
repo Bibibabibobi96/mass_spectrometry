@@ -152,6 +152,44 @@ class SimionParticleDataTests(unittest.TestCase):
                 observation_bindings={}, observation_times_us=[1.5], constants=CONSTANTS,
                 detector_instance=None)
 
+    def test_accepted_endpoint_uses_unique_requested_slot_but_keeps_native_time(self):
+        source, collection, bindings = self.collected_fixture()
+        # Native Fly emitted this binary64 value for its declared 2.5 us endpoint.
+        actual = 2.4999999999999893
+        for row in collection['native_terminals']:
+            row['instrument_time_us'] = 3.
+        for row in collection['terminal_evidence']['particle_evidence']:
+            row['raw']['records'][-1]['instrument_time_us'] = 3.
+        for row in collection['native_shared_states']:
+            row.update(reason='accepted_native_endpoint', instrument_time_us=actual)
+
+        def convert(facts, times):
+            return build_simion_trace_result(source, facts, backend_version='fixture-version',
+                observation_bindings=bindings, observation_times_us=times, constants=CONSTANTS, detector_instance=4)
+
+        result = convert(collection, [2.5])
+        with TemporaryDirectory() as directory:
+            write_particle_data(Path(directory), result, metadata=dict(schema_version=2,
+                initial_state_basis='native_birth_verified', frame_id='world',
+                clock=dict(basis='experiment_relative', unit='s'), species=fixture_ion_species(result.initial_states)))
+            data = read_particle_data(Path(directory))
+        self.assertEqual(data['trajectories']['time_s'].tolist(), [actual * 1e-6] * 3)
+
+        for reason, time, times in (
+            ('accepted_native_endpoint', 2.4999, [2.5]),
+            ('accepted_native_endpoint', actual, [2.49999999999999, 2.5]),
+            ('accepted_step_linear_interpolation', actual, [2.5]),
+        ):
+            with self.subTest(reason=reason, time=time, times=times):
+                wrong = copy.deepcopy(collection)
+                wrong['native_shared_states'][0].update(reason=reason, instrument_time_us=time)
+                with self.assertRaisesRegex(ValueError, 'undeclared or duplicate'):
+                    convert(wrong, times)
+        duplicate = copy.deepcopy(collection)
+        duplicate['native_shared_states'].append(dict(duplicate['native_shared_states'][0], instrument_time_us=2.5))
+        with self.assertRaisesRegex(ValueError, 'undeclared or duplicate'):
+            convert(duplicate, [2.5])
+
     def test_actual_primary_birth_terminal_and_plane_cold_read(self):
         source, collection, bindings = self.collected_fixture()
         result = build_simion_trace_result(source, collection, backend_version='SIMION 8.2',
