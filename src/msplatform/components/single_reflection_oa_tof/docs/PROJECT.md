@@ -724,52 +724,9 @@ the managed PA retains that recorded identity, and all 54 manifest-listed SIMION
 
 ### P2 R0：受控测试超时现场
 
-原Changed运行41531065614的partial夹具30秒超时仍保留，历史根因未复现。
-测试专用进程边界现保留argv、单调时序、原异常输出（Windows上允许为None）、
-独立drain原字节、events/completion及PID创建身份；不会将后续drain字节填回原异常。
-只对ACK后归入本夹具Job的合成子树实施有界清理，不改变生产求解器策略或原30秒预算。
-该范围采用已安装pywin32的[Windows Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
-及[AssignProcessToJobObject](https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-assignprocesstojobobject)
-官方进程归属接口（2026-11-03核对）；不允许breakaway，启动归属设置和清理耗时另列。
+原 Changed `41531065614` 的 30 秒超时未复现；[Master CI 42005089427](https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/42005089427) 的目录锁是另一失败，原句柄归属未知。现有测试辅助代码用已核实进程身份与 Job 成员关系的句柄，在原预算内等子进程退出；空清单或父进程 EOF 不等于子树清理完毕。只作用于合成测试，不改变商业求解器策略。诊断只上传具名目录并保留原异常，后继通过不改写旧失败。
 
-完整适配器测试模块16 PASS／0 skip，79.061秒；默认4路的四方法有界cohort 4 PASS／0 skip，
-25.887秒。独立负例覆盖真实超时、原错误与次要诊断失败、子树清理和无关进程存活。
-这证明测试边界的取证与清理，不证明旧远端超时根治，也不授予原生、GUI/CAD或Formal资格。
-测试诊断默认存入TEMP下唯一`oatof_fixture_diagnostics/compensation-*`目录；
-CI两种范围均沿现有always工件上传具名诊断目录，不打包整个TEMP。
-全局R0/P2出口及旧证据限制由[路线图](../../../../../docs/ROADMAP.md#科学核心与平台边界迁移)跟踪。
-
-Master CI [42005089427](https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/42005089427)
-at `8855f52ffde79c24ba30f94a7bf7940a0a4a68b6` subsequently failed in the
-actual-live-child test's temporary-directory teardown (WinError 32, then 5),
-after its body assertions passed. The original directory-handle owner was not
-retained and remains unknown. This is distinct from the historical timeout.
-A controlled local test now reproduces WinError 32 on the empty owned directory
-while its verified child is not yet signaled, despite an empty interposed Job
-census. It establishes a missing completion barrier, not the old lock owner's identity.
-The shared test helper now pins identity- and membership-verified member handles
-before termination and waits on those handles within the existing cleanup budget;
-root EOF and an empty census alone cannot establish child completion. Diagnostics
-for this test are retained outside its disposable directory. The controlled regression
-passed both subcases (0.201 seconds); the complete adapter module passed 19 parent
-methods and 21 subtests, zero skips (83.157 seconds; sequential public run 88.0584038
-seconds). All four source identities remained unchanged and the resource lease was
-released. Required Changed validation then passed 25 stages (27 not applicable):
-3,254 unique parent methods, 3,252 successful and two skipped; all 4,387 subtests
-successful. Public wall time was 2,114.5653709 seconds, internal 2,113.106669 seconds,
-eight workers. All 2,815 captured source paths and the four-file dirty worktree
-remained exact. These successor results do not rewrite the original CI failure.
-If a snapshot or handle acquisition fails, its secondary diagnostics do not
-confirm complete descendant draining; this repair makes no such blanket claim.
-
-This uses Microsoft's Windows Job/Process APIs through installed pywin32:
-[TerminateJobObject](https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-terminatejobobject)
-terminates members as TerminateProcess does; external
-[TerminateProcess](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess)
-is asynchronous and requires a process-handle wait for completion (Windows 10,
-reviewed 2026-11-05). This is project test-support composition of official APIs,
-not a production solver policy or new native/scientific qualification.
-
+[原取证、Windows API 与历史测试](https://github.com/Bibibabibobi96/mass_spectrometry/blob/b46a32ea7141abbea4516b531f72db9c9f20d04b/src/msplatform/components/single_reflection_oa_tof/docs/PROJECT.md#L725-L771)；[R0/P2 路线图](../../../../../docs/ROADMAP.md#科学核心与平台边界迁移)。
 
 ### 2026-11-02 V4 科学核心与冻结消费者迁移
 
@@ -1481,16 +1438,7 @@ $PythonExe = (Get-Command python).Path
 
 ### Candidate测试职责与分片边界
 
-Candidate 工作流测试的直接执行入口位于全部测试类之后，与模块方式均可发现因果阶段测试；same／changed authority 用例按实际两种行为命名，不声称覆盖缺失 authority。测试集合及生产阶段证据检查保持。
-
-same／changed authority 两案共用一次只读 producer，分别冻结独立 child；保留真实分析0／1调用、零原生调用、各自run／manifest／复用来源proof及父全文件集合和字节不变。直接engine夹具不产生公共owner的小Result或容量row，现有公开CLI／owner回归另保留。三种solver文本篡改及modified／extra两案各组只prepare一次，每案finally恢复原字节／删除extra，仍拒绝原错误且不产生run或materialized staging；完整99方法及五种拒绝场景保持。
-同环境三方法单轮对照45.711→30.684秒，完整pwsh调用50.3916507→34.9877647秒；最终方法逆序及两单案另通过，证明共享准备不依赖顺序。首轮新增断言误把public-owner Result要求加到直接engine而失败的记录保留，修正未放宽生产合同。详细原始计时、覆盖与已排除的CLOC重叠观测见[成本记录](../../../../../../artifacts/projects/instrument_assembly/scratch/20261101__gate-cost-closeout/agent3/READOUT.md)；这是有界软件夹具去重复，不代表完整Owner／Repository预算达成或新增科学资格。
-
-原candidate88个测试按相同class／method名迁至设计20、工作流64、legacy复用4；完整test ID的module前缀相应改变，不伪称旧完整字符串未变。原12个非test helper及inline legacy freezer仅由不继承TestCase的fixture mixin共享，支持模块没有test_方法，消费者不导入／继承任何旧TestCase。保留最新legacy8→2准备优化及所有原断言、故障／母群／源身份行为。公共发现自然枚举3模块，单独软件runner／并发器没有增加。
-
-4片计权沿现catalog和GetGateRepositoryTestPartitions；新3模块权重来自既存643timing对原88case的分组聚合：设计2.165402、workflow280.454321、legacy164.302084秒。该轮早于最新legacy去重复，背景负载不同，权重仅历史调度提示，不称当前精确预测。旧643轮全部已计时测试1219.428485秒，理想4路均分仍约304.857秒，未计前置／启动／准入；拆模块消除446.9秒单模块瓶颈，不单凭规划宣称Owner≤5分钟。现本机16logicalCPU与每GATE2CPU／2GiB原则上可准入4片，但实际可用CPU／内存／互斥与CI环境仍由原公共机制决定；未擅自降低预算或套用跨环境速度。后续仅以安静环境完整Owner真实墙钟验收。
-
-catalog所有模块权重现统一来自同一643轮完整test_durations；原单模块candidate权重替换为88方法的分组总和，未把不同负载的新定向结果混为精确预测。软件迁移证据为88原方法AST／12helper AST一致、unittest真实discovery及全限定module load均88唯一，完整old→newID映射一对一。拆分代表设计1项1.115214秒、工作流及原8类legacy拒绝的3项65.291秒（7.910438／40.598032／16.782589）通过；纯fixture位于已分类test_support。初始隔离闭包缺原声明小文档导致3ERROR，补该原Git文档后通过，候选源码未改。两个现公共consumer薄回归保动态count／完整union／父依赖／纯Changed：partition方法0.981284秒通过，公共Planner在单项目实际route fixture中5.944760秒通过。完整catalog库存检查因隔离树不复制大PA而未在该薄fixture冒通过；原失败日志保留，Root最终完整环境另验。未重跑完整Owner／商业工具，不据此宣称性能目标已达。
+原 Candidate 软件夹具按设计、执行和旧结果只读复用分开，由现有门禁目录选测和分片。共享准备不合并不同父产物的身份、不改写父产物，也不放宽对来源篡改或失败传播的检查。直接调用引擎的测试与公开入口验收分开；[原迁移、覆盖与分片计时](https://github.com/Bibibabibobi96/mass_spectrometry/blob/b46a32ea7141abbea4516b531f72db9c9f20d04b/src/msplatform/components/single_reflection_oa_tof/docs/PROJECT.md#L1482-L1493)不是当前门禁性能或科学资格。
 
 ### Candidate COMSOL 后处理恢复
 

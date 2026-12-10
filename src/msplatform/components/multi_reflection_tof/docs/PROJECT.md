@@ -1052,47 +1052,15 @@ Refine or Fly and does not add geometry or scientific qualification.
 
 ### Canonical verifier and detached MR fixtures
 
-The bootstrap and corridor software fixtures now exercise the canonical manifest-verifier command,
-including its status/project/mode selectors. The detached exact-K fixture includes the real installed
-retention policy; the scientific event writer fixture loads canonical run_paths. Production execution,
-scientific constraints and all 845 existing assertions remain unchanged.
-The four complete modules passed 188 parent tests (15 existing record-level skips) in 367.863 seconds
-in the normal Windows process context. On the composed P4 successor, the five original failed parents
-passed again in 24.460 seconds (29 successful records). A prior restricted-context cleanup failure remains
-a separate failed run. These checks add no native Fly, field, GUI or Formal qualification; final Repository
-acceptance remains open.
+Bootstrap、corridor 和独立 Exact-K 软件夹具复用公共 manifest 校验、已安装保留策略和运行路径解析。[原软件回执及历史失败](https://github.com/Bibibabibobi96/mass_spectrometry/blob/b46a32ea7141abbea4516b531f72db9c9f20d04b/src/msplatform/components/multi_reflection_tof/docs/PROJECT.md#L1053-L1094)不等于原生求解、Formal 或 Repository 验收。
 
 ### Exact-K record-validation provenance
 
-当前 Exact-K 运行在 Store 内冻结 `mr_physical_model_v2.json`，以 `physical_model` 登记输入。
-summary schema 3 绑定冻件的路径、字节数和 SHA-256。Stripe 通过同一个回执读取入口消费它。
-原 summary schema 2 仅按已记录的 v1 成员冷读，原项目 ID 和原字节保留。
-
-The Exact-K research runner records the actual canonical retention/manifest-record
-validation closure and its single `artifact_retention.json` policy alongside the
-existing analytic source inventory. It compares current sources with their
-run-owned copies before and after computation and publishes those copies as
-manifest inputs. This is provenance capture, not execution from a frozen tree:
-the runner still uses its explicitly selected current Python environment and
-research source root. Historical snapshots remain unchanged. Retention-policy
-and audit-source identities do not become numerical Refine/Fly cache keys.
-The complete fixed-grid handoff module passed all 18 parents (39 successful records, no skips)
-on the composed successor in 7.214 seconds, including actual source-table extraction, isolated
-canonical module origins and the missing-policy negative. The private checkout's earlier 14
-historical-evidence skips remain a separate run; no native solver or new scientific qualification
-was exercised by this repair.
+Exact-K 在 Store 内冻结 `mr_physical_model_v2.json`，以 `physical_model` 登记；summary schema 3 绑定路径、字节数和 SHA-256，Stripe 使用同一读取入口。旧 schema 2 只按原 v1 成员冷读，不改身份或原字节。运行使用明确选择的解释器与研究源码；记录校验源码和保留策略只用于溯源，不从冻结树执行，也不改变 Refine/Fly 数值缓存键。
 
 ### Standalone Lua provider selection
 
-Software-only joint preparation accepts the pinned standalone `lua5.1.exe` provider
-alongside `lua`/`lua.exe`; discovery tries `lua`, then `lua5.1`, before the existing
-local standalone fallback. The selected interpreter must exist and have an accepted
-standalone name. Missing binaries and `simion.exe` remain rejected before voltage
-projection. Voltage schedules, frozen resources and native qualification are unchanged.
-All thirteen original joint-preparation parents passed on the composed successor
-in 5.074 seconds (45 successful records, no skips), including missing-interpreter
-and inert solver-name rejection. Final Repository acceptance remains open.
-
+软件联合准备先从 PATH 找 `lua`，再找 `lua5.1`，最后才用现有独立 Lua 位置。选中的解释器必须存在且名称受支持，不能用 `simion.exe` 代替。
 
 ### Software Lua kernel discovery
 
