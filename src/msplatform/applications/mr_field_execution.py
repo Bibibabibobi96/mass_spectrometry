@@ -27,6 +27,10 @@ from msplatform.io.strict_json import load_json_object
 
 _MIRROR_RESPONSE_EXPORTER = 'adapters/simion/resources/export_mirror_response_basis.lua'
 
+# Continuous Fly retains repeated crossings after the first in/out pair.
+# Leave room for those records; a cap marker still fails collection.
+_DEFAULT_PRISM_PLANE_RECORDS = 32
+
 _CROP_COLUMNS = (
     "stage", "kind", "index", "x_grid", "y_grid", "z_grid", "node_potential_v",
     "electrode", "potential_vc_v", "ex_v_per_mm", "ey_v_per_mm", "ez_v_per_mm",
@@ -951,8 +955,8 @@ def _detector_te1_trial_voltages(held, store, drift, model, drift_result, coordi
 
 
 def trace_prism_transport(context, *, artifact_store, drift, field_manifests, field_request, oa_electrodes,
-                          source_record, drive, clock_records, propagation, numerics, max_plane_records,
-                          plane_tolerance_mm,
+                          source_record, drive, clock_records, propagation, numerics, plane_tolerance_mm,
+                          max_plane_records=_DEFAULT_PRISM_PLANE_RECORDS,
                           focused_input_asset=None, approved_native=False, trial_prism_biases_v=None,
                           stripe_workpoint=None, trial_stripe_biases_v=None, detector_workpoint=None,
                           detector_particle_ids=None, detector_te1=0.):

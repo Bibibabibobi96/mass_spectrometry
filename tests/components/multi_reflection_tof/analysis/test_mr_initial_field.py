@@ -185,7 +185,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                        field_request={"source_request": file_record(author), "analyzer_voltages_v":[2.]*20},
                        oa_electrodes={}, source_record=file_record(source),
                        drive={"pulse": {"mode": "timed", "time_us": 80., "width_us": 5.}},
-                       clock_records={}, propagation={}, numerics={}, max_plane_records=2,
+                       clock_records={}, propagation={}, numerics={},
                        plane_tolerance_mm=1e-8)
         with self.assertRaisesRegex(ValueError, "explicitly approved"):
             fields.trace_prism_transport(context, **options)
@@ -229,6 +229,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(spec["source_references"], [{"manifest_record": row} for row in refs])
             self.assertEqual(spec["operation_dependencies"]["fly"], ["verify_tracing_iob"])
             self.assertEqual(spec["expected_operation_ids"][0], "raster_world_collision")
+            self.assertEqual({row["max_records"] for row in
+                              planner.call_args.kwargs["observations"]["plane_observations"]}, {32})
             self.assertIs(spec["action"](session), traced)
             expected = dict(second_prism_entry=entry, drift_workpoint="drift",
                             prism_biases_v=list(trial_pair or (-37., 2.)), post_prism_observation=post_prism)
