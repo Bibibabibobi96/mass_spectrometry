@@ -658,60 +658,13 @@ z=0方法／设置／时钟拒绝及真实当前producer输出消费。仅证明
 
 ## 工作点控制决策职责
 
-D 重构候选使用同一 ArtifactStore 的版本 1 工作点，沿装配、条件及上一步的资产身份接续，不读旧草稿。第一棱镜工作点引用一份已封存的连续轨迹；第二棱镜用同一粒子的实测入射位置、速度、质量和电荷，以及当前棱镜几何和明确的 Mirror–Stripe 目标方向，复用同一解析求初值算法。不复制粒子表或重发粒子。第二棱镜后的低场参考位置由当前接地屏蔽板的开口和棱镜净空共同确定，审计与解析运输复用同一计算，不把参考位置当作实际转折点。不把解析初值当三维工作点：有限场校正、条带、探测器聚焦及公开入口尚未验收。
+D 轮直连流程为 OA 实测聚焦 → 反射镜拟合 → 漂移周期调谐 → 第一、第二棱镜（P1、P2）→ 条带聚焦 → 探测器聚焦。通过本页开头的公开 `calculate` 入口从设计开始，或在同一 ArtifactStore 中从已封存的工作点接续；下一步读取同一装配、条件和上游产物，不另造粒子群、不复制粒子表，也不回退到旧控制器。
 
-现行观测、注册重分析的阶段投影、缓存保护身份与棱镜策略的 I/O 准入由
-`applications.mr_workpoint_observation` 拥有；checkpoint 与原生调用消费这一相同边界。
-冻结 `prepared_joint` 的记录守卫由 `results.historical_joint_source` 提供，centroid 指标复核由 `applications.historical_centroid_analysis` 只读执行，
-现行阶段读取拒绝该身份，不能经历史 decoder 启动飞行或参与新工作点决策。
-工作点脚本直接调用该应用的具名路径动作（preclosure、缓存绑定、局部响应刷新、
-实测飞行决策与最终选择）；科学 checkpoint 重建由 `applications.mr_workpoint_recovery`
-消费同一准入边界。原两个多模式／恢复 runnable 模块删除，无旧入口或转发。
+P1 保存连续轨迹的引用；P2 根据同一粒子的实测入射状态、现行棱镜几何和 Mirror–Stripe 目标方向计算初值。低场参考位置由接地屏蔽板开口与棱镜净空共同确定，不等同于实际转折点。解析初值、软件测试和在途运行均不能证明有限场修正、条带或探测器聚焦已获原生验收。
 
-staged工作点的一整次trial规划由既有`workpoint_controller_state.py`纯决策实现，经
-`applications.mr_workpoint_control --controller-request - --output -`传输，不再为纯状态请求加载数值分析栈。
-数值决策由组件的 `workpoint_decisions` 承担，应用仅准入已封存观测并接线；旧隐藏controller分支已删除。层级与正反列次序、
-候选缩放、声明边界、L∞步长下限、候选／飞行预算和终态在同一请求返回；PowerShell继续
-核验冻结身份、写入pending checkpoint及调用实际飞行。普通回合只增加一次完整规划请求；
-仅累计拒绝触发局域模型重置时，先发prepare请求并保存，再读取新科学decision并规划trial，
-保持原先的恢复次序。完成trial的接受判定仍使用原有`complete_staged_trial`请求。
-transport seed 的整批有序候选、bootstrap 四步长与重试比例、已验证 centre observation
-的物理通过判定也由该纯决策模块提供；PowerShell 保留完整 manifest verifier、身份核验与
-逐次保存/执行次序。物理 gate 每份实际 observation 使用一次完整反馈请求，未将完整
-manifest 验证缩成 record 子集。其他 stencil/recovery 状态转移仍按原入口执行，尚未据此
-宣称全部 PowerShell 科学决策迁移完成。
-同机Python 3.11、公共2CPU／2GiB租约的串行对照中，三个原工作点恢复测试合计
-129.613→27.713秒，原5／8／2组场景、请求和预算断言保持；两个新增行为回归覆盖真实stdio
-非法输入拒绝及PowerShell错误传播。该局部测量不代表完整项目或Repository提速，也不新增科学资格。
-bootstrap stencil 每次调用另用一次完整计划返回五个轴组的有序候选；保留原
-`direction * forward_step * step_scale` 两次乘法。旧记录的重复身份、signed step及SHA
-仍在该候选实际被消费时核验，不因预先规划而提前拒绝未来候选或改变前序checkpoint。
-显式导入的 Stripe 列在原身份校验后，每列用一次完整请求计算 tier、signed step 与
-flight debit，随后原位调用完成逻辑；不预读后列，两项原始decision仍先加入history，
-正常checkpoint仍由整次导入完成后的外层保存。
-局域 S 恢复按每次实际 probe 的完整状态选择候选、扣费和回合结束动作；已有列不重飞，
-优先方向被拒后使用实际接受的反向列。模型完成后的缩步、预算补回、终态及最终半径的
-provisional 判定归同一纯决策模块，保持原政策；PowerShell 仍先保存准备状态，逐次保存
-started／实测结果，并在必要模型改写后才计算其实际 SHA。每次 probe 的计划和模型完成
-分别使用完整请求，不把有 I/O 依赖的反馈提前到前一保存点。
-已存列的 stage 资格在原 lineage／SHA 核验后按整组请求一次；主飞行次数预算在原
-循环前判定，只有实际循环耗尽时才追加结束判定，不预先发布未来终态。canonical 轴名与
-inactive S2 的冻结身份校验仍由 PowerShell 执行；这不更改历史恢复输入的表示规则。
+仍有调用的 staged 控制与恢复见 [SIMION 实施说明](SIMION.md)。组件的 `workpoint_controller_state.py` 和 `workpoint_decisions` 分别负责状态规划与数值判定；`applications.mr_workpoint_control --controller-request - --output -` 传递请求，PowerShell 核验身份、执行飞行并按原顺序保存检查点。现行观测准入归 `applications.mr_workpoint_observation`，科学检查点重建归 `applications.mr_workpoint_recovery`；两者复用同一准入边界。
 
-Candidate chain 的源直径焦点预算、受控对 fallback 配方、焦点收敛／严格最佳候选选择、
-此段保留原 Candidate chain 的决策边界；现行封存 run 的源 z–能量–时间诊断走 `msplatform oa-mr-timing`，不把诊断当最终资格。
-centre 残差容差判定复用工作点控制模块，已发布 collection receipt 的接受判定归原束团 gate；
-PowerShell 继续核验实际身份并保留读取、执行和保存顺序，最佳候选携带其原场与工作点引用。
-反馈经现有分析入口按完整决策包传输，不建立常驻解释器或新的科学 mode；z=0 仍只作诊断。
-campaign 在原顺序读取各条件及诊断后，以一次请求投影完整比较并排名；旧方法不取得当前资格，
-原 compact JSON 合同表示的键顺序仍参与共同峰设置身份，空值及并列排序规则不变。
-迁移增加短 Python 反馈进程成本，职责统一不作为运行加速结论；验收限于求解器无关参考与真实入口夹具。
-
-恢复方向随原有`prepare_recovery_state`请求一并返回，持久拓扑损失也由同一Python决策模块
-投影。History传入整个字典时保持现有默认`[1,1]`，再由触发记录和有效显式提示依次覆盖；
-不会暗中改成遍历`history.decisions`。冻结策略、数值阈值、浮点运算次序和已有probe扣费／重试
-合同不变。迁移验收使用旧PowerShell实执行参考向量与真实runner软件夹具，不新增商业求解或
-物理资格，也不改写历史checkpoint。
+历史 `prepared_joint` 记录只由 `results.historical_joint_source` 核验，历史质心由 `applications.historical_centroid_analysis` 只读复核；两者不参与现行飞行或工作点决策。封存运行的源 z–能量–时间诊断走 `msplatform oa-mr-timing`，诊断不授予最终科学资格。
 
 ## 活动原生场与消费合同
 
