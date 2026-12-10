@@ -1130,7 +1130,18 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             (work / f"{role}.json").write_bytes(Path(self.request[role]["path"]).read_bytes())
         (work / "numerical_contract.json").write_text(json.dumps(numerical))
         input_id = store.put_asset("conditions", "fixture", work)
-        focus = operating.Workpoint("oa-focus", operating.Design("fixture-assembly", input_id),
+        source_manifest = self.root / "source_manifest.json"
+        source_manifest.write_text("{}", encoding="utf-8")
+        profile_id = self.request["oa_geometry_profile_id"]
+        profile = json.loads(Path(self.request["oa_component_contract"]["path"]).read_text())["geometry_profiles"][profile_id]
+        focus_run, focus_work = store.begin_run(scope="mrtof", operation="operating-point")
+        with store.run_writer(focus_run):
+            store.mark_running(focus_run)
+            (focus_work / "oa_focus.json").write_text(json.dumps({
+                "source_run_id": "original-oa", "source_manifest_sha256": file_record(source_manifest)["sha256"]}),
+                encoding="utf-8")
+            store.publish_run(focus_work, run_id=focus_run, required_assets=(input_id,))
+        focus = operating.Workpoint(focus_run, operating.Design("fixture-assembly", input_id),
                                     operating.Step.OA_FOCUS, None)
         composition = json.loads(self.paths["composition_plan"].read_text())
         controls = {k: self.request[k] for k in ("oa_geometry_profile_id", "surface_allowance_bytes_per_level",
@@ -1160,9 +1171,14 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         # the native input compiler, lattice ownership and both Store seals are real.
         with patch.object(operating, "hold_published_workpoint", return_value=nullcontext(focus)), patch.object(
                 operating, "resolve_focused_assembly", return_value=composition), patch.object(
-                fields, "run_mirror_response_basis", side_effect=inspect_request) as runner:
+                fields, "run_mirror_response_basis", side_effect=inspect_request) as runner, patch(
+                "msplatform.applications.oa_focus_results.hold_focus_trace", return_value=nullcontext({
+                    "manifest_path": source_manifest, "authority": {"geometry_profile": profile}})):
             result = fields.run_focused_mirror_response(store, focus, approved_native=True, **options)
             self.assertEqual(fields.run_focused_mirror_response(store, focus, approved_native=True, **options), result)
+            profile["gap_1_mm"] += 1.
+            with self.assertRaisesRegex(ValueError, "selected MR accelerator geometry"):
+                fields.run_focused_mirror_response(store, focus, approved_native=True, **options)
             self.assertEqual(runner.call_count, 2)
 
     def test_transport_resume_binds_exact_focused_request_and_stopped_original_birth(self):

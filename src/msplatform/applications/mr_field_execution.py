@@ -1469,15 +1469,25 @@ def _hold_focused_mirror_request(store, oa, *, controls, x_grid, z_grid):
     """Bind the native request and physical sampling plan at a stable Store path."""
     from msplatform.applications.mr_initial_field import GEOMETRY_MIRROR_RESPONSE_ROLE
     from msplatform.applications.mr_operating_point import hold_published_workpoint, resolve_focused_assembly
+    from msplatform.applications.oa_focus_results import hold_focus_trace
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.inputs.mr_operations import MirrorResponseBasisRequest
-    from msplatform.io.file_identity import canonical_json_sha256
+    from msplatform.io.file_identity import canonical_json_sha256, file_sha256
 
     with hold_published_workpoint(store, oa.run_id) as saved:
         if saved != oa:
             raise ValueError('Mirror response requires the same sealed OA focus')
         composition = resolve_focused_assembly(store, saved)
-        with store.claim_verified(saved.design.conditions_asset_id) as inputs:
+        focus = load_json_object(store.inspect_run(saved.run_id) / 'oa_focus.json')
+        with (store.claim_verified(saved.design.conditions_asset_id) as inputs,
+              hold_focus_trace(store, focus['source_run_id']) as observed):
+            profile = load_json_object(inputs / 'oa_component_contract.json')['geometry_profiles'].get(
+                controls['oa_geometry_profile_id'])
+            # For the closed two-zone OA, the provider profile owns the physical
+            # solids. Placement, numerical grid and particle release may differ.
+            if (file_sha256(observed['manifest_path']) != focus['source_manifest_sha256']
+                    or profile != observed['authority']['geometry_profile']):
+                raise ValueError('Measured OA focus is not from the selected MR accelerator geometry')
             source = dict(controls, schema_version=1, role=GEOMETRY_MIRROR_RESPONSE_ROLE,
                           response_groups=['B', 'C', 'D', 'E'], basis_normalization_v=10000.,
                           diagnostic_ground_oa_detector=True)
