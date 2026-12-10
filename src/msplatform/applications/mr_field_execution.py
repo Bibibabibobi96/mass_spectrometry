@@ -603,7 +603,7 @@ def solve_transport_fields(context, *, artifact_store, focused_input_asset, fiel
 
 
 def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, native_sources,
-                         run_directory, native_work_directory, native_path_resource):
+                         run_directory, native_work_directory, native_path_resource, mirror_turn=None):
     """Prepare one continuous Program with the exact OA drive and physically independent collision GEM."""
     from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
     from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
@@ -611,7 +611,8 @@ def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, na
 
     off, on = scalar_fields
     program, observations = render_assembly_pulse_controls(trace_plan, scalar_fields=(off, on),
-        collision_slots=['world'], drive=drive, geometry=trace_geometry, native_sources=native_sources)
+        collision_slots=['world'], drive=drive, geometry=trace_geometry, native_sources=native_sources,
+        mirror_turn=mirror_turn)
     grid = off['grid']
     collision_gem, collision = build_static_c0_gem(off['geometry'], off['authority'],
         dict(box_mm=off['authority']['boundary_contract']['box_mm'],
@@ -812,6 +813,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
     from msplatform.applications.mr_operating_point import (
         Step, first_prism_seed, hold_first_prism_trajectory, hold_published_workpoint,
         prism_transport_observation_planes, publish_workpoint, second_prism_entry_from_trace,
+        second_prism_phase_origin_observation,
     )
     from msplatform.applications.simion_tracing_plan import plan_assembly_pulse_trace
     from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS, resolve_voltage_authority
@@ -839,7 +841,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         raise ValueError('MR prism transport requires a positive plane tolerance')
     native_sources = {name: file_record(native_resource_path(name), 'required_evidence')
                       for name in ('rf_tracing.lua', 'pulse_timing_hook.lua', 'voltage_waveforms.lua',
-                                   'scalar_field_adapter.lua', 'split_scalar_field.lua')}
+                                   'scalar_field_adapter.lua', 'split_scalar_field.lua', 'mirror_cycle_counter.lua')}
     author_record = field_request['source_request']
     budget = stage['limits']['transient_run_directory_bytes']
     with ExitStack() as held:
@@ -875,6 +877,9 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             mirror_voltages_v=[0., *drift_result['voltages_v']])
         field_request = dict(field_request, analyzer_voltages_v=voltages['analyzer_electrode_voltages_v'])
         planes = prism_transport_observation_planes(model, frame_id=frame)
+        phase_plane, phase_origin = second_prism_phase_origin_observation(
+            model, frame_id=frame, reference_particle_id=reference_particle_id)
+        planes[phase_origin['arm_observation_id']] = phase_plane
         geometry = dict(role='simion_assembly_pulse_geometry', composition_plan=composition,
                         native_frame_id=frame, birth_instance_id=oa, ideal_surface_projections=[],
                         passive_observation_planes={mr: planes})
@@ -906,7 +911,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 native_sources={key: Path(value['path']).read_text(encoding='utf-8-sig')
                                 for key, value in native_sources.items()},
                 run_directory=session.run_dir, native_work_directory=session.native_work_directory(),
-                native_path_resource=resource_path('native_run_path.lua'))
+                native_path_resource=resource_path('native_run_path.lua'), mirror_turn=phase_origin)
             traced = execute_transport_pulse(session, prepared=prepared, trace_plan=plan, geometry=geometry,
                 drive=drive, physical_sha=physical_sha, geometry_identity=geometry_record, source_identity=source_record,
                 limits=stage['limits'], allow_asynchronous_io=asynchronous,
@@ -931,11 +936,12 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__mr-prism-' + uuid4().hex[:12],
                 payload=dict(action='trace_prism_transport', physical_sha256=physical_sha, drive=drive,
                              stage_policy=stage, propagation=propagation, numerics=numerics, observations=observations,
-                             reference_particle_id=reference_particle_id, plane_tolerance_mm=plane_tolerance_mm),
+                             reference_particle_id=reference_particle_id, plane_tolerance_mm=plane_tolerance_mm,
+                             mirror_turn=phase_origin),
                 committed_new_bytes=budget,
                 commitment_inputs=[policy, author_record, geometry_record, model_record, source_record,
                                    file_record(artifact_store.inspect_run(saved.run_id) / 'run_manifest.json'),
-                                   *clock_records.values(), *field_parents],
+                                   *clock_records.values(), *native_sources.values(), *field_parents],
                 retention=stage['artifact_retention'], expected_operation_ids=ids,
                 operation_dependencies={child: [previous] for previous, child in zip(ids, ids[1:], strict=False)},
                 action=execute, action_record=file_record(Path(__file__), 'required_evidence'),

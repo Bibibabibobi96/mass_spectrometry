@@ -226,6 +226,12 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(set(actual_planes), {row["surface_id"] for row in observed})
             self.assertIs(fly.call_args.kwargs["geometry"], prepare.call_args.kwargs["trace_geometry"])
             self.assertIs(prepare.call_args.kwargs["scalar_fields"], field_pair)
+
+            phase_origin = prepare.call_args.kwargs["mirror_turn"]
+            self.assertEqual(phase_origin["particle_id"], 91)
+            self.assertEqual(phase_origin["frame_id"], planner.call_args.kwargs["geometry"]["native_frame_id"])
+            self.assertIn("p2_low_field_reference", actual_planes)
+            self.assertIn("mirror_cycle_counter.lua", prepare.call_args.kwargs["native_sources"])
             self.assertEqual(measure.call_args.args[0], session.result_dir / "particle_data")
             self.assertEqual(measure.call_args.kwargs["reference_particle_id"], 91)
             reference = {"manifest": refs[0], "product_id": "trajectory"}
@@ -239,6 +245,28 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         log.write_text("TRACE: detector_crossing ion=1 t=1 x=0 y=0 z=0\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "no bound detector"):
             read_native_events([log], 1., [91], [1], detector_instance=None)
+
+    def test_p2_observer_rebuilds_with_the_current_prism_and_mirror_geometry(self):
+        from copy import deepcopy
+        from msplatform.inputs.mr_physical_model import read_current_physical_model
+
+        model = read_current_physical_model(self.request["physical_model"]["path"]).document
+        first_plane, first = operating.second_prism_phase_origin_observation(
+            model, frame_id="fixture", reference_particle_id=691)
+        modified = deepcopy(model)
+        p2_electrode_id = modified["prism_transport"]["second_prism"]["electrode_id"]
+        electrode, = (item for item in modified["prisms"]["electrodes"] if item["id"] == p2_electrode_id)
+        shield, = (item for item in modified["prisms"]["ground_shields"] if item["station"] == electrode["station"])
+        shield["cross_aperture"]["z_mm"][1] += 8.
+        modified["mirror"]["electrode_thicknesses_mm"][-1] += 11.
+        second_plane, second = operating.second_prism_phase_origin_observation(
+            modified, frame_id="fixture", reference_particle_id=691)
+        self.assertAlmostEqual(second_plane.center_mm[2] - first_plane.center_mm[2], 4.)
+        self.assertAlmostEqual(second["mirror_regions"]["positive"]["z_max_mm"] -
+                               first["mirror_regions"]["positive"]["z_max_mm"], 11.)
+        self.assertAlmostEqual(second["mirror_regions"]["negative"]["z_min_mm"] -
+                               first["mirror_regions"]["negative"]["z_min_mm"], -11.)
+        self.assertEqual(second["target_half_oscillation_count"], first["target_half_oscillation_count"])
 
     def test_passive_plane_uses_the_existing_accepted_step_reader(self):
         from msplatform.adapters.simion.tracing_observations import read_plane_observations
@@ -574,7 +602,9 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 spec = carrier.materializations[str(stage / "inputs/world_collision.lua")]
                 self.assertIn("mirror_x=true", spec)
                 self.assertTrue(all(row["label"] in spec for row in sampled))
-                self.assertIn("off/c0_static.pa", prepared["program"])
+                for phase in (off, scalar):
+                    path = json.dumps(str(phase["sources"]["scalar_pa"]), ensure_ascii=False)
+                    self.assertIn("scalar_pa = " + path, prepared["program"])
                 world, witnesses, state = map(Path, carrier.declared_outputs)
                 artifact_paths = dict(source_record=world, surface_record=world.with_suffix(".pa-surf"),
                                       witness_record=witnesses, state_record=state)
@@ -591,7 +621,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                            return_value="particles{coordinates=0}"):
                     workbench = fields.plan_transport_workbench(prepared, carrier_records=files, **mount)
                 workbench_spec = workbench.materializations[str(stage / "inputs/tracing_iob.lua")]
-                self.assertIn(str(world), workbench_spec)
+                self.assertIn("source_record={path=" + json.dumps(str(world), ensure_ascii=False), workbench_spec)
                 self.assertIn("1_instance_seed.iob", workbench_spec)
                 self.assertIn("x_mirror=true", workbench_spec)
                 self.assertTrue(all(row["label"] in workbench_spec for row in sampled))
@@ -655,7 +685,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 from msplatform.io.simion_surface_samples import read_surface_samples
                 self.assertEqual(read_surface_samples(owned / "results/world_surface.parquet"),
                                  [(1, 2, 3, None, 0.125, None)])
-                self.assertIn(str(scratch / "world_surface.csv"),
+                self.assertIn(json.dumps(str(scratch / "world_surface.csv"), ensure_ascii=False),
                               (owned / "inputs/tracing_iob.lua").read_text(encoding="utf-8"))
                 self.assertEqual(prepared["observations"]["native_instance_observations"]["slot_roles"], ["world"])
             sources = dict(status="success", project="multi_reflection_tof",

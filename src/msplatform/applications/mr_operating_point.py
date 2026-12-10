@@ -482,6 +482,26 @@ def prism_transport_observation_planes(physical_model, *, frame_id: str) -> dict
     }
 
 
+def second_prism_phase_origin_observation(physical_model, *, frame_id: str, reference_particle_id: int):
+    """Observe the original ion after P2 in its own MR frame, independently of PA pitch."""
+    from msplatform.components.multi_reflection_tof.mirror_geometry_parameters import derive_mirror_boundaries
+    from msplatform.components.multi_reflection_tof.prism_handoff import second_prism_reference_geometry
+    from msplatform.contracts.drift_phase_contract import resolve_drift_phase_contract
+
+    _, _, (lower, upper) = second_prism_reference_geometry(physical_model)
+    mirror = physical_model['mirror']
+    inner = float(mirror['inner_face_z_mm'])
+    outer = derive_mirror_boundaries(mirror)['terminal_electrode_plane_z_mm']
+    if not 0 < inner < outer:
+        raise ValueError('MR turn observer requires a nonempty physical mirror cavity')
+    phase = resolve_drift_phase_contract(physical_model)
+    return (PlaneSurface(frame_id, (0., 0., (lower + upper) / 2.), (0., 0., 1.)),
+            dict(frame_id=frame_id, particle_id=reference_particle_id, arm_observation_id='p2_low_field_reference',
+                 mirror_regions=dict(negative=dict(z_min_mm=-outer, z_max_mm=-inner),
+                                     positive=dict(z_min_mm=inner, z_max_mm=outer)),
+                 target_half_oscillation_count=phase.target_half_oscillation_count))
+
+
 def second_prism_entry_from_trace(
     directory, *, reference_particle_id: int, to_mr: RigidTransform,
     physical_model: dict, plane_tolerance_mm: float,
