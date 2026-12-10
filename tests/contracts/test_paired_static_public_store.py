@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.execution.context import ExecutionContext
+from msplatform.execution.processes import ProcessExecutionError
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.storage.store import ArtifactStore
@@ -16,6 +17,33 @@ from msplatform.compute.api import calculate
 from msplatform.compute.paired_static_field import PairedStaticFieldRequest
 from tests.contracts.test_paired_static_store import INERT
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis import test_paired_accelerator_static_field_prepare as preparation
+
+def _paired_inert_transport(actual, session, options, arguments):
+    assert options['run_in_native_work']
+    opts = options['arguments']
+    value = lambda flag: Path(opts[opts.index(flag)+1])
+    runtime = value('-RunDir')
+    assert runtime == session.native_work_directory() / 'paired'
+    for dirname in ('comsol_tmp', 'comsol_recovery', 'comsol_configuration'):
+        folder = runtime / dirname
+        folder.mkdir()
+        (folder/'vendor-private-sentinel').write_bytes(b'inert scratch')
+    Path(str(value('-ReportPath'))+'.launcher.attempt1.stdout.log').write_text('sanctioned log', encoding='utf8')
+    def receipt(observed):
+        row = observed['observation']
+        value('-CompletionPath').write_text(json.dumps(dict(schema_version=1, role='comsol_launcher_completion',
+            run_id=session.run_id, operations=[dict(operation_id='inert_fixture', observation=dict(
+                exit_confirmed=True, returncode=row['exit_code'], process_id=row['root_process_id'],
+                process_started_at_utc_ticks=row['root_process_started_at_utc_ticks']))],
+            host_release=dict(inherited=True, token='inert-stub', error=None, result=None))), encoding='utf8')
+    try:
+        result = actual(session, 'paired_comsol', **dict(options, executable=Path(sys.executable), arguments=arguments))
+    except ProcessExecutionError as error:
+        receipt(error.receipt)
+        raise
+    receipt(result)
+    return result
+
 
 COMSOL_STUB = r'''
 import csv,json,re,sys
@@ -62,16 +90,20 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
                 if operation_id=='paired_simion':
                     kwargs['arguments']=['-I','-B',str(simion),kwargs['arguments'][-1]]
                 elif operation_id=='paired_comsol':
-                    kwargs['executable']=Path(sys.executable)
-                    kwargs['arguments']=['-I','-B',str(comsol),str(session.run_dir),*model_source]
+                    return _paired_inert_transport(actual, session, kwargs,
+                        ['-I','-B',str(comsol),str(session.run_dir),*model_source])
                 return actual(session,operation_id,**kwargs)
             env=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
                      MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
-            with patch.dict(os.environ,env),patch.object(RunSession,'run_process',new=transport), \
-                 patch('msplatform.adapters.comsol.paired_static_execution.require_launcher_completion'):
+            with patch.dict(os.environ,env),patch.object(RunSession,'run_process',new=transport):
                 result=calculate(PairedStaticFieldRequest(request_path), context=context, artifact_store=store, run_id='20261127_145000__test__python__paired-public', committed_new_bytes=32 * 1024 * 1024)
                 self.assertEqual(result['status'],'success')
                 run=Path(result['run_directory'])
+                self.assertFalse(list(run.rglob('vendor-private-sentinel')))
+                self.assertFalse(list(run.rglob('comsol-*-wire.csv')))
+                diagnostic = run/'logs/paired_comsol.bootstrap.log.launcher.attempt1.stdout.log'
+                self.assertEqual(diagnostic.read_text(encoding='utf8'), 'sanctioned log')
+                self.assertNotIn('wire_sample_path', json.loads((run/'comsol/comsol_field_native_facts.json').read_text()))
                 model=run/'comsol/paired_accelerator_static.mph'; original=model.read_bytes()
                 model_source.append(str(model))
                 reused=calculate(PairedStaticFieldRequest(request_path, comsol_source='saved_model', source_manifest=run / 'run_manifest.json'), context=context, artifact_store=store, run_id='20261127_145001__test__python__paired-public-saved', committed_new_bytes=32 * 1024 * 1024)
@@ -212,14 +244,13 @@ class PairedPreparedRecoveryTests(unittest.TestCase):
             def transport(session,operation_id,**kwargs):
                 if operation_id=='paired_simion':kwargs['arguments']=['-I','-B',str(simion),kwargs['arguments'][-1]]
                 elif operation_id=='paired_comsol':
-                    kwargs['executable']=Path(sys.executable)
-                    kwargs['arguments']=(['-I','-B',str(reopen),str(session.run_dir),source[0]] if source
-                                         else ['-I','-B',str(failure),str(session.run_dir)])
+                    arguments = (['-I','-B',str(reopen),str(session.run_dir),source[0]] if source
+                                 else ['-I','-B',str(failure),str(session.run_dir)])
+                    return _paired_inert_transport(actual, session, kwargs, arguments)
                 return actual(session,operation_id,**kwargs)
             env=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
                      MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
-            with patch.dict(os.environ,env),patch.object(RunSession,'run_process',new=transport), \
-                 patch('msplatform.adapters.comsol.paired_static_execution.require_launcher_completion'):
+            with patch.dict(os.environ,env),patch.object(RunSession,'run_process',new=transport):
                 with self.assertRaises(Exception) as first_failure:
                     calculate(PairedStaticFieldRequest(request_path), context=context, artifact_store=store, run_id='20261127_145010__test__python__paired-failed', committed_new_bytes=32 * 1024 * 1024)
                 manifests=list(store.root.glob('assets/native_stage/*/*/runs/*paired-failed/run_manifest.json'))
