@@ -90,15 +90,24 @@ def observe_private_comsol_writer(session, completion: Path):
     session.mark_native_work_writer_uncertain(False)
 
 
-def declare_runtime_files(session, directory: Path, *, bootstrap: Path) -> None:
+def private_comsol_runtime(session, operation: str) -> Path:
+    """Place vendor installation state under the stage's metered private Store work."""
+    target = session.native_work_directory() / 'comsol_runtime' / operation
+    target.mkdir(parents=True)
+    return target
+
+
+def declare_runtime_files(session, directory: Path | None, *, bootstrap: Path) -> None:
     # Only the canonical launcher's two explicit storage trees and documented
-    # diagnostic filenames are admitted. Other unexpected files fail owner audit.
-    for name in ("comsol_tmp", "comsol_recovery"):
-        root = directory / name
-        if root.is_dir():
-            for path in root.rglob("*"):
-                if path.is_file():
-                    session.declare_file(path, "solver_native_binary")
+    # diagnostic filenames are admitted. A private runtime is never enrolled as
+    # a scientific output; only its observed launcher diagnostics are retained.
+    if directory is not None:
+        for name in ("comsol_tmp", "comsol_recovery"):
+            root = directory / name
+            if root.is_dir():
+                for path in root.rglob("*"):
+                    if path.is_file():
+                        session.declare_file(path, "solver_native_binary")
     diagnostics = [Path(str(bootstrap) + ".launcher.attempt1." + stream + ".log")
                    for stream in ("stdout", "stderr")]
     diagnostics.extend(bootstrap.parent.glob("hs_err_pid*.log"))

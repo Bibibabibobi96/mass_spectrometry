@@ -293,7 +293,7 @@ class ComsolParticleTracingTests(unittest.TestCase):
         plan = {'source': {'rows': [birth], 'mass_kg': 1e-25, 'clock': {},
                            'species': fixture_ion_species([species_state])},
                 'background': {'projection': {'assembly_frame_id': 'world'}}, 'observation_times_us': [10., 12.]}
-        for scenario in ('success', 'writer-fails', 'unknown-writer', 'invalid-facts', 'invalid-birth'):
+        for scenario in ('success', 'writer-fails', 'unknown-writer', 'wrong-run-receipt', 'invalid-facts', 'invalid-birth'):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 store = ArtifactStore(root/'store')
@@ -333,6 +333,10 @@ class ComsolParticleTracingTests(unittest.TestCase):
                     self.assertTrue(kwargs['run_in_native_work'])
                     scratch = Path(kwargs['environment']['MSPLATFORM_COMSOL_CPT_NATIVE_WORK'])
                     self.assertEqual(scratch, session.native_work_directory())
+                    launcher_args = kwargs['arguments']
+                    self.assertEqual(Path(launcher_args[launcher_args.index('-RunDir') + 1]),
+                                     scratch / 'comsol_runtime' / operation_id)
+                    self.assertEqual(Path(launcher_args[launcher_args.index('-WorkingDirectory') + 1]), root)
                     self.assertFalse(scratch.is_relative_to(root))
                     self.assertNotIn(str(scratch), task)
                     self.assertEqual(re.findall(r"fullfile\(cpt_private_work,'([^']+)'\)", args),
@@ -356,7 +360,8 @@ class ComsolParticleTracingTests(unittest.TestCase):
                     (root/'logs/particle.bootstrap.log').write_text('STATUS=PASS',encoding='utf-8')
                     if scenario != 'unknown-writer':
                         (root/'logs/particle.launcher.json').write_text(json.dumps(dict(
-                            schema_version=1, role='comsol_launcher_completion', run_id=session.run_id,
+                            schema_version=1, role='comsol_launcher_completion',
+                            run_id='other-run' if scenario == 'wrong-run-receipt' else session.run_id,
                             operations=[dict(operation_id='assembly_cpt', observation=dict(exit_confirmed=True,
                                 returncode=1 if scenario=='writer-fails' else 0,
                                 process_id=17, process_started_at_utc_ticks=45))],
@@ -397,10 +402,12 @@ class ComsolParticleTracingTests(unittest.TestCase):
                             self.assertIsInstance(failed.exception, RuntimeError)
                             self.assertTrue(any('Private COMSOL writer unconfirmed' in note
                                                 for note in failed.exception.__notes__))
+                        if scenario == 'wrong-run-receipt':
+                            self.assertRegex(str(failed.exception), 'completion identity differs')
                     self.assertTrue(wire_paths and all(path.is_file() for path in wire_paths))
                     self.assertFalse(list(root.rglob('*.csv')))
                     self.assertFalse(any(str(path) in session.file_roles for path in wire_paths))
-                    if scenario == 'unknown-writer':
+                    if scenario in ('unknown-writer', 'wrong-run-receipt'):
                         self.assertFalse(session.writers_stopped)
                         with self.assertRaisesRegex(ValueError, 'unconfirmed processes'):
                             session.discard_native_work()

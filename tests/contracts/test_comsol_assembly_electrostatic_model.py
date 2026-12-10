@@ -158,10 +158,13 @@ class ExplicitRequestTests(unittest.TestCase):
                 source=SimpleNamespace(data_path=lambda name: original[name], data_records={name:file_record(path,'solver_native_binary' if name=='model' else 'required_evidence') for name,path in original.items()}, data_locations=original,manifest_location=manifest_path,reference={'manifest':file_record(manifest_path,'required_evidence')})
                 context=SimpleNamespace(workspace=root,python_executable=root/'python',powershell_executable=root/'pwsh',host_state_path=root/'state',policy_path=root/'policy',tools={'comsol_launcher':root/'comsol','matlab_root':root})
                 added={}
-                session=SimpleNamespace(expected_operation_ids=('build_model','reopen_model'),input_dir=root/'inputs',result_dir=root/'results',log_dir=root/'logs',run_dir=root,context=context,run_id='inert',declare_file=lambda path,role:path,add_input=lambda name,record:added.update({name:record}))
+                session=SimpleNamespace(expected_operation_ids=('build_model','reopen_model'),input_dir=root/'inputs',result_dir=root/'results',log_dir=root/'logs',run_dir=root,context=context,run_id='inert',native_work_directory=lambda:root/'private',mark_native_work_writer_uncertain=lambda value:None,declare_file=lambda path,role:path,add_input=lambda name,record:added.update({name:record}))
                 request=mod.validate_request(self.projection,self.request); output=root/'assembly-electrostatic-unsolved.mph'; calls=[]
                 def simulate(operation,**kwargs):
                     calls.append((operation,kwargs))
+                    args=kwargs['arguments']
+                    self.assertTrue(kwargs['run_in_native_work'])
+                    self.assertEqual(Path(args[args.index('-RunDir')+1]),root/'private'/'comsol_runtime'/operation)
                     mode='build' if operation=='build_model' else 'reopen'
                     if mode=='build': output.write_bytes(b'inert model')
                     if mode=='reopen' and tamper: output.write_bytes(b'tampered model')
@@ -169,7 +172,7 @@ class ExplicitRequestTests(unittest.TestCase):
                     row=dict(baseline,operation=mode,scope='assembly_electrostatic_unsolved',model_path=str(output),group_voltages_v=[2,-3],relative_permittivity=1,exterior_voltage_v=0,mesh=request['mesh'],compute_calls=0,solution_count=0,model_rewritten=(mode=='build'))
                     (root/'results'/(operation+'.json')).write_text(json.dumps(row),encoding='utf8')
                 session.run_process=simulate
-                with patch.object(mod,'freeze_native_sources',return_value=(root/'native'/'launcher.ps1',[])), patch.object(mod,'declare_runtime_files'), patch.object(mod,'require_launcher_completion'):
+                with patch.object(mod,'freeze_native_sources',return_value=(root/'native'/'launcher.ps1',[])), patch.object(mod,'declare_runtime_files'), patch.object(mod,'require_launcher_completion'), patch('msplatform.adapters.comsol.native_execution.validate_stopped_cold_launcher'):
                     if tamper:
                         with self.assertRaises((AssertionError,ValueError)): mod.execute_model(session,source=source,projection=self.projection,request=request,limits={})
                     else:

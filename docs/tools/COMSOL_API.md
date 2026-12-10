@@ -559,6 +559,8 @@ COMSOL6.4官方[变量更新说明](https://doc.comsol.com/6.4/doc/com.comsol.he
 无 RunDir 的旧连接调用明确 owned=false。替身 argv/退出回归只证明软件接线，真实路径可用
 `ModelUtil.getRecoveryDir(modelTag)` 只读核对；尚未取得原生读回，不声称已验证供应商落盘行为。
 
+For the managed assembly geometry, model, pulse-basis and particle stages, the launcher storage root is private Store work. Keep the existing short bootstrap working directory and retain declared diagnostics; private storage is eligible for disposal only after the nested launcher writer is verified stopped.
+
 For an explicitly selected large MPH copy, the existing
 [`freeze_file`](../../src/msplatform/execution/inputs.py) accepts a `retention_classifier`
 returning its declared `solver_native_binary` role. This selects the existing native-file

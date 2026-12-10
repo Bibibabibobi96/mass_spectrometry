@@ -8,7 +8,9 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
-from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
+from msplatform.adapters.comsol.native_execution import (declare_runtime_files, freeze_native_sources, matlab_text,
+                                                              observe_private_comsol_writer, private_comsol_runtime,
+                                                              require_launcher_completion)
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.io.manifest_records import freeze_file
@@ -155,17 +157,22 @@ def execute_model(session, *, source, projection, request, limits):
     output=session.declare_file(session.run_dir/'assembly-electrostatic-unsolved.mph','solver_native_binary');matlab=launcher.parent.parent/'matlab'
     host=json.dumps({n:str(getattr(session.context,n)) for n in ('workspace','python_executable','host_state_path','policy_path')});persisted=[];reports={};first=None
     for operation,mode in (('build_model','build'),('reopen_model','reopen')):
-        report=session.declare_file(session.result_dir/(operation+'.json'),'required_evidence');bootstrap=session.declare_file(session.log_dir/(operation+'.bootstrap.log'),'required_evidence');completion=session.declare_file(session.log_dir/(operation+'.launcher.json'),'required_evidence');task=session.declare_file(session.input_dir/(operation+'.m'),'required_evidence');runtime=session.run_dir/'comsol_runtime'/operation;runtime.mkdir(parents=True)
+        report=session.declare_file(session.result_dir/(operation+'.json'),'required_evidence');bootstrap=session.declare_file(session.log_dir/(operation+'.bootstrap.log'),'required_evidence');completion=session.declare_file(session.log_dir/(operation+'.launcher.json'),'required_evidence');task=session.declare_file(session.input_dir/(operation+'.m'),'required_evidence')
+        runtime=private_comsol_runtime(session,operation)
         call='assembly_electrostatic_model('+','.join(map(matlab_text,(paths['projection'],paths['descriptor'],paths['geometry_validation'],paths['model'],contract,output,mode)))+')'
         task.write_text('addpath('+matlab_text(matlab)+');\nresult='+call+';\nfid=fopen('+matlab_text(report)+",'w','n','UTF-8');\nassert(fid>=0); cleanup=onCleanup(@() fclose(fid)); fprintf(fid,'%s',jsonencode(result));\n",encoding='utf-8',newline='\n')
         guards=[*sources,*frozen.values(),contract_record,file_record(task,'required_evidence'),*persisted]
         if mode=='build':guards.append(source_model)
         args=['-NoProfile','-File',str(launcher),'-HostContextJson',host,'-WorkingDirectory',str(session.run_dir),'-ComsolLauncherPath',str(session.context.tools['comsol_launcher']),'-MatlabRootPath',str(session.context.tools['matlab_root']),'-TaskScript',str(task),'-ReportPath',str(bootstrap),'-StartupAttempts','1','-RunId',session.run_id,'-RunDir',str(runtime),'-CompletionPath',str(completion)]
         primary=None
-        try:session.run_process(operation,executable=session.context.powershell_executable,arguments=args,role='COMSOL',stage='solver',limits=limits,immutable_input_records=guards)
+        try:
+            with observe_private_comsol_writer(session, completion):
+                session.run_process(operation, executable=session.context.powershell_executable, arguments=args,
+                                    role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards,
+                                    run_in_native_work=True)
         except BaseException as error:primary=error;raise
         finally:
-            try:declare_runtime_files(session,runtime,bootstrap=bootstrap)
+            try:declare_runtime_files(session,None,bootstrap=bootstrap)
             except BaseException as error:
                 if primary is None:raise
                 primary.add_note('COMSOL diagnostic preservation failed: '+repr(error))
