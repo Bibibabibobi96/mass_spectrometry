@@ -1,28 +1,26 @@
 """Current geometry contracts and retired IP-exit geometry producer refusal."""
 from __future__ import annotations
 import copy
-import importlib.util
+from importlib import import_module
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
-from msplatform.components.ion_processor.assembly_geometry import transform_shape, transformed_shape_bounds
+from msplatform.components.ion_processor.assembly_geometry import transformed_shape_bounds
 from msplatform.adapters.simion.ip_geometry import _assembled_primitive as _primitive
 from msplatform.components.ion_processor.convex_geometry import contains_shape
 from msplatform.results.ip_prism_records import validate_recorded_aperture_specification
 
 
 class IpPrismRecordedGeometryTests(unittest.TestCase):
-    def test_convex_axis_permutation_preserves_vertices_and_exact_bounds(self):
-        shape = dict(shape="convex_polyhedron", vertices_mm=[[0, 0, 0], [2, 0, 0], [0, 3, 0], [0, 0, 4]])
-        original = copy.deepcopy(shape)
-        transformed = transform_shape(shape, [[0, 0, -1], [1, 0, 0], [0, -1, 0]], [10, 20, 30])
-        self.assertEqual(transformed, dict(shape="convex_polyhedron", vertices_mm=[
-            [10, 20, 30], [10, 22, 30], [10, 20, 27], [6, 20, 30]]))
+    def test_placed_convex_geometry_preserves_exact_bounds_and_membership(self):
+        transformed = dict(shape="convex_polyhedron", vertices_mm=[
+            [10, 20, 30], [10, 22, 30], [10, 20, 27], [6, 20, 30]])
+        original = copy.deepcopy(transformed)
         self.assertEqual(transformed_shape_bounds(transformed), [6, 20, 27, 10, 22, 30])
-        self.assertEqual(shape, original)
+        self.assertEqual(transformed, original)
         self.assertTrue(contains_shape(transformed, [9.5, 20.25, 29.625]))
         self.assertFalse(contains_shape(transformed, [6, 22, 27]))  # Inside AABB, outside tetrahedron.
 
@@ -39,19 +37,20 @@ class IpPrismRecordedGeometryTests(unittest.TestCase):
 
     def test_degenerate_convex_geometry_fails_before_rendering(self):
         shape = dict(shape="convex_polyhedron", vertices_mm=[[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]])
-        for action in (lambda: transform_shape(shape, [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [0, 0, 0]),
-                       lambda: transformed_shape_bounds(shape), lambda: _primitive(shape)):
+        for action in (lambda: transformed_shape_bounds(shape), lambda: _primitive(shape)):
             with self.assertRaises(ValueError):
                 action()
 
     def test_retired_producer_is_not_importable_or_executable(self):
         module = "msplatform.workflows.mr_design.ip_prism_local_geometry"
-        self.assertIsNone(importlib.util.find_spec(module))
+        with self.assertRaises(ModuleNotFoundError) as missing:
+            import_module(module)
+        self.assertEqual(missing.exception.name, "msplatform.workflows")
         with tempfile.TemporaryDirectory() as directory:
             result = subprocess.run([sys.executable, "-I", "-B", "-m", module], cwd=directory,
                                     capture_output=True, timeout=30)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b"No module named " + module.encode(), result.stderr)
+            self.assertIn(b"ModuleNotFoundError: No module named 'msplatform.workflows'", result.stderr)
             self.assertEqual(list(Path(directory).iterdir()), [])
 
     def test_recorded_aperture_schema_preserves_original_and_rejects_invalid(self):
