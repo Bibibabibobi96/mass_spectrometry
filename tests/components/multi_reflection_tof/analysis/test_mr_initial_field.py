@@ -755,9 +755,18 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertIn(value, flight_plan['levels']['parent']['gem'])
             self.assertFalse(flight_plan['fly_authorized'])
             from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
+            from msplatform.components.multi_reflection_tof.assembly_interface import collision_electrode_group_ids
+
+            groups = collision_electrode_group_ids(flight_plan["resolved_geometry"])
+            with self.assertRaisesRegex(ValueError, "unique ordered physical electrode groups"):
+                build_static_c0_gem(
+                    flight_plan["resolved_geometry"], flight_plan["candidate_authority"],
+                    flight_plan["levels"]["parent"], boundary_mode="grounded_enclosure",
+                    collision_electrode_group_ids=(groups[0], groups[0]),
+                )
             occupied, occupancy = build_static_c0_gem(
                 flight_plan["resolved_geometry"], flight_plan["candidate_authority"], flight_plan["levels"]["parent"],
-                boundary_mode="grounded_enclosure", collision_only=True,
+                boundary_mode="grounded_enclosure", collision_electrode_group_ids=groups,
             )
             self.assertEqual(occupancy["outer_ground_faces"], [])
             parent = flight_plan["levels"]["parent"]
@@ -820,7 +829,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 row["voltage_v"] = -9
             other, _ = build_static_c0_gem(flight_plan["resolved_geometry"], changed_drive,
                                          flight_plan["levels"]["parent"], boundary_mode="grounded_enclosure",
-                                         collision_only=True)
+                                         collision_electrode_group_ids=groups)
             self.assertEqual(other, occupied)
             field_request = dict(schema_version=1, role="mr_geometry_transport_field_request",
                 source_request=file_record(author), analyzer_voltages_v=voltages,

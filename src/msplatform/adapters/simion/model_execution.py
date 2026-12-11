@@ -10,11 +10,10 @@ import json
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from msplatform.contracts.clock import ClockIdentity, require_same_clock
+from msplatform.contracts.clock import ClockIdentity, require_same_clock, require_zero_schedule_epoch
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.io.manifest_records import verify_record
 from msplatform.execution.resources import resource_path
-from msplatform.components.ion_processor.timing import require_zero_schedule_epoch
 from msplatform.adapters.simion.native_io import apply_native_io_mode
 from msplatform.adapters.simion.resources import native_resource_path
 

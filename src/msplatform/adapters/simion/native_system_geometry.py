@@ -23,7 +23,7 @@ def build_static_c0_gem(
     numerical_grid: dict,
     *,
     boundary_mode: str,
-    collision_only: bool = False,
+    collision_electrode_group_ids: tuple[str, ...] | None = None,
 ) -> tuple[str, dict]:
     """Emit ordinary static GEM from frozen millimetre bodies and voltages.
 
@@ -34,6 +34,7 @@ def build_static_c0_gem(
     boundaries, and uses disjoint electrode IDs instead of physical voltages.
     Official GEM reference: https://simion.com/info/gem_geometry_file.html
     """
+    collision_only = collision_electrode_group_ids is not None
     geometry, authority, plan = resolved_geometry, voltage_authority, numerical_grid
     bounds, pitch = plan["box_mm"], plan["pitch_mm"]
     boundary = authority["boundary_contract"]
@@ -90,10 +91,12 @@ def build_static_c0_gem(
             subdivisions = max(1, math.ceil(2 * pitch[2] / thickness))
             pitch = [*pitch[:2], pitch[2] / subdivisions]
             dimensions = _grid_shape(bounds, pitch)
-        from msplatform.components.multi_reflection_tof.assembly_interface import _component_electrodes, _scientific_groups
-
-        groups = _scientific_groups(geometry, _component_electrodes(geometry))
-        analyzer_collision_ids = {group["electrode_group_id"]: i for i, group in enumerate(groups, 1)}
+        groups = collision_electrode_group_ids
+        if (not isinstance(groups, tuple) or not groups
+                or any(not isinstance(group, str) or not group for group in groups)
+                or len(groups) != len(set(groups))):
+            raise ValueError("Collision geometry needs unique ordered physical electrode groups.")
+        analyzer_collision_ids = {group: i for i, group in enumerate(groups, 1)}
         collision_ids = {key: i for i, key in enumerate(sorted(components), len(groups) + 1)}
     lines = [
         "; Frozen collision occupancy, no field solution." if collision_only else

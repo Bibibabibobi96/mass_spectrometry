@@ -100,6 +100,12 @@ def resolve_assembly_interface(
     }
 
 
+def collision_electrode_group_ids(resolved_geometry: dict[str, Any]) -> tuple[str, ...]:
+    """Supply the physical electrode identities in canonical collision numbering order."""
+    groups = _scientific_groups(resolved_geometry, _component_electrodes(resolved_geometry))
+    return tuple(group["electrode_group_id"] for group in groups)
+
+
 def _scientific_groups(resolved: dict[str, Any], electrodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Project physical order and stations, keeping each distinct conductor."""
     from .resolved_geometry import DUAL_STRIPE_PHYSICAL_INSTANCE_INVARIANT

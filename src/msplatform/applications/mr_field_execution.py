@@ -692,12 +692,14 @@ def solve_transport_fields(context, *, artifact_store, focused_input_asset, fiel
 
 def _transport_collision_inputs(field):
     from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
+    from msplatform.components.multi_reflection_tof.assembly_interface import collision_electrode_group_ids
 
     grid = field['grid']
     gem, mesh = build_static_c0_gem(field['geometry'], field['authority'],
         dict(box_mm=field['authority']['boundary_contract']['box_mm'],
              pitch_mm=grid['pitch_mm'], dimensions=grid['dimensions'],
-             mirror_axes=['x'], surface='fractional'), boundary_mode='grounded_enclosure', collision_only=True)
+             mirror_axes=['x'], surface='fractional'), boundary_mode='grounded_enclosure',
+        collision_electrode_group_ids=collision_electrode_group_ids(field['geometry']))
     carrier_grid = dict(zip(("nx", "ny", "nz", "dx_mm", "dy_mm", "dz_mm"),
                             (*mesh["dimensions"], *mesh["pitch_mm"]), strict=True))
     return dict(gem=gem, grid=carrier_grid, physical_samples=mesh['physical_samples'],

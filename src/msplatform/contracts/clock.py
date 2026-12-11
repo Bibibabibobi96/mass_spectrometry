@@ -14,6 +14,12 @@ def _finite(value: float, *, error_message: str = "clock time must be a finite n
     return float(value)
 
 
+def require_zero_schedule_epoch(epoch_us: object, *, authority: str = 'IP schedule') -> None:
+    """Require a numeric zero for a schedule that uses the instrument epoch."""
+    if type(epoch_us) not in (int, float) or epoch_us != 0:
+        raise ValueError(f'{authority} requires the existing zero instrument epoch')
+
+
 @dataclass(frozen=True)
 class ClockIdentity:
     """An externally verified epoch and authority SHA; no file is read here."""
