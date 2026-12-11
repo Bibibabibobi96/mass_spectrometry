@@ -15,6 +15,7 @@ from msplatform.components import PROVIDER_DEPENDENCIES, validate_provider_depen
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CORE_ROOT = REPO_ROOT / "src/msplatform"
 SCIENTIFIC_DOMAINS = {"analysis", "assembly", "contracts", "io", "particle_release"}
+COMMON_SCIENTIFIC_DOMAINS = SCIENTIFIC_DOMAINS - {"assembly"}
 PROVIDER_DOMAINS = {"rf_multipole", "orthogonal_accelerator",
                     "single_reflection_tof",
                     "apertured_tube_electron_impact_ion_source", "transverse_helical_filament_wehnelt_electron_gun",
@@ -27,7 +28,7 @@ COMPONENT_SCIENCE_ONLY = {"single_reflection_oa_tof"}
 # individual providers merely because this shared traversal exists.
 COMPONENT_INFRASTRUCTURE = {"model", "catalog", "geometry_members", "shape_query", "registry", "cad_geometry"}
 DOMAIN_IMPORTS = {
-    **{name: SCIENTIFIC_DOMAINS for name in SCIENTIFIC_DOMAINS},
+    **{name: COMMON_SCIENTIFIC_DOMAINS for name in COMMON_SCIENTIFIC_DOMAINS},
     "gas": {"gas", "contracts", "io"},
     "physics": {"physics", "contracts"},
     "fields": {"fields"},
@@ -38,11 +39,11 @@ DOMAIN_IMPORTS = {
     "storage": {"storage", "contracts"},
     "cli": {"cli", "compute", "inputs", "tracing", "results", "storage", "execution", "io"},
     "__main__": {"cli"},
-    "analysis": SCIENTIFIC_DOMAINS | {"gas"},
+    "analysis": COMMON_SCIENTIFIC_DOMAINS | {"gas"},
     "assembly": SCIENTIFIC_DOMAINS | {"components"},
     "components": SCIENTIFIC_DOMAINS | {"gas", "components"},
-    "execution": SCIENTIFIC_DOMAINS | {"execution", "results", "storage"},
-    "results": (SCIENTIFIC_DOMAINS - {"assembly"}) | {"results"},
+    "execution": COMMON_SCIENTIFIC_DOMAINS | {"execution", "results", "storage"},
+    "results": COMMON_SCIENTIFIC_DOMAINS | {"results"},
     "examples": SCIENTIFIC_DOMAINS | {"examples"},
     "adapters": {"adapters", "components", "contracts", "io"},
     "applications": SCIENTIFIC_DOMAINS | {
@@ -859,6 +860,11 @@ lib.import_module('.helper', __package__)
             ("msplatform.contracts.clock", "from msplatform.execution import recovery"),
             ("msplatform.results.artifacts", "from msplatform.execution import owner"),
             ("msplatform.results.component_exit_history", "from msplatform.assembly.ip_mr_connection import validate_component_exit_binding"),
+            ("msplatform.analysis.example", "from msplatform.assembly import ip_mr_connection"),
+            ("msplatform.contracts.example", "from msplatform.assembly import ip_mr_connection"),
+            ("msplatform.execution.example", "from msplatform.assembly import ip_mr_connection"),
+            ("msplatform.io.example", "from msplatform.assembly import ip_mr_connection"),
+            ("msplatform.particle_release.example", "from msplatform.assembly import ip_mr_connection"),
             ("msplatform.results.artifacts", "import subprocess"),
             ("msplatform.analysis.example", "from msplatform.results import open_artifact"),
             ("msplatform.io.file_identity", "import subprocess"),
