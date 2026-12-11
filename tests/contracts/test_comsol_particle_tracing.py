@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.adapters.comsol.assembly_particle_tracing import _basis_mesh_limit, _comsol_version_label, _freeze_particle_epoch, _native_exact_count, _rows, _validate_failed_basis_evidence, _authored_detector_face, _declare_particle_outputs, prepare_assembly_pulse
+from msplatform.adapters.comsol.assembly_particle_tracing import _basis_mesh_limit, _comsol_version_label, _freeze_particle_epoch, _native_exact_count, _rows, _validate_failed_basis_evidence, _bind_detector_geometry, _declare_particle_outputs, prepare_assembly_pulse
 from msplatform.adapters.comsol.assembly_field_export import validate_grid
 from msplatform.results.comsol_field_source import validate_field_solution_source
 from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
@@ -301,14 +301,13 @@ class ComsolParticleTracingTests(unittest.TestCase):
                'mass_amu': 100.0, 'charge_state': 1, 'species_id': 'ion'}
         source = {'rows': [row], 'clock': {'clock_epoch_id': 'epoch', 'authority_sha256': 'A' * 64},
                   'constants_version': CONSTANTS['version'], 'species': fixture_ion_species_from_amu([row])}
-        kwargs = dict(pulse_groups=[{'instance_id': 'oa', 'electrode_group_id': 'pulse'}],
+        kwargs = dict(detector_face=None, pulse_groups=[{'instance_id': 'oa', 'electrode_group_id': 'pulse'}],
                       drive={'on_us': 1.0, 'off_us': 2.0}, source=source,
                       numerics={'maximum_step_us': .01, 'relative_tolerance': 1e-6, 'absolute_tolerance': 1e-7},
                       observation_times_us=[0.0, 1.0, 2.0, 3.0])
         with patch('msplatform.adapters.comsol.assembly_particle_tracing.Assembly', SimpleNamespace), \
              patch('msplatform.adapters.comsol.assembly_particle_tracing.project_assembly_geometry', return_value=projection), \
-             patch('msplatform.adapters.comsol.assembly_particle_tracing.validate_component_particle_state_rows', return_value=SimpleNamespace(rows=[row])), \
-             patch('msplatform.adapters.comsol.assembly_particle_tracing._authored_detector_face', return_value=None):
+             patch('msplatform.adapters.comsol.assembly_particle_tracing.validate_component_particle_state_rows', return_value=SimpleNamespace(rows=[row])):
             with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[off, on]):
                 plan = prepare_assembly_pulse(assembly, None, None, **kwargs)
             self.assertEqual(plan['background']['request']['group_voltages'][1]['voltage_v'], 200)
@@ -345,6 +344,7 @@ class ComsolParticleTracingTests(unittest.TestCase):
     def test_direct_plan_requires_exact_unsolved_v9_projection_and_group_order(self):
         from msplatform.adapters.comsol.assembly_particle_tracing import _prepare_direct_particle_plan
         from msplatform.applications.comsol_tracing import compile_trace_requirements
+        from msplatform.assembly.detector_surface import resolve_detector_surface
         from tests.contracts.test_comsol_workflow import ComsolWorkflowTests
 
         ComsolWorkflowTests.setUpClass()
@@ -366,13 +366,17 @@ class ComsolParticleTracingTests(unittest.TestCase):
                 metadata=dict(backend='comsol', scope='assembly_electrostatic_unsolved', field_status='not_solved',
                               native_reopen_verified=True, compute_calls_requested=0))
             controls = {key: expected[key] for key in ('drive', 'source', 'numerics', 'pulse_groups', 'observation_times_us')}
-            controls.update(projection=projection, off_request=expected['requests']['off'],
+            detector_face = resolve_detector_surface(fixture.instrument, projection['members'])
+            controls.update(detector_face=detector_face, projection=projection, off_request=expected['requests']['off'],
                             on_request=expected['requests']['on'], maximum_mesh_elements=1000,
                             native_electrode_voltages=expected['native_electrode_voltages'])
             with patch('msplatform.adapters.comsol.assembly_native_scope.require_supported_artifact') as guard:
                 plan = _prepare_direct_particle_plan(fixture.instrument, artifact, **controls)
                 guard.assert_called_once_with(artifact)
                 self.assertEqual(plan['schema_version'], 2)
+                self.assertEqual(plan['detector_active_face'], dict(detector_face,
+                    geometry_validation=files['geometry_validation'],
+                    qualification='authored_surface_native_boundary_unverified'))
                 self.assertEqual(set(plan['native']), {'vacuum_selection', 'members'})
                 self.assertEqual(plan['native_electrode_voltages'], expected['native_electrode_voltages'])
                 self.assertEqual(plan['prepared']['request'], expected['requests']['off'])
@@ -422,6 +426,7 @@ class ComsolParticleTracingTests(unittest.TestCase):
     def test_authored_detector_frozen_from_validated_assembly(self):
         from msplatform.applications.native_tracing import _assembly
         from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+        from msplatform.assembly.detector_surface import resolve_detector_surface
         from msplatform.inputs.tracing_author import read_trace_author
         path = Path(__file__).resolve().parents[2] / 'src/msplatform/examples/oa_split_tof_native_small_v1.json'
         instrument = _assembly(read_trace_author(path).to_dict())
@@ -431,7 +436,8 @@ class ComsolParticleTracingTests(unittest.TestCase):
         box = {'min': [-400, -400, -100], 'max': [400, 400, 920]}
         projection = project_assembly_geometry(snapshot, outer_box_mm=box)
         validation = {'position_mm': 1e-6, 'normal_abs': 1e-6}
-        face = _authored_detector_face(instrument, projection, validation)
+        authored = resolve_detector_surface(instrument, projection['members'])
+        face = _bind_detector_geometry(authored, projection, validation)
         self.assertEqual(face['surface_id'], 'detector_active_face')
         self.assertEqual(face['center_mm'], [69.01362184380704, 0, 0])
         self.assertEqual(face['normal'], [0, 0, 1])
@@ -441,9 +447,9 @@ class ComsolParticleTracingTests(unittest.TestCase):
         member = next(m for m in changed['members'] if m['instance_id'] == 'tof' and m['member_id'] == 'detector')
         member['transform']['translation_mm'][0] += 1
         with self.assertRaisesRegex(ValueError, 'transform'):
-            _authored_detector_face(instrument, changed, validation)
+            resolve_detector_surface(instrument, changed['members'])
         with self.assertRaisesRegex(ValueError, 'geometry validation'):
-            _authored_detector_face(instrument, projection, {'position_mm': 1e-5, 'normal_abs': 1e-6})
+            _bind_detector_geometry(authored, projection, {'position_mm': 1e-5, 'normal_abs': 1e-6})
 
     def test_basis_voltage_rows_reject_duplicate_or_nonfinite(self):
         row = {'instance_id': 'oa', 'electrode_group_id': 'plate', 'voltage_v': 10.0}

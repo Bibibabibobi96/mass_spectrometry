@@ -99,15 +99,9 @@ def _native_store_scope(context: Any, artifact_store: Any, *, budget: int, sourc
             yield store
 
 
-def _authored_detector_face(assembly: Assembly, projection: Mapping[str, Any], geometry_validation: Any) -> dict | None:
-    """Freeze the detector face from the same validated Assembly as the field geometry.
-
-    This identifies the authored surface; native boundary membership remains
-    unqualified until the complete geometry/mesh verification has succeeded.
-    """
-    from msplatform.assembly.detector_surface import resolve_detector_surface
-
-    face = resolve_detector_surface(assembly, projection['members'])
+def _bind_detector_geometry(face: Mapping[str, Any] | None, projection: Mapping[str, Any],
+                            geometry_validation: Any) -> dict | None:
+    """Bind the admitted authored face to the held native geometry's validation."""
     if face is None:
         return None
     if (not isinstance(geometry_validation, Mapping) or set(geometry_validation) != {'position_mm', 'normal_abs'}
@@ -120,6 +114,7 @@ def _authored_detector_face(assembly: Assembly, projection: Mapping[str, Any], g
 
 
 def prepare_assembly_pulse(assembly: Assembly, background: OpenedArtifact, on: OpenedArtifact, *,
+                           detector_face: Mapping[str, Any] | None,
                            pulse_groups: list[dict], drive: Mapping[str, Any],
                            source: Mapping[str, Any], numerics: Mapping[str, Any],
                            observation_times_us: list[float]) -> dict:
@@ -141,13 +136,14 @@ def prepare_assembly_pulse(assembly: Assembly, background: OpenedArtifact, on: O
         raise ValueError('field bases have different assembly geometry or frame')
     if off.get('geometry_validation') != active.get('geometry_validation'):
         raise ValueError('field bases have different geometry validation')
-    plan = _prepare_particle_inputs(assembly, off, active['request'], pulse_groups=pulse_groups,
+    plan = _prepare_particle_inputs(assembly, off, active['request'], detector_face=detector_face,
+        pulse_groups=pulse_groups,
         drive=drive, source=source, numerics=numerics, observation_times_us=observation_times_us)
     return dict(plan, schema_version=1, background=off, on=active,
         native=dict(plan['native'], background_solution_tag=off['solution_tag'], on_solution_tag=active['solution_tag']))
 
 
-def _prepare_particle_inputs(assembly, off, on_request, *, pulse_groups, drive, source, numerics,
+def _prepare_particle_inputs(assembly, off, on_request, *, detector_face, pulse_groups, drive, source, numerics,
                              observation_times_us, native_electrode_voltages=None):
     members = off['descriptor'].get('members')
     projected = off['projection'].get('members')
@@ -250,11 +246,11 @@ def _prepare_particle_inputs(assembly, off, on_request, *, pulse_groups, drive, 
             'pulse_groups': pulse_groups, 'drive': dict(drive),
             'field_study': field_study, 'native_electrode_voltages': waves,
             'source': source_plan, 'numerics': dict(numerics), 'observation_times_us': list(times),
-            'detector_active_face': _authored_detector_face(assembly, off['projection'], off.get('geometry_validation')),
+            'detector_active_face': _bind_detector_geometry(detector_face, off['projection'], off.get('geometry_validation')),
             'native': {'vacuum_selection': 'assembly_reference_vacuum', 'members': members}}
 
 
-def _prepare_direct_particle_plan(assembly, prepared_model, *, projection, off_request, on_request,
+def _prepare_direct_particle_plan(assembly, prepared_model, *, detector_face, projection, off_request, on_request,
                                   maximum_mesh_elements, pulse_groups, drive, source, numerics,
                                   observation_times_us, native_electrode_voltages):
     from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
@@ -272,6 +268,7 @@ def _prepare_direct_particle_plan(assembly, prepared_model, *, projection, off_r
     if admitted['projection'] != projection or admitted['request'] != validate_request(projection, off_request):
         raise ValueError('COMSOL prepared model differs from the frozen trace projection or OFF request')
     plan = _prepare_particle_inputs(assembly, admitted, validate_request(projection, on_request),
+        detector_face=detector_face,
         pulse_groups=pulse_groups, drive=drive, source=source, numerics=numerics,
         observation_times_us=observation_times_us, native_electrode_voltages=native_electrode_voltages)
     if plan['field_study'] == 'transient' and plan['source']['source_time_us'] >= plan['drive']['on_us']:
@@ -492,6 +489,7 @@ def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
 
 
 def trace_assembly_pulse(assembly: Assembly, background: Mapping[str, Any], on: Mapping[str, Any], *,
+                         detector_face: Mapping[str, Any] | None,
                          pulse_groups: list[dict], drive: Mapping[str, Any], source: Mapping[str, Any],
                          numerics: Mapping[str, Any], observation_times_us: list[float],
                          epoch_record: Mapping[str, Any], position_atol_m: float, velocity_atol_m_s: float,
@@ -507,7 +505,7 @@ def trace_assembly_pulse(assembly: Assembly, background: Mapping[str, Any], on: 
     on = open_artifact(on, expected_kind='field_solution')
     require_supported_artifact(background)
     require_supported_artifact(on)
-    plan = prepare_assembly_pulse(assembly, background, on, pulse_groups=pulse_groups,
+    plan = prepare_assembly_pulse(assembly, background, on, detector_face=detector_face, pulse_groups=pulse_groups,
         drive=drive, source=source, numerics=numerics, observation_times_us=observation_times_us)
     return _run_particle_trace(context, plan, (background, on), epoch_record=epoch_record,
         position_atol_m=position_atol_m, velocity_atol_m_s=velocity_atol_m_s, artifact_store=artifact_store)
@@ -522,7 +520,7 @@ def direct_assembly_mesh_policy(context):
     return _basis_mesh_limit(stage), authority
 
 
-def trace_prepared_assembly_pulse(assembly: Assembly, prepared_model: Mapping[str, Any], *, projection,
+def trace_prepared_assembly_pulse(assembly: Assembly, prepared_model: Mapping[str, Any], *, detector_face, projection,
                                   off_request, on_request, pulse_groups, drive, source, numerics,
                                   observation_times_us, epoch_record, context, position_atol_m,
                                   velocity_atol_m_s, native_electrode_voltages, artifact_store=None):
@@ -533,7 +531,7 @@ def trace_prepared_assembly_pulse(assembly: Assembly, prepared_model: Mapping[st
     require_supported_assembly(assembly)
     artifact = open_artifact(prepared_model, expected_kind='prepared_model')
     mesh_limit, mesh_authority = direct_assembly_mesh_policy(context)
-    plan = _prepare_direct_particle_plan(assembly, artifact, projection=projection,
+    plan = _prepare_direct_particle_plan(assembly, artifact, detector_face=detector_face, projection=projection,
         off_request=off_request, on_request=on_request, maximum_mesh_elements=mesh_limit,
         pulse_groups=pulse_groups, drive=drive, source=source, numerics=numerics,
         observation_times_us=observation_times_us, native_electrode_voltages=native_electrode_voltages)

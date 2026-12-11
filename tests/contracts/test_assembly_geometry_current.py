@@ -54,7 +54,8 @@ class AssemblyGeometryCurrentTests(unittest.TestCase):
 
     def test_comsol_detector_face_binds_current_assembly_and_rejects_drift(self):
         from msplatform import assembly, components
-        from msplatform.adapters.comsol.assembly_particle_tracing import _authored_detector_face
+        from msplatform.adapters.comsol.assembly_particle_tracing import _bind_detector_geometry
+        from msplatform.assembly.detector_surface import resolve_detector_surface
         path = Path(__file__).resolve().parents[2] / 'src/msplatform/examples/oa_split_tof_native_small_v1.json'
         inputs = read_trace_author(path).to_dict()
         instrument = assembly.assemble(inputs['composition'],
@@ -62,7 +63,8 @@ class AssemblyGeometryCurrentTests(unittest.TestCase):
         snapshot = {name: getattr(instrument, name) for name in ('composition_plan', 'components_resolved', 'components_source')}
         projection = project_assembly_geometry(snapshot, outer_box_mm={'min': [-400, -400, -100], 'max': [400, 400, 920]})
         validation = {'position_mm': 1e-6, 'normal_abs': 1e-6}
-        face = _authored_detector_face(instrument, projection, validation)
+        authored = resolve_detector_surface(instrument, projection['members'])
+        face = _bind_detector_geometry(authored, projection, validation)
         self.assertEqual(face['surface_id'], 'detector_active_face')
         self.assertEqual(face['center_mm'], [69.01362184380704, 0, 0])
         self.assertEqual(face['normal'], [0, 0, 1])
@@ -72,9 +74,9 @@ class AssemblyGeometryCurrentTests(unittest.TestCase):
         detector = next(member for member in changed['members'] if member['instance_id'] == 'tof' and member['member_id'] == 'detector')
         detector['transform']['translation_mm'][0] += 1
         with self.assertRaisesRegex(ValueError, 'transform'):
-            _authored_detector_face(instrument, changed, validation)
+            resolve_detector_surface(instrument, changed['members'])
         with self.assertRaisesRegex(ValueError, 'geometry validation'):
-            _authored_detector_face(instrument, projection, {'position_mm': 1e-5, 'normal_abs': 1e-6})
+            _bind_detector_geometry(authored, projection, {'position_mm': 1e-5, 'normal_abs': 1e-6})
 
     def test_mr_detector_rectangle_uses_actual_mounted_positive_face_and_strict_aperture(self):
         from types import SimpleNamespace

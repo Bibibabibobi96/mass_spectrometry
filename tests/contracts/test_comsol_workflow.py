@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from msplatform import assembly, components
+from msplatform.assembly.detector_surface import resolve_detector_surface
 from msplatform.particle_release import sample_release
 from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.applications.comsol_tracing import compile_trace_requirements, run_comsol_stages
@@ -75,6 +76,8 @@ class ComsolWorkflowTests(unittest.TestCase):
         self.assertEqual(direct.call_args.args, (self.instrument, model.reference))
         self.assertEqual(direct.call_args.kwargs['on_request'], compiled['requests']['on'])
         self.assertEqual(direct.call_args.kwargs['source'], compiled['source'])
+        self.assertEqual(direct.call_args.kwargs['detector_face'],
+                         resolve_detector_surface(self.instrument, compiled['projection']['members']))
 
     def test_explicit_basis_reference_skips_solve_and_rejects_wrong_science(self):
         manifest = {'sha256': 'shared'}
@@ -86,19 +89,23 @@ class ComsolWorkflowTests(unittest.TestCase):
         called = []
         def cache(name, key, kind, produce):
             called.append(name)
-            return by_stage[name], {'asset_id': name}
+            return (produce() if name == 'trace' else by_stage[name]), {'asset_id': name}
         recipe = self.recipe(); recipe['field_source']['reference'] = {'reference': reference, 'snapshot': {}}
         compiled = compile_trace_requirements(recipe, self.instrument, self.particles)
         plan = {'background': {'projection': compiled['projection'], 'request': compiled['requests']['off']},
                 'on': {'projection': compiled['projection'], 'request': compiled['requests']['on']}}
-        with patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_assembly_pulse', return_value=plan), \
-             patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_basis_model') as solve:
+        authored = resolve_detector_surface(self.instrument, compiled['projection']['members'])
+        with patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_assembly_pulse', return_value=plan) as prepare, \
+             patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_basis_model') as solve, \
+             patch('msplatform.adapters.comsol.assembly_particle_tracing.trace_assembly_pulse', return_value=trajectory) as trace:
             result, receipts = run_comsol_stages(recipe, self.instrument, self.particles, context=object(),
                 invoke=lambda f: f(), stage_cache=cache, implementation={'version': 'a'}, epoch_record={'sha256': 'epoch'})
             self.assertIs(result, trajectory)
             self.assertEqual(called, ['basis_reference', 'basis_on_reference', 'trace'])
             self.assertEqual(receipts['basis']['execution_kind'], 'explicit_reference_validation')
             solve.assert_not_called()
+            self.assertEqual(prepare.call_args.kwargs['detector_face'], authored)
+            self.assertIs(prepare.call_args.kwargs['detector_face'], trace.call_args.kwargs['detector_face'])
             plan['on']['request'] = dict(plan['on']['request'], relative_permittivity=2)
             with self.assertRaisesRegex(ValueError, 'differ from the frozen trace input'):
                 run_comsol_stages(recipe, self.instrument, self.particles, context=object(),

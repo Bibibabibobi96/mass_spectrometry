@@ -84,9 +84,11 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
     from msplatform.adapters.comsol.assembly_particle_tracing import (
         direct_assembly_mesh_policy, prepare_assembly_pulse, trace_assembly_pulse, trace_prepared_assembly_pulse,
     )
+    from msplatform.assembly.detector_surface import resolve_detector_surface
     from msplatform.io.file_identity import canonical_json_sha256
 
     prepared = compile_trace_requirements(inputs, instrument, particles)
+    detector_face = resolve_detector_surface(instrument, prepared['projection']['members'])
     receipts = {}
     declared = inputs['field_source'].get('reference')
     trace_inputs = {key: prepared[key] for key in ('pulse_groups', 'drive', 'source', 'numerics',
@@ -112,7 +114,7 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
             'inputs': trace_inputs, 'epoch_sha256': epoch_record['sha256'], 'implementation': implementation})
         trajectory, receipts['trace'] = stage_cache('trace', trace_key, 'trajectory_result',
             lambda: invoke(lambda: trace_prepared_assembly_pulse(instrument, model.reference,
-                projection=prepared['projection'], off_request=prepared['requests']['off'],
+                detector_face=detector_face, projection=prepared['projection'], off_request=prepared['requests']['off'],
                 on_request=prepared['requests']['on'], native_electrode_voltages=prepared['native_electrode_voltages'],
                 epoch_record=epoch_record, context=context,
                 **trace_options, **validation)))
@@ -136,7 +138,8 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
     receipts['basis_on']['execution_kind'] = 'explicit_reference_validation'
     if on.reference['product_id'] != 'on' or on.reference['manifest']['sha256'] != background.reference['manifest']['sha256']:
         raise ValueError('COMSOL ON product must share the protected basis manifest')
-    plan = prepare_assembly_pulse(instrument, background, on, pulse_groups=prepared['pulse_groups'],
+    plan = prepare_assembly_pulse(instrument, background, on, detector_face=detector_face,
+        pulse_groups=prepared['pulse_groups'],
         drive=prepared['drive'], source=prepared['source'], numerics=prepared['numerics'],
         observation_times_us=prepared['observation_times_us'])
     if (plan['background']['projection'] != prepared['projection'] or plan['on']['projection'] != prepared['projection']
@@ -146,7 +149,7 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
                                        'epoch_sha256': epoch_record['sha256'], 'implementation': implementation})
     trajectory, receipts['trace'] = stage_cache('trace', trace_key, 'trajectory_result',
         lambda: invoke(lambda: trace_assembly_pulse(instrument, background.reference, on.reference,
-            pulse_groups=prepared['pulse_groups'], drive=prepared['drive'], source=prepared['source'],
+            detector_face=detector_face, pulse_groups=prepared['pulse_groups'], drive=prepared['drive'], source=prepared['source'],
             numerics=prepared['numerics'], observation_times_us=prepared['observation_times_us'],
             epoch_record=epoch_record, context=context, **validation)))
     return trajectory, receipts
