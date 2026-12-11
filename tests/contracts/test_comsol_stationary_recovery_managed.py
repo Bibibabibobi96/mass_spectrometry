@@ -24,7 +24,7 @@ from msplatform.storage.store import ArtifactStore
 def _prepared_source(helper, root, context, retention, store):
     """Publish an inert model bound to an actual supported Assembly projection."""
     from msplatform import assembly, components, examples
-    from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
+    from msplatform.applications.comsol_tracing import resolve_geometry_request
 
     example = examples.load_example_document('rf_split_oatof_native_small_v1')
     recipe = copy.deepcopy(example['composition'])

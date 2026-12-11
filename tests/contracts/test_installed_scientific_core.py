@@ -3612,7 +3612,7 @@ ip_comsol_recipe['connections'] = [dict(connection_id='mp_ip',upstream=dict(inst
     downstream=dict(instance_id='ion_processor',port_id='guide_inlet'),gap_mm=0.,coupling_mode='monolithic_joint_solve')]
 ip_comsol_assembly = assembly_api.assemble(ip_comsol_recipe,{'multipole':ip_comsol_rf,'ion_processor':ip_comsol_ip})
 ip_comsol_before = copy.deepcopy((ip_comsol_assembly.composition_plan,ip_comsol_assembly.components_source,ip_comsol_assembly.components_resolved))
-ip_comsol_result = installed_comsol_stage.resolve_geometry_request(ip_comsol_assembly,
+ip_comsol_result = installed_comsol_application.resolve_geometry_request(ip_comsol_assembly,
     outer_box_mm={'min':[-10000]*3,'max':[10000]*3},geometry_validation={'position_mm':0,'normal_abs':0})
 ip_comsol_projection = ip_comsol_result['projection']
 assert ip_comsol_projection['members'] == list(assembly_geometry_members(ip_comsol_result['assembly']))

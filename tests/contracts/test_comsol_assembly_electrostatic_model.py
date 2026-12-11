@@ -12,7 +12,7 @@ def _supported_geometry(root):
     """Small explicit artifact double with real Assembly and bound geometry provenance."""
     from types import SimpleNamespace
     from msplatform import assembly, components, examples
-    from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
+    from msplatform.applications.comsol_tracing import resolve_geometry_request
     from msplatform.io.manifest_records import file_record
 
     example = examples.load_example_document('rf_split_oatof_native_small_v1')

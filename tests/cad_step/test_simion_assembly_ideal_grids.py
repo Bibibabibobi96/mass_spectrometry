@@ -7,7 +7,6 @@ import unittest
 
 from msplatform import assembly, components
 from msplatform.adapters.simion.assembly_geometry import render_assembly_background_gem
-from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.adapters.simion.assembly_geometry import _gem_shape, _pieces
 from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.components.shape_query import shape_relation
@@ -27,7 +26,7 @@ class BackgroundIdealGridTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs
+        from msplatform.applications.comsol_tracing import compile_trace_requirements
         from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.particle_release import sample_release
 
@@ -44,10 +43,7 @@ class BackgroundIdealGridTests(unittest.TestCase):
         cls.snapshot = dict(composition_plan=instrument.composition_plan,
                             components_resolved=instrument.components_resolved,
                             components_source=instrument.components_source)
-        workpoints = compile_comsol_inputs(instrument, sample_release(paired['resolved_release']),
-            composition=paired['composition'], drive=paired['drive'], physics=paired['physics'],
-            numerics=paired['numerics'], release=paired['resolved_release'],
-            recording=paired['recording'], species=paired['species'])
+        workpoints = compile_trace_requirements(paired, instrument, sample_release(paired['resolved_release']))
         box = workpoints['geometry']['outer_box_mm']
         if box != {'min': [-400, -400, -100], 'max': [400, 400, 920]}:
             raise AssertionError('packaged OA–TOF field box differs')

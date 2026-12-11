@@ -119,7 +119,7 @@ class ComsolGeometryCapabilitiesTests(unittest.TestCase):
                                                 arguments=arguments), environment=environment)
 
     def test_actual_geometry_request_is_pure_and_uses_shared_resolver(self):
-        from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
+        from msplatform.applications.comsol_tracing import resolve_geometry_request
         from msplatform.execution.owner import run_managed_stage
         before = copy.deepcopy(self.assembly.composition_plan)
         with patch("subprocess.Popen", side_effect=AssertionError("native")),\
@@ -131,7 +131,7 @@ class ComsolGeometryCapabilitiesTests(unittest.TestCase):
             resolved = resolve_geometry_request(**self.arguments)
         self.assertTrue(callable(run_managed_stage))
         self.assertEqual(result["contract_status"], "accepted", result)
-        self.assertEqual(result["validator"], "msplatform.adapters.comsol.geometry_execution.resolve_geometry_request")
+        self.assertEqual(result["validator"], "msplatform.applications.comsol_tracing.resolve_geometry_request")
         self.assertEqual(len(resolved["projection"]["members"]), 77)
         self.assertEqual(len(resolved["projection"]["electrode_groups"]), 51)
         self.assertEqual(result["native_qualification"], "not_granted")

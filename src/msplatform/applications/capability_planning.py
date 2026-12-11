@@ -134,7 +134,7 @@ def select_native_capability_plan(operation: str, result: dict):
         validator, scope = _plan_geometry_build, "actual_native_geometry_operation_plan_not_built"
         result["execution_prerequisites"] = ["actual_seed_and_native_resource_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
     elif operation == "build_comsol_geometry":
-        from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
+        from msplatform.applications.comsol_tracing import resolve_geometry_request
         validator, scope = resolve_geometry_request, "canonical_assembly_geometry_request_not_built"
         result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_and_MATLAB", "native_save_and_fresh_reopen"]
         result["limitations"] = ["geometry_only_no_fields_or_scientific_qualification"]

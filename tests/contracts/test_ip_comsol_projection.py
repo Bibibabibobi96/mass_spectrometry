@@ -47,7 +47,7 @@ class IpComsolProjectionTests(unittest.TestCase):
         return projected
 
     def test_public_request_retains_complete_rf_ip_assembly(self):
-        from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
+        from msplatform.applications.comsol_tracing import resolve_geometry_request
         before = snapshot(self.assembly)
         expected = list(assembly_geometry_members(before))
         result = resolve_geometry_request(self.assembly, outer_box_mm=self.box,

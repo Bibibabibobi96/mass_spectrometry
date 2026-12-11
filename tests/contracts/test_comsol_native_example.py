@@ -7,7 +7,7 @@ import unittest
 from msplatform import assembly, components
 from msplatform.particle_release import sample_release
 from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
-from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs
+from msplatform.applications.comsol_tracing import compile_trace_requirements
 from msplatform.adapters.comsol.assembly_electrostatic_model import _check_report, validate_request
 
 
@@ -20,9 +20,7 @@ class ComsolNativeExampleTests(unittest.TestCase):
         particles = sample_release(inputs['resolved_release'])
 
         def compile_input(physics, numerics):
-            return compile_comsol_inputs(instrument, particles, composition=inputs['composition'],
-                drive=inputs['drive'], physics=physics, numerics=numerics,
-                release=inputs['resolved_release'], recording=inputs['recording'], species=inputs['species'])
+            return compile_trace_requirements(dict(inputs, physics=physics, numerics=numerics), instrument, particles)
 
         legacy = compile_input(inputs['physics'], inputs['numerics'])
         physics = copy.deepcopy(inputs['physics'])
@@ -84,10 +82,7 @@ class ComsolNativeExampleTests(unittest.TestCase):
             self.assertEqual(inputs[key], original[key])
         instrument = assembly.assemble(inputs['composition'], {k: components.resolve_component(v)
                                                         for k, v in inputs['component_requests'].items()})
-        result = compile_comsol_inputs(instrument, sample_release(inputs['resolved_release']),
-            composition=inputs['composition'], drive=inputs['drive'], physics=inputs['physics'],
-            numerics=inputs['numerics'], release=inputs['resolved_release'],
-            recording=inputs['recording'], species=inputs['species'])
+        result = compile_trace_requirements(inputs, instrument, sample_release(inputs['resolved_release']))
         self.assertEqual(len(result['projection']['members']), 45)
         self.assertEqual(len(result['requests']['off']['group_voltages']), 43)
         self.assertEqual(len(result['source']['rows']), 3)

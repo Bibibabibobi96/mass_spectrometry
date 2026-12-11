@@ -8,7 +8,7 @@ import unittest
 
 from msplatform import assembly, components, examples
 from msplatform.adapters.comsol.assembly_native_scope import require_supported_artifact, require_supported_plan
-from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
+from msplatform.applications.comsol_tracing import resolve_geometry_request
 from msplatform.io.manifest_records import file_record
 
 
@@ -60,6 +60,19 @@ class ComsolNativeScopeTests(unittest.TestCase):
             require_supported_artifact(artifact)
             self.assertEqual({path: path.read_bytes() for path in original}, original)
             self.assertEqual(result['assembly']['composition_plan']['schema_version'], 9)
+            # Matching the producer's two projection copies is not proof:
+            # change both and seal their new records, but retain its original Assembly.
+            forged = copy.deepcopy(result['projection'])
+            forged['members'][0]['electrode_group_id'] += '_wrong'
+            proj.write_text(json.dumps(forged), encoding='utf-8')
+            projection_record = file_record(proj, 'required_evidence')
+            artifact.data_records['projection'] = projection_record
+            config.write_text(json.dumps({'parameters': dict(parameters, projection=forged)}), encoding='utf-8'); save()
+            with self.assertRaisesRegex(ValueError, 'projection differ'):
+                require_supported_artifact(artifact)
+            proj.write_bytes(original[proj])
+            projection_record = file_record(proj, 'required_evidence')
+            artifact.data_records['projection'] = projection_record
             mismatched = copy.deepcopy(parameters)
             mismatched['projection']['outer_box_mm']['max'][0] += 1
             config.write_text(json.dumps({'parameters': mismatched}), encoding='utf-8'); save()

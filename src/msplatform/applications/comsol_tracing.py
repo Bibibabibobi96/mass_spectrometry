@@ -1,6 +1,8 @@
 """Orchestrate COMSOL trace stages through existing source claims and cache callbacks."""
 from __future__ import annotations
 
+import copy
+import math
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from functools import partial
@@ -9,15 +11,45 @@ from typing import Any
 from uuid import uuid4
 
 from msplatform.adapters.comsol import geometry_execution
-from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs
+from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.assembly.electrostatic_domain import ElectrostaticDomain
 from msplatform.assembly.model import Assembly
 from msplatform.contracts.machine_contracts import ContractError
+from msplatform.contracts.pulse import project_pulsed_voltage_groups, validate_pulse_timing, voltage_drive_study
+from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import file_record
+from msplatform.physics import CONSTANTS
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
+
+
+def _validation(value: Mapping[str, float], box: Mapping[str, Sequence[float]]) -> dict[str, float]:
+    if not isinstance(value, Mapping) or set(value) != {'position_mm', 'normal_abs'}:
+        raise ValueError('geometry validation requires explicit position_mm and normal_abs')
+    result = dict(value)
+    if any(type(x) not in (int, float) or not math.isfinite(x) for x in result.values()):
+        raise ValueError('geometry validation values must be finite numbers')
+    width = min(b - a for a, b in zip(box['min'], box['max'], strict=True))
+    if result['position_mm'] < 0 or 2 * result['position_mm'] >= width or not 0 <= result['normal_abs'] < 1:
+        raise ValueError('invalid geometry sanity validation values')
+    return result
+
+
+def resolve_geometry_request(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[float]],
+                             geometry_validation: Mapping[str, float]) -> dict[str, Any]:
+    """Resolve canonical assembly and explicit geometry sanity without execution."""
+    if not isinstance(assembly, Assembly):
+        raise ContractError('COMSOL build_geometry requires a complete Assembly')
+    selected = Assembly(assembly.composition_plan, assembly.components)
+    snapshot = dict(composition_plan=selected.composition_plan,
+                    components_resolved=selected.components_resolved, components_source=selected.components_source)
+    projection = project_assembly_geometry(snapshot, outer_box_mm=copy.deepcopy(outer_box_mm))
+    validation = _validation(geometry_validation, projection['outer_box_mm'])
+    return dict(assembly=snapshot, projection=projection, validation=validation)
 
 
 def build_geometry(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[float]],
@@ -30,7 +62,7 @@ def build_geometry(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[fl
     """
     from msplatform.adapters.comsol.assembly_native_scope import require_supported_assembly
     require_supported_assembly(assembly)
-    request = geometry_execution.resolve_geometry_request(assembly, outer_box_mm=outer_box_mm, geometry_validation=geometry_validation)
+    request = resolve_geometry_request(assembly, outer_box_mm=outer_box_mm, geometry_validation=geometry_validation)
     snapshot, projection, validation = request['assembly'], request['projection'], request['validation']
     from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
     from msplatform.io.executable_files import missing_executable_files
@@ -62,10 +94,115 @@ def build_geometry(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[fl
 
 
 def compile_trace_requirements(inputs, instrument, particles):
-    """Project the selected tracing science into the COMSOL input codec."""
-    compiled = compile_comsol_inputs(instrument, particles, composition=inputs["composition"],
-        drive=inputs["drive"], physics=inputs["physics"], numerics=inputs["numerics"],
-        release=inputs["resolved_release"], recording=inputs["recording"], species=inputs["species"])
+    """Resolve the selected COMSOL geometry, workpoints and original births for tracing."""
+    composition, drive, physics = (inputs[key] for key in ('composition', 'drive', 'physics'))
+    numerics, release, recording, species = (inputs[key] for key in ('numerics', 'resolved_release', 'recording', 'species'))
+    if physics['field_model'] != 'external_electrostatic_linear':
+        raise ValueError('COMSOL requires the linear external electrostatic field model')
+    if 'field_domain' in physics:
+        if 'boundary_policy' in physics or set(numerics['geometry']) != {'geometry_validation'} or set(numerics['fields']) != {'mesh'}:
+            raise ValueError('shared field domain cannot be combined with legacy boundary definitions')
+        domain = ElectrostaticDomain.from_document(physics['field_domain'],
+            frame_id=instrument.composition_plan['assembly_frame_id'])
+        geometry = {'outer_box_mm': domain.outer_box_mm,
+                    'geometry_validation': copy.deepcopy(numerics['geometry']['geometry_validation'])}
+        fields = {'relative_permittivity': domain.relative_permittivity,
+                  'exterior': {'kind': 'zero_charge', 'normal_displacement_c_m2': domain.exterior_value},
+                  'mesh': copy.deepcopy(numerics['fields']['mesh'])}
+    else:
+        if physics['boundary_policy'] != 'comsol_finite_exterior_potential':
+            raise ValueError('COMSOL requires explicit finite exterior potential boundary policy')
+        geometry = numerics['geometry']
+        if set(geometry) != {'outer_box_mm', 'geometry_validation'}:
+            raise ValueError('COMSOL requires explicit outer box and geometry validation')
+        fields = numerics['fields']
+        if set(fields) != {'relative_permittivity', 'exterior', 'mesh'}:
+            raise ValueError('COMSOL requires explicit permittivity, exterior and mesh')
+        if fields['exterior'].get('kind') != 'potential':
+            raise ValueError('COMSOL finite exterior requires an explicit potential')
+    projection = resolve_geometry_request(instrument, **geometry)['projection']
+    pulse = drive['pulse']
+    if pulse.get('mode') not in {'timed', 'held_off'}:
+        raise ValueError('COMSOL requires a timed or held-OFF pulse')
+    validate_pulse_timing(pulse)
+    voltages = {'off': [], 'on': []}
+    pulse_groups = []
+    for instance, groups in drive['groups'].items():
+        for group, value in groups.items():
+            kind = value.get('kind')
+            if kind == 'static' and set(value) == {'kind', 'voltage_v'}:
+                low = high = value['voltage_v']
+            elif kind == 'pulse' and set(value) == {'kind', 'off_voltage_v', 'on_voltage_v'}:
+                low, high = value['off_voltage_v'], value['on_voltage_v']
+                pulse_groups.append({'instance_id': instance, 'electrode_group_id': group})
+            else:
+                raise ValueError('unsupported COMSOL electrode drive')
+            for state, voltage in (('off', low), ('on', high)):
+                voltages[state].append({'instance_id': instance, 'electrode_group_id': group, 'voltage_v': voltage})
+    requests = {name: validate_request(projection, {'group_voltages': values, **copy.deepcopy(fields),
+                                                    'study': {'kind': 'stationary'}})
+                for name, values in voltages.items()}
+    if pulse['mode'] == 'held_off':
+        requests['on'] = requests['off']
+    native_electrode_voltages = project_pulsed_voltage_groups(pulse, groups=projection['electrode_groups'],
+        off_rows=requests['off']['group_voltages'], on_rows=requests['on']['group_voltages'])
+    field_study = voltage_drive_study(row['waveform'] for row in native_electrode_voltages)
+    drive_times = {}
+    if field_study == 'transient':
+        on = pulse['time_us']
+        drive_times = {'on_us': on, 'off_us': on + pulse['width_us']}
+    else:
+        pulse_groups = []
+    rows = copy.deepcopy(particles.to_dict()['rows'])
+    if not rows:
+        raise ValueError('COMSOL requires original source births')
+    if any(type(row['particle_id']) is not int or not 0 < row['particle_id'] <= 2**53 for row in rows):
+        raise ValueError('COMSOL JSON particle IDs must be positive integers at most 2**53')
+    source_id = rows[0]['source_component_id']
+    instances = composition['instances']
+    matches = [instance for instance in instances if instance['instance_id'] == source_id]
+    if len(matches) != 1 or any(row['source_component_id'] != source_id for row in rows):
+        raise ValueError('COMSOL source batch requires one assembly source instance')
+    transform = RigidTransform.from_contract(matches[0]['transform'])
+    for row in rows:
+        if row['state_event'] != 'source_birth' or row['parent_particle_id'] is not None:
+            raise ValueError('COMSOL requires original primary births')
+        position = transform.transform_position(FramedPosition(row['frame_id'], tuple(row[f'position_{a}_mm'] for a in 'xyz')))
+        velocity = transform.transform_vector(FramedVector(row['frame_id'], tuple(row[f'velocity_{a}_m_s'] for a in 'xyz')))
+        row['frame_id'] = position.frame_id
+        for axis, value in zip('xyz', position.coordinates_mm, strict=True):
+            row[f'position_{axis}_mm'] = value
+        for axis, value in zip('xyz', velocity.components, strict=True):
+            row[f'velocity_{axis}_m_s'] = value
+    if any((r['instrument_time_us'], r['species_id'], r['mass_amu'], r['charge_state'], r['clock_epoch_id']) !=
+           (rows[0]['instrument_time_us'], rows[0]['species_id'], rows[0]['mass_amu'], rows[0]['charge_state'], rows[0]['clock_epoch_id']) for r in rows):
+        raise ValueError('COMSOL requires one species and common birth time per batch')
+    releases = release.get('species_requests', [release])
+    selected = [item for item in releases if item['species_id'] == rows[0]['species_id']]
+    if len(selected) != 1 or selected[0]['release_spec']['sampling'].get('constants_id') != CONSTANTS['version']:
+        raise ValueError('COMSOL source constants version must match the actual birth generator')
+    tracing = numerics['tracing']
+    validation = tracing['birth_validation']
+    if set(validation) != {'position_atol_m', 'velocity_atol_m_s'} or any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in validation.values()):
+        raise ValueError('COMSOL needs explicit positive SI birth comparison tolerances')
+    times = recording['observation_times_us']
+    end = tracing['end_policy']
+    end_time = (rows[0]['instrument_time_us'] + end['maximum_particle_age_us'] if 'maximum_particle_age_us' in end
+                else end['absolute_instrument_end_us'])
+    if (not isinstance(times, list) or len(times) < 2 or times[0] != rows[0]['instrument_time_us'] or times[-1] != end_time
+            or any(type(t) not in (int, float) or not math.isfinite(t) for t in times)
+            or any(a >= b for a, b in zip(times, times[1:]))):
+        raise ValueError('COMSOL observations must start at birth and end at the declared horizon')
+    if drive_times and not times[0] <= drive_times['on_us'] < drive_times['off_us'] < times[-1]:
+        raise ValueError('COMSOL observations must span the declared pulse')
+    compiled = {'geometry': copy.deepcopy(geometry), 'projection': projection, 'requests': requests,
+            'pulse_groups': pulse_groups, 'drive': drive_times,
+            'field_study': field_study, 'native_electrode_voltages': native_electrode_voltages,
+            'source': {'rows': rows, 'clock': selected[0]['clock'], 'constants_version': CONSTANTS['version'],
+                       'species': [item for item in species
+                                   if item['species_id'] in {row['species_id'] for row in rows}]},
+            'numerics': copy.deepcopy(tracing['comsol']), 'birth_validation': copy.deepcopy(validation),
+            'observation_times_us': list(times)}
     if inputs.get("field_source", {}).get("reference") is not None and compiled["field_study"] != "transient":
         raise ValueError("explicit COMSOL OFF/ON field reference requires a varying timed pulse")
     return compiled

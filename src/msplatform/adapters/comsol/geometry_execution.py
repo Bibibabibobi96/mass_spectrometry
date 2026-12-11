@@ -1,20 +1,15 @@
-"""COMSOL geometry projection and build/reopen native operation transport."""
+"""COMSOL build/reopen native operation transport for a resolved projection."""
 from __future__ import annotations
 
-import copy
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 import json
-import math
 from pathlib import Path
 from typing import Any
 
-from msplatform.assembly.model import Assembly
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.native_execution import (
     freeze_native_sources, matlab_text, run_private_comsol_process,
     require_launcher_completion,
 )
-from msplatform.contracts.machine_contracts import ContractError
 from msplatform.execution.run_session import RunSession
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.manifest_records import file_record, verify_record
@@ -23,31 +18,6 @@ _NATIVE_SOURCES = (
     'comsolstartup.m', 'assembly_geometry_stage.m', 'build_assembly_reference_geometry.m',
     'validate_assembly_reference_selections.m', 'classify_assembly_reference_faces.m',
 )
-
-
-def _validation(value: Mapping[str, float], box: Mapping[str, Sequence[float]]) -> dict[str, float]:
-    if not isinstance(value, Mapping) or set(value) != {'position_mm', 'normal_abs'}:
-        raise ValueError('geometry validation requires explicit position_mm and normal_abs')
-    result = dict(value)
-    if any(type(x) not in (int, float) or not math.isfinite(x) for x in result.values()):
-        raise ValueError('geometry validation values must be finite numbers')
-    width = min(b - a for a, b in zip(box['min'], box['max'], strict=True))
-    if result['position_mm'] < 0 or 2 * result['position_mm'] >= width or not 0 <= result['normal_abs'] < 1:
-        raise ValueError('invalid geometry sanity validation values')
-    return result
-
-
-def resolve_geometry_request(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[float]],
-                             geometry_validation: Mapping[str, float]) -> dict[str, Any]:
-    """Resolve canonical assembly and explicit geometry sanity without execution."""
-    if not isinstance(assembly, Assembly):
-        raise ContractError('COMSOL build_geometry requires a complete Assembly')
-    selected = Assembly(assembly.composition_plan, assembly.components)
-    snapshot = dict(composition_plan=selected.composition_plan,
-                    components_resolved=selected.components_resolved, components_source=selected.components_source)
-    projection = project_assembly_geometry(snapshot, outer_box_mm=copy.deepcopy(outer_box_mm))
-    validation = _validation(geometry_validation, projection['outer_box_mm'])
-    return dict(assembly=snapshot, projection=projection, validation=validation)
 
 
 def _check_report(row: Mapping[str, Any], operation: str, projection: Mapping[str, Any], model: Path) -> None:

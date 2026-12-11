@@ -35,7 +35,7 @@ class ComsolOaMrPolygonTests(unittest.TestCase):
         from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans
         from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
         from msplatform.assembly.factory import assemble
-        from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
+        from msplatform.applications.comsol_tracing import resolve_geometry_request
         from msplatform.components.catalog import resolve_component
 
         _, plan, contract = _plans()
