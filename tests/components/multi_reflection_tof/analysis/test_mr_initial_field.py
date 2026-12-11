@@ -699,6 +699,17 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         store = SimpleNamespace(inspect_run=lambda _: self.root, claim_verified=lambda asset:
                                 nullcontext(inputs if asset == design.conditions_asset_id else self.root))
         with patch.object(operating, 'hold_published_workpoint', side_effect=lambda *_: nullcontext(point)):
+            from msplatform.assembly.resolve_assembly import compile_assembly_layout
+            scoped = compile_assembly_layout(original['composition'], original['components'], local_scope={
+                'instance_ids': [oa['instance_id']],
+                'research_scope': 'Standalone OA, no MR selected',
+                'boundary_assumptions': 'Only the accelerator is selected',
+            })
+            self.assertEqual(scoped['scope']['connection_ids'], [])
+            source_file.write_text(json.dumps(scoped), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'requires a full parent assembly'):
+                operating.resolve_focused_assembly(store, point)
+            source_file.write_text(json.dumps(original), encoding='utf-8')
             fitted = operating.resolve_focused_assembly(store, point)
             self.assertEqual(fitted['components'], original['components'])
             self.assertIn(mr, fitted['composition']['instances'])

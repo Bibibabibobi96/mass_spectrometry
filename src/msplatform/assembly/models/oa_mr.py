@@ -2,7 +2,7 @@
 from __future__ import annotations
 import copy
 import math
-from msplatform.assembly.resolve_assembly import derive_assembly_scope
+from msplatform.assembly.resolve_assembly import compile_assembly_layout, derive_assembly_scope
 from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform, relative_transform
 from msplatform.contracts.machine_contracts import ModelContractError
 
@@ -65,6 +65,50 @@ def resolve_mr_assembly_geometry(plan, components, *, oa_members):
     return upstream_id, mr_id, rf[0] if rf else None, is_ip, poses, upstream_members
 
 
+def _oa_mr_connection(plan):
+    components = plan["components"]
+    selected = set(plan["scope"]["instance_ids"])
+    edges = [
+        edge for edge in plan["composition"]["connections"]
+        if edge["connection_id"] in plan["scope"]["connection_ids"]
+        and edge["upstream"]["instance_id"] in selected
+        and edge["downstream"]["instance_id"] in selected
+        and components[edge["upstream"]["instance_id"]]["component_id"] == "orthogonal_accelerator"
+        and edge["upstream"]["port_id"] == "axial_exit"
+        and components[edge["downstream"]["instance_id"]]["component_id"] == "multi_reflection_tof"
+        and edge["downstream"]["port_id"] == "accelerator_entry"
+    ]
+    if len(edges) != 1:
+        raise ModelContractError("composition scope requires one OA axial-exit to MR entry connection")
+    return edges[0]
+
+def place_measured_oa_mount(source, pose):
+    """Recompile a complete OA–MR parent after a measured translation."""
+    # The direct provider consumes a full parent plan, never a pre-clipped scope.
+    if source.get("local_scope") is not None:
+        raise ModelContractError("measured OA mount requires a full parent assembly")
+    composition = copy.deepcopy(source["composition"])
+    edge_id = _oa_mr_connection(source)["connection_id"]
+    edge = next(edge for edge in composition["connections"] if edge["connection_id"] == edge_id)
+    mount = next(member for member in composition["instances"]
+                 if member["instance_id"] == edge["upstream"]["instance_id"])
+    original = RigidTransform.from_contract(mount["transform"])
+    measured = RigidTransform.from_contract(pose)
+    if (measured.from_frame_id, measured.to_frame_id, measured.rotation) != (
+            original.from_frame_id, original.to_frame_id, original.rotation):
+        raise ModelContractError("OA focusing must preserve its authored mount frames and orientation")
+    mount["transform"] = measured.to_contract()
+    check = next(check for check in source["connection_checks"] if check["connection_id"] == edge_id)
+    normal = check["upstream_outward_normal"]
+    separation = [down - up - (after - before)
+                  for down, up, after, before in zip(check["downstream_center_mm"],
+                      check["upstream_center_mm"], measured.translation_mm, original.translation_mm, strict=True)]
+    edge["gap_mm"] = sum(delta * axis for delta, axis in zip(separation, normal, strict=True))
+    edge["transverse_offset_mm"] = [delta - edge["gap_mm"] * axis
+                                     for delta, axis in zip(separation, normal, strict=True)]
+    return compile_assembly_layout(composition, source["components"])
+
+
 def resolve_oa_mr_direct_pose(
     provider_plan: dict[str, object], composition_plan: dict[str, object], *,
     local_scope: dict[str, object] | None = None,
@@ -80,19 +124,7 @@ def resolve_oa_mr_direct_pose(
     resolved_plan = derive_assembly_scope(composition_plan, local_scope=local_scope)
     components = resolved_plan["components"]
     selected = set(resolved_plan["scope"]["instance_ids"])
-    edges = [
-        edge for edge in resolved_plan["composition"]["connections"]
-        if edge["connection_id"] in resolved_plan["scope"]["connection_ids"]
-        and edge["upstream"]["instance_id"] in selected
-        and edge["downstream"]["instance_id"] in selected
-        and components[edge["upstream"]["instance_id"]]["component_id"] == "orthogonal_accelerator"
-        and edge["upstream"]["port_id"] == "axial_exit"
-        and components[edge["downstream"]["instance_id"]]["component_id"] == "multi_reflection_tof"
-        and edge["downstream"]["port_id"] == "accelerator_entry"
-    ]
-    if len(edges) != 1:
-        raise ModelContractError("composition scope requires one OA axial-exit to MR entry connection")
-    edge = edges[0]
+    edge = _oa_mr_connection(resolved_plan)
     oa_id, mr_id = edge["upstream"]["instance_id"], edge["downstream"]["instance_id"]
     instances = {item["instance_id"]: item for item in resolved_plan["composition"]["instances"]}
     oa_pose, mr_pose = (RigidTransform.from_contract(instances[key]["transform"]) for key in (oa_id, mr_id))

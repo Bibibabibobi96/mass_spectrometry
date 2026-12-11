@@ -233,7 +233,8 @@ def publish_oa_focus_workpoint(store, design: Design, *, source_run_id: str,
 
 def resolve_focused_assembly(store, oa: Workpoint) -> dict:
     """Feed the measured OA mount directly into ordinary Assembly compilation."""
-    from msplatform.assembly.resolve_assembly import compile_assembly_layout, read_current_assembly_plan
+    from msplatform.assembly.models.oa_mr import place_measured_oa_mount
+    from msplatform.assembly.resolve_assembly import read_current_assembly_plan
     from msplatform.io.strict_json import load_json_object
 
     with hold_published_workpoint(store, oa.run_id) as saved:
@@ -242,35 +243,7 @@ def resolve_focused_assembly(store, oa: Workpoint) -> dict:
         focus = load_json_object(store.inspect_run(saved.run_id) / "oa_focus.json")
         with store.claim_verified(saved.design.assembly_asset_id) as assembly:
             source = read_current_assembly_plan(load_json_object(assembly / "composition_plan.json"))
-    composition = source["composition"]
-    mounts = [member for member in composition["instances"] if member["component_id"] == "orthogonal_accelerator"]
-    if len(mounts) != 1:
-        raise ValueError("MR mirror assembly requires one OA mount")
-    original = RigidTransform.from_contract(mounts[0]["transform"])
-    measured = RigidTransform.from_contract(focus["oa_pose"])
-    if (measured.from_frame_id, measured.to_frame_id, measured.rotation) != (
-            original.from_frame_id, original.to_frame_id, original.rotation):
-        raise ValueError("OA focusing must preserve its authored mount frames and orientation")
-    mounts[0]["transform"] = measured.to_contract()
-    oa_id = mounts[0]["instance_id"]
-    components = source["components"]
-    edges = [edge for edge in composition["connections"]
-             if edge["upstream"] == {"instance_id": oa_id, "port_id": "axial_exit"}
-             and edge["downstream"]["port_id"] == "accelerator_entry"
-             and components[edge["downstream"]["instance_id"]]["component_id"] == "multi_reflection_tof"]
-    if len(edges) != 1:
-        raise ValueError("MR mirror assembly requires one OA exit to MR entry connection")
-    edge = edges[0]
-    original_edge = next(check for check in source["connection_checks"]
-                         if check["connection_id"] == edge["connection_id"])
-    normal = original_edge["upstream_outward_normal"]
-    separation = [down - up - (after - before)
-                  for down, up, after, before in zip(original_edge["downstream_center_mm"],
-                      original_edge["upstream_center_mm"], measured.translation_mm, original.translation_mm, strict=True)]
-    edge["gap_mm"] = sum(delta * axis for delta, axis in zip(separation, normal, strict=True))
-    edge["transverse_offset_mm"] = [delta - edge["gap_mm"] * axis
-                                     for delta, axis in zip(separation, normal, strict=True)]
-    return compile_assembly_layout(composition, components)
+    return place_measured_oa_mount(source, focus["oa_pose"])
 
 
 def hold_focused_mirror_sources(held, store, records, *, run):
