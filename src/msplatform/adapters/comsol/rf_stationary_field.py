@@ -3,12 +3,11 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from msplatform.adapters.comsol.native_execution import (
     freeze_native_sources, matlab_text, run_private_comsol_process, require_launcher_completion,
 )
-from msplatform.components.rf_multipole.source_validation import validate_source
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.run_paths import project_run_path
 from msplatform.io.manifest_records import file_record
@@ -126,7 +125,7 @@ fprintf(fid,'CHECKPOINT=STATIONARY_FIELD_SAMPLES_COMPLETE\\n');
 """
 
 
-def _prepare_inputs(session: Any, runtime: Mapping[str, Any]) -> dict[str, Any]:
+def _prepare_inputs(session: Any, runtime: Mapping[str, Any], source_validator: Callable) -> dict[str, Any]:
     runtime_path = session.declare_file(session.input_dir / "resolved_runtime.json", "required_evidence")
     write_json_atomic(runtime_path, runtime)
     runtime_record = file_record(session.canonical_path(runtime_path), "required_evidence")
@@ -146,7 +145,7 @@ def _prepare_inputs(session: Any, runtime: Mapping[str, Any]) -> dict[str, Any]:
         receipt_path, _ = _owned_file(session, "particle_source_volume_snapshot_receipt",
             Path(particle["volume_snapshot_receipt"]["path"]), "particle_source_volume_snapshot_receipt.json")
     metadata_path = session.declare_file(session.input_dir / "particle_source_metadata.json", "required_evidence")
-    metadata = validate_source(source, design, solver="comsol", volume_snapshot_receipt_path=receipt_path)
+    metadata = source_validator(source, design, volume_snapshot_receipt_path=receipt_path)
     write_json_atomic(metadata_path, metadata)
     session.add_input("particle_source_metadata", file_record(session.canonical_path(metadata_path), "required_evidence"))
     return dict(resolved=design_path, numerics=numerics_path, source=source, metadata=metadata_path)
@@ -154,15 +153,17 @@ def _prepare_inputs(session: Any, runtime: Mapping[str, Any]) -> dict[str, Any]:
 
 def run_field_operations(session: Any, *, runtime: Mapping[str, Any], science_task: Path,
                          points: Mapping[str, Any], authority: Mapping[str, Any], samples: Path,
-                         limits: Mapping[str, Any]) -> dict[str, Any]:
+                         limits: Mapping[str, Any], source_validator: Callable) -> dict[str, Any]:
     """Solve/save RF fields, then cold-read both stored cases without another Compute."""
     if session.expected_operation_ids != ("solve_stationary_fields", "verify_stationary_fields"):
         raise ValueError("RF stationary field operation graph differs")
+    if not callable(source_validator):
+        raise ValueError("RF source requires its application validator")
     launcher, native_sources = freeze_native_sources(session, (
         "comsolstartup.m", "export_comsol_stationary_field_samples.m", "read_rf_saved_stationary_solution.m",
         "configure_comsol_mesh.m", "add_comsol_size_feature.m", "read_comsol_mesh_size_controls.m"))
     science_sources = _science_sources(session, science_task)
-    inputs = _prepare_inputs(session, runtime)
+    inputs = _prepare_inputs(session, runtime, source_validator)
     model = session.declare_file(session.result_dir / "finite_3d_transport.mph", "solver_native_binary")
     verification = session.declare_file(session.result_dir / "stored_solution_verification.json", "required_evidence")
     matlab = launcher.parent.parent / "matlab"
