@@ -10,7 +10,7 @@ import unittest
 from msplatform.applications.sds_preparation import prepare_collisionless_inputs, prepare_uniform_inputs
 from msplatform.inputs.sds_preparation import C0InputPreparationRequest, SDSUniformInputPreparationRequest
 from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
-from msplatform.adapters.simion.sds_runtime_source import validate_runtime_manifest
+from msplatform.applications.sds_runtime_source import validate_runtime_manifest
 from tests.contracts.test_support.dual_cone_transport import CONFIG
 
 
@@ -155,6 +155,7 @@ class CurrentSDSPreparationTests(unittest.TestCase):
         import importlib.util
         from tests.contracts.test_support.dual_cone_transport import ROOT
         self.assertIsNone(importlib.util.find_spec("msplatform.backends"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.adapters.simion.sds_runtime_source"))
         self.assertFalse((ROOT / "src/msplatform/workflows/resources/dual_cone_prepare.ps1").exists())
 
     def test_explicit_requests_refuse_old_mode_raw_selector_and_unconsumed_registration(self):

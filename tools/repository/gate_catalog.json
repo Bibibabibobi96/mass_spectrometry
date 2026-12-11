@@ -969,7 +969,7 @@
           "reason": "dual_cone_grid_projection_changed"
         },
         {
-          "regex": "^src/msplatform/(?:applications|inputs)/(?:sds_collision_source|sds_preparation)\\.py$",
+          "regex": "^src/msplatform/(?:applications|inputs)/(?:sds_collision_source|sds_preparation|sds_runtime_source)\\.py$",
           "reason": "dual_cone_transport_operation_changed"
         },
         {
@@ -2905,7 +2905,7 @@
                 "reason": "dual_cone_grid_projection_changed"
               },
               {
-                "regex": "^src/msplatform/(?:applications|inputs)/(?:sds_collision_source|sds_preparation)\\.py$",
+                "regex": "^src/msplatform/(?:applications|inputs)/(?:sds_collision_source|sds_preparation|sds_runtime_source)\\.py$",
                 "reason": "dual_cone_transport_operation_changed"
               },
               {
@@ -8633,7 +8633,7 @@
           "reason": "installed_dual_cone_preparation_changed"
         },
         {
-          "regex": "^src/msplatform/(?:applications|inputs)/sds_preparation\\.py$",
+          "regex": "^src/msplatform/(?:applications|inputs)/(?:sds_preparation|sds_runtime_source)\\.py$",
           "reason": "installed_dual_cone_preparation_changed"
         },
         {

@@ -945,8 +945,8 @@ def _prepare_execution_inputs(session, *, request, selected_plan, model_projecti
     plan = dict(plan)
     plan["terminal_evidence"] = dict(schema_version=1, native_run=native_run)
     frozen = session.input_dir / "native_sources"
-    from msplatform.adapters.simion import dual_cone_input_files, sds_runtime_source, dual_cone_grid
-    from msplatform.applications import sds_preparation
+    from msplatform.adapters.simion import dual_cone_input_files, dual_cone_grid
+    from msplatform.applications import sds_preparation, sds_runtime_source
     for source_path in (Path(source_placement_module_path).resolve(strict=True),
                         Path(dual_cone_input_files.__file__).resolve(strict=True),
                         Path(dual_cone_grid.__file__).resolve(strict=True),

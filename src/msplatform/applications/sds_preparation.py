@@ -13,7 +13,7 @@ from msplatform.adapters.simion.particle_source_wire import render_standard_beam
 from msplatform.adapters.simion import dual_cone_geometry, dual_cone_grid
 from msplatform.adapters.simion.dual_cone_geometry import render_gem
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.adapters.simion.sds_runtime_source import _load, validate_runtime_manifest
+from msplatform.applications.sds_runtime_source import _load, validate_runtime_manifest
 import json
 import math
 from pathlib import Path

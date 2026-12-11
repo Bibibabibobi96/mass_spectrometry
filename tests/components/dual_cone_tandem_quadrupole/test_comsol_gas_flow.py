@@ -431,7 +431,7 @@ print('COLD_GAS_READER=PASS')
     def test_inert_native_output_to_store_and_sds_without_csv_authority(self):
         from types import SimpleNamespace
         from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
-        from msplatform.adapters.simion.sds_runtime_source import validate_runtime_manifest
+        from msplatform.applications.sds_runtime_source import validate_runtime_manifest
         from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_cfd_gas_field
         from msplatform.results.gas_field import read_gas_field
         from msplatform.storage import ArtifactStore
