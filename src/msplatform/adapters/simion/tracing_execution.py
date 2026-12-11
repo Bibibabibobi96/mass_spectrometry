@@ -284,11 +284,12 @@ def tracing_prepare_arguments(operation, *, native_source_directory, resource_na
     return apply_native_io_mode([str(executable),*arguments],allow_asynchronous_io=allow_asynchronous_io)
 
 
-def tracing_fly_arguments(executable, workbench, *, allow_asynchronous_io):
-    """Encode the existing headless Fly command with trajectory retention off."""
+def tracing_fly_arguments(executable, workbench, *, allow_asynchronous_io, native_fast_adjust=False):
+    """Keep adjusted scalar state in memory and never save candidate arrays."""
     from msplatform.adapters.simion.native_io import apply_native_io_mode
+    mode = ['--disk=0', '--restore-potentials=0', '--remove-pas=0'] if native_fast_adjust else []
     return apply_native_io_mode([str(executable),'--nogui','--noprompt',
-        'fly','--retain-trajectories','0',str(workbench)],allow_asynchronous_io=allow_asynchronous_io)
+        'fly','--retain-trajectories','0',*mode,str(workbench)],allow_asynchronous_io=allow_asynchronous_io)
 
 
 def require_tracing_workbench_completion(stdout_bytes, operation):

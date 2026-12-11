@@ -32,6 +32,51 @@ def render(value):
 
 
 class AssemblyPulseSelectionTests(unittest.TestCase):
+    def test_native_candidate_adjusts_once_and_queries_one_scalar(self):
+        field = dict(mode='native_static_pa', grid=dict(origin_mm=[0, 0, 0],
+            pitch_mm=[1, 1, 1], dimensions=[21, 21, 21]), geometry={}, refinement_windows=[],
+            sources={'scalar_pa': 'basis.pa0'}, fast_adjust_voltages_v=[100, -20])
+        options = dict(scalar_adapter_source=(RESOURCES/'scalar_field_adapter.lua').read_text(encoding='utf-8'),
+                       scalar_composer_source=(RESOURCES/'split_scalar_field.lua').read_text(encoding='utf-8'))
+        program = render_native_pulse_scalar(field, **options)
+        from msplatform.adapters.simion.tracing_execution import tracing_fly_arguments
+        argv = tracing_fly_arguments('simion.exe', 'run.iob', allow_asynchronous_io=False,
+                                     native_fast_adjust=True)
+        for flag in ('--disk=0', '--restore-potentials=0', '--remove-pas=0'):
+            self.assertIn(flag, argv)
+        with self.assertRaisesRegex(ValueError, 'two voltage settings'):
+            render_native_pulse_scalar(field, dict(field, fast_adjust_voltages_v=[200, -20]), **options)
+        with self.assertRaisesRegex(ValueError, 'PA0 and finite'):
+            render_native_pulse_scalar(dict(field, sources={'scalar_pa': 'basis.pa'}), **options)
+        if not LUA.is_file():
+            self.skipTest('standalone Lua unavailable')
+        script = '''
+local adjust,queries=0,0
+local pa={path='basis.pa0',symmetry='3dplanar[x]',
+  nx=21,ny=21,nz=21,dx_mm=1,dy_mm=1,dz_mm=1,electrode_numbers={2,1},
+  fast_adjust=function(self,v)
+    assert(v[1]==100 and v[2]==-20);adjust=adjust+1
+  end,
+  potential=function() return 0 end,inside_vc=function() return true end,
+  field_vc=function() assert(adjust==1);queries=queries+1;return 6,0,0 end,
+  save=function() error('must not save') end}
+simion={early_access=function() end, pas={open=function(_,path)
+  assert(path=='basis.pa0');return pa end},wb={instances={}}}
+local field=(function()
+PROGRAM
+end)()
+assert(adjust==0 and queries==0)
+local carrier={scale=1,pa={dx_mm=1,dy_mm=1,dz_mm=1},
+ wb_to_pa_orient=function(_,x,y,z) return x,y,z end}
+for j=1,5 do assert(field(carrier,4,4,4)==-6) end
+assert(adjust==1 and queries==5)
+'''.replace('PROGRAM',program)
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'candidate.lua'
+            path.write_text(script,encoding='utf-8')
+            outcome=subprocess.run([str(LUA),str(path)],cwd=path.parent,capture_output=True,text=True,timeout=15)
+        self.assertEqual(outcome.returncode,0,outcome.stdout+outcome.stderr)
+
     def test_frozen_physical_hash_accepts_windows_and_python_hex(self):
         lowercase = binding()
         uppercase = dict(lowercase, physical_source_sha256='A'*64)
@@ -162,15 +207,6 @@ class AssemblyPulseSelectionTests(unittest.TestCase):
             native(off, dict(on, geometry={"assembly": "moved geometry"}))
         with self.assertRaisesRegex(ValueError, "scalar routing"):
             native(off, dict(on, refinement_windows=list(reversed(on["refinement_windows"]))))
-        response = dict(off, response_terms=[
-            dict(coefficient=-0.5, binding=off), dict(coefficient=1.5, binding=on)])
-        response_program = native(response, None)
-        for literal in ('coefficient = -0.5', 'coefficient = 1.5', '"3_off.pa"', '"3_on.pa"'):
-            self.assertIn(literal, response_program)
-        bad_term = dict(response["response_terms"][1], binding=dict(on, refinement_windows=on["refinement_windows"][::-1]))
-        for term in (bad_term, dict(response["response_terms"][1], coefficient=float("nan"))):
-            with self.assertRaisesRegex(ValueError, "finite coefficients and identical geometry and routing"):
-                native(dict(response, response_terms=[response["response_terms"][0], term]), None)
         if not LUA.is_file():
             self.skipTest("standalone Lua unavailable")
         plan = dict(rows=[dict(particle_id=91, instrument_time_us=78, particle_birth_time_us=12,

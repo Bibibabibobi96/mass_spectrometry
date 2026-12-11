@@ -79,10 +79,19 @@ def _scalar_field_lua_fields(binding: dict[str, Any], *, private_scalar_level: i
     if binding.get("mode") == "native_static_pa":
         if private_scalar_level is not None:
             raise ValueError("Native PA cannot use a managed OA–MR private scalar level")
+        voltages = binding.get("fast_adjust_voltages_v")
+        native_adjust = ""
+        if voltages is not None:
+            if (not isinstance(voltages, list) or not 1 <= len(voltages) <= 127
+                    or any(type(value) not in (int, float) or not math.isfinite(value) for value in voltages)
+                    or not binding["sources"]["scalar_pa"].lower().endswith(".pa0")):
+                raise ValueError("native in-memory Fast Adjust requires a PA0 and finite ordered voltages")
+            native_adjust = ", fast_adjust_voltages_v = " + _lua_vector(voltages)
         return (f"mode = 'native_static_pa', scalar_pa = {json.dumps(binding['sources']['scalar_pa'])}, "
                 f"origin_mm = {_lua_vector(grid['origin_mm'])}, pitch_mm = {_lua_vector(grid['pitch_mm'])}, "
                 f"dimensions = {_lua_vector(grid['dimensions'])}, symmetry = 'x'"
-                + (", consumer_view = 'x_symmetry_plane'" if binding.get("consumer_view") else ""))
+                + (", consumer_view = 'x_symmetry_plane'" if binding.get("consumer_view") else "")
+                + native_adjust)
     sheets = "{ " + ", ".join(
         "{ " + ", ".join(f"{key} = {sheet[key]}" for key in
                          ("component_electrode_id", "i_min", "i_max", "j_min", "j_max", "k")) + " }"

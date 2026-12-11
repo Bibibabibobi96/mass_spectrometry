@@ -997,18 +997,23 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 for phase in (off, scalar):
                     path = json.dumps(str(phase["sources"]["scalar_pa"]), ensure_ascii=False)
                     self.assertIn("scalar_pa = " + path, prepared["program"])
-                # A derived voltage does not name or allocate a new candidate PA.
-                affine = dict(pair[0], response_terms=[
-                    dict(coefficient=0.75, binding=pair[0]),
-                    dict(coefficient=0.25, binding=pair[1]),
-                ])
-                combined = fields.plan_transport_pulse(scalar_fields=(affine, pair[1]),
+                from msplatform.io.manifest_records import file_record as native_record
+                controller_path = self.root / "basis.pa0"
+                member_path = controller_path.with_suffix(".pa1")
+                for path in (controller_path, member_path):
+                    path.write_bytes(b"file record fixture")
+                candidate = dict(pair[0], fast_adjust_voltages_v=[100.],
+                    sources=dict(pair[0]["sources"], scalar_pa=str(controller_path)),
+                    records=dict(pair[0]["records"], scalar_pa=native_record(controller_path)))
+                with self.assertRaisesRegex(ValueError, "exact ordered response members"):
+                    fields.plan_transport_pulse(scalar_fields=(candidate, pair[1]),
+                        trace_geometry=trace_geometry, collision=mesh, **options)
+                candidate["fast_adjust_members"] = [native_record(member_path)]
+                native_plan = fields.plan_transport_pulse(scalar_fields=(candidate, pair[1]),
                     trace_geometry=trace_geometry, collision=mesh, **options)
-                self.assertIn("response_terms", combined["program"])
-                self.assertEqual(set(r["path"] for r in combined["field_records"]),
-                                 set(r["path"] for r in prepared["field_records"]))
-                self.assertGreaterEqual(combined["capacity_floor"]["process_tree_working_set_bytes"],
-                                        prepared["capacity_floor"]["process_tree_working_set_bytes"])
+                self.assertTrue(native_plan["observations"]["native_fast_adjust"])
+                self.assertIn(native_record(member_path), native_plan["field_records"])
+                self.assertIn("fast_adjust_voltages_v = { 100 }", native_plan["program"])
                 from msplatform.io.simion_surface_samples import write_surface_samples
 
                 collision_root = self.root / "cached_collision"

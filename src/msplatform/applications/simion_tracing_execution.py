@@ -1372,13 +1372,15 @@ def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, bin
     rows = {row['particle_id']: row for row in plan['rows']}
     immutable = _unique_inputs([*immutable_inputs, *records.values()])
     native_calls = len(session.expected_operation_ids)
+    native_fast_adjust = build_metadata.get('native_fast_adjust') is True
     if partition:
         from msplatform.execution.recorded_file_removal import write_json_atomic
 
         specs, batches = [], []
         for unit, unit_iob, metadata in partition:
             if unit_iob is not None:
-                args = tracing_fly_arguments(executable, unit_iob, allow_asynchronous_io=allow_asynchronous_io)
+                args = tracing_fly_arguments(executable, unit_iob, allow_asynchronous_io=allow_asynchronous_io,
+                                             native_fast_adjust=native_fast_adjust)
                 specs.append(dict(operation_id=unit['operation_ids'][2], executable=executable,
                                   arguments=args[1:], scheduler_batch=unit['scheduler_batch']))
             batches.append(dict(expected_particle_ids=unit['expected_particle_ids'],
@@ -1412,7 +1414,8 @@ def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, bin
             record_batch_exits()
         log_roles = [(unit['operation_ids'][2], 'native_stdout__' + unit['key']) for unit, _, _ in partition]
     else:
-        args = tracing_fly_arguments(executable, iob, allow_asynchronous_io=allow_asynchronous_io)
+        args = tracing_fly_arguments(executable, iob, allow_asynchronous_io=allow_asynchronous_io,
+                                     native_fast_adjust=native_fast_adjust)
         session.run_process('fly', executable=executable, arguments=args[1:], role='SIMION', stage='fly', limits=limits,
                             immutable_input_records=immutable)
         log_roles = [('fly', 'native_stdout')]

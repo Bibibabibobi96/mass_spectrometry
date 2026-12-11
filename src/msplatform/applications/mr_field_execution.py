@@ -709,6 +709,7 @@ def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, na
                          collision, mirror_turn=None):
     """Prepare one continuous Program independently of the reused collision carrier."""
     from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
+    from msplatform.io.manifest_records import validate_file_record
 
     program, observations = render_assembly_pulse_controls(trace_plan, scalar_fields=scalar_fields,
         collision_slots=['world'], drive=drive, geometry=trace_geometry, native_sources=native_sources,
@@ -726,21 +727,24 @@ def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, na
         dict(native_id=number, instance_id=mr, electrode_group_id='detector')],
         members=[dict(instance_id=mr, electrode_group_id='detector', member_id='detector')])
     collision_nodes = math.prod(collision['dimensions'])
-    # The public renderer has already admitted the geometry and ordered routing.
-    # Guard the source of each live read, not a nonexistent candidate PA.
-    field_levels = tuple(
-        level
-        for phase in scalar_fields
-        for source in ([term['binding'] for term in phase['response_terms'] if term['coefficient'] != 0]
-                       if 'response_terms' in phase else [phase])
-        for level in (source, *source['refinement_windows'])
-    )
+    field_levels = tuple(level for phase in scalar_fields for level in (phase, *phase['refinement_windows']))
     field_nodes = sum(math.prod(level['grid']['dimensions']) for level in field_levels)
     field_records = tuple(level['records'][key] for level in field_levels for key in ('scalar_pa', 'surface')
                           if level['records'][key] is not None)
     if any(Path(level['sources'][key]) != Path(level['records'][key]['path'])
            for level in field_levels for key in ('scalar_pa', 'surface') if level['sources'][key] is not None):
         raise ValueError('Transport fields must use exactly the guarded native files.')
+    for level in field_levels:
+        voltages = level.get('fast_adjust_voltages_v')
+        if voltages is None:
+            continue
+        controller = Path(level['sources']['scalar_pa'])
+        members = [validate_file_record(record, 'native scalar response member')
+                   for record in level.get('fast_adjust_members', ())]
+        if [Path(record['path']) for record in members] != [
+                controller.with_suffix(f'.pa{index}') for index in range(1, len(voltages) + 1)]:
+            raise ValueError('Native scalar Fast Adjust requires its exact ordered response members.')
+        field_records += tuple(members)
     # The payload floor covers raw+carrier construction and both live phase stacks;
     # the existing RunSession limits still account for surface and solver overhead.
     capacity_floor = dict(transient_run_directory_bytes=16 * collision_nodes,

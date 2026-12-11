@@ -187,26 +187,17 @@ def render_native_pulse_scalar(off: dict, on: dict | None = None, *, scalar_adap
             or (on is not None and (off["geometry"] != on["geometry"] or layout(off) != layout(on)))):
         raise ValueError("native scalar hierarchies must use native static PA, identical geometry and scalar routing")
 
-    def serialize_hierarchy(field):
-        return ("{ " + _scalar_field_lua_fields(field) + ", refinement_windows = "
-                + _scalar_refinement_windows_lua(field["refinement_windows"]) + " }")
+    configured_controllers = {}
 
     def serialize(field):
-        terms = field.get("response_terms")
-        if terms is None:
-            return serialize_hierarchy(field)
-        if not isinstance(terms, list) or not 2 <= len(terms) <= 5:
-            raise ValueError("native scalar response needs two to five resolved terms")
-        items = []
-        for term in terms:
-            component, coefficient = term["binding"], term["coefficient"]
-            if (type(coefficient) not in (int, float) or not math.isfinite(coefficient)
-                    or "response_terms" in component or component["geometry"] != field["geometry"]
-                    or layout(component) != layout(field)):
-                raise ValueError("native scalar response terms must have finite coefficients and identical geometry and routing")
-            items.append("{ coefficient = " + _lua_number(coefficient) + ", "
-                         + serialize_hierarchy(component)[2:])
-        return "{ response_terms = { " + ", ".join(items) + " } }"
+        for level in (field, *field["refinement_windows"]):
+            values = level.get("fast_adjust_voltages_v")
+            path = level["sources"]["scalar_pa"].replace("\\", "/").casefold()
+            if path in configured_controllers and configured_controllers[path] != values:
+                raise ValueError("one native scalar PA cannot serve two voltage settings during Fly")
+            configured_controllers[path] = values
+        return ("{ " + _scalar_field_lua_fields(field) + ", refinement_windows = "
+                + _scalar_refinement_windows_lua(field["refinement_windows"]) + " }")
 
     adapter = "local adapter=(function()\n" + scalar_adapter_source + "\nend)()\n"
     if on is None:

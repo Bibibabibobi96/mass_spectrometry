@@ -458,6 +458,12 @@ end
     if verified_ids:
         metadata['plane_observation_authority'] = {
             key: plane_metadata['plane_observation_authority'][key] for key in verified_ids}
+    if scalar_fields is not None and any(
+        'fast_adjust_voltages_v' in field
+        for hierarchy in scalar_fields
+        for field in (hierarchy, *hierarchy['refinement_windows'])
+    ):
+        metadata['native_fast_adjust'] = True
     return program, metadata
 
 
