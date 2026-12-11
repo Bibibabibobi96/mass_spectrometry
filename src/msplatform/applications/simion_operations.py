@@ -487,13 +487,14 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
                 or source.metadata.get('field_status') != 'not_solved'
                 or source.metadata.get('source_status') != 'not_requested'):
             raise ContractError('neutral producer projection requires a successful published geometry owner')
-        from msplatform.adapters.simion.prepared_model import _compile_static_world_published_model
-        model = _compile_static_world_published_model(compiled, components, drive=expanded, physics=physics,
+        from msplatform.applications.prepared_model_admission import compile_admitted_published_neutral_model
+        model = compile_admitted_published_neutral_model(compiled, components, drive=expanded, physics=physics,
             canonical_neutral_layout=admit_published_neutral_layout(compiled))
     else:
         model = compile_admitted_prepared_model(compiled, components, drive=expanded, physics=physics, split_facts=split_geometry_facts_if_selected(dict(composition_plan=compiled.frontend_geometry.get("composition_plan", {}), components_resolved=components)))
     model_admission_sources = []
-    if independent_oa or independent_rf or joint_oa_mr or joint_ip_mr:
+    neutral_schedule = static_world and bool({'ip_schedule', 'ip_schedules'} & expanded.keys())
+    if independent_oa or independent_rf or joint_oa_mr or joint_ip_mr or neutral_schedule:
         package = Path(__file__).resolve().parents[1]
         model_sources = [package/'applications/prepared_model_admission.py',
                          package/'adapters/simion/prepared_model.py']
@@ -501,6 +502,8 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
             model_sources.append(package/'adapters/simion'/('oa_compiler.py' if independent_oa else 'rf_compiler.py'))
         if joint_oa_mr or joint_ip_mr:
             model_sources.append(package/'assembly/models/oa_mr.py')
+        if joint_ip_mr or neutral_schedule:
+            model_sources.append(package/'components/ion_processor/timing.py')
         model_admission_sources = [file_record(path, 'required_evidence') for path in model_sources]
     model_provider_sources={}
     if compiled.frontend_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry':

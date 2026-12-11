@@ -233,7 +233,6 @@ def admit_linear_samples(
     from msplatform.adapters.simion.prepared_model import (
         require_prepared_model,
         model_geometry,
-        _compile_static_world_published_model,
     )
     from msplatform.applications.field_admission import load_field_model
 
@@ -255,8 +254,9 @@ def admit_linear_samples(
     workpoint = dict(drive=document["drive"], physics=document["physics"])
     if "producer_validated_members" in geometry.frontend_geometry:
         from msplatform.applications.simion_operations import admit_published_neutral_layout
+        from msplatform.applications.prepared_model_admission import compile_admitted_published_neutral_model
 
-        rebuilt = _compile_static_world_published_model(
+        rebuilt = compile_admitted_published_neutral_model(
             geometry, assembly.components_resolved, **workpoint,
             canonical_neutral_layout=admit_published_neutral_layout(geometry),
         )

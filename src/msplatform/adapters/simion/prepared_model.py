@@ -129,33 +129,7 @@ def _validate_oa_drive(drive: Mapping[str, Any], mappings: Mapping) -> None:
     _validate_timing(drive, requires_pulse=pulsed)
 
 
-def _validated_ip_schedule(schedule, clock, compiled, components, selected, ip):
-    """Authenticate selected provider bytes around the component-owned schedule."""
-    from msplatform.components.ion_processor.timing import validate_schedule_authority
-    frozen = validate_schedule_authority(schedule, clock, components[ip])
-    baseline = frozen['baseline']
-    neutral = compiled.frontend_geometry.get('role') in {'simion_neutral_world_collision_geometry', 'simion_neutral_multi_domain_collision_geometry'}
-    snapshot = compiled.frontend_geometry['source_snapshot'] if neutral else None
-    plan = snapshot['composition_plan'] if neutral else compiled.frontend_geometry['composition_plan']
-    if neutral:
-        if canonical_json_sha256({'baseline': baseline}).lower() != canonical_json_sha256(snapshot['components_source'][ip]).lower():
-            raise ValueError('IP schedule baseline differs from selected physical authority')
-        for name in selected:
-            value = {'source': snapshot['components_source'][name], 'resolved': components[name],
-                     'interface': plan['components'][name]}
-            if compiled.provider_content_identities[name] != {'content_sha256': canonical_json_sha256(value).lower()}:
-                raise ValueError('joint model provider identity differs')
-    else:
-        if canonical_json_sha256({'baseline':baseline}).lower() != compiled.provider_content_identities[ip]['source_content_sha256']:
-            raise ValueError('IP schedule baseline differs from selected physical authority')
-        for name in selected:
-            identity = compiled.provider_content_identities[name]
-            if identity['resolved_content_sha256'] != canonical_json_sha256(components[name]).lower() or identity['component_interface_sha256'] != canonical_json_sha256(plan['components'][name]).lower():
-                raise ValueError('joint model provider identity differs')
-    return frozen
-
-
-def _compile_static_raw_model(compiled, components, *, drive, physics, canonical_plan, admitted_neutral_members):
+def _compile_static_raw_model(compiled, components, *, drive, physics, canonical_plan, admitted_neutral_members, admit_schedule):
     """Bind a workpoint to the exact upstream-admitted raw neutral geometry."""
     from msplatform.adapters.simion import generic_geometry
 
@@ -179,23 +153,23 @@ def _compile_static_raw_model(compiled, components, *, drive, physics, canonical
         message = 'static world geometry differs from its canonical source snapshot'
     if render(copy.deepcopy(snapshot), numerics=numerics, members=admitted_neutral_members) != compiled:
         raise ValueError(message)
-    return _finish_static_world_model(compiled, components, drive=drive, physics=physics)
+    return _finish_static_world_model(compiled, components, drive=drive, physics=physics, admit_schedule=admit_schedule)
 
 
-def _compile_static_world_published_model(compiled, components, *, drive, physics, canonical_neutral_layout):
+def _compile_static_world_published_model(compiled, components, *, drive, physics, canonical_neutral_layout, admit_schedule=None):
     """Consume a producer-validated projection after the public artifact check."""
     from msplatform.adapters.simion.generic_geometry import validate_published_neutral_geometry, validate_published_multi_domain_geometry
     if compiled.frontend_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry':
         validate_published_multi_domain_geometry(compiled, canonical_neutral_layout=canonical_neutral_layout)
     else:
         validate_published_neutral_geometry(compiled, canonical_neutral_layout=canonical_neutral_layout)
-    return _finish_static_world_model(compiled, components, drive=drive, physics=physics)
+    return _finish_static_world_model(compiled, components, drive=drive, physics=physics, admit_schedule=admit_schedule)
 
 
 
 
 
-def _finish_static_world_model(compiled, components, *, drive, physics):
+def _finish_static_world_model(compiled, components, *, drive, physics, admit_schedule):
     geometry = compiled.frontend_geometry
     if components != geometry['source_snapshot']['components_resolved']:
         raise ValueError('static world model providers differ from the source snapshot')
@@ -212,23 +186,14 @@ def _finish_static_world_model(compiled, components, *, drive, physics):
     single = 'ip_schedule' in drive
     multiple = 'ip_schedules' in drive
     authorities = resolve_ip_schedule_authorities(drive, scheduled)
-    frozen_schedules = {}
-    for ip, schedule in authorities.items():
-        schedule_input = copy.deepcopy(schedule)
-        supplied_timing = schedule_input.pop('native_timing', None)
-        frozen = _validated_ip_schedule(schedule_input, drive['clock'], compiled, components,
-            geometry['source_snapshot']['composition_plan']['scope']['instance_ids'], ip)
-        if supplied_timing is not None and supplied_timing != frozen['native_timing']:
-            raise ValueError('IP schedule native timing differs')
-        electrodes = components[ip]['projection']['electrodes']
-        expected = {row['name']: row['electrode_id'] for row in electrodes}
-        actual = {name: row.get('schedule_index') for name, row in drive['groups'][ip].items()
-                  if isinstance(row, Mapping) and row.get('kind') == 'ip_schedule'}
-        if (len(expected) != len(electrodes) or actual != expected
-                or any(type(index) is not int for index in actual.values())
-                or len(set(expected.values())) != len(expected)):
-            raise ValueError('IP schedule groups or indices differ from selected physical authority')
-        frozen_schedules[ip] = frozen
+    if authorities and not callable(admit_schedule):
+        raise ValueError('scheduled world model requires application schedule admission')
+    frozen_schedules = {
+        instance: admit_schedule(schedule, drive['clock'], compiled, components,
+            geometry['source_snapshot']['composition_plan']['scope']['instance_ids'],
+            instance, drive['groups'][instance])
+        for instance, schedule in authorities.items()
+    }
     if has_pulse != ('pulse' in drive): raise ValueError('pulse timing must match world drive groups')
     _validate_timing(drive, requires_pulse=has_pulse, static_only=not dynamic)
     multi = geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry'
@@ -357,14 +322,14 @@ def _compile_split_model(compiled, components, *, drive, physics, split_facts):
 
 def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved: Mapping[str, dict], *,
                            drive: Mapping[str, Any], physics: Mapping[str, Any], split_facts=None,
-                           canonical_plan=None, admitted_neutral_members=None) -> CompiledPreparedModel:
+                           canonical_plan=None, admitted_neutral_members=None, admit_schedule=None) -> CompiledPreparedModel:
     """Return a complete physical-drive snapshot, not a solved/published artifact."""
     if compiled.frontend_geometry.get("role") == "simion_split_oa_tof_geometry":
         return _compile_split_model(compiled, components_resolved, drive=drive, physics=physics, split_facts=split_facts)
     if compiled.frontend_geometry.get('role') in {'simion_neutral_world_collision_geometry',
                                                  'simion_neutral_multi_domain_collision_geometry'}:
         return _compile_static_raw_model(compiled, components_resolved, drive=drive, physics=physics,
-            canonical_plan=canonical_plan, admitted_neutral_members=admitted_neutral_members)
+            canonical_plan=canonical_plan, admitted_neutral_members=admitted_neutral_members, admit_schedule=admit_schedule)
     if compiled.frontend_geometry.get('role') in {'simion_ip_mr_complete_geometry', 'simion_oa_mr_complete_geometry'}:
         raise ValueError('joint MR prepared model requires application admission')
     selected = _authorities(compiled, components_resolved, canonical_plan=canonical_plan)

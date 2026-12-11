@@ -23,6 +23,16 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         electrodes=assembly.components_resolved['ion_processor']['projection']['electrodes'];drive={'clock':dict(identity,phase_reference_instrument_time_us=0.),'ip_schedule':{'baseline':assembly.components_source['ion_processor']['baseline'],'native_operating_point':point,'clock':identity},'groups':{'ion_processor':{e['name']:{'kind':'ip_schedule','schedule_index':e['electrode_id']} for e in electrodes}}}
         model=compile_admitted_prepared_model(geometry,assembly.components_resolved,drive=drive,physics=RF_PHYSICS);doc=require_prepared_model(model);assert len(doc['native_drive_rows'])==len(electrodes);print('REAL_MODEL',len(electrodes),flush=True)
         recompiled=compile_admitted_prepared_model(geometry,assembly.components_resolved,drive=doc['drive'],physics=RF_PHYSICS);assert require_prepared_model(recompiled)==doc
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
+        snap=geometry.frontend_geometry['source_snapshot']
+        try:
+            compile_prepared_model(geometry,assembly.components_resolved,drive=drive,physics=RF_PHYSICS,
+                canonical_plan=snap['composition_plan'],admitted_neutral_members=assembly_geometry_members(snap))
+        except ValueError as error:
+            assert 'application schedule admission' in str(error),str(error)
+        else:
+            raise AssertionError('neutral adapter accepted an unadmitted IP schedule')
         for change in ('missing','misbound','clock'):
          bad=copy.deepcopy(drive)
          if change=='missing':bad['groups']['ion_processor'].pop(electrodes[0]['name'])

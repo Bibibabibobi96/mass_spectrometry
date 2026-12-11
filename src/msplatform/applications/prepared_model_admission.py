@@ -7,8 +7,8 @@ from typing import Any, Mapping
 
 from msplatform.adapters.simion.model_types import CompiledPreparedModel, CompiledSimionGeometry
 from msplatform.adapters.simion.prepared_model import (
-    RF_IP_PHYSICS, RF_PHYSICS, _exact, _seal_prepared_model, _validate_oa_drive, _validate_timing, _validated_ip_schedule,
-    compile_prepared_model, model_geometry, project_resolved_drive, require_prepared_model,
+    RF_IP_PHYSICS, RF_PHYSICS, _exact, _seal_prepared_model, _validate_oa_drive, _validate_timing,
+    _compile_static_world_published_model, compile_prepared_model, model_geometry, project_resolved_drive, require_prepared_model,
 )
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.io.file_identity import canonical_json_sha256
@@ -34,6 +34,56 @@ def _independent_canonical_plan(compiled):
     if not selected or any(canonical['components'][name]['component_id'] != provider for name in selected):
         raise ValueError('independent model geometry role does not match the selected providers')
     return canonical
+
+
+def _validated_ip_schedule(schedule, clock, compiled, components, selected, ip):
+    """Authenticate selected provider bytes around the component-owned schedule."""
+    from msplatform.components.ion_processor.timing import validate_schedule_authority
+    frozen = validate_schedule_authority(schedule, clock, components[ip])
+    baseline = frozen['baseline']
+    neutral = compiled.frontend_geometry.get('role') in {'simion_neutral_world_collision_geometry', 'simion_neutral_multi_domain_collision_geometry'}
+    snapshot = compiled.frontend_geometry['source_snapshot'] if neutral else None
+    plan = snapshot['composition_plan'] if neutral else compiled.frontend_geometry['composition_plan']
+    if neutral:
+        if canonical_json_sha256({'baseline': baseline}).lower() != canonical_json_sha256(snapshot['components_source'][ip]).lower():
+            raise ValueError('IP schedule baseline differs from selected physical authority')
+        for name in selected:
+            value = {'source': snapshot['components_source'][name], 'resolved': components[name],
+                     'interface': plan['components'][name]}
+            if compiled.provider_content_identities[name] != {'content_sha256': canonical_json_sha256(value).lower()}:
+                raise ValueError('joint model provider identity differs')
+    else:
+        if canonical_json_sha256({'baseline':baseline}).lower() != compiled.provider_content_identities[ip]['source_content_sha256']:
+            raise ValueError('IP schedule baseline differs from selected physical authority')
+        for name in selected:
+            identity = compiled.provider_content_identities[name]
+            if identity['resolved_content_sha256'] != canonical_json_sha256(components[name]).lower() or identity['component_interface_sha256'] != canonical_json_sha256(plan['components'][name]).lower():
+                raise ValueError('joint model provider identity differs')
+    return frozen
+
+
+def _admit_world_ip_schedule(schedule, clock, compiled, components, selected, ip, group_drives):
+    """Validate the component schedule, frozen derivation and physical electrode indices."""
+    schedule_input = copy.deepcopy(schedule)
+    supplied_timing = schedule_input.pop('native_timing', None)
+    frozen = _validated_ip_schedule(schedule_input, clock, compiled, components, selected, ip)
+    if supplied_timing is not None and supplied_timing != frozen['native_timing']:
+        raise ValueError('IP schedule native timing differs')
+    electrodes = components[ip]['projection']['electrodes']
+    expected = {row['name']: row['electrode_id'] for row in electrodes}
+    actual = {name: row.get('schedule_index') for name, row in group_drives.items()
+              if isinstance(row, Mapping) and row.get('kind') == 'ip_schedule'}
+    if (len(expected) != len(electrodes) or actual != expected
+            or any(type(index) is not int for index in actual.values())
+            or len(set(expected.values())) != len(expected)):
+        raise ValueError('IP schedule groups or indices differ from selected physical authority')
+    return frozen
+
+
+def compile_admitted_published_neutral_model(compiled, components, *, drive, physics, canonical_neutral_layout):
+    """Compile the selected published geometry with owning schedule admission."""
+    return _compile_static_world_published_model(compiled, components, drive=drive, physics=physics,
+        canonical_neutral_layout=canonical_neutral_layout, admit_schedule=_admit_world_ip_schedule)
 
 
 def _compile_rf_ip_model(compiled: CompiledSimionGeometry, components: Mapping[str, dict], *,
@@ -227,7 +277,8 @@ def compile_admitted_prepared_model(compiled, components_resolved, *, drive, phy
         snapshot = copy.deepcopy(geometry['source_snapshot'])
         members = assembly_geometry_members(snapshot)
         return compile_prepared_model(compiled, components_resolved, drive=drive, physics=physics,
-            split_facts=split_facts, canonical_plan=snapshot['composition_plan'], admitted_neutral_members=members)
+            split_facts=split_facts, canonical_plan=snapshot['composition_plan'], admitted_neutral_members=members,
+            admit_schedule=_admit_world_ip_schedule)
     return compile_prepared_model(compiled, components_resolved, drive=drive, physics=physics,
                                   split_facts=split_facts, canonical_plan=_independent_canonical_plan(compiled))
 
