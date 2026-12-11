@@ -576,10 +576,13 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             measured.side_effect = farther_target
             with self.assertRaisesRegex(ValueError, "no budget for a complete measured proposal"):
                 fields.fit_prism_transport(SimpleNamespace(), **options)
-            self.assertEqual(len(requested), 4)
+            self.assertEqual(len(requested), 6)
             self.assertEqual(requested[:3], [(140., -140.), (141.4, -140.), (140.,-141.4)])
-            for delta in (abs(value - 140.) for value in (requested[3][0], -requested[3][1])):
-                self.assertLessEqual(delta, 1.40000000000001)
+            accepted_centers = [requested[0], *requested[3:]]
+            for center, candidate in zip(accepted_centers[:-1], accepted_centers[1:], strict=True):
+                for before, after in zip(center, candidate, strict=True):
+                    self.assertLessEqual(abs(after - before), .01 * max(abs(before), 1.) + 1.e-12)
+                self.assertTrue(all(before != after for before, after in zip(center, candidate, strict=True)))
             self.assertEqual(len(set(requested)), len(requested))
             measured.side_effect = lambda context, *, trial_prism_biases_v, **inputs: {
                 "prism_biases_v": list(trial_prism_biases_v),

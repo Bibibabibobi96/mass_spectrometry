@@ -1295,6 +1295,8 @@ def fit_prism_transport(
     import numpy as np
     from scipy.optimize import lsq_linear
 
+    from msplatform.analysis.two_coordinate_control import accepted_secant_update
+
     from msplatform.applications.mr_operating_point import (
         Step, hold_published_workpoint, prism_target_tangent_ratio, publish_second_prism_workpoint,
         second_prism_seed, _prism_fit_angle_degrees,
@@ -1362,10 +1364,10 @@ def fit_prism_transport(
 
         center = np.array(seed, dtype=float)
         observed = measure(center)
+        jacobian = None
         while not passes(observed):
-            # Two one-axis measurements plus one candidate; never spend the
-            # last one or two groups on a stencil that cannot be used.
-            if maximum_trials - len(trials) < len(center) + 1:
+            required_groups = len(center) + 1 if jacobian is None else 1
+            if maximum_trials - len(trials) < required_groups:
                 raise ValueError('MR prism fitting has no budget for a complete measured proposal')
             error = (observed - targets) / scales
             scale = np.maximum(np.abs(center), 1.0)
@@ -1374,32 +1376,36 @@ def fit_prism_transport(
             local_hi = np.minimum(upper, center + radius)
             if not np.all(local_lo < local_hi):
                 raise ValueError('MR prism fitting lacks a representable local voltage interval')
-            columns = []
-            for axis, value in enumerate(center):
-                probe = center.copy()
-                probe[axis] = local_hi[axis] if value >= 0 else local_lo[axis]
-                if probe[axis] == value:
-                    probe[axis] = local_lo[axis] if value >= 0 else local_hi[axis]
-                measured = measure(probe)
-                if passes(measured):
-                    center, observed = probe, measured
+            if jacobian is None:
+                columns = []
+                for axis, value in enumerate(center):
+                    probe = center.copy()
+                    probe[axis] = local_hi[axis] if value >= 0 else local_lo[axis]
+                    if probe[axis] == value:
+                        probe[axis] = local_lo[axis] if value >= 0 else local_hi[axis]
+                    measured = measure(probe)
+                    if passes(measured):
+                        center, observed = probe, measured
+                        break
+                    columns.append((measured - observed) / scales / (probe[axis] - value))
+                if passes(observed):
                     break
-                columns.append((measured - observed) / scales / (probe[axis] - value))
-            else:
                 jacobian = np.column_stack(columns)
-                singular = np.linalg.svd(jacobian * scale, compute_uv=False)
-                if singular[-1] <= singular[0] * rank_tolerance:
-                    raise ValueError('MR prism voltages do not independently control both observations')
-                proposal = lsq_linear(jacobian, -error, bounds=(local_lo - center, local_hi - center))
-                if not proposal.success or not np.isfinite(proposal.x).all():
-                    raise ValueError('MR prism fitting has no bounded voltage proposal')
-                candidate = np.clip(center + proposal.x, local_lo, local_hi)
-                if tuple(candidate) in trials:
-                    raise ValueError('MR prism fitting has no distinct bounded voltage proposal')
-                measured = measure(candidate)
-                if not passes(measured) and np.linalg.norm((measured - targets) / scales) >= np.linalg.norm(error):
+            singular = np.linalg.svd(jacobian * scale, compute_uv=False)
+            if singular[-1] <= singular[0] * rank_tolerance:
+                raise ValueError('MR prism voltages do not independently control both observations')
+            proposal = lsq_linear(jacobian, -error, bounds=(local_lo - center, local_hi - center))
+            if not proposal.success or not np.isfinite(proposal.x).all():
+                raise ValueError('MR prism fitting has no bounded voltage proposal')
+            candidate = np.clip(center + proposal.x, local_lo, local_hi)
+            if tuple(candidate) in trials:
+                raise ValueError('MR prism fitting has no distinct bounded voltage proposal')
+            measured = measure(candidate)
+            if not passes(measured):
+                if np.linalg.norm((measured - targets) / scales) >= np.linalg.norm(error):
                     raise ValueError('MR prism bounded proposal did not improve the measured residual')
-                center, observed = candidate, measured
+                jacobian = accepted_secant_update(jacobian, candidate - center, (measured - observed) / scales)
+            center, observed = candidate, measured
 
         selected = tuple(center)
         axes = ('positive_mirror_turn_y_mm', 'signed_low_field_angle_degrees')
