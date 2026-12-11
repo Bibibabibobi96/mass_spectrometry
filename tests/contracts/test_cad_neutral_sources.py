@@ -195,8 +195,11 @@ class CadNeutralSourceTests(TestCase):
             run = self.root / 'owned_cad_run'
             run.mkdir()
             session = InertSession(run)
+            from msplatform.applications.cad_projection import resolve_step_projection
+            projection = resolve_step_projection(snapshot, representation='exchange_geometry', options=settings)
             answer = execute_cad_export(session, snapshot=snapshot, representation='exchange_geometry',
-                                        options=settings, limits={'timeout_seconds': 20}, neutral_sources=paths)
+                                        projection=projection, options=settings, limits={'timeout_seconds': 20},
+                                        neutral_sources=paths)
             product = answer['manifest_extra_fields']['products']['cad_geometry']
             self.assertEqual(product['metadata']['engineering_source_asset_id'], asset_id)
             self.assertEqual(list(session.result_dir.glob('*.step')), [session.result_dir / 'assembly.step'])

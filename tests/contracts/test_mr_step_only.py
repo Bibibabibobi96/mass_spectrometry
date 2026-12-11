@@ -7,11 +7,10 @@ from pathlib import Path
 
 from msplatform import assembly as assembly_api, components as components_api
 from tests.contracts.test_support.cad_projection import inspect_assembly_step
-from msplatform.applications.cad_execution import export_worker
+from tests.contracts.test_cad_execution import execute_projected_test_export
 from msplatform.compute.cad import plan_step_export
 from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.inputs.mr_physical_model import read_current_physical_model
-from msplatform.io.manifest_records import file_record
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import pure_geometry_inputs
 
 _IDENTITY = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
@@ -53,18 +52,8 @@ class MRStepOnlyTests(unittest.TestCase):
             with self.subTest(representation=representation), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 plan = plan_step_export(assembly, format='step', options=dict(options, representation=representation))
-                inputs = root/'inputs'
-                inputs.mkdir()
-                snapshot, policy = inputs/'snapshot.json', inputs/'options.json'
-                snapshot.write_text(json.dumps(plan['snapshot']), encoding='utf-8')
-                policy.write_text(json.dumps(options), encoding='utf-8')
-                request = inputs/'cad_export_request.json'
                 step, report = root/'results/assembly.step', root/'results/cad_export_report.json'
-                request.write_text(json.dumps(dict(schema_version=1, role='assembly_step_export_request',
-                    snapshot_record=file_record(snapshot, 'required_evidence'),
-                    options_record=file_record(policy, 'required_evidence'), representation=representation,
-                    run_directory=str(root), step_path=str(step), report_path=str(report))), encoding='utf-8')
-                export_worker(request)
+                execute_projected_test_export(root, plan['snapshot'], representation=representation, options=options)
                 receipt = json.loads(report.read_text(encoding='utf-8'))
                 exported = receipt['projection']['exported_members']
                 mr_rows = [row for row in exported if row['instance_id'] == 'mr']
