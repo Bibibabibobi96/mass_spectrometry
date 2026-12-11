@@ -16,7 +16,7 @@ from msplatform.assembly.factory import assemble
 from msplatform.applications import simion_operations as operations
 from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_IP_PHYSICS
 from msplatform.applications.ip_hs1_admission import prepare_rf_ip_hs1
-from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
+from tests.contracts.test_ip_mr_tracing_program import render_admitted_rf_controls
 from msplatform.applications.simion_tracing_plan import plan_tracing_execution
 from msplatform.applications.tracing_recovery import tracing_applicability
 from msplatform.adapters.simion.resources import native_resource_path
@@ -101,7 +101,7 @@ class ComposedRfIpHs1Tests(unittest.TestCase):
                 files[key]=root/(key+'.lua');files[key].write_text(prepared[key],encoding='utf-8')
             plan['hs1']=dict(vendor_path=str(files['vendor_adapted']),bath_path=str(files['bath_runtime']),outer_path=str(files['outer_runtime']),
                 query_frame_id=prepared['query_frame_id'],numerics=request['numerics'])
-            controls=render_rf_controls(model,plan,assets={},native_sources={})
+            controls=render_admitted_rf_controls(model,plan,assets={},native_sources={})
             self.assertIn('joint_hs1.install',controls['program']);self.assertNotIn('upstream_exit_x_mm',controls['program'])
             self.assertNotIn('local rf_committed_observations=true',controls['program'])
             # Exercise the actual emitted Program with a deliberately inert HS1
@@ -162,7 +162,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         from msplatform.applications.simion_tracing_execution import collect_tracing_logs
         from msplatform.applications.simion_tracing_execution import _publish_split_particle_data
         from msplatform.results.particle_data import read_particle_data
-        controls=render_rf_controls(model,plan,assets={},native_sources={})
+        controls=render_admitted_rf_controls(model,plan,assets={},native_sources={})
         self.assertIn('local rf_committed_observations=true',controls['program'])
         body=re.sub(r'(?m)^(\s*)adjustable ',r'\1',controls['program'])
         body=append_terminal_recorder(body,recorder_source=native_resource_path('native_terminal_recording.lua').read_text(encoding='utf-8'),native_run='public-fixture')
@@ -210,7 +210,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         sampled=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,
             observations=observations,numerics=numerics,hs1_request=request,rf_ip_hs1_admission=prepare_rf_ip_hs1)
         sampled['hs1']=copy.deepcopy(base_plan['hs1'])
-        controls=render_rf_controls(model,sampled,assets={},native_sources={})
+        controls=render_admitted_rf_controls(model,sampled,assets={},native_sources={})
         body=re.sub(r'(?m)^(\s*)adjustable ',r'\1',controls['program'])
         traced=stub.replace('function hs.segment.initialize() end','function hs.segment.initialize() seed(41) end')
         traced=traced.replace('seed=function() end','seeds={};seed=function(x) seeds[#seeds+1]=x end')
@@ -242,7 +242,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         # Re-render each ordinal unit independently and observe the real HS1
         # wrapper's seed calls; the HS1 implementation itself remains inert.
         for part in reversed_units:
-            control=render_rf_controls(model,part,assets={},native_sources={})
+            control=render_admitted_rf_controls(model,part,assets={},native_sources={})
             unit_body=re.sub(r'(?m)^(\s*)adjustable ',r'\1',control['program'])
             row=part['rows'][0];pid=row['particle_id']
             unit=[traced,unit_body,'\nsegment.initialize_run()\n',

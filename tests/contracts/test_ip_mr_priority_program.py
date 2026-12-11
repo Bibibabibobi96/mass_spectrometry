@@ -66,18 +66,20 @@ check(5,-3,-224,1,5)
                 analyzer_slot=4,ip_box=dict(pose=geometry['asset_poses'][ip],bounds=[[0,2],[0,4],[0,6]]))
             plan['collision_priority']=policy
             plan['scalar_field_basis']=basis
-            result=subject.render_rf_controls(instance.model,plan,assets={},native_sources=resources,
+            from msplatform.applications.ip_hs1_admission import admit_ip_hs1_render_gas
+            hs1_gas=admit_ip_hs1_render_gas(instance.model,plan)
+            result=subject.render_rf_controls(instance.model,plan,assets={},native_sources=resources, hs1_gas=hs1_gas,
                 scalar_bindings=basis,slot_domains=[None,rf,ip,mr+'_analyzer',mr+'_detector'])
             self.assertIs(result['build_metadata']['collision_priority_applied'],True)
             self.assertEqual(result['program'].count('function segment.instance_adjust()'),1)
             self.assertIn('ip_mr_priority_adjust()',result['program'])
             from msplatform.adapters.simion.tracing_execution import _render_tracing_controls
             controls=_render_tracing_controls(instance.model,plan,field_design=None,stored_bank=None,
-                frontend_records={},downstream_assets={},downstream_receipt=None,native_sources=resources)
+                frontend_records={},downstream_assets={},downstream_receipt=None,native_sources=resources,hs1_gas=hs1_gas)
             self.assertEqual(controls['program'],result['program'])
             self.assertIs(controls['build_metadata']['collision_priority_applied'],True)
             from unittest.mock import patch
             with patch.object(subject,'render_rf_controls',return_value={'build_metadata':{'collision_priority_applied':False}}):
                 with self.assertRaisesRegex(ValueError,'priority Program'):
                     _render_tracing_controls(instance.model,plan,field_design=None,stored_bank=None,
-                        frontend_records={},downstream_assets={},downstream_receipt=None,native_sources=resources)
+                        frontend_records={},downstream_assets={},downstream_receipt=None,native_sources=resources,hs1_gas=hs1_gas)

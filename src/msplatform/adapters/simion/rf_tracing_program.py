@@ -469,7 +469,8 @@ end
 
 def render_rf_controls(model: Any, plan: Mapping[str, Any], *, assets: Mapping[str, Any],
                        native_sources: Mapping[str, str], scalar_bindings: dict[str, Any] | None = None,
-                       slot_domains: list[str | None] | None = None) -> dict[str, Any]:
+                       slot_domains: list[str | None] | None = None,
+                       hs1_gas: Mapping[str, float] | None = None) -> dict[str, Any]:
     """Render the existing Program with explicit scalar and native-slot bindings."""
     document=require_prepared_model(model)
     geometry=dict(model_geometry(model).frontend_geometry,native_frame_id=document['native_frame_id'])
@@ -615,30 +616,9 @@ end\n'''
         for key in ('vendor_path','bath_path','outer_path'):
             if not isinstance(options[key],str) or not Path(options[key]).is_absolute() or not options[key].isascii():
                 raise ValueError('RF-IP HS1 frozen input paths must be absolute')
-        from msplatform.contracts.rigid_transform import RigidTransform
-        source_geometry = document['geometry']['frontend_geometry']
-        composition = source_geometry['source_snapshot']['composition_plan'] if neutral_sampled else source_geometry['composition_plan']
-        ip_ids = sorted({row['instance_id'] for row in document['native_drive_rows'] if row['kind'] == 'ip_schedule'}) if neutral_sampled else [name for name, component in composition['components'].items()
-                  if component['component_id'] == 'ion_processor']
-        if len(ip_ids) != 1:
-            raise ValueError('RF-IP gas requires the selected IP component')
-        poses = [row['transform'] for row in composition['composition']['instances']
-                 if row['instance_id'] == ip_ids[0]]
-        if len(poses) != 1:
-            raise ValueError('RF-IP gas requires the selected IP placement')
-        pose = RigidTransform.from_contract(poses[0])
-        if pose.to_frame_id != options['query_frame_id'] or pose.to_frame_id != document['native_frame_id']:
-            raise ValueError('RF-IP gas frame differs from the selected IP placement')
-        if plan['flight'].get('grouped') != 0:
-            raise ValueError('RF-IP HS1 requires sequential particle processing')
-        identity = plan.get('hs1_identity')
-        if (not isinstance(identity, dict) or identity.get('environment_instance_id') != ip_ids[0]
-                or identity.get('numerics') != numerics or 'gas' in baseline):
-            raise ValueError('HS1 requires the frozen environment identity and current gas-free baseline')
-        from msplatform.components.ion_processor.gas_regions import project_ip_resolved_gas_view
-        gas_view = project_ip_resolved_gas_view(identity.get('gas_environment'))
-        if identity.get('native_gas_view') != gas_view:
-            raise ValueError('HS1 native gas view differs from the frozen environment')
+        if hs1_gas is None or 'gas' in baseline:
+            raise ValueError('HS1 requires an admitted gas view and current gas-free baseline')
+        gas_view = dict(hs1_gas)
         config=dict(baseline={**baseline, 'gas': gas_view},numerics=numerics,
                     query_frame_id=options['query_frame_id'],schedule_edges_us=edges)
         # SIMION imports can overwrite existing segment callbacks. Preserve the

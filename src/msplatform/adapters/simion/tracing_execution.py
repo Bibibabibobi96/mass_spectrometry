@@ -83,7 +83,7 @@ def plan_tracing_workbench(compiled, *, field_design, components_resolved, carri
 def _render_tracing_controls(model, plan: dict, *, field_design: dict, stored_bank: dict,
                               frontend_records: Mapping, downstream_assets: Mapping,
                               downstream_receipt: Mapping, native_sources: Mapping,
-                              discovery_resolver: Callable[..., dict] | None = None, split_facts=None, field_facts=None) -> dict:
+                              discovery_resolver: Callable[..., dict] | None = None, split_facts=None, field_facts=None, hs1_gas=None) -> dict:
     """Adapt published field protocols once; never read a cache generation path.
 
     The caller obtains frontend_records from FieldBundle domain/member data keys
@@ -96,20 +96,20 @@ def _render_tracing_controls(model, plan: dict, *, field_design: dict, stored_ba
                  if geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry'
                  else [None, 'world'])
         return render_rf_controls(model, plan, assets=frontend_records, native_sources=native_sources,
-                                  scalar_bindings=plan['scalar_field_basis'], slot_domains=slots)
+                                  scalar_bindings=plan['scalar_field_basis'], slot_domains=slots, hs1_gas=hs1_gas)
     if plan['flight'].get('tracing_kind') == 'ip_mr':
         from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
         policy = plan['collision_priority']
         roles = policy['roles']
         domains = [None, roles['rf'], roles['ip'], roles['analyzer'], roles['detector']]
         result = render_rf_controls(model,plan,assets=frontend_records,native_sources=native_sources,
-                                    scalar_bindings=plan['scalar_field_basis'],slot_domains=domains)
+                                    scalar_bindings=plan['scalar_field_basis'],slot_domains=domains, hs1_gas=hs1_gas)
         if result['build_metadata'].get('collision_priority_applied') is not True:
             raise ValueError('sampled tracing requires the verified collision priority Program')
         return result
     if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','static_world'}:
         from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
-        return render_rf_controls(model,plan,assets=frontend_records,native_sources=native_sources)
+        return render_rf_controls(model,plan,assets=frontend_records,native_sources=native_sources, hs1_gas=hs1_gas)
     from msplatform.adapters.simion.field_bank import field_bank
     from msplatform.adapters.simion.field_identity import working_point_member_id
     from msplatform.adapters.simion.tracing_program import build_successor_program, DOWNSTREAM_STATIC_ASSET_ROLE, DOWNSTREAM_STATIC_ASSET_REPRESENTATION
@@ -243,12 +243,12 @@ def prepare_tracing_unit(model, subset, *, field_design, stored_bank, frontend_r
                          terminal_recorder_source, native_run, compiled, field_workbench_record,
                          run_directory, native_path_resource, ip_mr_admission, neutral_admission,
                          world_projection, canonical_run_directory, discovery_resolver=None, split_facts=None, field_facts=None,
-                         canonical_neutral_layout=None):
+                         canonical_neutral_layout=None, hs1_gas=None):
     """Project one admitted unit to exact native controls and a workbench plan."""
     from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
     controls = _render_tracing_controls(model,subset,field_design=field_design,stored_bank=stored_bank,
         frontend_records=frontend_records,downstream_assets=downstream_assets,downstream_receipt=downstream_receipt,
-        native_sources=native_sources,discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts)
+        native_sources=native_sources,discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts, hs1_gas=hs1_gas)
     controls['program'] = append_terminal_recorder(controls['program'],
         recorder_source=terminal_recorder_source,native_run=native_run)
     controls['build_metadata']['terminal_evidence'] = dict(schema_version=1,native_run=native_run)

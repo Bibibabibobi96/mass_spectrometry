@@ -324,7 +324,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
                             resource_names, small, records, limits, allow_asynchronous_io,
                             recovery, dispatch_profiles, executable_identity, ip_mr_admission=None, neutral_admission=None,
                             discovery_resolver: Callable[..., dict] | None = None, dispatch_identity=None, initial_dispatch=None,
-                            tracing_identity: Callable[..., str] | None = None):
+                            tracing_identity: Callable[..., str] | None = None, hs1_gas=None):
     """Prepare whole units, dispatch actual Fly operations, then collect once."""
     from msplatform.io.manifest_records import file_record,verify_record
     from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -379,7 +379,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
             run_directory=root,native_path_resource=session.input_dir/'native_sources/native_run_path.lua',
             ip_mr_admission=ip_mr_admission,neutral_admission=neutral_admission,
             world_projection=plan.get('scalar_field_basis', {}).get('world_projection'),
-            canonical_run_directory=session.canonical_path(root), canonical_neutral_layout=canonical_layout)
+            canonical_run_directory=session.canonical_path(root), canonical_neutral_layout=canonical_layout, hs1_gas=hs1_gas)
         row['build_metadata'] = controls['build_metadata']
         batches.append(dict(source_row_range=unit['source_row_range'],expected_particle_ids=unit['expected_particle_ids'],
                             build_metadata=row['build_metadata']))
@@ -503,7 +503,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
             subset=slice_tracing_plan(plan,unit)
             return _render_tracing_controls(model,subset,field_design=design,stored_bank=stored_bank,
                 frontend_records=frontend,downstream_assets=downstream,downstream_receipt=None if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'} else source.data_record('downstream_audit', recheck=True),
-                native_sources=sources, discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts)['build_metadata'].get('native_field_observation')
+                native_sources=sources, discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts, hs1_gas=hs1_gas)['build_metadata'].get('native_field_observation')
         observed=_collect_unit_field_observation(plan,batches,[Path(records[key]['path']) for key in stdout_keys],render_unit)
         collection['native_field_observation']=observed
         collection['native_field_observation_status']=observed['status']
@@ -1894,6 +1894,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
                 or frozen_source['sha256'].upper() != selected['sha256'].upper()):
             raise ValueError('frozen recorded birth source differs from selected source')
     hs1_frozen = {}
+    hs1_gas = None
     if plan['flight'].get('tracing_kind') in {'rf_ip','ip_mr'} or plan['flight'].get('has_hs1'):
         from msplatform.io.manifest_records import verify_record
         if plan['flight']['tracing_kind'] == 'ip_mr':
@@ -1936,6 +1937,8 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         for name, identity_key in expected.items():
             if hs1_frozen[name]['sha256'].lower() != plan['hs1_identity'][identity_key].lower():
                 raise ValueError('frozen RF-IP HS1 runtime differs from its planned identity')
+        from msplatform.applications.ip_hs1_admission import admit_ip_hs1_render_gas
+        hs1_gas = admit_ip_hs1_render_gas(model, plan)
         hs1_frozen['identity'] = small('hs1_identity', session.input_dir/'hs1/identity.json', value=plan['hs1_identity'])
     recovery = None
     if recovery_reference is not None:
@@ -2006,7 +2009,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
             native_path=native_path,sources=sources,resource_names=resource_names,small=small,
             records=records,limits=limits,allow_asynchronous_io=allow_asynchronous_io,
             recovery=recovery,dispatch_profiles=dispatch_profiles,executable_identity=executable_identity,ip_mr_admission=ip_mr_admission,neutral_admission=neutral_admission, discovery_resolver=discovery_resolver, dispatch_identity=dispatch_identity, initial_dispatch=initial_dispatch,
-            tracing_identity=tracing_identity)
+            tracing_identity=tracing_identity, hs1_gas=hs1_gas)
     if neutral_code_guards:
         from msplatform.io.manifest_records import verify_record
         for record in neutral_code_guards:
