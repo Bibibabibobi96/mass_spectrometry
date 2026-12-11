@@ -432,7 +432,8 @@ end
                     self.build(frontend_geometry=archived, prepared_model=model)
 
     def test_prepared_model_real_public_example_is_the_only_tracing_drive(self):
-        from msplatform.adapters.simion.prepared_model import PHYSICS, compile_prepared_model, model_geometry
+        from msplatform.adapters.simion.prepared_model import PHYSICS, model_geometry
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         from msplatform.adapters.simion.native_plans import plan_solve_fields
         from msplatform.adapters.simion import tracing_program
         from msplatform.adapters.simion.tracing_program import build_successor_program as canonical_build
@@ -452,7 +453,7 @@ end
                     row.update(waveform='cosine',frequency_hz=1700000.,phase_rad=.625,rf_amplitude_v=3210.,common_mode_v=7.)
                 elif row['kind']=='pulse' and row['on_voltage_v']!=0:
                     row['on_voltage_v']+=123.
-        model = compile_prepared_model(compiled,components,drive=drive,physics=PHYSICS,split_facts=compiled_split_facts(compiled))
+        model = compile_admitted_prepared_model(compiled,components,drive=drive,physics=PHYSICS,split_facts=compiled_split_facts(compiled))
         actual = model_geometry(model,downstream_drive=True)
         domains = copy.deepcopy(case['numerics']['geometry']['frontend_domains'])
         for domain in domains.values(): domain['refine_convergence_v']=dict(carrier_off=.001,rf_reference=.001,pulse_delta=.001)
@@ -580,7 +581,8 @@ end
         geometry_numerics = case['numerics']['geometry']
         if fine or rf_count != 1:
             from msplatform.adapters.simion.geometry_compiler import compile_geometry
-            from msplatform.adapters.simion.prepared_model import PHYSICS, compile_prepared_model
+            from msplatform.adapters.simion.prepared_model import PHYSICS
+            from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
             from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
             from msplatform.components.rf_multipole.drive import scientific_multipole_drive
             from tests.contracts.test_retained_split_geometry import retained_inputs
@@ -599,11 +601,12 @@ end
                         if row['kind'] == 'rf':
                             row['dc_v'] = row['polarity']*index - row['common_mode_v']
                 drive['groups'][instance] = groups
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive,
+            model = compile_admitted_prepared_model(compiled, assembly['components_resolved'], drive=drive,
                                            physics=PHYSICS, split_facts=facts)
         if change_author is not None:
             from msplatform import assembly, components
-            from msplatform.adapters.simion.prepared_model import PHYSICS, compile_prepared_model
+            from msplatform.adapters.simion.prepared_model import PHYSICS
+            from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
             from msplatform.applications.capability_planning import compile_admitted_simion_geometry
             from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 
@@ -616,7 +619,7 @@ end
             compiled = compile_admitted_simion_geometry(authored, split_facts=facts,
                                                          numerics=case['numerics']['geometry'])
             selected = facts.document['plan']['scope']['instance_ids']
-            model = compile_prepared_model(compiled, {name: compiled.components_resolved[name] for name in selected},
+            model = compile_admitted_prepared_model(compiled, {name: compiled.components_resolved[name] for name in selected},
                                            drive=drive, physics=PHYSICS, split_facts=facts)
         geometry = model_geometry(model, downstream_drive=True).frontend_geometry
         rf_ids, _, tof_id = split_frontend_instances(geometry['composition_plan'])

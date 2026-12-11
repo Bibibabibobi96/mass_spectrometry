@@ -10,7 +10,8 @@ import copy
 from collections.abc import Mapping
 from pathlib import Path
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, model_geometry, require_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.results.comsol_field_source import resolve_model_source_manifests
 from msplatform.contracts.native_process_receipt import validate_writer_completion
@@ -81,7 +82,7 @@ def resolve_split_scalar_basis(*, model, geometry_artifact, samples, refinement_
     canonical = assembly_api.assemble(plan["composition"], parts, local_scope=plan.get("local_scope"))
     if canonical.composition_plan != plan:
         raise ValueError("split assembly source or plan differs")
-    rebuilt = compile_prepared_model(geometry, snapshot["components_resolved"],
+    rebuilt = compile_admitted_prepared_model(geometry, snapshot["components_resolved"],
                                      drive=document["drive"], physics=document["physics"], split_facts=split_geometry_facts_if_selected(canonical))
     if require_prepared_model(rebuilt) != document:
         raise ValueError("split model differs from canonical physical inputs")

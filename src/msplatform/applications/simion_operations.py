@@ -494,10 +494,14 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
         model = compile_admitted_prepared_model(compiled, components, drive=expanded, physics=physics, split_facts=split_geometry_facts_if_selected(dict(composition_plan=compiled.frontend_geometry.get("composition_plan", {}), components_resolved=components)))
     model_admission_sources = []
     neutral_schedule = static_world and bool({'ip_schedule', 'ip_schedules'} & expanded.keys())
-    if independent_oa or independent_rf or joint_oa_mr or joint_ip_mr or neutral_schedule:
+    split_model = compiled.frontend_geometry.get('role') == 'simion_split_oa_tof_geometry'
+    if split_model or independent_oa or independent_rf or joint_oa_mr or joint_ip_mr or neutral_schedule:
         package = Path(__file__).resolve().parents[1]
         model_sources = [package/'applications/prepared_model_admission.py',
                          package/'adapters/simion/prepared_model.py']
+        if split_model:
+            model_sources.extend(package / name for name in (
+                'components/orthogonal_accelerator/drive.py', 'components/rf_multipole/drive.py'))
         if independent_oa or independent_rf:
             model_sources.append(package/'adapters/simion'/('oa_compiler.py' if independent_oa else 'rf_compiler.py'))
         if joint_oa_mr or joint_ip_mr:

@@ -170,7 +170,7 @@ class PairedAcceleratorStaticFieldPrepareTests(unittest.TestCase):
         from msplatform import assembly, components, examples
         from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
         from msplatform.adapters.simion.geometry_compiler import compile_geometry
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         case=examples.load_example_document('oa_split_tof_native_small_v1')
         parts={name:components.resolve_component(value) for name,value in case['component_requests'].items()}
         with tempfile.TemporaryDirectory() as directory:
@@ -188,7 +188,7 @@ class PairedAcceleratorStaticFieldPrepareTests(unittest.TestCase):
                     row['transform']=RigidTransform.from_contract(row['transform']).then(parent).to_contract()
                 instrument=assembly.assemble(composition,parts);facts=admit_split_geometry_facts(instrument)
                 geometry=compile_geometry(facts,numerics=case['numerics']['geometry'])
-                model=compile_prepared_model(geometry,instrument.components_resolved,drive=original['drive'],
+                model=compile_admitted_prepared_model(geometry,instrument.components_resolved,drive=original['drive'],
                     physics=original['physics'],split_facts=facts)
                 model_path.write_text(json.dumps(model.document),encoding='utf8')
                 plan=self._prepare_current(root,request,model_path,reference,'pose_'+str(index))

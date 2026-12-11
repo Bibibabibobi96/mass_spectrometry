@@ -107,11 +107,12 @@ class NativePlanTests(unittest.TestCase):
             field_domains=copy.deepcopy(numerics["frontend_domains"])
             field_domains["parent"]["refine_convergence_v"]=dict(carrier_off=.001,rf_reference=.002,pulse_delta=.003)
             from msplatform import examples
-            from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+            from msplatform.adapters.simion.prepared_model import PHYSICS
+            from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
             case = examples.load_example_document('rf_split_oatof_native_small_v1')
             drive = dict(groups=case['drive']['groups'], pulse=case['drive']['pulse'],
                          clock=dict(case['drive']['clock'], **case['release']['clock']))
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+            model = compile_admitted_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             plan=plan_solve_fields(model,
                 numerics=dict(rf_reference_voltage_v=10000., frontend_domains=field_domains), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(rf_reference_voltage_v=10000., frontend_domains=field_domains)).get("rf_reference_voltage_v")))
             self.assertEqual([r["member_id"] for r in plan["ordered_members"]],["carrier_off","rf_reference","pulse_delta"])

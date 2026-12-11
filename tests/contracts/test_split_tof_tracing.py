@@ -83,15 +83,16 @@ class SplitTofTracingTests(unittest.TestCase):
 
     def test_real_split_prepared_model_binds_tracing_field_and_analyzer(self):
         from msplatform.adapters.simion import prepared_model as model_module
+        from msplatform.applications import prepared_model_admission
         from msplatform.adapters.simion.native_plans import plan_solve_fields
         from tests.contracts.test_split_tof_simion import SplitTofSimionTests
         produced = []
-        original = model_module.compile_prepared_model
+        original = prepared_model_admission.compile_admitted_prepared_model
         def capture(*args, **kwargs):
             result = original(*args, **kwargs)
             produced.append(result)
             return result
-        with patch.object(model_module, 'compile_prepared_model', side_effect=capture):
+        with patch.object(prepared_model_admission, 'compile_admitted_prepared_model', side_effect=capture):
             SplitTofSimionTests('test_split_two_component_geometry_uses_real_provider_snapshots').test_split_two_component_geometry_uses_real_provider_snapshots()
         model = next(item for item in produced if model_module.model_geometry(item).frontend_geometry.get('role') == 'simion_split_oa_tof_geometry')
         doc = model_module.require_prepared_model(model)
@@ -103,7 +104,8 @@ class SplitTofTracingTests(unittest.TestCase):
         split_facts = model_split_facts(model)
         field_facts = admit_split_field_facts(model)
         design = plan_solve_fields(model, numerics=dict(frontend_domains=numerics), field_facts=field_facts)['field_design']
-        bound_tracing_model = partial(_bound_tracing_model, split_facts=split_facts, field_facts=field_facts)
+        bound_tracing_model = partial(_bound_tracing_model, split_facts=split_facts, field_facts=field_facts,
+            rebuild_split_model=prepared_model_admission.rebuild_split_tracing_model)
         self.assertEqual(bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design, flight), doc)
         reference = doc['drive']['pulse']
         discovery = {'phase': 'discovery', 'author': {'mode': 'discover',
@@ -145,7 +147,8 @@ class SplitTofTracingTests(unittest.TestCase):
         from msplatform.execution.resources import resource_path
         from msplatform.adapters.simion.tracing_execution import _render_tracing_controls
         from tests.contracts.test_split_scalar_tracing import basis
-        render_tracing_controls = partial(_render_tracing_controls, split_facts=split_facts, field_facts=field_facts)
+        render_tracing_controls = partial(_render_tracing_controls, split_facts=split_facts, field_facts=field_facts,
+            rebuild_split_model=prepared_model_admission.rebuild_split_tracing_model)
         with TemporaryDirectory() as directory:
             root = Path(directory)
             record = lambda name: dict(path=str(root/name), exists=True, bytes=123, sha256='a'*64)
@@ -186,9 +189,11 @@ class SplitTofTracingTests(unittest.TestCase):
             # Run the generated callback with the actual analyzer/region code and
             # controlled scalar samples. This is a Lua software test, not a Fly.
             import re
-            lua = Path('C:/Program Files/SIMION-2020/lua.exe')
-            if not lua.is_file():
-                self.skipTest('standalone SIMION Lua unavailable')
+            from tests.test_support.standalone_lua import standalone_lua
+
+            lua = standalone_lua()
+            if lua is None:
+                self.skipTest('standalone Lua unavailable')
             harness = root / 'scalar_intervention_harness.lua'
             harness.write_text(r"""
 segment={}

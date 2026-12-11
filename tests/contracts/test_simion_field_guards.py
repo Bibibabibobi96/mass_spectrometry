@@ -10,7 +10,8 @@ from tests.contracts.test_simion_model_execution import model_plan
 from tests.contracts.test_support.split_rf_fixture import model_split_facts
 from msplatform.applications.assembly_fields import execute_fields
 from msplatform.applications.field_admission import load_field_model
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, model_geometry
+from msplatform.adapters.simion.prepared_model import model_geometry
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.io.manifest_records import freeze_file
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.terminal_publication import publish_terminal_state
@@ -26,7 +27,7 @@ def published_model(root, mutation):
         document = model.document
         drive = copy.deepcopy(document['drive'])
         drive['clock']['clock_epoch_id'] += '_other'
-        model = compile_prepared_model(model_geometry(model), document['components_resolved'],
+        model = compile_admitted_prepared_model(model_geometry(model), document['components_resolved'],
             drive=drive, physics=document['physics'], split_facts=model_split_facts(model))
     producer = root/'producer'
     producer.mkdir()

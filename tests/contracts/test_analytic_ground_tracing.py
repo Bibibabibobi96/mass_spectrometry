@@ -70,12 +70,13 @@ class AnalyticGroundTracingTests(unittest.TestCase):
         from msplatform.execution.terminal_publication import publish_terminal_state
         from msplatform.io.manifest_records import file_record, verify_record
         from msplatform.results.artifacts import open_artifact
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+        from msplatform.adapters.simion.prepared_model import PHYSICS
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
         from tests.contracts.test_simion_prepared_model import model_inputs
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);assembly,_,compiled,drive=model_inputs(root)
-            model=compile_prepared_model(compiled,assembly['components_resolved'],drive=drive,physics=PHYSICS,
+            model=compile_admitted_prepared_model(compiled,assembly['components_resolved'],drive=drive,physics=PHYSICS,
                 split_facts=admit_split_geometry_facts(assembly))
             original=root/'original';original.mkdir()
             data={}

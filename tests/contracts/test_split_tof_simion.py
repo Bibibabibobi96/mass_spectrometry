@@ -83,7 +83,8 @@ class SplitTofSimionTests(unittest.TestCase):
             self.assertEqual(result.frontend_geometry["oa_instance_id"], "oa")
             self.assertEqual(result.frontend_geometry["tof_instance_id"], "tof")
             self.assertEqual([x["native_instance"]["priority_number"] for x in result.downstream_specs], [1,2,4])
-            from msplatform.adapters.simion.prepared_model import PHYSICS, compile_prepared_model
+            from msplatform.adapters.simion.prepared_model import PHYSICS
+            from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
             from msplatform.components.single_reflection_tof.geometry import resolve_downstream_geometry
             oa_groups = {group: ({"kind": "static", "voltage_v": 0.} if group == "grounded_shield" else
                                   {"kind": "pulse", "off_voltage_v": 0., "on_voltage_v": 0. if group == "exit_grid" else 1.})
@@ -94,7 +95,7 @@ class SplitTofSimionTests(unittest.TestCase):
                           {"kind": "static", "voltage_v": row["operating_voltage_v"]} for row in physical["electrodes"]}
             drive = {"groups": {"oa": oa_groups, "tof": tof_groups}, "pulse": {"mode": "timed", "time_us": 1., "width_us": 2.},
                      "clock": {"clock_epoch_id": "fixture", "authority_sha256": "0" * 64, "phase_reference_instrument_time_us": 0.}}
-            model = compile_prepared_model(result, inputs["components_resolved"], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(result))
+            model = compile_admitted_prepared_model(result, inputs["components_resolved"], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(result))
             self.assertEqual(model.document["field_status"], "not_solved")
             self.assertTrue(any(row["instance_id"] == "oa" and row["electrode_group_id"] == "grounded_shield"
                                 for row in model.document["native_drive_rows"]))
@@ -118,11 +119,11 @@ class SplitTofSimionTests(unittest.TestCase):
             from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
             drive["groups"]["multipole"] = scientific_multipole_drive(rf.resolved_design,
                 triple_result.frontend_geometry["electrode_bindings"]["multipole"])
-            triple_model = compile_prepared_model(triple_result, triple_inputs["components_resolved"], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(triple_result))
+            triple_model = compile_admitted_prepared_model(triple_result, triple_inputs["components_resolved"], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(triple_result))
             self.assertTrue(triple_model.document["electrical_projection"]["rf_groups"]["multipole"])
             from msplatform.adapters.simion.prepared_model import model_geometry
             roundtrip = triple_model.document
-            rebuilt = compile_prepared_model(model_geometry(triple_model), roundtrip["components_resolved"],
+            rebuilt = compile_admitted_prepared_model(model_geometry(triple_model), roundtrip["components_resolved"],
                                               drive=roundtrip["drive"], physics=roundtrip["physics"], split_facts=compiled_split_facts(model_geometry(triple_model)))
             self.assertEqual(rebuilt.document, roundtrip)
             self.assertEqual(rebuilt.document["model_identity_sha256"], roundtrip["model_identity_sha256"])
@@ -249,11 +250,11 @@ class SplitTofSimionTests(unittest.TestCase):
             bad = copy.deepcopy(drive)
             bad["groups"]["oa"]["repeller"]["off_voltage_v"] = 1.
             with self.assertRaisesRegex(ValueError, "all-zero OFF"):
-                compile_prepared_model(triple_result, triple_inputs["components_resolved"], drive=bad, physics=PHYSICS, split_facts=compiled_split_facts(triple_result))
+                compile_admitted_prepared_model(triple_result, triple_inputs["components_resolved"], drive=bad, physics=PHYSICS, split_facts=compiled_split_facts(triple_result))
             bad = copy.deepcopy(drive)
             bad["groups"]["tof"]["common_ground"]["voltage_v"] = 1.
             with self.assertRaisesRegex(ValueError, "common ground"):
-                compile_prepared_model(triple_result, triple_inputs["components_resolved"], drive=bad, physics=PHYSICS, split_facts=compiled_split_facts(triple_result))
+                compile_admitted_prepared_model(triple_result, triple_inputs["components_resolved"], drive=bad, physics=PHYSICS, split_facts=compiled_split_facts(triple_result))
 
 
     def test_split_detector_marker_must_match_physical_face(self):

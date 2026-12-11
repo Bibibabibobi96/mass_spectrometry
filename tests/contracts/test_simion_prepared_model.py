@@ -179,14 +179,14 @@ print(document["model_identity_sha256"])
             for geometry in (compiled, permuted):
                 with self.subTest(permuted=geometry is permuted):
                     explicit = copy.deepcopy(drive)
-                    model = compile_prepared_model(geometry, assembly['components_resolved'], drive=explicit, physics=PHYSICS, split_facts=compiled_split_facts(geometry))
+                    model = compile_admitted_prepared_model(geometry, assembly['components_resolved'], drive=explicit, physics=PHYSICS, split_facts=compiled_split_facts(geometry))
                     current = plan_solve_fields(model, numerics=dict(frontend_domains=domains, rf_reference_voltage_v=10000.), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(frontend_domains=domains, rf_reference_voltage_v=10000.)).get("rf_reference_voltage_v")))
                     self.assertEqual([row['member_id'] for row in current['ordered_members']],
                                      ['carrier_off', 'rf_reference', 'pulse_delta'])
                     self.assertEqual(set(model.document['drive']['groups']['multipole']), set(drive['groups']['multipole']))
             held = copy.deepcopy(drive)
             held['pulse'] = dict(mode='held_off')
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=held, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+            model = compile_admitted_prepared_model(compiled, assembly['components_resolved'], drive=held, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             plan = plan_solve_fields(model, numerics=dict(frontend_domains=domains, rf_reference_voltage_v=10000.), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(frontend_domains=domains, rf_reference_voltage_v=10000.)).get("rf_reference_voltage_v")))
             self.assertEqual([row['kind'] for row in plan['field_design']['working_points']], ['carrier_off', 'rf_reference'])
 
@@ -194,7 +194,7 @@ print(document["model_identity_sha256"])
         with tempfile.TemporaryDirectory() as directory:
             assembly, _, compiled, drive = model_inputs(Path(directory))
             before = copy.deepcopy((assembly, compiled, drive))
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+            model = compile_admitted_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             document = require_prepared_model(model)
             self.assertEqual((assembly, compiled, drive), before)
             self.assertEqual(document['source_status'], 'not_requested')
@@ -224,7 +224,7 @@ print(document["model_identity_sha256"])
             drive['groups']['multipole'][rf_group]['dc_v'] = -7.5
             drive['groups']['oa']['repeller']['on_voltage_v'] = 4321.
             drive['groups']['tof']['reflectron_midgrid']['voltage_v'] = 5678.
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+            model = compile_admitted_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             domains = copy.deepcopy(numerics['frontend_domains'])
             domains['parent']['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.002, pulse_delta=.003)
             plan = plan_solve_fields(model, numerics=dict(frontend_domains=domains, rf_reference_voltage_v=10000.), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(frontend_domains=domains, rf_reference_voltage_v=10000.)).get("rf_reference_voltage_v")))
@@ -250,7 +250,7 @@ print(document["model_identity_sha256"])
             # A drive edit creates a new model, leaving source geometry unchanged.
             changed = copy.deepcopy(drive)
             changed['pulse']['time_us'] += 1
-            other = compile_prepared_model(compiled, assembly['components_resolved'], drive=changed, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+            other = compile_admitted_prepared_model(compiled, assembly['components_resolved'], drive=changed, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             self.assertNotEqual(other.document['model_identity_sha256'], model.document['model_identity_sha256'])
             self.assertEqual(other.document['geometry'], model.document['geometry'])
 
@@ -271,13 +271,13 @@ print(document["model_identity_sha256"])
                 elif case == 'off': invalid['groups']['oa']['repeller']['off_voltage_v'] = 1.
                 else: invalid['groups']['multipole'][rf_group].pop('phase_rad')
                 with self.subTest(case=case), self.assertRaises(ValueError):
-                    compile_prepared_model(compiled, assembly['components_resolved'], drive=invalid, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+                    compile_admitted_prepared_model(compiled, assembly['components_resolved'], drive=invalid, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             stale = copy.deepcopy(assembly['components_resolved'])
             stale['multipole']['drive']['phase_rad'] += .1
             with self.assertRaisesRegex(ValueError, 'facts differ from current scientific sources'):
-                compile_prepared_model(compiled, stale, drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+                compile_admitted_prepared_model(compiled, stale, drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             with self.assertRaisesRegex(ValueError, 'physics'):
-                compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics={**PHYSICS, 'material':'unknown'}, split_facts=compiled_split_facts(compiled))
+                compile_admitted_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics={**PHYSICS, 'material':'unknown'}, split_facts=compiled_split_facts(compiled))
 
     @unittest.skipUnless(LUA.is_file(), 'standalone Lua interpreter unavailable')
     def test_actual_saved_consumer_rf_phase_dc_and_half_open_pulse(self):
@@ -288,7 +288,7 @@ print(document["model_identity_sha256"])
                 if row['kind'] == 'rf':
                     row.update(waveform='sine', frequency_hz=1e6, phase_rad=0., rf_amplitude_v=100., common_mode_v=7., dc_v=3.)
             drive['groups']['oa']['repeller']['on_voltage_v'] = 4321.
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+            model = compile_admitted_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             config = root/'model.lua'
             config.write_text(render_model_configuration(model), encoding='utf-8')
             paths = [native_resource_path(name).as_posix() for name in

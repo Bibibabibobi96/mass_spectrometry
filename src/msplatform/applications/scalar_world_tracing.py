@@ -59,7 +59,8 @@ def compile_scalar_inputs(inputs: dict) -> dict:
     from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
     from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
     from msplatform.adapters.simion.model_types import CompiledPreparedModel
-    from msplatform.adapters.simion.prepared_model import compile_prepared_model, model_geometry, require_prepared_model
+    from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
+    from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
     from msplatform.assembly.scalar_representation import preflight_scalar_representation
     from msplatform.inputs.native_trace_contract import NATIVE_SCHEMA_VERSION, release_requests
 
@@ -145,7 +146,7 @@ def compile_scalar_inputs(inputs: dict) -> dict:
         raise ValueError("collision source pulse voltage policy differs from frozen inputs")
     from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 
-    rebuilt = compile_prepared_model(
+    rebuilt = compile_admitted_prepared_model(
         model_geometry(model), doc["components_resolved"], drive=doc["drive"], physics=doc["physics"],
         split_facts=admit_split_geometry_facts(instrument),
     )

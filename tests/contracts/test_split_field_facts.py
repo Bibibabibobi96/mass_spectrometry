@@ -8,7 +8,8 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.applications.assembly_fields import admit_split_field_facts
-from msplatform.adapters.simion.prepared_model import PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.native_plans import plan_solve_fields, plan_field_workbench
 from msplatform.adapters.simion.field_validation import require_supported_split_interfaces
 from tests.contracts.test_simion_prepared_model import model_inputs
@@ -20,7 +21,7 @@ from tests.contracts.test_simion_native_plans import SEED, NATIVE_PATH
 class SplitFieldFactsTests(unittest.TestCase):
     def source(self):
         source, numerics, compiled, drive = model_inputs(Path('.'))
-        model = compile_prepared_model(compiled, source['components_resolved'], drive=drive,
+        model = compile_admitted_prepared_model(compiled, source['components_resolved'], drive=drive,
             physics=PHYSICS, split_facts=compiled_split_facts(compiled))
         numerical = dict(frontend_domains={name:dict(refine_convergence_v=dict(
             carrier_off=.001,rf_reference=.002,pulse_delta=.003)) for name in numerics['frontend_domains']},
@@ -38,7 +39,7 @@ class SplitFieldFactsTests(unittest.TestCase):
         changed = model.document
         changed['drive']['clock']['clock_epoch_id'] = 'another_actual_epoch'
         from msplatform.adapters.simion.prepared_model import model_geometry
-        other = compile_prepared_model(model_geometry(model), changed['components_resolved'],
+        other = compile_admitted_prepared_model(model_geometry(model), changed['components_resolved'],
             drive=changed['drive'], physics=PHYSICS, split_facts=compiled_split_facts(model_geometry(model)))
         with self.assertRaisesRegex(ValueError, 'facts differ'):
             plan_solve_fields(other, numerics=numerical, field_facts=original)
@@ -62,7 +63,7 @@ class SplitFieldFactsTests(unittest.TestCase):
         group = next(group for group,label in compiled.frontend_geometry['electrode_bindings'][oa].items()
             if label == ids['accelerator_grid2_id'])
         drive['groups'][oa][group] = dict(kind='pulse', off_voltage_v=0., on_voltage_v=1.)
-        model = compile_prepared_model(compiled, source['components_resolved'],drive=drive,
+        model = compile_admitted_prepared_model(compiled, source['components_resolved'],drive=drive,
             physics=PHYSICS, split_facts=compiled_split_facts(compiled))
         original = model.document
         with self.assertRaisesRegex(ValueError, 'actual ON'):

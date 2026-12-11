@@ -9,7 +9,8 @@ from pathlib import Path
 import tempfile
 import unittest
 from tests.contracts.test_simion_prepared_model import model_inputs
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+from msplatform.adapters.simion.prepared_model import PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.native_plans import plan_solve_fields
 from msplatform.adapters.simion.field_identity import frontend_field_identity
 
@@ -236,7 +237,7 @@ class SplitFrontendFieldDesignTests(unittest.TestCase):
         numerics=copy.deepcopy(self.numerics if numerics is None else numerics)
         for domain in numerics['frontend_domains'].values():
             domain['refine_convergence_v']=dict(carrier_off=.001,rf_reference=.002,pulse_delta=.003)
-        model=compile_prepared_model(compiled,assembly['components_resolved'],
+        model=compile_admitted_prepared_model(compiled,assembly['components_resolved'],
             drive=copy.deepcopy(self.drive if drive is None else drive),physics=PHYSICS, split_facts=compiled_split_facts(compiled))
         return model,plan_solve_fields(model,numerics=dict(frontend_domains=numerics['frontend_domains'],rf_reference_voltage_v=10000.), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(frontend_domains=numerics['frontend_domains'],rf_reference_voltage_v=10000.)).get("rf_reference_voltage_v")))
 

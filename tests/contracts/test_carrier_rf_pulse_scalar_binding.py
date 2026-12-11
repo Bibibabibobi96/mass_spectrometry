@@ -12,7 +12,8 @@ from msplatform import assembly as assembly_api, components as component_api, ex
 from msplatform import particle_release as particle_release_api
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-from msplatform.adapters.simion.prepared_model import PHYSICS, compile_prepared_model, model_geometry
+from msplatform.adapters.simion.prepared_model import PHYSICS, model_geometry
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.native_plans import plan_solve_fields
 from msplatform.applications.pulsed_scalar_fields import _group_vectors, resolve_carrier_rf_pulse_scalar_basis
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
@@ -39,7 +40,7 @@ class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
         packet=particle_release_api.sample_release(case['release']).to_dict()
         pulse=dict(mode='timed',time_us=10.,width_us=2.)
         drive=dict(groups=case['drive']['groups'], pulse=pulse, clock=dict(packet['clock'],phase_reference_instrument_time_us=0.))
-        self.model=compile_prepared_model(compiled,compiled.components_resolved,drive=drive,physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+        self.model=compile_admitted_prepared_model(compiled,compiled.components_resolved,drive=drive,physics=PHYSICS, split_facts=compiled_split_facts(compiled))
         numerics=copy.deepcopy(case['numerics']['fields']);numerics.pop('downstream_convergence_v')
         self.design=plan_solve_fields(self.model,numerics=numerics, field_facts=admit_split_field_facts(self.model, rf_reference_voltage_v=(numerics).get("rf_reference_voltage_v")))['field_design'];self.geometry=model_geometry(self.model, downstream_drive=True).frontend_geometry
         self.flight=dict(pulse=pulse,maximum_flight_us=200.,maximum_step_us=.001,trajectory_quality=17,rf_steps_per_period=80)

@@ -10,6 +10,7 @@ from unittest.mock import patch
 from msplatform import assembly as assembly_api, capabilities as capability_api, components as component_api, examples as example_api
 from msplatform import particle_release as particle_release_api
 from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 
 
 class OaPreparedModelCapabilitiesTests(unittest.TestCase):
@@ -210,7 +211,7 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         drive = copy.deepcopy(self.drive)
         drive["clock"] = dict(clock,phase_reference_instrument_time_us=0.)
         from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
-        model = compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=drive,physics=PHYSICS,
+        model = compile_admitted_prepared_model(self.compiled,self.compiled.components_resolved,drive=drive,physics=PHYSICS,
             split_facts=admit_split_geometry_facts(self.assembly))
         cases = [("prepare_model", dict(compiled=self.compiled, components_resolved=self.compiled.components_resolved,
                                        drive=drive, physics=PHYSICS)),

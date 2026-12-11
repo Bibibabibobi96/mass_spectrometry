@@ -286,7 +286,6 @@ class PlatformApiTests(unittest.TestCase):
     def test_simion_view_dispatches_same_model_preparation_and_explicit_gui_graph(self):
         from types import SimpleNamespace
         from msplatform.applications.simion_model_execution import execute_simion_open_model
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model
         from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
         from msplatform.applications.simion_model_execution import prepare_view
         from msplatform.results.artifacts import OpenedArtifact
@@ -297,7 +296,7 @@ class PlatformApiTests(unittest.TestCase):
                       for name in compiled.frontend_geometry["composition_plan"]["scope"]["instance_ids"]}
         drive = dict(groups=case['drive']["groups"], pulse=case['drive']["pulse"],
             clock=dict(clock_epoch_id="view-transport-fixture", authority_sha256="A" * 64, phase_reference_instrument_time_us=0.))
-        model = compile_prepared_model(compiled, components, drive=drive, physics=case['physics'],
+        model = compile_admitted_prepared_model(compiled, components, drive=drive, physics=case['physics'],
             split_facts=admit_split_geometry_facts(assembly))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -606,6 +605,12 @@ class PlatformApiTests(unittest.TestCase):
             self.assertEqual(model['drive']['clock']['authority_sha256'],case['release']['clock']['authority_sha256'])
             self.assertEqual(model['drive']['pulse'],case['drive']['pulse'])
             self.assertEqual(model['geometry']['frontend_geometry']['role'],'simion_split_oa_tof_geometry')
+            from msplatform.io.manifest_records import file_record
+
+            package = Path(__file__).resolve().parents[2] / "src/msplatform"
+            for relative in ("applications/prepared_model_admission.py", "adapters/simion/prepared_model.py",
+                             "components/orthogonal_accelerator/drive.py", "components/rf_multipole/drive.py"):
+                self.assertIn(file_record(package / relative, "required_evidence"), call["commitment_inputs"])
             self.assertFalse(context.workspace.exists())
 
 

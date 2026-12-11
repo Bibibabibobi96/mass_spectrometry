@@ -123,6 +123,8 @@ def _native_owner_sources(inputs, *, geometry_role=None):
         stages["trace"].add("applications/ip_mr_scalar_sources.py")
     if geometry_role == "simion_split_oa_tof_geometry":
         stages["geometry"].update({"assembly/models/oa_tof/split_geometry.py", "components/catalog.py"})
+        stages["model"].update({"applications/prepared_model_admission.py", "adapters/simion/prepared_model.py",
+                                "components/orthogonal_accelerator/drive.py", "components/rf_multipole/drive.py"})
         stages["trace"].add("applications/field_admission.py")
     if "compensation_provenance.json" in inputs.get("resource_snapshots", {}):
         stages["field"].add("applications/reflectron_response.py")

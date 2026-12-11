@@ -2579,6 +2579,7 @@
             ],
             "modules": [
               "tests/contracts/test_simion_prepared_model.py",
+              "tests/contracts/test_split_geometry_facts.py",
               "tests/contracts/test_simion_rf_prepared_model.py",
               "tests/contracts/test_oa_mr_model.py",
               "tests/contracts/test_ip_mr_model.py",

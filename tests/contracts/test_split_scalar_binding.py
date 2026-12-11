@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from msplatform import assembly, components
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.adapters.simion.prepared_model import compile_prepared_model
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.assembly.models.oa_tof.split_fields import split_scalar_workpoints as _workpoints
 from msplatform.applications.split_scalar_fields import resolve_split_scalar_basis
 from msplatform.applications.scalar_samples import co_resident_sources as _co_resident_sources
@@ -37,7 +37,7 @@ class SplitScalarBindingFixture:
         drive = copy.deepcopy(inputs["drive"])
         drive.pop("clock_authority")
         drive["clock"].update(inputs["resolved_release"]["clock"])
-        self.model = compile_prepared_model(compiled, instrument.components_resolved, drive=drive, physics=inputs["physics"], split_facts=facts)
+        self.model = compile_admitted_prepared_model(compiled, instrument.components_resolved, drive=drive, physics=inputs["physics"], split_facts=facts)
         self.helper.snapshot = dict(composition_plan=instrument.composition_plan,
                                     components_resolved=instrument.components_resolved,
                                     components_source=instrument.components_source)

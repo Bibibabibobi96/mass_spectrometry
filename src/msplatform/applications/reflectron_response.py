@@ -293,7 +293,7 @@ def plan_compensated_reflectron(field: OpenedArtifact, *, original_model: Compil
     """
     from msplatform.analysis.reflectron_compensation import compile_compensated_drive
     from msplatform.applications.field_admission import require_downstream_reuse
-    from msplatform.adapters.simion.prepared_model import compile_prepared_model
+    from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 
     if (not isinstance(fit.get('fit'), Mapping)
             or fit['fit'].get('regularization') != regularization):
@@ -305,7 +305,7 @@ def plan_compensated_reflectron(field: OpenedArtifact, *, original_model: Compil
     frontend = original["geometry"]["frontend_geometry"]
     instance = frontend["tof_instance_id"]
     drive = compile_compensated_drive(original["drive"], instance_id=instance, fit=fit)
-    expected = compile_prepared_model(model_geometry(original_model), original["components_resolved"],
+    expected = compile_admitted_prepared_model(model_geometry(original_model), original["components_resolved"],
                                       drive=drive, physics=original["physics"],
                                       split_facts=split_geometry_facts_if_selected(dict(composition_plan=frontend["composition_plan"], components_resolved=original["components_resolved"])))
     if require_prepared_model(compensated_model) != require_prepared_model(expected):

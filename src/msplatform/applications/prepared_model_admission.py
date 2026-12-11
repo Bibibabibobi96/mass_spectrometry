@@ -7,7 +7,8 @@ from typing import Any, Mapping
 
 from msplatform.adapters.simion.model_types import CompiledPreparedModel, CompiledSimionGeometry
 from msplatform.adapters.simion.prepared_model import (
-    RF_IP_PHYSICS, RF_PHYSICS, _assemble_independent_model, _authorities, _exact, _seal_prepared_model,
+    PHYSICS, RF_IP_PHYSICS, RF_PHYSICS, _assemble_independent_model, _assemble_split_model,
+    _authorities, _exact, _finite, _seal_prepared_model,
     _validate_timing, _compile_static_world_published_model, compile_prepared_model,
     model_geometry, require_prepared_model,
 )
@@ -283,11 +284,61 @@ def _compile_independent_rf_model(compiled, components, *, drive, physics):
     return _assemble_independent_model(compiled, components, drive=drive, physics=physics)
 
 
+def _admit_split_model(compiled, components, *, drive, physics, split_facts):
+    """Authenticate split geometry and retain distinct scientific drive groups."""
+    from msplatform.adapters.simion.split_compiler import compile_split_geometry
+    from msplatform.components.orthogonal_accelerator.drive import validate_oa_drive
+    from msplatform.components.rf_multipole.drive import validate_multipole_groups
+    from msplatform.contracts.split_geometry import SplitGeometryFacts
+
+    geometry = compiled.frontend_geometry
+    oa, tof = geometry["oa_instance_id"], geometry["tof_instance_id"]
+    domains = ["parent", *(["entrance_refinement"] if "entrance_refinement" in geometry["numerical_domains"] else [])]
+    authors = {name: dict(cell_mm_xyz=geometry["numerical_domains"][name]["cell_mm_xyz"],
+        pa_bounds_mm=geometry["numerical_domains"][name]["bounds_mm"],
+        **({"guard_cells": geometry["numerical_domains"][name]["guard_cells"]} if name == "entrance_refinement" else {}))
+        for name in domains}
+    build = geometry["downstream_build_contract"]
+    if not isinstance(split_facts, SplitGeometryFacts):
+        raise ValueError("split prepared model requires upstream admitted physical facts")
+    facts = split_facts.document
+    if facts['plan'] != geometry['composition_plan'] or facts['components'] != components:
+        raise ValueError("split prepared model facts differ from current scientific sources")
+    canonical = compile_split_geometry(split_facts, numerics={"frontend_domains": authors,
+        "geometry_build": build["simion_geometry_build"], "detector_marker": build["simion_detector_marker"],
+        "electrode_group_native_ids": geometry["electrode_bindings"]})
+    if asdict(canonical) != asdict(compiled):
+        raise ValueError("split geometry differs from its authenticated scientific sources")
+    if not isinstance(physics, Mapping) or dict(physics) != PHYSICS:
+        raise ValueError("split model physics/boundary policy is unsupported")
+    _exact(drive, {"groups", "pulse", "clock"}, "split model drive")
+    rf = tuple(name for name in geometry["composition_plan"]["scope"]["instance_ids"] if name not in {oa, tof})
+    _exact(drive["groups"], {oa, tof, *rf}, "split scientific instances")
+    oa_drive = {"groups": {oa: drive["groups"][oa]}, "pulse": drive["pulse"], "clock": drive["clock"]}
+    _validate_timing(oa_drive, requires_pulse=validate_oa_drive(oa_drive, {oa: geometry["electrode_bindings"][oa]}))
+    if any((row["kind"] == "pulse" and row["off_voltage_v"] != 0.) or
+           (row["kind"] == "static" and row["voltage_v"] != 0.) for row in drive["groups"][oa].values()):
+        raise ValueError("selected OA policy requires all-zero OFF voltage")
+    _exact(drive["groups"][tof], set(geometry["downstream_targets"]), "split TOF scientific groups")
+    for group, row in drive["groups"][tof].items():
+        _exact(row, {"kind", "voltage_v"}, f"{tof}.{group} drive")
+        if row["kind"] != "static":
+            raise ValueError("split downstream groups require static drives")
+        voltage = _finite(row["voltage_v"], f"{tof}.{group} voltage")
+        if group == "common_ground" and voltage != 0.:
+            raise ValueError("split TOF common ground must remain zero")
+    for instance in rf:
+        validate_multipole_groups({instance: drive["groups"][instance]}, {instance: facts["rf_drives"][instance]})
+    return _assemble_split_model(compiled, components, drive=drive, physics=physics, domains=domains, rf=rf)
+
+
 def compile_admitted_prepared_model(compiled, components_resolved, *, drive, physics, split_facts=None):
     """Compile the same model with its application-owned mechanical admission."""
     if isinstance(compiled, CompiledSimionGeometry) and compiled.frontend_geometry.get('role') == 'simion_rf_ip_geometry':
         return _compile_rf_ip_model(compiled, components_resolved, drive=drive, physics=physics)
     role = compiled.frontend_geometry.get('role') if isinstance(compiled, CompiledSimionGeometry) else None
+    if role == 'simion_split_oa_tof_geometry':
+        return _admit_split_model(compiled, components_resolved, drive=drive, physics=physics, split_facts=split_facts)
     if role == 'simion_independent_rf_geometry':
         return _compile_independent_rf_model(compiled, components_resolved, drive=drive, physics=physics)
     if role == 'simion_independent_oa_geometry':
@@ -312,10 +363,9 @@ def compile_admitted_prepared_model(compiled, components_resolved, *, drive, phy
         snapshot = copy.deepcopy(geometry['source_snapshot'])
         members = assembly_geometry_members(snapshot)
         return compile_prepared_model(compiled, components_resolved, drive=drive, physics=physics,
-            split_facts=split_facts, canonical_plan=snapshot['composition_plan'], admitted_neutral_members=members,
+            canonical_plan=snapshot['composition_plan'], admitted_neutral_members=members,
             admit_schedule=_admit_world_ip_schedule)
-    return compile_prepared_model(compiled, components_resolved, drive=drive, physics=physics,
-                                  split_facts=split_facts)
+    return compile_prepared_model(compiled, components_resolved, drive=drive, physics=physics)
 
 
 def project_admitted_resolved_drive(compiled, components_resolved, *, clock, pulse=None):

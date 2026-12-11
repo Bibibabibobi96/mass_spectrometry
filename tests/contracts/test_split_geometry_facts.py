@@ -12,6 +12,7 @@ from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometr
 from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
 from msplatform.adapters.simion.geometry_compiler import compile_geometry
 from msplatform.adapters.simion.prepared_model import PHYSICS, compile_prepared_model
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from tests.contracts.test_simion_prepared_model import model_inputs, oa_model_inputs
 
 
@@ -31,19 +32,21 @@ class SplitGeometryFactsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'explicit admitted'):
             compile_assembly_geometry(instrument, numerics=numerics)
         _, _, _, drive = model_inputs(Path('.'))
-        with self.assertRaisesRegex(ValueError, 'upstream admitted'):
+        with self.assertRaisesRegex(ValueError, 'split prepared model requires application drive admission'):
             compile_prepared_model(compiled, instrument.components_resolved, drive=drive, physics=PHYSICS)
+        with self.assertRaisesRegex(ValueError, 'upstream admitted'):
+            compile_admitted_prepared_model(compiled, instrument.components_resolved, drive=drive, physics=PHYSICS)
         from tests.contracts.test_retained_split_geometry import retained_inputs
         other, _ = retained_inputs(Path('.'), count=2)
         foreign = admit_split_geometry_facts(other)
         with self.assertRaisesRegex(ValueError, 'facts differ'):
             compile_assembly_geometry(instrument, numerics=numerics, split_facts=foreign)
         with self.assertRaisesRegex(ValueError, 'facts differ'):
-            compile_prepared_model(compiled, instrument.components_resolved, drive=drive, physics=PHYSICS, split_facts=foreign)
+            compile_admitted_prepared_model(compiled, instrument.components_resolved, drive=drive, physics=PHYSICS, split_facts=foreign)
         changed = copy.deepcopy(compiled.frontend_geometry)
         changed['electrode_bindings']['multipole'][next(iter(changed['electrode_bindings']['multipole']))] = 999
         with self.assertRaisesRegex(ValueError, 'geometry differs'):
-            compile_prepared_model(replace(compiled, frontend_geometry=changed), instrument.components_resolved,
+            compile_admitted_prepared_model(replace(compiled, frontend_geometry=changed), instrument.components_resolved,
                 drive=drive, physics=PHYSICS, split_facts=facts)
 
     def test_renderer_and_canonical_model_do_not_readmit_provider_topology(self):
@@ -53,7 +56,7 @@ class SplitGeometryFactsTests(unittest.TestCase):
         with patch('msplatform.components.rf_multipole.electrode_topology.build_electrode_topology',
                    side_effect=AssertionError('provider topology belongs upstream')):
             rendered = compile_geometry(facts, numerics=numerics)
-            model = compile_prepared_model(rendered, instrument.components_resolved,
+            model = compile_admitted_prepared_model(rendered, instrument.components_resolved,
                 drive=drive, physics=PHYSICS, split_facts=facts)
         self.assertEqual(asdict(rendered), asdict(original))
         self.assertEqual(model.document['components_resolved'], instrument.components_resolved)
@@ -75,8 +78,7 @@ class SplitGeometryFactsTests(unittest.TestCase):
         independent, numerics, compiled, drive = oa_model_inputs()
         self.assertEqual(asdict(compile_assembly_geometry(independent, numerics=numerics)), asdict(compiled))
         from msplatform.adapters.simion.prepared_model import RF_PHYSICS
-        with self.assertRaisesRegex(ValueError, 'requires its admitted canonical plan'):
+        with self.assertRaisesRegex(ValueError, 'independent OA prepared model requires application drive admission'):
             compile_prepared_model(compiled, independent.components_resolved, drive=drive, physics=RF_PHYSICS)
-        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         model = compile_admitted_prepared_model(compiled, independent.components_resolved, drive=drive, physics=RF_PHYSICS)
         self.assertEqual(model.document['components_resolved'], independent.components_resolved)

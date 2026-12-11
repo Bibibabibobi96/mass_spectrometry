@@ -27,11 +27,12 @@ def case(root):
     for domain in domains.values():
         domain['refine_convergence_v']=dict(carrier_off=.001,rf_reference=.002,pulse_delta=.003)
     from msplatform import examples
-    from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+    from msplatform.adapters.simion.prepared_model import PHYSICS
+    from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
     study = examples.load_example_document('rf_split_oatof_native_small_v1')
     drive = dict(groups=study['drive']['groups'], pulse=study['drive']['pulse'],
                  clock=dict(study['drive']['clock'], **study['release']['clock']))
-    model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=geometry_facts)
+    model = compile_admitted_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=geometry_facts)
     design=plan_solve_fields(model,
         numerics=dict(rf_reference_voltage_v=10000.,frontend_domains=domains), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(rf_reference_voltage_v=10000.,frontend_domains=domains)).get("rf_reference_voltage_v")))['field_design']
     carriers={role:dict(path=str(root/(role+'.pa')),bytes=123,sha256='A'*64)

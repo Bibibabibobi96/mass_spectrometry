@@ -29,18 +29,19 @@ def seal_fixture_facts(run, collection, source, records):
 class DiscoverySelectionTests(unittest.TestCase):
     def test_published_pilot_is_reopened_and_tamper_rejected(self):
         from msplatform.adapters.simion import prepared_model as model_module
+        from msplatform.applications import prepared_model_admission
         from msplatform.execution.terminal_publication import publish_terminal_state
         from msplatform.io.manifest_records import file_record
         from tests.contracts.test_split_tof_simion import SplitTofSimionTests
         from msplatform.analysis.pulse_selection import _capture_bounds
 
         models = []
-        original = model_module.compile_prepared_model
+        original = prepared_model_admission.compile_admitted_prepared_model
         def capture(*args, **kwargs):
             model = original(*args, **kwargs)
             models.append(model)
             return model
-        with patch.object(model_module, 'compile_prepared_model', side_effect=capture):
+        with patch.object(prepared_model_admission, 'compile_admitted_prepared_model', side_effect=capture):
             SplitTofSimionTests('test_split_two_component_geometry_uses_real_provider_snapshots').test_split_two_component_geometry_uses_real_provider_snapshots()
         model = next(value for value in models if model_module.model_geometry(value).frontend_geometry.get('role') == 'simion_split_oa_tof_geometry')
         doc = model.document

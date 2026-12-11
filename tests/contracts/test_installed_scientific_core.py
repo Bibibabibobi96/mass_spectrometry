@@ -3451,7 +3451,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     else:
         raise AssertionError('COMSOL geometry accepted a clipped domain before native admission')
     from msplatform.adapters.simion.oa_compiler import _extent
-    from msplatform.adapters.simion.prepared_model import RF_PHYSICS, compile_prepared_model
+    from msplatform.adapters.simion.prepared_model import RF_PHYSICS
     from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model, project_admitted_resolved_drive
     oa_domains = {}
     for instance, design in oa_assembly.components_resolved.items():
@@ -3578,7 +3578,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     model_drive = copy.deepcopy(split_study['drive'])
     model_drive.pop('clock_authority')
     model_drive['clock'].update(clock_epoch_id='installed-software-fixture', authority_sha256='A'*64)
-    planned_model = compile_prepared_model(actual_geometry, model_components, drive=model_drive, physics=split_study['physics'],
+    planned_model = compile_admitted_prepared_model(actual_geometry, model_components, drive=model_drive, physics=split_study['physics'],
         split_facts=split_facts)
     selected_numerics = split_study['numerics']['fields']
     split_fields = admit_split_field_facts(planned_model, rf_reference_voltage_v=selected_numerics.get('rf_reference_voltage_v'))

@@ -18,7 +18,8 @@ from tests.contracts.test_support.split_rf_fixture import model_split_facts
 from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
 from msplatform.adapters.simion.field_identity import downstream_identity
 from msplatform.adapters.simion.assembly_fields import plan_fields_execution
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+from msplatform.adapters.simion.prepared_model import PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.native_plans import _plan_downstream_solve_with_assets
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution import owner
@@ -159,7 +160,7 @@ class FieldExecutionPlanningTests(unittest.TestCase):
                         group['frequency_hz'] *= 2
                         group['phase_rad'] += .1
             from msplatform.adapters.simion.prepared_model import model_geometry
-            changed = compile_prepared_model(model_geometry(model), document['components_resolved'], drive=drive, physics=PHYSICS, split_facts=model_split_facts(model))
+            changed = compile_admitted_prepared_model(model_geometry(model), document['components_resolved'], drive=drive, physics=PHYSICS, split_facts=model_split_facts(model))
             kwargs = dict(raw_assets=assets, convergence_v=numerics['downstream_convergence_v'],
                 tool_identity=identity['tool_identity'], builder_identities={name:file_sha256(path) for name,path in resources.items()})
             self.assertEqual(downstream_identity(changed, **kwargs), identity)
@@ -167,7 +168,7 @@ class FieldExecutionPlanningTests(unittest.TestCase):
             reflectron = next(groups for groups in voltage_drive['groups'].values()
                               if 'reflectron_stage1_ring_1' in groups)
             reflectron['reflectron_stage1_ring_1']['voltage_v'] += 1
-            voltage_model = compile_prepared_model(model_geometry(model), document['components_resolved'],
+            voltage_model = compile_admitted_prepared_model(model_geometry(model), document['components_resolved'],
                                                   drive=voltage_drive, physics=PHYSICS, split_facts=model_split_facts(model))
             self.assertNotEqual(downstream_identity(voltage_model, **kwargs), identity)
             for field in ('raw_assets','convergence_v','tool_identity','builder_identities'):

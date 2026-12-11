@@ -198,57 +198,18 @@ def _finish_static_world_model(compiled, components, *, drive, physics, admit_sc
 
 
 
-def _compile_split_model(compiled, components, *, drive, physics, split_facts):
-    """Authenticate split geometry and retain distinct scientific drive groups."""
-    from msplatform.adapters.simion.split_compiler import compile_split_geometry
+def _assemble_split_model(compiled, components, *, drive, physics, domains, rf):
+    """Lower the application-admitted drives into the exact SIMION targets."""
     from msplatform.adapters.simion.tof_geometry import resolve_split_physical_geometry
-    from msplatform.components.orthogonal_accelerator.drive import validate_oa_drive
-    from msplatform.components.rf_multipole.drive import validate_multipole_groups
+
     geometry = compiled.frontend_geometry
     oa, tof = geometry["oa_instance_id"], geometry["tof_instance_id"]
-    domains = ["parent", *(["entrance_refinement"] if "entrance_refinement" in geometry["numerical_domains"] else [])]
-    authors = {name: dict(cell_mm_xyz=geometry["numerical_domains"][name]["cell_mm_xyz"],
-        pa_bounds_mm=geometry["numerical_domains"][name]["bounds_mm"],
-        **({"guard_cells": geometry["numerical_domains"][name]["guard_cells"]} if name == "entrance_refinement" else {}))
-        for name in domains}
-    build = geometry["downstream_build_contract"]
-    from msplatform.contracts.split_geometry import SplitGeometryFacts
-    if not isinstance(split_facts, SplitGeometryFacts):
-        raise ValueError("split prepared model requires upstream admitted physical facts")
-    facts = split_facts.document
-    if facts['plan'] != geometry['composition_plan'] or facts['components'] != components:
-        raise ValueError("split prepared model facts differ from current scientific sources")
-    canonical = compile_split_geometry(split_facts, numerics={"frontend_domains": authors,
-        "geometry_build": build["simion_geometry_build"], "detector_marker": build["simion_detector_marker"],
-        "electrode_group_native_ids": geometry["electrode_bindings"]})
-    if asdict(canonical) != asdict(compiled):
-        raise ValueError("split geometry differs from its authenticated scientific sources")
-    if not isinstance(physics, Mapping) or dict(physics) != PHYSICS:
-        raise ValueError("split model physics/boundary policy is unsupported")
-    _exact(drive, {"groups", "pulse", "clock"}, "split model drive")
-    rf = tuple(name for name in geometry["composition_plan"]["scope"]["instance_ids"] if name not in {oa, tof})
-    _exact(drive["groups"], {oa, tof, *rf}, "split scientific instances")
-    oa_drive = {"groups": {oa: drive["groups"][oa]}, "pulse": drive["pulse"], "clock": drive["clock"]}
-    _validate_timing(oa_drive, requires_pulse=validate_oa_drive(oa_drive, {oa: geometry["electrode_bindings"][oa]}))
-    if any((row["kind"] == "pulse" and row["off_voltage_v"] != 0.) or
-           (row["kind"] == "static" and row["voltage_v"] != 0.) for row in drive["groups"][oa].values()):
-        raise ValueError("selected OA policy requires all-zero OFF voltage")
     targets = geometry["downstream_targets"]
-    _exact(drive["groups"][tof], set(targets), "split TOF scientific groups")
-    for group, row in drive["groups"][tof].items():
-        _exact(row, {"kind", "voltage_v"}, f"{tof}.{group} drive")
-        if row["kind"] != "static":
-            raise ValueError("split downstream groups require static drives")
-        voltage = _finite(row["voltage_v"], f"{tof}.{group} voltage")
-        if group == "common_ground" and voltage != 0.:
-            raise ValueError("split TOF common ground must remain zero")
     oa_targets = {group: [dict(domain=name, electrode_id=label) for name in domains]
                   for group, label in geometry["electrode_bindings"][oa].items()}
     all_targets = {oa: oa_targets, tof: targets}
     carrier, rf_groups = {}, {}
     for instance in rf:
-        expected = facts["rf_drives"][instance]
-        validate_multipole_groups({instance: drive["groups"][instance]}, {instance: expected})
         all_targets[instance] = {group: [dict(domain=name, electrode_id=label) for name in domains]
                                  for group, label in geometry["electrode_bindings"][instance].items()}
         rf_groups[instance] = {}
@@ -263,7 +224,7 @@ def _compile_split_model(compiled, components, *, drive, physics, split_facts):
     on = {label: (drive["groups"][oa][group]["on_voltage_v"] if drive["groups"][oa][group]["kind"] == "pulse"
                   else drive["groups"][oa][group]["voltage_v"]) for group, label in geometry["electrode_bindings"][oa].items()}
     downstream = copy.deepcopy(compiled)
-    physical = resolve_split_physical_geometry(build)
+    physical = resolve_split_physical_geometry(geometry["downstream_build_contract"])
     roles = {row["component_electrode_id"]: row["role"] for row in physical["electrodes"]}
     for spec in downstream.downstream_specs:
         if spec["role"] == "detector":
@@ -284,11 +245,11 @@ def _compile_split_model(compiled, components, *, drive, physics, split_facts):
     return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False))
 
 def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved: Mapping[str, dict], *,
-                           drive: Mapping[str, Any], physics: Mapping[str, Any], split_facts=None,
+                           drive: Mapping[str, Any], physics: Mapping[str, Any],
                            canonical_plan=None, admitted_neutral_members=None, admit_schedule=None) -> CompiledPreparedModel:
     """Return a complete physical-drive snapshot, not a solved/published artifact."""
     if compiled.frontend_geometry.get("role") == "simion_split_oa_tof_geometry":
-        return _compile_split_model(compiled, components_resolved, drive=drive, physics=physics, split_facts=split_facts)
+        raise ValueError("split prepared model requires application drive admission")
     if compiled.frontend_geometry.get('role') in {'simion_neutral_world_collision_geometry',
                                                  'simion_neutral_multi_domain_collision_geometry'}:
         return _compile_static_raw_model(compiled, components_resolved, drive=drive, physics=physics,

@@ -11,7 +11,8 @@ from unittest.mock import patch
 from msplatform.adapters.simion.assembly_fields import plan_fields_execution
 from msplatform.adapters.simion.frontend import frontend_electrode_maps
 from msplatform.adapters.simion.native_plans import plan_field_workbench, plan_solve_fields
-from msplatform.adapters.simion.prepared_model import PHYSICS, compile_prepared_model, model_geometry
+from msplatform.adapters.simion.prepared_model import PHYSICS, model_geometry
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.tracing_program import _bound_tracing_model
 from msplatform.applications.prepared_model_admission import rebuild_split_tracing_model
 from msplatform.applications import simion_operations
@@ -38,7 +39,7 @@ class SplitFieldGeometryIdentityTests(unittest.TestCase):
         self.facts = admit_split_field_facts(self.model, rf_reference_voltage_v=10000.)
 
     def prepare(self, drive):
-        return compile_prepared_model(self.compiled, self.components, drive=drive, physics=PHYSICS,
+        return compile_admitted_prepared_model(self.compiled, self.components, drive=drive, physics=PHYSICS,
             split_facts=compiled_split_facts(self.compiled))
 
     def test_public_solve_reaches_owner_with_real_driven_plan(self):
