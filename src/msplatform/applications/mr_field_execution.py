@@ -670,6 +670,141 @@ def solve_transport_fields(context, *, artifact_store, focused_input_asset, fiel
     return manifests
 
 
+def _hold_registered_transport_field(held, store, *, request):
+    """Find an exact current MR request in the READY catalog, then admit its field normally."""
+    from msplatform.applications.mr_condition_sources import registered_native_manifest_record
+    from msplatform.io.manifest_records import guarded_input_records
+
+    for asset in store.list_assets(scope='multi-reflection-tof', kind='native_stage'):
+        if asset['state'] != 'ready':
+            continue
+        with store.claim_with_records(asset['asset_id']) as (root, records):
+            for name, seal in records.items():
+                parts = Path(name).parts
+                if len(parts) != 4 or parts[0] != 'runs' or parts[2:] != ('inputs', 'request.json'):
+                    continue
+                run = Path(*parts[:2])
+                manifest = run / 'run_manifest.json'
+                if (manifest.as_posix() not in records
+                        or (run / 'results/field_binding.json').as_posix() not in records):
+                    continue
+                frozen = dict(seal, path=str(root / name), exists=True)
+                with guarded_input_records([frozen]):
+                    if load_json_object(root / name) != request:
+                        continue
+                path = root / manifest
+                return registered_native_manifest_record(store, str(path)), hold_transport_field(
+                    held, store, path, request=request)
+    return None
+
+
+def _hold_steady_prism_voltage_family(held, context, *, store, first, field_request, drive,
+                                      oa_instance, oa_electrodes, focused_input_asset, seed, bounds,
+                                      profile, required_generation):
+    """Reuse the actual steady P1 field as the fixed conductor baseline."""
+    from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
+    from msplatform.applications.mr_condition_sources import enter_native_stage, registered_native_manifest_record
+    from msplatform.applications.mr_native_field import compile_request
+    from msplatform.applications.mr_operating_point import Step, _hold_workpoint_result
+    from msplatform.applications.native_pa_stages import hold_regional_fast_adjust_family
+    from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS
+    from msplatform.components.multi_reflection_tof.workpoint_controller_state import relative_voltage_step
+    from msplatform.execution.stage_policy import read_stage_policy
+
+    saved, trajectory = held.enter_context(_hold_workpoint_result(store, first.run_id, expected_step=Step.FIRST_PRISM))
+    if saved != first or 'pulse' in drive:
+        raise ValueError('MR voltage family requires this steady first-prism workpoint')
+    _, native, _, _, _ = enter_native_stage(held, store, trajectory.reference['manifest'],
+                                           mode='mr_prism_transport', ready=True)
+    prior = load_json_object(Path(native['inputs']['execution_request']['path']))
+    refs = [row['manifest_record'] for row in prior['capacity']['source_references']]
+    if len(refs) != 2 or refs[-1] != prior['payload'].get('collision_carrier') or prior['payload']['drive'] != drive:
+        raise ValueError('MR voltage family requires the original steady first-prism field and drive')
+    base_record = registered_native_manifest_record(store, refs[0]['path'])
+    if any(base_record[name] != refs[0][name] for name in ('bytes', 'sha256')):
+        raise ValueError('MR voltage family baseline differs from the original field bytes')
+    indices = tuple(PS_GROUPS[axis][0] - 1 for axis in ('p1','p2'))
+    values = list(field_request['analyzer_voltages_v'])
+    for index, value in zip(indices, trajectory.metadata['prism_biases_v'], strict=True):
+        values[index] = value
+
+    baseline = dict(field_request, analyzer_voltages_v=values)
+    canonical = transport_field_requests(baseline, drive=drive, oa_instance=oa_instance,
+                                         oa_electrodes=oa_electrodes)['steady']
+    field = hold_transport_field(held, store, base_record['path'], request=canonical)
+    plan = compile_request(canonical)
+    labels = ('parent', *plan['window_labels'])
+    if any(plan['levels'][label].get('crop') is not None for label in labels):
+        raise ValueError('MR voltage family requires the full current regional arrays')
+    delta = relative_voltage_step(profile, None)
+    vectors = [dict(zip(map(str, range(len(values))), values, strict=True))]
+    for index, (lower, upper), seed_value in zip(indices, bounds, seed, strict=True):
+        value = values[index]
+        step = delta * max(abs(value), 1.0)
+        candidates = [value + step, value - step] if lower <= value <= upper else [seed_value]
+        endpoint = next((v for v in candidates if lower <= v <= upper and v != value), None)
+        if endpoint is None:
+            raise ValueError('MR voltage family has no authored one-axis endpoint')
+        vectors.append(dict(vectors[0], **{str(index): endpoint}))
+
+    zero = dict(plan['candidate_authority'], analyzer_electrode_voltages_v=[0.] * len(values),
+        component_voltages_v=[dict(row, voltage_v=0.) for row in plan['candidate_authority']['component_voltages_v']])
+    def rows(binding):
+        return tuple(dict(label=label, grid=level['grid'], active_box_mm=level.get('active_box_mm'),
+            scalar_pa=level['records']['scalar_pa'], surface=level['records']['surface'],
+            geometry_authority=level['records']['geometry_authority'])
+            for label, level in zip(labels, (binding, *binding['refinement_windows']), strict=True))
+    baseline_rows = tuple(dict(row, seed_gem=build_static_c0_gem(plan['resolved_geometry'], zero,
+        plan['levels'][row['label']], boundary_mode='grounded_enclosure' if row['label'] == 'parent'
+        else 'x_mirror_five_faces')[0]) for row in rows(field))
+
+    def load_endpoints():
+        for vector in vectors[1:]:
+            request = dict(baseline, analyzer_voltages_v=list(vector.values()))
+            endpoint = transport_field_requests(request, drive=drive, oa_instance=oa_instance,
+                                                oa_electrodes=oa_electrodes)['steady']
+            existing = _hold_registered_transport_field(held, store, request=endpoint)
+            if existing is not None:
+                record, binding = existing
+                yield record, rows(binding)
+                continue
+            path = solve_transport_fields(context, artifact_store=store, focused_input_asset=focused_input_asset,
+                field_request=request, drive=drive, oa_instance=oa_instance, oa_electrodes=oa_electrodes,
+                approved_native=True)['steady']
+            binding, = hold_transport_fields(held, store, field_manifests={'steady':path}, field_request=request,
+                drive=drive, oa_instance=oa_instance, oa_electrodes=oa_electrodes)
+            yield registered_native_manifest_record(store, str(path)), rows(binding)
+
+    stage, policy = read_stage_policy(context, 'mr_native_condition')
+    bank = hold_regional_fast_adjust_family(held, context, artifact_store=store,
+        geometry_identity={key:value for key,value in canonical.items() if key != 'analyzer_voltages_v'},
+        boundary_policy=dict(parent='grounded_enclosure', local='x_mirror_five_faces', refine=plan['refine_options']),
+        phase='steady', axis_ids=tuple(map(str, indices)), voltages=vectors, baseline=(base_record, baseline_rows),
+        load_endpoints=load_endpoints, stage=stage, policy=policy, required_generation=required_generation)
+    return bank, base_record, field, canonical, vectors
+
+
+def _steady_prism_candidate(bank, field, canonical, vectors, request):
+    """Translate only authorized voltages into the common native runtime fields."""
+    from msplatform.adapters.simion.standalone_pa_response_set import affine_native_voltages
+
+    if {key:value for key,value in request.items() if key != 'analyzer_voltages_v'} != {
+            key:value for key,value in canonical.items() if key != 'analyzer_voltages_v'}:
+        raise ValueError('MR voltage trial changes the physical source or steady drive')
+    candidate = dict(zip(vectors[0], request['analyzer_voltages_v'], strict=True))
+    settings = affine_native_voltages(vectors[0], vectors[1:], candidate)
+    levels = []
+    for level, region in zip((field, *field['refinement_windows']), bank['regions'], strict=True):
+        scalar, surface = region['scalar_pa'], region['surface']
+        levels.append(dict(level, records=dict(level['records'], scalar_pa=scalar, surface=surface),
+            sources=dict(level['sources'], scalar_pa=scalar['path'], surface=surface['path'] if surface else None),
+            fast_adjust_voltages_v=settings, fast_adjust_boundary_record=region['boundary'],
+            fast_adjust_members=region['members']))
+    return dict(levels[0], refinement_windows=levels[1:]), dict(cache_key=bank['cache_key'],
+        generation_sha256=bank['generation_sha256'], settings_v=settings)
+
+
+
 def _transport_collision_inputs(field):
     from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
     from msplatform.components.multi_reflection_tof.assembly_interface import collision_electrode_group_ids
@@ -912,7 +1047,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                           max_plane_records=None,
                           focused_input_asset=None, approved_native=False, trial_prism_biases_v=None,
                           stripe_workpoint=None, trial_stripe_biases_v=None, detector_workpoint=None,
-                          detector_particle_ids=None, detector_te1=0., recorded_trial_reference=None):
+                          detector_particle_ids=None, detector_te1=0., recorded_trial_reference=None,
+                          steady_prism_bank=None):
     """Publish P1 or measure one P, S, or local detector TE1 trial from the same birth."""
     detector_trial = detector_workpoint is not None
     if (type(detector_te1) not in (int, float) or not -1. <= detector_te1 <= 1.
@@ -929,6 +1065,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         raise ValueError('MR prism transport requires its explicitly approved native run')
     if recorded_trial_reference is not None and (trial_prism_biases_v is None or stripe_trial or detector_trial):
         raise ValueError('A saved prism trial can only supply the exact P2 fit seed')
+    if steady_prism_bank is not None and (trial_prism_biases_v is None or 'pulse' in drive):
+        raise ValueError('MR voltage family is supported only for a steady P2 voltage trial')
     from uuid import uuid4
     from msplatform.adapters.simion import native_completion
     from msplatform.adapters.simion.resources import native_resource_path
@@ -1102,15 +1240,41 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             if any(seed_fields.get(phase) != Path(path) for phase, path in field_manifests.items()):
                 raise ValueError('Saved prism trial uses different field producers')
             field_manifests = seed_fields
-        if set(field_manifests) != field_modes:
-            field_manifests = solve_transport_fields(context, artifact_store=artifact_store,
-                focused_input_asset=focused_input_asset, field_request=field_request, drive=drive,
-                oa_instance=oa, oa_electrodes=oa_electrodes, field_manifests=field_manifests,
-                approved_native=approved_native)
-        field_parents = {phase: registered_native_manifest_record(artifact_store, str(field_manifests[phase]))
-                         for phase in field_phases}
-        fields = hold_transport_fields(held, artifact_store, field_manifests=field_manifests,
-            field_request=field_request, drive=drive, oa_instance=oa, oa_electrodes=oa_electrodes)
+        voltage_family = {}
+        required_assets = ()
+        if steady_prism_bank is not None:
+            required = None
+            if recorded_trial_reference is not None:
+                saved_family = seed_request['payload'].get('regional_voltage_family')
+                if (not isinstance(saved_family, dict) or set(saved_family) != {
+                        'cache_key', 'generation_sha256', 'settings_v'}
+                        or any(not isinstance(saved_family[key], str)
+                               or not re.fullmatch('[0-9A-F]{64}', saved_family[key])
+                               for key in ('cache_key', 'generation_sha256'))):
+                    raise ValueError('MR steady P2 replay requires its recorded current regional voltage family')
+                required = saved_family['generation_sha256']
+            bank, base_manifest, base_field, canonical, vectors = steady_prism_bank(
+                field_request, oa, required_generation=required)
+            if field_manifests and field_manifests != {'steady': Path(base_manifest['path'])}:
+                raise ValueError('MR steady P2 replay differs from the original baseline field')
+            request = transport_field_requests(field_request, drive=drive, oa_instance=oa,
+                                               oa_electrodes=oa_electrodes)['steady']
+            binding, voltage_family = _steady_prism_candidate(bank, base_field, canonical, vectors, request)
+            fields, field_parents = (binding,), {'steady': base_manifest}
+            required_assets = (bank['asset_id'],)
+        else:
+            if recorded_trial_reference is not None and any(
+                    key in seed_request['payload'] for key in ('regional_voltage_family', 'steady_prism_basis')):
+                raise ValueError('Archived regional voltage trials are not ordinary scalar field replays')
+            if set(field_manifests) != field_modes:
+                field_manifests = solve_transport_fields(context, artifact_store=artifact_store,
+                    focused_input_asset=focused_input_asset, field_request=field_request, drive=drive,
+                    oa_instance=oa, oa_electrodes=oa_electrodes, field_manifests=field_manifests,
+                    approved_native=approved_native)
+            field_parents = {phase: registered_native_manifest_record(artifact_store, str(field_manifests[phase]))
+                             for phase in field_phases}
+            fields = hold_transport_fields(held, artifact_store, field_manifests=field_manifests,
+                field_request=field_request, drive=drive, oa_instance=oa, oa_electrodes=oa_electrodes)
         planes = prism_transport_observation_planes(model, frame_id=frame)
         phase_plane, phase_origin = second_prism_phase_origin_observation(
             model, fields[0]['geometry'], frame_id=frame, reference_particle_id=reference_particle_id)
@@ -1187,6 +1351,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 second_prism_entry={key: event[key] for key in ('particle_id', 'surface_id', 'time_s')})
             if post_prism is not None:
                 trajectory['metadata']['post_prism_observation'] = post_prism
+            if voltage_family:
+                trajectory['metadata']['regional_voltage_family'] = voltage_family
             if detector_trial:
                 trajectory['metadata'].update(source_stripe_workpoint=detector_parent.run_id,
                     detector_particle_ids=list(detector_particle_ids), **detector_voltage_evidence)
@@ -1200,6 +1366,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                              propagation=propagation, numerics=numerics, observations=observations,
                              reference_particle_id=reference_particle_id, plane_tolerance_mm=plane_tolerance_mm,
                              mirror_turn=phase_origin, **detector_voltage_evidence)
+        if voltage_family:
+            trace_payload['regional_voltage_family'] = voltage_family
         trace_inputs = [author_record, geometry_record, model_record, source_record,
                         file_record(artifact_store.inspect_run(saved.run_id) / 'run_manifest.json'),
                         *parent_manifests, *clock_records.values(), *native_sources.values(), *field_parents.values()]
@@ -1230,7 +1398,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             if (post_prism is None or meta.get('physical_source_sha256') != physical_sha
                     or meta.get('prism_biases_v') != [p1, p2]
                     or meta.get('second_prism_entry') != {key: entry[key] for key in ('particle_id', 'surface_id', 'time_s')}
-                    or meta.get('post_prism_observation') != post_prism):
+                    or meta.get('post_prism_observation') != post_prism
+                    or meta.get('regional_voltage_family', {}) != voltage_family):
                 raise ValueError('Saved prism trial does not reproduce its sealed P2 observations')
             return dict(trajectory=recorded_trial_reference, trajectory_asset_id=asset,
                         observation=post_prism, prism_biases_v=[p1, p2])
@@ -1238,7 +1407,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         from msplatform.applications.simion_tracing_execution import hold_world_collision_carrier
 
         collision_inputs, collision_mesh = _transport_collision_inputs(fields[0])
-        with standalone_native_store(artifact_store, task_key='mr-prism-transport', budget=budget) as owned:
+        required = {'required_assets': required_assets} if required_assets else {}
+        with standalone_native_store(artifact_store, task_key='mr-prism-transport', budget=budget, **required) as owned:
             collision_product, collision_reference = hold_world_collision_carrier(context, artifact_store, held,
                 inputs=collision_inputs, stage=stage, policy=policy, budget=budget)
             result = run_managed_stage(context,
@@ -1317,7 +1487,7 @@ def fit_prism_transport(
     with hold_published_workpoint(artifact_store, first_prism.run_id) as parent:
         if parent != first_prism or parent.step is not Step.FIRST_PRISM:
             raise ValueError('MR prism fitting requires the sealed first-prism workpoint')
-    with hold_published_workpoint(artifact_store, parent.previous_run_id) as saved:
+    with hold_published_workpoint(artifact_store, parent.previous_run_id) as saved, ExitStack() as bank_holds:
         if saved.design != parent.design or saved.step is not Step.DRIFT_PERIOD:
             raise ValueError('MR prism fitting requires the sealed drift workpoint')
         drift_result = load_json_object(artifact_store.inspect_run(saved.run_id) / 'drift_period.json')
@@ -1340,6 +1510,21 @@ def fit_prism_transport(
         rank_tolerance = model['dual_stripe_l0']['determination_numerics']['relative_singular_value_rank_tolerance']
         trials = {}
         replay = ({'recorded_trial_reference': initial_trial_reference} if initial_trial_reference is not None else {})
+        retained_bank = None
+        def steady_bank(candidate, oa, *, required_generation):
+            nonlocal retained_bank
+            if retained_bank is None:
+                retained_bank = _hold_steady_prism_voltage_family(bank_holds, context, store=artifact_store,
+                    first=parent, field_request=candidate, drive=trace_inputs['drive'], oa_instance=oa,
+                    oa_electrodes=trace_inputs['oa_electrodes'],
+                    focused_input_asset=trace_inputs['focused_input_asset'], seed=seed, bounds=bounds,
+                    profile=profile, required_generation=required_generation)
+            if required_generation is not None and retained_bank[0]['generation_sha256'] != required_generation:
+                raise ValueError('MR voltage family differs from its sealed recovery generation')
+            return retained_bank
+
+        bank_options = ({'steady_prism_bank': steady_bank}
+                        if 'drive' in trace_inputs and 'pulse' not in trace_inputs['drive'] else {})
 
         def measure(voltages):
             pair = tuple(map(float, voltages))
@@ -1348,7 +1533,7 @@ def fit_prism_transport(
                     raise ValueError('MR prism fitting exhausted the native trial budget without convergence')
                 trial = trace_prism_transport(context, artifact_store=artifact_store, drift=saved,
                     trial_prism_biases_v=pair, approved_native=True,
-                    **(replay if pair == seed else {}), **trace_inputs)
+                    **(replay if pair == seed else {}), **bank_options, **trace_inputs)
                 if trial['prism_biases_v'] != list(pair):
                     raise ValueError('MR prism trial observation belongs to a different voltage pair')
                 measured = trial['observation']

@@ -378,13 +378,19 @@ class RunSession:
             # immutable_input_record under the current Store reservation.
             return {}
 
-    def close_immutable_inputs(self, *, run_owned_only: bool = False) -> None:
+    def close_immutable_inputs(self, *, run_owned_only: bool = False,
+                               paths: Sequence[Path] | None = None) -> None:
         """Release selected OS guards while retaining external source protection."""
         with self._lock:
+            selected = None if paths is None else {str(path.resolve()) for path in paths}
+            if selected is not None and (run_owned_only or self._active
+                                         or not selected <= self._immutable_guards.keys()):
+                raise ValueError("Exact immutable inputs require stopped operations and held paths")
             failures = []
             run_root = self.artifact_run_dir.resolve()
             for path, stack in reversed(list(self._immutable_guard_stacks.items())):
-                if run_owned_only and not Path(path).is_relative_to(run_root):
+                if ((selected is not None and path not in selected)
+                        or (run_owned_only and not Path(path).is_relative_to(run_root))):
                     continue
                 try:
                     stack.close()

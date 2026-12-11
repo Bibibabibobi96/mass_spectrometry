@@ -85,6 +85,39 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         self.loader.start()
         self.addCleanup(self.loader.stop)
 
+    def test_registered_transport_selector_admits_only_exact_ready_request(self):
+        path = self.root / "runs" / "sealed"
+        request_path = path / "inputs" / "request.json"
+        request_path.parent.mkdir(parents=True)
+        wanted = dict(role="mr_geometry_transport_field_request", analyzer_voltages_v=[202., 0.])
+        request_path.write_text(json.dumps(wanted), encoding="utf-8")
+        request_record = file_record(request_path)
+        records = {"runs/sealed/inputs/request.json": request_record,
+                   "runs/sealed/run_manifest.json": {}, "runs/sealed/results/field_binding.json": {}}
+        assets = [dict(state="failed", asset_id="failed"), dict(state="ready", asset_id="ready")]
+        def claim(identity):
+            self.assertEqual(identity, "ready")
+            return nullcontext((self.root, records))
+        store = SimpleNamespace(list_assets=lambda **scope: self._transport_assets(scope, assets),
+                                claim_with_records=claim)
+        stage = "msplatform.applications.mr_condition_sources.registered_native_manifest_record"
+        with (ExitStack() as held, patch(stage, return_value="registered") as register,
+              patch.object(fields, "hold_transport_field", return_value="binding") as admit):
+            for mismatch in (dict(wanted, analyzer_voltages_v=[203., 0.]), dict(wanted, role="old")):
+                self.assertIsNone(fields._hold_registered_transport_field(held, store, request=mismatch))
+            register.assert_not_called()
+            admit.assert_not_called()
+            self.assertEqual(fields._hold_registered_transport_field(held, store, request=wanted),
+                             ("registered", "binding"))
+            admit.assert_called_once_with(held, store, path / "run_manifest.json", request=wanted)
+            request_path.write_text(json.dumps(dict(wanted, analyzer_voltages_v=[203., 0.])), encoding="utf-8")
+            with self.assertRaises((OSError, ValueError)):
+                fields._hold_registered_transport_field(held, store, request=wanted)
+
+    def _transport_assets(self, scope, assets):
+        self.assertEqual(scope, dict(scope="multi-reflection-tof", kind="native_stage"))
+        return assets
+
     def test_transport_fly_uses_prepared_iob_and_common_publication(self):
         from msplatform.applications import simion_tracing_execution as shared
 
@@ -194,6 +227,9 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                        plane_tolerance_mm=1e-8)
         with self.assertRaisesRegex(ValueError, "explicitly approved"):
             fields.trace_prism_transport(context, **options)
+        with self.assertRaisesRegex(ValueError, "only for a steady P2"):
+            fields.trace_prism_transport(context, approved_native=True, **options,
+                trial_prism_biases_v=(120., -120.), steady_prism_bank=lambda *args: self.fail("pulse bank"))
         entry = dict(particle_id=91, surface_id="second_prism_entry", time_s=81e-6)
         post_prism = dict(reference_time_s=82e-6, turn_time_s=87e-6,
                           tangent_ratio_vy_over_vz=.07, positive_mirror_turn_y_mm=1.5)
@@ -354,6 +390,82 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                         **dict(options, propagation={"end_policy": {"maximum_particle_age_us": 50.}}),
                         trial_prism_biases_v=trial_pair, recorded_trial_reference=trial["trajectory"])
                 self.assertEqual(calls, ["field_proof"])
+
+            # The same entry consumes the ready steady family without any field solve.
+            calls.clear()
+            product["metadata"].clear()
+            baseline = dict(field_pair[0], records={"scalar_pa": refs[0], "surface": None},
+                            sources={"scalar_pa": str(off), "surface": None}, refinement_windows=[])
+            family = dict(asset_id="current-bank", cache_key="B"*64, generation_sha256="A"*64,
+                regions=[dict(scalar_pa=refs[1], surface=None, boundary=refs[0], members=[refs[1]])])
+            steady_options = dict(options, drive={"groups": {}}, field_manifests={},
+                                  field_request=dict(options["field_request"], detector_voltage_v=0.))
+            def register_phase(request, **_):
+                return {"steady": request}
+            def hold_bank(candidate, oa, *, required_generation):
+                self.assertIn(required_generation, (None, "A"*64))
+                vector = dict(zip(map(str, range(20)), candidate["analyzer_voltages_v"], strict=True))
+                first = dict(vector, **{"15": vector["15"] - 1.})
+                second = dict(vector, **{"16": vector["16"] - 1.})
+                return family, refs[0], baseline, candidate, [vector, first, second]
+            def steady_owner(_context, **spec):
+                self.assertEqual(spec["source_references"], [{"manifest_record": row} for row in (refs[0], collision_reference)])
+                self.assertEqual(spec["payload"]["regional_voltage_family"]["generation_sha256"], "A"*64)
+                self.assertIs(spec["action"](session), traced)
+                return dict(status="success", manifest=refs[0])
+            with ExitStack() as bank_stubs:
+                for stub in (
+                    patch.object(fields, "transport_field_requests", side_effect=register_phase),
+                    patch.object(fields, "solve_transport_fields", side_effect=AssertionError("candidate field solve")),
+                    patch.object(fields, "hold_transport_fields", side_effect=AssertionError("candidate disk PA")),
+                    patch(bounds_path, return_value=((-60., -1.), (1., 60.))),
+                    patch.object(operating, "hold_first_prism_trajectory",
+                                 side_effect=lambda *a, **k: (SimpleNamespace(metadata=product["metadata"]), "steady-trace")),
+                ):
+                    bank_stubs.enter_context(stub)
+                steady_stage = bank_stubs.enter_context(patch.object(fields, "run_managed_stage", side_effect=steady_owner))
+                steady_scope = bank_stubs.enter_context(patch("msplatform.execution.owner.standalone_native_store",
+                                                              return_value=nullcontext({})))
+                steady_run = fields.trace_prism_transport(context, approved_native=True, **steady_options,
+                    trial_prism_biases_v=trial_pair, steady_prism_bank=hold_bank)
+                steady_scope.assert_called_once_with(store, task_key="mr-prism-transport", budget=700,
+                                                   required_assets=("current-bank",))
+                binding, = prepare.call_args.kwargs["scalar_fields"]
+                self.assertEqual(binding["fast_adjust_voltages_v"], [10000., 0., 0.])
+                self.assertEqual(binding["fast_adjust_boundary_record"], refs[0])
+                self.assertEqual(baseline["records"]["scalar_pa"], refs[0])
+                self.assertEqual(product["metadata"]["regional_voltage_family"],
+                                 steady_stage.call_args.kwargs["payload"]["regional_voltage_family"])
+                self.assertEqual(steady_run["observation"], post_prism)
+
+                spec = steady_stage.call_args.kwargs
+                steady_recorded = dict(payload=spec["payload"], capacity=dict(
+                    source_references=spec["source_references"], commitment_inputs=spec["commitment_inputs"]))
+                seed_request.write_text(json.dumps(steady_recorded), encoding="utf-8")
+                product["metadata"]["physical_source_sha256"] = spec["payload"]["physical_sha256"]
+                bank_stubs.enter_context(patch("msplatform.applications.mr_condition_sources.enter_native_stage",
+                    return_value=(None, replay_manifest, None, None, lambda *args, **kwargs: None)))
+                bank_stubs.enter_context(patch.object(operating, "hold_first_prism_trajectory",
+                    return_value=(SimpleNamespace(metadata=product["metadata"], data_records={},
+                                                   data_path=lambda name: session.result_dir / "particle_data" / name),
+                                  "steady-trace")))
+                registered.side_effect = [refs[0], refs[0]]
+                actual = fields.trace_prism_transport(context, approved_native=True, **steady_options,
+                    trial_prism_biases_v=trial_pair, steady_prism_bank=hold_bank,
+                    recorded_trial_reference=steady_run["trajectory"])
+                self.assertEqual(actual, steady_run)
+                steady_stage.assert_called_once()
+                steady_scope.assert_called_once()
+                family["cache_key"] = "C"*64
+                with self.assertRaisesRegex(ValueError, "resolved current transport request"):
+                    fields.trace_prism_transport(context, approved_native=True, **steady_options,
+                        trial_prism_biases_v=trial_pair, steady_prism_bank=hold_bank,
+                        recorded_trial_reference=steady_run["trajectory"])
+                steady_stage.assert_called_once()
+
+            product["metadata"].clear()
+            product["metadata"].update(replay_product.metadata)
+            product["metadata"].pop("physical_source_sha256")
             calls.clear()
             registered.side_effect = refs
             measure.return_value = (entry, None)
@@ -561,6 +673,28 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertAlmostEqual(pair[0], 139., places=2)
             self.assertAlmostEqual(pair[1], -139.25, places=2)
             self.assertEqual(len(requested), len(set(requested)))
+
+            requested.clear()
+            steady = dict(options, drive={"groups": {}}, oa_electrodes={},
+                          focused_input_asset="focused")
+            family = ({"generation_sha256": "sealed-current"},)
+            def bank_trace(context, *, trial_prism_biases_v, steady_prism_bank, **inputs):
+                generation = "sealed-current" if inputs.get("recorded_trial_reference") else None
+                self.assertIs(steady_prism_bank({}, "oa", required_generation=generation), family)
+                return trace(context, trial_prism_biases_v=trial_prism_biases_v, **inputs)
+            with patch.object(fields, "_hold_steady_prism_voltage_family", return_value=family) as bank:
+                measured.side_effect = bank_trace
+                self.assertEqual(fields.fit_prism_transport(SimpleNamespace(), **steady), "sealed-fit")
+                self.assertGreater(len(requested), 2)
+                bank.assert_called_once()
+                self.assertEqual(bank.call_args.kwargs["required_generation"], "sealed-current")
+                self.assertIs(bank.call_args.kwargs["first"], first_prism)
+                requested.clear()
+                measured.side_effect = trace
+                self.assertEqual(fields.fit_prism_transport(SimpleNamespace(), **dict(steady, drive={"pulse": {}})),
+                                 "sealed-fit")
+                bank.assert_called_once()
+                self.assertFalse(any("steady_prism_bank" in call.kwargs for call in measured.call_args_list[-len(requested):]))
             measured.reset_mock()
             with self.assertRaisesRegex(ValueError, "no budget for a complete measured proposal"):
                 fields.fit_prism_transport(SimpleNamespace(), **dict(options, maximum_trials=3))
@@ -597,7 +731,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             measured.return_value = {"observation": {}, "prism_biases_v": [141., -140.]}
             with self.assertRaisesRegex(ValueError, "different voltage pair"):
                 fields.fit_prism_transport(SimpleNamespace(), **options)
-            publish.assert_called_once()
+            self.assertEqual(publish.call_count, 3)
 
             # Use two-sided angle, not a symmetric window on the tangent ratio.
             import math

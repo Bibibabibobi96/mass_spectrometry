@@ -127,6 +127,40 @@ class RunSessionInputBindingTests(unittest.TestCase):
             session.close_immutable_inputs()
             Path(external["path"]).unlink()
 
+    @unittest.skipUnless(os.name == "nt", "Windows immutable handles required")
+    def test_stopped_payload_guard_release_allows_rename_and_keeps_external_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = root / "run"
+            run.mkdir()
+            payload = root / "payload"
+            payload.mkdir()
+            generation = root / "generation"
+            session = self._session(run)
+            session.capacity_session = {"status": "active"}
+            member = self._record(payload, "field.pa")
+            external = self._record(root, "source.pa")
+            member_path = Path(member["path"])
+            session._immutable_input_credential("verify", [member, external])
+            try:
+                with self.assertRaises(PermissionError):
+                    payload.replace(generation)
+                session._active.add("verify")
+                with self.assertRaisesRegex(ValueError, "stopped"):
+                    session.close_immutable_inputs(paths=[member_path])
+                session._active.remove("verify")
+                with self.assertRaisesRegex(ValueError, "held paths"):
+                    session.close_immutable_inputs(paths=[member_path, root / "not-held.pa"])
+                with self.assertRaises(PermissionError):
+                    payload.replace(generation)
+                session.close_immutable_inputs(paths=[member_path])
+                payload.replace(generation)
+                self.assertTrue((generation / member_path.name).is_file())
+                with self.assertRaises(PermissionError):
+                    Path(external["path"]).unlink()
+            finally:
+                session.close_immutable_inputs()
+
     def test_native_exchange_work_stays_outside_publication_and_keeps_source_guard(self):
         from contextlib import ExitStack
         from types import SimpleNamespace

@@ -298,6 +298,167 @@ class PAIdentityTests(unittest.TestCase):
 
 
 class StorePAFamilyCacheTests(unittest.TestCase):
+    def test_regional_producer_replays_exact_bank_without_endpoint_callback(self):
+        from contextlib import ExitStack, nullcontext
+        from types import SimpleNamespace
+        from msplatform.applications.native_pa_stages import hold_regional_fast_adjust_family
+
+        baseline = file_record(self.source / 'field.pa', 'solver_native_binary')
+        regions = (dict(label='single_region', grid=dict(dimensions=[3, 3, 3], pitch_mm=[1., 1., 1.],
+                       origin_mm=[0., 0., 0.]), seed_gem='canonical inert GEM', scalar_pa=baseline,
+                       geometry_authority=file_record(self.source / 'other.pa', 'required_evidence'), surface=None),)
+        names = ('basis_sources.json', 'single_region.pa0', 'single_region.pa1', 'single_region.pa2')
+        for name in names:
+            (self.source / name).write_bytes(name.encode())
+        made = []
+        real_probe = store_owner.probe_store_pa_family_cache
+
+        def cache(store, current, filenames):
+            self.assertEqual(set(filenames), set(names))
+            evidence = self._evidence(names)
+            witness = json.loads(evidence.read_bytes())
+            witness['cache_key'] = canonical_pa_family_cache_key(current)
+            evidence.write_text(json.dumps(witness), encoding='utf-8')
+            with patch.object(store_owner, 'probe_store_pa_family_cache', real_probe):
+                publication = store_owner.publish_store_pa_family_cache(store, current, self.source, names, evidence)
+            made.append(publication)
+            for name in names:
+                (publication.generation_directory / name).chmod(stat.S_IREAD)
+            return SimpleNamespace(disposition=CacheDisposition.HIT, cache_key=publication.manifest['cache_key'],
+                                   generation_directory=publication.generation_directory)
+
+        with patch.object(store_owner, 'probe_store_pa_family_cache', side_effect=cache), patch(
+                'msplatform.execution.native_source_guard.guard_ready_store_evidence',
+                return_value=nullcontext(({}, lambda records, **opts: self.assertEqual(records, [baseline if opts else regions[0]['geometry_authority']])))):
+            with ExitStack() as held:
+                result = hold_regional_fast_adjust_family(held, SimpleNamespace(tools={'simion': self.source/'field.pa'}),
+                    artifact_store=self.store, geometry_identity={'source': 'inert'}, boundary_policy='bounded',
+                    phase='steady', axis_ids=['a'], voltages=[{'a': 1.}, {'a': 2.}],
+                    baseline=({'sha256': 'F'*64}, regions), load_endpoints=lambda: self.fail('would solve'),
+                    stage={}, policy={})
+                self.assertEqual(result['asset_id'], made[0].asset_id)
+                self.assertEqual(result['generation_sha256'], made[0].manifest['generation_sha256'])
+                region, = result['regions']
+                self.assertEqual(region['boundary'], baseline)
+                self.assertEqual(len(region['members']), 2)
+                self.assertTrue(all(r['retention_role'] == 'solver_native_binary' for r in region['members']))
+
+        # Between the first MISS and the native stage acquiring the builder,
+        # another owner can publish the exact same current generation.
+        from contextlib import contextmanager
+        stops = []
+
+        @contextmanager
+        def owner(*args, **kwargs):
+            try:
+                yield {}
+            except Exception as failure:
+                stops.append(str(failure))
+                raise
+
+        def execute(_context, *, action, **_):
+            return action(None)
+
+        ready = real_probe(self.store, made[0].manifest['identity'], names)
+        miss = SimpleNamespace(disposition=CacheDisposition.MISS, cache_key=ready.cache_key)
+        with patch.object(store_owner, 'probe_store_pa_family_cache', side_effect=[miss, ready]), patch.object(
+                store_owner, 'hold_private_pa_builders', return_value=({}, (), None)), patch(
+                'msplatform.execution.native_source_guard.guard_ready_store_evidence',
+                return_value=nullcontext(({}, lambda *_args, **_kwargs: None))), patch(
+                'msplatform.execution.owner.standalone_native_store', side_effect=owner), patch(
+                'msplatform.execution.owner.run_managed_stage', side_effect=execute) as stage:
+            with ExitStack() as held:
+                raced = hold_regional_fast_adjust_family(
+                    held, SimpleNamespace(tools={'simion': self.source/'field.pa'}),
+                    artifact_store=self.store, geometry_identity={'source': 'inert'}, boundary_policy='bounded',
+                    phase='steady', axis_ids=['a'], voltages=[{'a': 1.}, {'a': 2.}],
+                    baseline=({'sha256': 'F'*64}, regions), load_endpoints=lambda: [({'sha256': 'E'*64}, regions)],
+                    stage={'limits': {'transient_run_directory_bytes': 32*1024**2,
+                                      'compact_final_retained_bytes': 32*1024**2}, 'artifact_retention': {}}, policy={})
+                self.assertEqual(raced['generation_sha256'], result['generation_sha256'])
+                self.assertEqual(raced['asset_id'], result['asset_id'])
+        stage.assert_called_once()
+        self.assertEqual(stops, ['Another owner published this regional PA generation before build'])
+
+        with self.store.inplace_asset('simion_pa_family', made[0].manifest['store_key']) as _pending, patch.object(
+                store_owner, 'probe_store_pa_family_cache',
+                return_value=SimpleNamespace(disposition=CacheDisposition.MISS, cache_key=made[0].manifest['cache_key'])), patch(
+                'msplatform.execution.native_source_guard.guard_ready_store_evidence',
+                return_value=nullcontext(({}, lambda *_args, **_kwargs: None))):
+            with ExitStack() as held, self.assertRaisesRegex(PAFamilyCacheError, 'builder is unfinished'):
+                hold_regional_fast_adjust_family(
+                    held, SimpleNamespace(tools={'simion': self.source/'field.pa'}),
+                    artifact_store=self.store, geometry_identity={'source': 'inert'}, boundary_policy='bounded',
+                    phase='steady', axis_ids=['a'], voltages=[{'a': 1.}, {'a': 2.}],
+                    baseline=({'sha256': 'F'*64}, regions), load_endpoints=lambda: self.fail('would solve'),
+                    stage={'limits': {'transient_run_directory_bytes': 32*1024**2,
+                                      'compact_final_retained_bytes': 32*1024**2}}, policy={})
+
+    def test_native_regional_reopen_requires_original_combined_baseline(self):
+        import subprocess
+        from msplatform.adapters.simion.resources import native_resource_path
+
+        lua = os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1')
+        if not lua:
+            self.skipTest('standalone Lua interpreter required')
+        composition = self.root / 'fake_composer.lua'
+        spec = self.root / 'spec.lua'
+        runner = self.root / 'runner.lua'
+        composition.write_text('return function() return function() return tonumber(arg.expected),1,2,3 end end',
+                               encoding='ascii')
+        spec.write_text('return {scalar_adapter=arg.composer, response_count=2,'
+                        'inventory_sha256=string.rep("F",64), levels={{label="only",stem="out",'
+                        'dimensions={3,3,3}, pitch_mm={1,1,1}, origin_mm={0,0,0},'
+                        'sources={"baseline.pa","endpoint.pa"}}}}', encoding='ascii')
+        runner.write_text('''
+local program,spec,composer,expected=arg[1],arg[2],arg[3],arg[4]
+arg={'--regional-reopen',spec,composer=composer,expected=expected}
+local pa={nx=3,ny=3,nz=3,dx_mm=1,dy_mm=1,dz_mm=1,
+  symmetry='3dplanar[x]',potential_type='electric',debug_max_voltage=100000}
+function pa:point() return 500,false end
+function pa:close() end
+simion={pas={open=function() return pa end}}
+dofile(program)
+''', encoding='ascii')
+        for voltage, expected in (('500', 0), ('501', 1)):
+            with self.subTest(voltage=voltage):
+                result = subprocess.run([lua, str(runner), str(native_resource_path(
+                    'assemble_native_fast_adjust_family.lua')), str(spec), str(composition), voltage],
+                    cwd=self.root, capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                if expected == 0:
+                    self.assertIn('SIMION_REGIONAL_FAST_ADJUST_REOPEN=PASS ' + 'F'*64, result.stdout)
+                else:
+                    self.assertNotIn('SIMION_REGIONAL_FAST_ADJUST_REOPEN=PASS', result.stdout)
+                    self.assertIn('combined regional baseline differs', result.stderr)
+
+    def test_owned_inventory_projects_explicit_roles_without_reinventoring(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            evidence, payload = root / 'science.pa1', root / 'opaque'
+            evidence.write_bytes(b'proof')
+            payload.write_bytes(b'field')
+            items = [{'name': p.name, 'bytes': p.stat().st_size, 'sha256': file_sha256(p)}
+                     for p in (evidence, payload)]
+            for p in (evidence, payload):
+                p.chmod(stat.S_IREAD)
+            try:
+                roles = {evidence.name: 'required_evidence', payload.name: 'solver_native_binary'}
+                with patch.object(store_owner, 'file_sha256', side_effect=AssertionError('rehashed inventory')):
+                    records = store_owner.pa_family_file_records(root, items, roles)
+                self.assertEqual(records[evidence.name]['retention_role'], 'required_evidence')
+                self.assertEqual(records[payload.name]['retention_role'], 'solver_native_binary')
+                self.assertEqual([r['sha256'] for r in records.values()], [r['sha256'] for r in items])
+                for wrong in ({'absent': 'required_evidence'}, {payload.name: 'unclassified'}):
+                    with self.subTest(wrong=wrong), self.assertRaisesRegex(PAFamilyCacheError, 'explicit roles'):
+                        store_owner.pa_family_file_records(root, items, wrong)
+                payload.chmod(stat.S_IREAD | stat.S_IWRITE)
+                with self.assertRaisesRegex(PAFamilyCacheError, 'not sealed in place'):
+                    store_owner.pa_family_file_records(root, items, roles)
+            finally:
+                for p in (evidence, payload):
+                    p.chmod(stat.S_IREAD | stat.S_IWRITE)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
@@ -466,6 +627,21 @@ class StoreTransactionTests(unittest.TestCase):
         self.assertEqual(repeated.action_required, "complete")
         self.assertEqual(repeated.generation_sha256, published.generation_sha256)
         self.assertEqual(repeated.generation_directory, published.generation_directory)
+
+    def test_post_verifier_same_size_payload_tamper_refuses_ready(self):
+        names = ('a.pa0',)
+        first = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
+        member = first.build_directory / names[0]
+        member.write_bytes(b'held')
+        pending = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
+        self.assertEqual(pending.action_required, 'verify')
+        # Model a change after reopening has stopped and its OS handles close.
+        member.chmod(stat.S_IWRITE)
+        member.write_bytes(b'evil')
+        with self.assertRaises(PAFamilyCacheError):
+            store_owner.advance_store_pa_family_transaction(self.store, identity(), names,
+                verification_evidence=self._evidence(pending))
+        self.assertIsNone(self.store.find_asset(pa_records.pa_family_store_key(identity(), names)))
 
     def test_private_generation_waits_for_explicit_store_publication(self):
         names = ('a.pa#', 'b.pa0', 'c.pa1')

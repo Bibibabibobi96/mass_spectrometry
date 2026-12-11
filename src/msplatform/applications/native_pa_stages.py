@@ -224,3 +224,215 @@ def run_store_corridor_action(*, store, kind: str, request_path: Path, workspace
             action_record=file_record(Path(__file__).resolve(), 'required_evidence'),
             use_short_execution_path=True, completion_api=no_particle_batch_completion_api, artifact_store=store,
         )
+
+
+def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_identity,
+                                     boundary_policy, phase, axis_ids, voltages, baseline,
+                                     load_endpoints, stage, policy, required_generation=None):
+    """Build or claim candidate-independent regional fields using the shared owner."""
+    from datetime import datetime
+    from uuid import uuid4
+    import re
+    from msplatform.adapters.simion.lua_serialization import lua_value
+    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.adapters.simion.standalone_pa_response_set import affine_native_voltages
+    from msplatform.execution.completion import no_particle_batch_completion_api
+    from msplatform.execution.native_artifact_controls import protect_native_source_claims
+    from msplatform.execution.native_source_guard import guard_ready_store_evidence
+    from msplatform.execution.owner import run_managed_stage, standalone_native_store
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.file_identity import canonical_json_sha256
+    from msplatform.io.immutable_inventory import copy_verified_file
+
+    store = artifact_store
+    axes, vectors = tuple(axis_ids), tuple(voltages)
+    if (phase != 'steady' or len(vectors) != len(axes) + 1 or not axes
+            or len(set(axes)) != len(axes)):
+        raise PAFamilyCacheError('Regional PA requires a steady ordered voltage basis')
+    affine_native_voltages(vectors[0], vectors[1:], vectors[0])
+    if any(axis not in vectors[0] or endpoint[axis] == vectors[0][axis]
+           for axis, endpoint in zip(axes, vectors[1:], strict=True)):
+        raise PAFamilyCacheError('Regional PA endpoint changes a different authored axis')
+    baseline_manifest, regions = baseline
+    regions = tuple(regions)
+    labels = tuple(row['label'] for row in regions)
+    if not labels or len(set(labels)) != len(labels) or any(
+            re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]*', label) is None for label in labels):
+        raise PAFamilyCacheError('Regional PA requires distinct ordered grid labels')
+
+    def signature(rows):
+        return [(r['label'], r['grid'], r.get('active_box_mm')) for r in rows]
+
+    def surface(record):
+        return (record['bytes'], record['sha256'].upper()) if record is not None else None
+
+    def admit(record, rows):
+        rows = tuple(rows)
+        if (signature(rows) != signature(regions) or
+                [surface(r['surface']) for r in rows] != [surface(r['surface']) for r in regions]
+                or [surface(r['geometry_authority']) for r in rows] !=
+                [surface(r['geometry_authority']) for r in regions]):
+            raise PAFamilyCacheError('Regional PA endpoint grid or surface differs')
+        _, verify = held.enter_context(guard_ready_store_evidence(store, record))
+        inputs = [r[k] for r in rows for k in ('scalar_pa', 'surface') if r[k] is not None]
+        if any(r.get('retention_role') != 'solver_native_binary' for r in inputs):
+            raise PAFamilyCacheError('Regional PA source records require a declared native role')
+        verify(inputs, outputs_only=True)
+        verify(list({r['geometry_authority']['path']: r['geometry_authority'] for r in rows}.values()))
+        return record, rows
+
+    admit(baseline_manifest, regions)
+    assembler = native_resource_path('assemble_native_fast_adjust_family.lua')
+    scalar = native_resource_path('scalar_field_adapter.lua')
+    binary = file_record(context.tools['simion'], 'solver_native_binary')
+    code = [file_record(path, 'required_evidence')
+            for path in (assembler, scalar, Path(__file__), Path(_store.__file__))]
+    identity = dict(
+        geometry=dict(authority=geometry_identity, baseline_sha256=baseline_manifest['sha256'],
+                      regional_authorities=[surface(r['geometry_authority']) for r in regions]),
+        gem={r['label']: canonical_json_sha256(r['seed_gem']) for r in regions},
+        basis_namespace=dict(phase=phase, axes=list(axes), voltages=list(vectors)),
+        mesh=signature(regions), grid_phase=list(labels), surface=[surface(r['surface']) for r in regions],
+        simion_identity=dict(release='SIMION 2020', executable_sha256=binary['sha256']),
+        refine_policy=dict(boundary=boundary_policy, normalization_v=10000.),
+        builder_identity={Path(r['path']).name: r['sha256'] for r in code})
+    identity = json.loads(json.dumps(identity, allow_nan=False))
+    roles = {'basis_sources.json': 'required_evidence'}
+    for row in regions:
+        label = row['label']
+        roles.update({f'{label}.pa{i}': 'solver_native_binary' for i in range(len(vectors) + 1)})
+        if row['surface'] is not None:
+            roles[label + '.pa-surf'] = 'solver_native_binary'
+    names = tuple(roles)
+    probe = _store.probe_store_pa_family_cache(store, identity, names)
+    key = probe.cache_key
+    def ready_digest(selected):
+        if selected.disposition is not _records.CacheDisposition.HIT or selected.cache_key != key:
+            raise PAFamilyCacheError('Concurrent regional PA generation did not publish intact ready evidence')
+        manifest = _records.validate_store_pa_family_cache(selected.generation_directory, identity=identity,
+            expected_filenames=names, verify_payload=False)
+        digest = manifest['generation_sha256']
+        if required_generation is not None and digest != required_generation:
+            raise PAFamilyCacheError('Regional PA replay needs its original generation')
+        return digest
+
+    if probe.disposition is _records.CacheDisposition.HIT:
+        digest = ready_digest(probe)
+    else:
+        if probe.disposition is _records.CacheDisposition.CORRUPT or required_generation is not None:
+            raise PAFamilyCacheError('Regional PA generation is missing or corrupt')
+        limit = stage['limits']
+        budget = sum((len(vectors) + 1) * r['scalar_pa']['bytes'] +
+                     (r['surface']['bytes'] if r['surface'] else 0) for r in regions) + 16 * 1024**2
+        if budget > min(limit['transient_run_directory_bytes'], limit['compact_final_retained_bytes']):
+            raise PAFamilyCacheError('Regional PA exceeds the existing native stage budget')
+        _store.require_no_pending_pa_family_builder(store, identity, names)
+        endpoints = tuple(admit(record, rows) for record, rows in load_endpoints())
+        sources = [(baseline_manifest, regions), *endpoints]
+        manifests = [record for record, _ in sources]
+        if len(endpoints) != len(axes) or len({r['sha256'] for r in manifests}) != len(manifests):
+            raise PAFamilyCacheError('Regional PA requires one distinct stopped producer per endpoint')
+        done = {}
+
+        class ConcurrentReady(Exception):
+            """The current managed stage lost builder admission before any native launch."""
+
+        def action(session):
+            _, builders, descriptor = _store.hold_private_pa_builders(session, store, {'components': [
+                dict(cacheable=True, cache_key=key, role='regional_fast_adjust',
+                     identity=identity, expected_files=names)]})
+            if not builders:
+                raise ConcurrentReady('Another owner published this regional PA generation before build')
+            builder, = builders
+            asset, directory, claim, seal = (builder[k] for k in ('asset_id', 'directory', 'claim_id', 'seal'))
+            scratch, payload = session.native_work_directory(), directory / 'payload'
+            specs, seed_records = [], []
+            for i, row in enumerate(regions):
+                label = row['label']
+                seed = scratch / (label + '.gem')
+                seed.write_text(row['seed_gem'], encoding='ascii', newline='\n')
+                seed_records.append(file_record(seed, 'required_evidence'))
+                specs.append(dict(label=label, seed_gem=str(seed), stem=str(payload / label),
+                    **{k: row['grid'][k] for k in ('dimensions', 'pitch_mm', 'origin_mm')},
+                    sources=[rr[i]['scalar_pa']['path'] for _, rr in sources]))
+            immutable = [binary, *code, file_record(descriptor, 'required_evidence'), *seed_records,
+                         *(row[k] for _, rr in sources for row in rr for k in ('scalar_pa', 'surface') if row[k])]
+            immutable = list({record['path']: record for record in immutable}.values())
+
+            def native(operation, mode, extra=(), **options):
+                control = session.declare_file(session.input_dir / (operation + '.lua'), 'required_evidence')
+                control.write_text('return ' + lua_value(dict(levels=specs, scalar_adapter=str(scalar),
+                      response_count=len(vectors), **options)), encoding='ascii')
+                with protect_native_source_claims(store, (claim,)):
+                    try:
+                        session.run_process(operation, executable=context.tools['simion'], role='SIMION', stage='prepare',
+                            arguments=['--nogui', '--noprompt', 'lua', str(assembler), mode, str(control)], limits=limit,
+                            immutable_input_records=[*immutable, *extra, file_record(control, 'required_evidence')],
+                            run_in_native_work=True)
+                    except BaseException as error:
+                        try:
+                            snapshot = _store.snapshot_stopped_pa_builder(store, asset_id=asset, claim_id=claim,
+                                directory=directory, identity=identity, filenames=names,
+                                session=session, operation_id=operation)
+                            error.failure_output_paths = [str(snapshot)]
+                        except Exception as refused:
+                            error.add_note('Regional PA stopped snapshot refused: ' + str(refused))
+                        raise
+
+            native('build_regional_family', '--regional-build')
+            for row in regions:
+                record = row['surface']
+                if record is not None:
+                    copied = copy_verified_file(Path(record['path']), payload / (row['label'] + '.pa-surf'))
+                    if surface(copied) != surface(record):
+                        raise PAFamilyCacheError('Regional PA surface bytes changed')
+            write_json_atomic(payload / 'basis_sources.json', dict(manifests=manifests,
+                scalar_records=[[row['scalar_pa'] for row in rr] for _, rr in sources]))
+            owner['account'](directory)
+            pending = _store.advance_private_pa_family(directory, asset, identity, names)
+            if pending.action_required != 'verify' or not pending.inventory_sha256:
+                raise PAFamilyCacheError('Regional PA builder did not freeze its complete inventory')
+            with _store.hold_private_pa_verification_payload(store, asset_id=asset, claim_id=claim,
+                    directory=directory, identity=identity, filenames=names, session=session,
+                    inventory_sha256=pending.inventory_sha256, build_operation_id='build_regional_family',
+                    roles=roles) as records:
+                native('verify_regional_family', '--regional-reopen', records.values(),
+                       inventory_sha256=pending.inventory_sha256)
+            result = _store.seal_held_regional_pa_family(store, asset_id=asset, claim_id=claim,
+                directory=directory, seal=seal, identity=identity, filenames=names, session=session,
+                inventory_sha256=pending.inventory_sha256, verifier=assembler)
+            owner['required_source_assets'].add(asset)
+            done['digest'] = result.generation_sha256
+            output = session.declare_file(session.result_dir / 'regional_fast_adjust.json', 'required_evidence')
+            write_json_atomic(output, dict(cache_key=key, generation_sha256=result.generation_sha256))
+            return dict(status='success', summary={}, output_paths=[str(output)],
+                        required_output_paths=[str(output)], retention_preserve_paths=[], manifest_extra_fields={})
+
+        try:
+            with standalone_native_store(store, task_key='regional-fast-adjust', budget=budget) as owner:
+                result = run_managed_stage(context, artifact_store=store,
+                    descriptor=dict(project='platform', mode='regional_fast_adjust', software=['SIMION']),
+                    run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__regional-pa-' + uuid4().hex[:8],
+                    payload=dict(identity=identity), committed_new_bytes=budget, commitment_inputs=[policy, *code],
+                    source_references=[dict(manifest_record=record) for record in manifests],
+                    retention=stage['artifact_retention'], expected_operation_ids=('build_regional_family', 'verify_regional_family'),
+                    operation_dependencies={'verify_regional_family': ['build_regional_family']},
+                    action=action, action_record=code[2], completion_api=no_particle_batch_completion_api,
+                    use_short_execution_path=True)
+                owner['reported_status'] = result['status']
+                if result['status'] != 'success':
+                    raise PAFamilyCacheError('Regional PA producer did not finish')
+        except ConcurrentReady:
+            # The zero-launch attempt is closed by RunSession; it cannot
+            # publish as if its declared build and verification had run.
+            digest = ready_digest(_store.probe_store_pa_family_cache(store, identity, names))
+        else:
+            digest = done['digest']
+    asset, directory, generation = held.enter_context(_store.hold_store_pa_family_generation(
+        store, key, digest, verify_payload=False))
+    records = _store.pa_family_file_records(directory, generation['files'], roles)
+    return dict(asset_id=asset, cache_key=key, generation_sha256=digest, regions=tuple(dict(
+        label=row['label'], scalar_pa=records[row['label'] + '.pa0'],
+        surface=records.get(row['label'] + '.pa-surf'), boundary=row['scalar_pa'],
+        members=tuple(records[row['label'] + f'.pa{i}'] for i in range(1, len(vectors) + 1)))
+        for row in regions))
