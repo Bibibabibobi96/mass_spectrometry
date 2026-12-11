@@ -47,6 +47,7 @@ Python／PowerShell合成夹具及外层default-vs-false诊断不被自动改写
 | 将已冻结的粒子状态投影和序列化为 FLY2 | [粒子序列化](../src/msplatform/adapters/simion/particle_source_wire.py)：`project_direct_velocity`共用6D、时间及直接速度投影；坐标变换、原ID映射和科学能量仍由消费者拥有 |
 | 序列化几何、检查孔拓扑 | [几何与 Workbench](#几何与-workbench) |
 | 冻结工作台seed小配套、定义独立Laplace成员 | [共用工作台种子与独立场成员](#共用工作台种子与独立场成员) |
+| 启动模拟前哪些准备可省 | [公共启动与最小准备](#公共启动与最小准备) |
 | 缓存 PA family、导出 standalone 工作点 | [PA 缓存与工作点](#pa-缓存与工作点) |
 | 长 PA 输入与缓存写隔离 | 先读[跨项目边界](tools/SIMION_REFERENCE.md#长pa输入路径)，再读 [API 与证据](#长路径输入-api与证据) |
 | 科学事件／轨迹CSV与流式读取 | [科学事件CSV](#科学事件-csv)；帧、时钟和科学分类仍由实际项目拥有 |
@@ -246,6 +247,28 @@ IP距离研究同时绑定并核对源驱动及波形身份。run、worker及保
 通用收尾、收据及终态保护由[保留API](../tools/repository/README.md#运行终态保留)处理，不在PowerShell复制供应商文本解析。
 
 [`terminal_recording.collect_terminal_evidence`](../src/msplatform/adapters/simion/terminal_recording.py)区分保留的 `other_actions` 前后状态和实际 `terminate` 状态。若原分类为 `unknown_native_terminal`，且前后均记录同一非零 `ion_splat`、本程序未改变停止标志，则发布为 `native_splat_observed`，同时给出 `native_splat_code`、终止时刻、位置和速度。`native_splat_code_source=retained_other_actions_pair` 表示原因码来自回调前观测。`terminate` 时不可读的 splat 保持空值。具体物理原因需要独立证据，电极归属需要 PA#。官方依据于 2026-11-25 核对。[SIMION 粒子终止、原因码与位置记录说明](https://simion.com/info/particle_trajectory_calculation.html)
+
+## 公共启动与最小准备
+
+组件和组装声明几何、放置、电极、场与飞行参数，不自行启动 SIMION，也不自建缓存或另写分批器。
+正式运行沿现有公共执行入口及受管 Store；按[公共复用和恢复规则](DEVELOPMENT_STANDARDS.md#昂贵阶段复用与中断恢复)，
+只准备下一步实际使用、且没有可用封存产物的输入。不要为了复用再加一层启动器。
+
+| 本次变化 | 最小准备 |
+|---|---|
+| 仅改粒子、飞行时间或记录要求 | 沿用匹配的场和碰撞载体；只更新受影响的飞行输入。已有事件够用时只重做分析，不重飞。 |
+| 仅改电压或波形 | 几何专用碰撞载体可复用，前提是几何、放置、网格、电极标签及实现身份相同；若碰撞文件仍绑定场值，不能沿用。场由匹配的已封存响应或原生求解生成，不重新栅格化未变的物理几何。 |
+| 改几何、网格、边界或实例优先级 | 只重建输入身份受影响的资产；仍须满足背景／局部 PA 顺序及配对表面合同。 |
+| 独立粒子分批或恢复 | 一次准备批间相同的只读输入；分批专属控制和输出各自独立。只有工作台、Program、PA 和源绑定可共同使用时才共用工作台；恢复沿已记录分批，只执行未完成单元。详见[调度与恢复](#调度与恢复)。 |
+
+只读大 PA 优先按[长路径输入](#长路径输入-api与证据)直接受保护地加载；仅在路径或写入要求真的需要时才做独立短副本，
+不在每批或每个候选中重复复制、全读或散列已受保护的同一份输入。STEP、GUI 工作台交付和完整轨迹按需生成；
+已经证实阶段完成时，不因后处理失败而重算求解器。
+
+当前跨电压 world 碰撞载体的[公共实现](../src/msplatform/applications/simion_tracing_execution.py)已由 MR 实际调用；
+OA–SRTOF 的场值绑定载体不能只删掉电压缓存键就当作几何专用。原生 Fast Adjust 是否接替现有调压，
+须在适用的同输入对照中测量首次准备加多电压的总耗时，并证明场、实例与轨迹等价；局部调压计时不能代替总耗时验收。
+通过后落在 SIMION 公共适配层，不要求所有模型或每次运行都使用 Fast Adjust。
 
 ## PA 缓存与工作点
 
