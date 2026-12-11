@@ -119,12 +119,14 @@ class RfPreparedModelTests(unittest.TestCase):
 
     def test_one_geometry_admission_per_public_projection_and_compile(self):
         compiled, components, drive = rf_inputs()
-        original = model_api._authorities
-        with patch.object(model_api, '_authorities', wraps=original) as admission:
+        from msplatform.applications import prepared_model_admission
+
+        original = prepared_model_admission._authorities
+        with patch.object(prepared_model_admission, '_authorities', wraps=original) as admission:
             projected = project_admitted_resolved_drive(compiled, components, clock=drive['clock'])
             self.assertEqual(admission.call_count, 1)
             self.assertEqual(projected, drive)
-        with patch.object(model_api, '_authorities', wraps=original) as admission:
+        with patch.object(prepared_model_admission, '_authorities', wraps=original) as admission:
             expected = compile_admitted_prepared_model(compiled, components, drive=drive, physics=model_api.RF_PHYSICS)
             self.assertEqual(admission.call_count, 1)
         self.assertEqual(expected.document['drive'], drive)
@@ -133,8 +135,9 @@ class RfPreparedModelTests(unittest.TestCase):
         shifted=copy.deepcopy(drive); shifted['clock']['phase_reference_instrument_time_us']=1.
         with self.assertRaises(ValueError):
             compile_admitted_prepared_model(compiled, components, drive=shifted, physics=model_api.RF_PHYSICS)
-        with self.assertRaisesRegex(ValueError, 'admitted canonical plan'):
-            model_api.compile_prepared_model(compiled, components, drive=drive, physics=model_api.RF_PHYSICS)
+        with self.assertRaisesRegex(ValueError, 'requires application drive admission'):
+            model_api.compile_prepared_model(compiled, components, drive=drive, physics=model_api.RF_PHYSICS,
+                canonical_plan=compiled.frontend_geometry['composition_plan'])
         for mutation in ('gem', 'plan', 'component', 'wrong_provider'):
             geometry=copy.deepcopy(compiled); selected=copy.deepcopy(components)
             if mutation == 'gem': geometry.frontend_gems['first'] += '\n# tampered'
@@ -272,6 +275,8 @@ class RfPreparedModelTests(unittest.TestCase):
                         self.assertEqual(len(session.operations),3)
 
     def test_public_prepare_dispatches_existing_owner_without_fake_pulse_or_tof_seed(self):
+        from msplatform.applications import prepared_model_admission
+
         compiled,components,expected_drive=rf_inputs()
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
@@ -293,7 +298,7 @@ class RfPreparedModelTests(unittest.TestCase):
                     request_drive=copy.deepcopy(drive)
                     if explicit:
                         request_drive['groups']=copy.deepcopy(expected_drive['groups'])
-                    with patch.object(model_api, '_authorities', wraps=model_api._authorities) as admission:
+                    with patch.object(prepared_model_admission, '_authorities', wraps=model_api._authorities) as admission:
                         with self.assertRaisesRegex(RuntimeError,'INERT_OWNER_BOUNDARY'):
                             simion.prepare_model(source.reference,drive=request_drive,physics=model_api.RF_PHYSICS,context=context)
                         self.assertEqual(admission.call_count,1)

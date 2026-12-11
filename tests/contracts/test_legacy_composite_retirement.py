@@ -74,7 +74,8 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
                 owner.assert_not_called()
 
     def test_old_prepared_model_is_readable_but_has_no_producer(self):
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model, project_resolved_drive, require_prepared_model
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model, require_prepared_model
+        from msplatform.applications.prepared_model_admission import project_admitted_resolved_drive
         from tests.contracts.test_support.legacy_plan5_model import load_legacy_prepared_model
         frozen = load_legacy_prepared_model()
         original = require_prepared_model(frozen)
@@ -83,7 +84,7 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
             compile_prepared_model(geometry, geometry.components_resolved,
                                    drive=original['drive'], physics=original['physics'])
         with self.assertRaisesRegex(ValueError, 'production is retired'):
-            project_resolved_drive(geometry, geometry.components_resolved,
+            project_admitted_resolved_drive(geometry, geometry.components_resolved,
                                    clock=original['drive']['clock'], pulse=original['drive']['pulse'])
         self.assertEqual(require_prepared_model(frozen), original)
 

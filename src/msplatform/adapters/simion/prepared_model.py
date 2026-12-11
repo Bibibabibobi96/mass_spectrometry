@@ -79,31 +79,6 @@ def _authorities(compiled: CompiledSimionGeometry, components: Mapping[str, dict
     raise ValueError('legacy composite prepared-model production is retired; use independent components')
 
 
-def _rf_groups(compiled, components_resolved, selected):
-    """Project RF drives only after the caller has bound geometry authority."""
-    from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
-
-    maps = compiled.frontend_geometry['electrode_bindings']
-    return {instance: scientific_multipole_drive(components_resolved[instance], maps[instance])
-            for instance in selected}
-
-
-def project_resolved_drive(compiled: CompiledSimionGeometry, components_resolved: Mapping[str, dict], *,
-                           clock: Mapping[str, Any], pulse: Mapping[str, Any] | None = None, canonical_plan=None) -> dict:
-    """Expand defaults from the same actual providers; timing/clock stay explicit.
-
-    The returned author input is mutable. Changing it does not change geometry
-    or any existing model. Compilation validates it and makes a fresh snapshot.
-    """
-    multipoles = _authorities(compiled, components_resolved, canonical_plan=canonical_plan)
-    if compiled.frontend_geometry.get('role') == 'simion_independent_oa_geometry':
-        raise ValueError('independent OA requires explicit caller-authored group drives; no voltage defaults exist')
-    groups = _rf_groups(compiled, components_resolved, multipoles)
-    if pulse is not None:
-        raise ValueError('independent RF drive has no pulse component')
-    return dict(groups=groups, clock=copy.deepcopy(dict(clock)))
-
-
 def _validate_timing(drive: Mapping[str, Any], *, requires_pulse: bool = True, static_only: bool = False) -> None:
     validate_drive_clock(drive['clock'])
     # This native model implements omega*t+phase only at the existing zero anchor.
@@ -332,18 +307,17 @@ def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved
             canonical_plan=canonical_plan, admitted_neutral_members=admitted_neutral_members, admit_schedule=admit_schedule)
     if compiled.frontend_geometry.get('role') in {'simion_ip_mr_complete_geometry', 'simion_oa_mr_complete_geometry'}:
         raise ValueError('joint MR prepared model requires application admission')
-    selected = _authorities(compiled, components_resolved, canonical_plan=canonical_plan)
-    independent_oa = compiled.frontend_geometry.get('role') == 'simion_independent_oa_geometry'
+    if compiled.frontend_geometry.get('role') == 'simion_independent_rf_geometry':
+        raise ValueError('independent RF prepared model requires application drive admission')
+    _authorities(compiled, components_resolved, canonical_plan=canonical_plan)
     if not isinstance(physics, Mapping) or dict(physics) != RF_PHYSICS:
         raise ValueError('independent component physics/boundary policy is unsupported')
-    if independent_oa:
-        _validate_oa_drive(drive, compiled.frontend_geometry['electrode_bindings'])
-    else:
-        from msplatform.components.rf_multipole.drive import validate_multipole_groups
+    _validate_oa_drive(drive, compiled.frontend_geometry['electrode_bindings'])
+    return _assemble_independent_model(compiled, components_resolved, drive=drive, physics=physics)
 
-        _exact(drive, {'groups', 'clock'}, 'independent RF model drive')
-        _validate_timing(drive, requires_pulse=False)
-        validate_multipole_groups(drive['groups'], _rf_groups(compiled, components_resolved, selected))
+
+def _assemble_independent_model(compiled, components_resolved, *, drive, physics):
+    """Encode admitted scientific drive rows using the exact native target labels."""
     mappings = compiled.frontend_geometry['electrode_bindings']
     rows = [dict(instance_id=instance, electrode_group_id=group,
             native_targets=[dict(domain=instance, electrode_id=mappings[instance][group])], **value)

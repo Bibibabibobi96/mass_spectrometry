@@ -7,8 +7,9 @@ from typing import Any, Mapping
 
 from msplatform.adapters.simion.model_types import CompiledPreparedModel, CompiledSimionGeometry
 from msplatform.adapters.simion.prepared_model import (
-    RF_IP_PHYSICS, RF_PHYSICS, _exact, _seal_prepared_model, _validate_oa_drive, _validate_timing,
-    _compile_static_world_published_model, compile_prepared_model, model_geometry, project_resolved_drive, require_prepared_model,
+    RF_IP_PHYSICS, RF_PHYSICS, _assemble_independent_model, _authorities, _exact, _seal_prepared_model,
+    _validate_oa_drive, _validate_timing, _compile_static_world_published_model, compile_prepared_model,
+    model_geometry, require_prepared_model,
 )
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.io.file_identity import canonical_json_sha256
@@ -259,11 +260,34 @@ def _compile_ip_mr_model(compiled: CompiledSimionGeometry, components: Mapping[s
     return _seal_prepared_model(document)
 
 
+def _rf_groups(compiled, components_resolved, selected):
+    """Project RF drives only after the caller has bound geometry authority."""
+    from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
+
+    maps = compiled.frontend_geometry['electrode_bindings']
+    return {instance: scientific_multipole_drive(components_resolved[instance], maps[instance])
+            for instance in selected}
+
+
+def _compile_independent_rf_model(compiled, components, *, drive, physics):
+    from msplatform.components.rf_multipole.drive import validate_multipole_groups
+
+    selected = _authorities(compiled, components, canonical_plan=_independent_canonical_plan(compiled))
+    if not isinstance(physics, Mapping) or dict(physics) != RF_PHYSICS:
+        raise ValueError('independent component physics/boundary policy is unsupported')
+    _exact(drive, {'groups', 'clock'}, 'independent RF model drive')
+    _validate_timing(drive, requires_pulse=False)
+    validate_multipole_groups(drive['groups'], _rf_groups(compiled, components, selected))
+    return _assemble_independent_model(compiled, components, drive=drive, physics=physics)
+
+
 def compile_admitted_prepared_model(compiled, components_resolved, *, drive, physics, split_facts=None):
     """Compile the same model with its application-owned mechanical admission."""
     if isinstance(compiled, CompiledSimionGeometry) and compiled.frontend_geometry.get('role') == 'simion_rf_ip_geometry':
         return _compile_rf_ip_model(compiled, components_resolved, drive=drive, physics=physics)
     role = compiled.frontend_geometry.get('role') if isinstance(compiled, CompiledSimionGeometry) else None
+    if role == 'simion_independent_rf_geometry':
+        return _compile_independent_rf_model(compiled, components_resolved, drive=drive, physics=physics)
     if role == 'simion_oa_mr_complete_geometry':
         return _compile_oa_mr_model(compiled, components_resolved, drive=drive, physics=physics)
     if role == 'simion_ip_mr_complete_geometry':
@@ -285,8 +309,13 @@ def compile_admitted_prepared_model(compiled, components_resolved, *, drive, phy
 
 def project_admitted_resolved_drive(compiled, components_resolved, *, clock, pulse=None):
     """Project independent RF defaults only from the same admitted geometry."""
-    return project_resolved_drive(compiled, components_resolved, clock=clock, pulse=pulse,
-                                  canonical_plan=_independent_canonical_plan(compiled))
+    selected = _authorities(compiled, components_resolved, canonical_plan=_independent_canonical_plan(compiled))
+    if compiled.frontend_geometry.get('role') == 'simion_independent_oa_geometry':
+        raise ValueError('independent OA requires explicit caller-authored group drives; no voltage defaults exist')
+    groups = _rf_groups(compiled, components_resolved, selected)
+    if pulse is not None:
+        raise ValueError('independent RF drive has no pulse component')
+    return dict(groups=groups, clock=copy.deepcopy(dict(clock)))
 
 
 def rebuild_split_tracing_model(model, *, split_facts):
