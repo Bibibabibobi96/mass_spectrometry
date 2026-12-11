@@ -162,6 +162,15 @@ class AssemblyPulseSelectionTests(unittest.TestCase):
             native(off, dict(on, geometry={"assembly": "moved geometry"}))
         with self.assertRaisesRegex(ValueError, "scalar routing"):
             native(off, dict(on, refinement_windows=list(reversed(on["refinement_windows"]))))
+        response = dict(off, response_terms=[
+            dict(coefficient=-0.5, binding=off), dict(coefficient=1.5, binding=on)])
+        response_program = native(response, None)
+        for literal in ('coefficient = -0.5', 'coefficient = 1.5', '"3_off.pa"', '"3_on.pa"'):
+            self.assertIn(literal, response_program)
+        bad_term = dict(response["response_terms"][1], binding=dict(on, refinement_windows=on["refinement_windows"][::-1]))
+        for term in (bad_term, dict(response["response_terms"][1], coefficient=float("nan"))):
+            with self.assertRaisesRegex(ValueError, "finite coefficients and identical geometry and routing"):
+                native(dict(response, response_terms=[response["response_terms"][0], term]), None)
         if not LUA.is_file():
             self.skipTest("standalone Lua unavailable")
         plan = dict(rows=[dict(particle_id=91, instrument_time_us=78, particle_birth_time_us=12,
