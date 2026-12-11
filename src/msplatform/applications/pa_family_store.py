@@ -960,19 +960,34 @@ def hold_store_pa_family_generation(store, cache_key: str, generation_sha256: st
     with store._db() as db:
         rows = db.execute("SELECT id FROM assets WHERE state='ready' AND path LIKE 'assets/simion_pa_family/%'").fetchall()
     for (asset_id,) in rows:
-        with store.claim(asset_id) as asset:
+        with store.claim_with_records(asset_id) as (asset, sealed):
             directory = _store_asset_generation(asset)
+            manifest_path = directory / _records.MANIFEST_NAME
             try:
-                manifest = json.loads((directory / _records.MANIFEST_NAME).read_text(encoding='utf-8-sig'))
-            except (OSError, json.JSONDecodeError):
+                raw = manifest_path.read_bytes()
+                manifest = json.loads(raw.decode('utf-8-sig'))
+            except (OSError, UnicodeError, json.JSONDecodeError):
                 continue
-            if manifest.get('cache_key') == cache_key and manifest.get('generation_sha256') == generation_sha256:
-                verified = _records.validate_store_pa_family_cache(
-                    directory, identity=manifest['identity'], expected_filenames=manifest['filenames'],
-                    verify_payload=verify_payload,
-                )
-                yield asset_id, directory, verified
-                return
+            if not isinstance(manifest, dict) or (manifest.get('cache_key'), manifest.get('generation_sha256')) != (
+                    cache_key, generation_sha256):
+                continue
+            def matches_catalog(name, size, digest):
+                key = (directory / name).relative_to(asset).as_posix()
+                record = sealed.get(key)
+                return (isinstance(record, dict) and record.get('bytes') == size
+                        and str(record.get('sha256', '')).upper() == digest.upper())
+
+            if not matches_catalog(_records.MANIFEST_NAME, len(raw), hashlib.sha256(raw).hexdigest()):
+                raise _identity.PAFamilyCacheError('Store PA generation manifest differs from its sealed catalog')
+            verified = _records.validate_store_pa_family_cache(
+                directory, identity=manifest['identity'], expected_filenames=manifest['filenames'],
+                verify_payload=verify_payload,
+            )
+            if verified != manifest or any(
+                    not matches_catalog(row['name'], row['bytes'], row['sha256']) for row in verified['files']):
+                raise _identity.PAFamilyCacheError('Store PA generation members differ from their sealed catalog')
+            yield asset_id, directory, verified
+            return
     raise _identity.PAFamilyCacheError('Store PA generation is missing or modified')
 
 

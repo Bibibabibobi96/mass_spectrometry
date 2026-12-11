@@ -346,6 +346,24 @@ class StorePAFamilyCacheTests(unittest.TestCase):
         self.assertEqual((output.destination_directory / "field.pa").read_bytes(), b"field")
         self.assertFalse((output.destination_directory / "other.pa").exists())
 
+    def test_metadata_only_hold_authenticates_exact_manifest_against_store(self):
+        published = store_owner.publish_store_pa_family_cache(
+            self.store, identity(), self.source, ["field.pa"], self._evidence(["field.pa"]),
+        )
+        selectors = (published.manifest["cache_key"], published.manifest["generation_sha256"])
+        with patch.object(pa_records, "_verify_payload_record", side_effect=AssertionError("payload was rehashed")):
+            with store_owner.hold_store_pa_family_generation(self.store, *selectors, verify_payload=False) as held:
+                self.assertEqual((held[0], held[2]), (published.asset_id, published.manifest))
+            manifest_path = published.generation_directory / pa_records.MANIFEST_NAME
+            sealed_bytes = manifest_path.read_bytes()
+            manifest_path.chmod(stat.S_IWRITE)
+            manifest_path.write_bytes(sealed_bytes + b" ")
+            # The manifest is still logically identical, so generation
+            # digest validation alone does not protect its frozen bytes.
+            with self.assertRaisesRegex(PAFamilyCacheError, "manifest differs from its sealed catalog"):
+                with store_owner.hold_store_pa_family_generation(self.store, *selectors, verify_payload=False):
+                    self.fail("read accepted replaced manifest bytes")
+
     def test_store_missing_and_tampered_payload_fail_closed(self):
         missing = store_owner.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
         self.assertEqual(missing.disposition, CacheDisposition.MISS)
