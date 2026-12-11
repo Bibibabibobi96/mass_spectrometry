@@ -726,7 +726,15 @@ def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, na
         dict(native_id=number, instance_id=mr, electrode_group_id='detector')],
         members=[dict(instance_id=mr, electrode_group_id='detector', member_id='detector')])
     collision_nodes = math.prod(collision['dimensions'])
-    field_levels = tuple(level for phase in scalar_fields for level in (phase, *phase['refinement_windows']))
+    # The public renderer has already admitted the geometry and ordered routing.
+    # Guard the source of each live read, not a nonexistent candidate PA.
+    field_levels = tuple(
+        level
+        for phase in scalar_fields
+        for source in ([term['binding'] for term in phase['response_terms'] if term['coefficient'] != 0]
+                       if 'response_terms' in phase else [phase])
+        for level in (source, *source['refinement_windows'])
+    )
     field_nodes = sum(math.prod(level['grid']['dimensions']) for level in field_levels)
     field_records = tuple(level['records'][key] for level in field_levels for key in ('scalar_pa', 'surface')
                           if level['records'][key] is not None)

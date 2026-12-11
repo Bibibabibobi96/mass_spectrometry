@@ -997,6 +997,18 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 for phase in (off, scalar):
                     path = json.dumps(str(phase["sources"]["scalar_pa"]), ensure_ascii=False)
                     self.assertIn("scalar_pa = " + path, prepared["program"])
+                # A derived voltage does not name or allocate a new candidate PA.
+                affine = dict(pair[0], response_terms=[
+                    dict(coefficient=0.75, binding=pair[0]),
+                    dict(coefficient=0.25, binding=pair[1]),
+                ])
+                combined = fields.plan_transport_pulse(scalar_fields=(affine, pair[1]),
+                    trace_geometry=trace_geometry, collision=mesh, **options)
+                self.assertIn("response_terms", combined["program"])
+                self.assertEqual(set(r["path"] for r in combined["field_records"]),
+                                 set(r["path"] for r in prepared["field_records"]))
+                self.assertGreaterEqual(combined["capacity_floor"]["process_tree_working_set_bytes"],
+                                        prepared["capacity_floor"]["process_tree_working_set_bytes"])
                 from msplatform.io.simion_surface_samples import write_surface_samples
 
                 collision_root = self.root / "cached_collision"
