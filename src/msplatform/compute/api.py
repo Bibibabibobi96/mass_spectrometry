@@ -329,7 +329,7 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         StripeOperatingSeedRequest, TimestepConvergenceRequest,
     )
     if type(request) is MrOperatingPointRequest:
-        from msplatform.applications.mr_operating_point import run_native_operating_point
+        from msplatform.applications.mr_field_execution import run_native_operating_point
 
         point = run_native_operating_point(request, **execution_options)
         return {"run_id": point.run_id, "step": point.step.value, "previous_run_id": point.previous_run_id}

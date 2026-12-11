@@ -19,7 +19,9 @@ from msplatform.applications import mr_initial_field as initial
 from msplatform.applications import mr_native_field as native
 from msplatform.applications import mr_operating_point as operating
 from msplatform.applications import mr_field_execution as fields
-from msplatform.applications.mr_field_execution import _hold_focused_mirror_sources, plan_focused_mirror_sampling
+from msplatform.applications.mr_condition_sources import MIRROR_GEOMETRY_INPUTS
+from msplatform.applications.mr_field_execution import plan_focused_mirror_sampling
+from msplatform.applications.mr_operating_point import hold_focused_mirror_sources
 from msplatform.applications.oa_focus_model import derive_focus_pa
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import load_geometry_profile
 from msplatform.inputs.mr_physical_model import read_current_physical_model
@@ -262,7 +264,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
 
         with (patch.object(operating, "hold_published_workpoint", return_value=nullcontext(drift)) as reopened,
               patch.object(operating, "first_prism_seed", return_value=SimpleNamespace(prism_bias_v=-37.)) as seed,
-              patch.object(fields, "_hold_focused_mirror_sources", return_value=(design, {})) as held_geometry,
+              patch.object(operating, "hold_focused_mirror_sources", return_value=(design, {})) as held_geometry,
               patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, policy)),
               patch("msplatform.execution.owner.standalone_native_store", side_effect=open_store) as scope,
               patch("msplatform.applications.mr_condition_sources.registered_native_manifest_record", side_effect=refs) as registered,
@@ -286,7 +288,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(fields.trace_prism_transport(context, approved_native=True, **options), "first-prism")
             scope.assert_called_once_with(store, task_key="mr-prism-transport", budget=700)
             self.assertEqual(parent["reported_status"], "success")
-            self.assertEqual(held_geometry.call_args.args[2], "oa-focus")
+            self.assertEqual(held_geometry.call_args.kwargs["run"], "oa-focus")
             self.assertEqual(seed.call_args.args[0]["reference_particle_id"], 91)
             self.assertEqual(options["field_request"]["analyzer_voltages_v"], [2.]*20)
             self.assertNotIn("detector_instance", planner.call_args.kwargs["geometry"])
@@ -711,11 +713,11 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 source.write_text('{}', encoding='utf-8')
                 sources[key] = file_record(source)
             with ExitStack() as held:
-                self.assertEqual(_hold_focused_mirror_sources(held, store, point.run_id, sources)[0], design)
+                self.assertEqual(hold_focused_mirror_sources(held, store, sources, run=point.run_id)[0], design)
             with ExitStack() as held, self.assertRaisesRegex(ValueError, 'sealed OA focus inputs'):
-                _hold_focused_mirror_sources(held, store, point.run_id, dict(sources, physical_model=file_record(changed)))
+                hold_focused_mirror_sources(held, store, dict(sources, physical_model=file_record(changed)), run=point.run_id)
             with ExitStack() as held, self.assertRaisesRegex(ValueError, 'differs from the measured OA mount'):
-                _hold_focused_mirror_sources(held, store, point.run_id, dict(sources, composition_plan=file_record(source_file)))
+                hold_focused_mirror_sources(held, store, dict(sources, composition_plan=file_record(source_file)), run=point.run_id)
             request = dict(self.request, role='mr_geometry_mirror_response_field_request',
                            response_groups=['B', 'C', 'D', 'E'], basis_normalization_v=10000.,
                            numerical_contract=self.request['physical_model'], maximum_committed_new_bytes=10**14)
@@ -1298,12 +1300,12 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         write(assembly / "composition_plan.json", composition)
         assembly_id = store.put_asset("geometry", "resume-assembly", assembly)
         inputs = store.new_work()
-        for name in fields._MIRROR_GEOMETRY_INPUTS:
+        for name in MIRROR_GEOMETRY_INPUTS:
             write(inputs / f"{name}.json", {"fixture": name})
         conditions_id = store.put_asset("conditions", "resume-conditions", inputs)
         design = operating.Design(assembly_id, conditions_id)
         with store.claim_verified(conditions_id) as conditions:
-            sources = {name: file_record(conditions / f"{name}.json") for name in fields._MIRROR_GEOMETRY_INPUTS}
+            sources = {name: file_record(conditions / f"{name}.json") for name in MIRROR_GEOMETRY_INPUTS}
 
         with store.inplace_asset("conditions", "resume-focused") as (focused_id, archive, _, seal):
             sources["composition_plan"] = write(archive / "composition_plan.json", composition)

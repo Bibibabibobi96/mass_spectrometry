@@ -58,7 +58,7 @@ class MrRequestAdmissionTests(unittest.TestCase):
         family_report, screen_report = {'family': 'seeded'}, {'qualification': 'diagnostic'}
         store = object()
         with (ExitStack() as held,
-              patch('msplatform.applications.mr_field_execution.hold_sampled_mirror_response_pair',
+              patch('msplatform.applications.mr_condition_sources.hold_sampled_mirror_response_pair',
                     return_value=(source_records, [], held_potential, held_axis, held_slice)) as open_responses,
               patch('msplatform.applications.mr_condition_sources.registered_native_manifest_record',
                     return_value=exact_record),

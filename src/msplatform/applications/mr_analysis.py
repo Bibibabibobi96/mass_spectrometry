@@ -151,7 +151,7 @@ def screen_sampled_mirror_voltages(
         same_stage_record,
     )
     from msplatform.applications.mr_exact_k import load_managed_exact_k_operating_point
-    from msplatform.applications.mr_field_execution import hold_sampled_mirror_response_pair
+    from msplatform.applications.mr_condition_sources import hold_sampled_mirror_response_pair
     from msplatform.components.multi_reflection_tof.mirror_l0 import derive_mirror_l0_slope_tolerance_per_v
     from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS, solve_sampled_l0_family
     from msplatform.components.multi_reflection_tof.mirror_sampled_l1 import refine_sampled_gamma_family

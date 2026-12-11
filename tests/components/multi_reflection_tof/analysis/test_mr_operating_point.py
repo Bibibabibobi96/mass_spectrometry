@@ -522,15 +522,15 @@ class OperatingPointTests(unittest.TestCase):
                 response_manifest.write_text("{}", encoding="utf-8")
                 seal()
             field = AxisFieldResponseBasis(z, np.column_stack((-6400. * z, *(0. * z for _ in range(3)))), 10000.)
-            def admitted_response(held, received_store, path, *, oa_focus_run):
+            def admitted_response(held, received_store, path, *, hold_focus):
                 self.assertIs(received_store, cold)
-                self.assertEqual((path, oa_focus_run), (response_manifest, run))
+                self.assertEqual((path, hold_focus.keywords["run"]), (response_manifest, run))
                 held.enter_context(cold.claim_verified(response_asset))
                 return None, None, None, field, None
 
             mirror_run, work = cold.begin_run()
             with cold.run_writer(mirror_run), patch(
-                "msplatform.applications.mr_field_execution.hold_sampled_mirror_response_pair",
+                "msplatform.applications.mr_condition_sources.hold_sampled_mirror_response_pair",
                 side_effect=admitted_response,
             ) as reader:
                 cold.mark_running(mirror_run)
@@ -561,7 +561,7 @@ class OperatingPointTests(unittest.TestCase):
             drift_run, drift_work = cold.begin_run()
             from types import SimpleNamespace
             with cold.run_writer(drift_run), patch(
-                "msplatform.applications.mr_field_execution.hold_sampled_mirror_response_pair",
+                "msplatform.applications.mr_condition_sources.hold_sampled_mirror_response_pair",
                 return_value=({"physical_model": {"path": "verified-source"}}, None, None, field, None),
             ) as reader, patch("msplatform.inputs.mr_physical_model.read_current_physical_model",
                                return_value=SimpleNamespace(document={"model_fixture": True})), patch(
@@ -571,7 +571,7 @@ class OperatingPointTests(unittest.TestCase):
                 cold.mark_running(drift_run)
                 self.assertEqual(publish_drift_period_workpoint(cold, drift_work, mirror_point,
                     run_id=drift_run), drift_run)
-                self.assertEqual(reader.call_args.kwargs["oa_focus_run"], point.run_id)
+                self.assertEqual(reader.call_args.kwargs["hold_focus"].keywords["run"], point.run_id)
                 self.assertEqual(solver.call_args.args[2]["response_run"], response_run)
             with hold_published_workpoint(cold, drift_run) as drift:
                 self.assertEqual(drift, Workpoint(drift_run, design, Step.DRIFT_PERIOD, mirror_run))
@@ -989,7 +989,7 @@ class OperatingPointTests(unittest.TestCase):
                     side_effect=lambda _store, run: nullcontext({"drift": drift, "mirror": mirror}[run])),
               patch("msplatform.io.strict_json.load_json_object",
                     side_effect=lambda path: upstream if path.name == "mirror.json" else selected),
-              patch("msplatform.applications.mr_field_execution.hold_sampled_mirror_response_pair",
+              patch("msplatform.applications.mr_condition_sources.hold_sampled_mirror_response_pair",
                     return_value=({"physical_model": {"path": "same-model"}}, None, None, "axis", "transverse")) as hold,
               patch("msplatform.inputs.mr_physical_model.read_current_physical_model",
                     return_value=SimpleNamespace(document=policy)),
@@ -999,7 +999,7 @@ class OperatingPointTests(unittest.TestCase):
             result = detector_mirror_direction(store, drift)
             self.assertEqual(result["te1_delta_b_to_e_v"], [-.05, -.05, -.05, 0.])
             self.assertEqual(result["mirror_voltages_v"], [0., *selected["voltages_v"]])
-            self.assertEqual(hold.call_args.kwargs["oa_focus_run"], "oa-focus")
+            self.assertEqual(hold.call_args.kwargs["hold_focus"].keywords["run"], "oa-focus")
             self.assertEqual(measure.call_args.args[1:], ("axis", "transverse"))
             self.assertEqual(measure.call_args.kwargs["voltages_v"], selected["voltages_v"])
             selected["response_run"] = "foreign"

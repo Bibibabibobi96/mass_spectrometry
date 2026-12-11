@@ -6,7 +6,7 @@ from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from importlib.resources import files
 from pathlib import Path
-from typing import Any, Literal, Mapping
+from typing import Any, Literal, Mapping, TYPE_CHECKING
 import csv
 import json
 import math
@@ -15,6 +15,7 @@ import os
 import re
 import time
 
+from msplatform.applications.mr_condition_sources import MIRROR_GEOMETRY_INPUTS, physical_sample_axis
 from msplatform.execution import powershell_action as _powershell
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
@@ -23,6 +24,11 @@ from msplatform.io.file_identity import guarded_file_identity, publish_new_file
 from msplatform.io.manifest_records import file_record
 from msplatform.storage import ArtifactStore
 from msplatform.io.strict_json import load_json_object
+
+
+if TYPE_CHECKING:
+    from msplatform.applications.mr_operating_point import Workpoint
+    from msplatform.inputs.mr_operations import MrOperatingPointRequest
 
 
 _MIRROR_RESPONSE_EXPORTER = 'adapters/simion/resources/export_mirror_response_basis.lua'
@@ -36,16 +42,6 @@ _CROP_COLUMNS = (
     "electrode", "potential_vc_v", "ex_v_per_mm", "ey_v_per_mm", "ez_v_per_mm",
     "surface_x", "surface_y", "surface_z",
 )
-
-
-def _physical_sample_axis(row):
-    """Regional samples are authored in mm, not on the coarse parent lattice."""
-    if (not isinstance(row, Mapping) or set(row) != {"start_mm", "step_mm", "count"}
-            or any(type(row[key]) not in (int, float) or not math.isfinite(row[key])
-                   for key in ("start_mm", "step_mm"))
-            or row["step_mm"] <= 0 or type(row["count"]) is not int or row["count"] < 2):
-        raise ValueError("Regional mirror sampling requires a finite increasing physical lattice in mm")
-    return Decimal(str(row["start_mm"])), Decimal(str(row["step_mm"])), row["count"]
 
 
 def _validate_mirror_sampling_scope(sampling_plan, model, grid):
@@ -67,8 +63,8 @@ def _validate_mirror_sampling_scope(sampling_plan, model, grid):
             or not math.isfinite(sampling_plan['axis_y_mm']) or sampling_plan['axis_y_mm'] != axis
             or type(width) not in (int, float) or not math.isfinite(width) or width <= 0):
         raise ValueError('Mirror sampling axis or frozen beam slot differs')
-    x0, dx, nx = _physical_sample_axis(sampling_plan["x_grid"])
-    z0, dz, nz = _physical_sample_axis(sampling_plan["z_grid"])
+    x0, dx, nx = physical_sample_axis(sampling_plan["x_grid"])
+    z0, dz, nz = physical_sample_axis(sampling_plan["z_grid"])
     x1, z1 = x0 + dx * (nx - 1), z0 + dz * (nz - 1)
     bx0, by0, bz0, bx1, by1, bz1 = map(lambda value: Decimal(str(value)), grid["box_mm"])
     half_width = Decimal(str(width)) / 2
@@ -102,7 +98,7 @@ def _mirror_regional_segments(members, sampling_plan, expected):
             raise ValueError('Mirror response regional grids or priority differ')
     dec = lambda value: Decimal(str(value))
     def sequence(name):
-        start, step, count = _physical_sample_axis(sampling_plan[name])
+        start, step, count = physical_sample_axis(sampling_plan[name])
         return [start + step * i for i in range(count)]
     xs, zs, y = sequence("x_grid"), sequence("z_grid"), dec(sampling_plan["axis_y_mm"])
     boxes = [(row['level_label'],tuple(tuple(map(dec,edge)) for edge in row['active_box_mm'])) for row in windows]
@@ -476,22 +472,6 @@ def _sample_mirror_responses(session, *, members, sampling_plan, sources, export
             session.discard_native_work()
 
 
-_MIRROR_GEOMETRY_INPUTS = ('physical_model', 'numerical_contract', 'oa_component_contract', 'oa_provider_plan')
-
-
-def _hold_focused_mirror_sources(held, store, run, records):
-    from msplatform.applications.mr_operating_point import hold_published_workpoint, resolve_focused_assembly
-    from msplatform.execution.stage_sources import guard_source_file
-
-    point = held.enter_context(hold_published_workpoint(store, run))
-    inputs = held.enter_context(store.claim_verified(point.design.conditions_asset_id)).resolve(strict=True)
-    if any(not Path(records[key]['path']).resolve(strict=True).is_relative_to(inputs) for key in _MIRROR_GEOMETRY_INPUTS):
-        raise ValueError('Mirror response conditions differ from the sealed OA focus inputs')
-    if load_json_object(Path(records['composition_plan']['path'])) != resolve_focused_assembly(store, point):
-        raise ValueError('Mirror response assembly differs from the measured OA mount')
-    return point.design, guard_source_file(held, store.inspect_run(run) / 'run_manifest.json')
-
-
 @contextmanager
 def hold_prism_transport_sources(store, drift):
     """Hold the focused field request and exact original OA birth for a saved drift point."""
@@ -499,7 +479,7 @@ def hold_prism_transport_sources(store, drift):
         absolute_stage_record, enter_native_stage, registered_native_manifest_record, same_stage_record,
     )
     from msplatform.applications.mr_initial_field import GEOMETRY_MIRROR_RESPONSE_ROLE
-    from msplatform.applications.mr_operating_point import Step, hold_published_workpoint
+    from msplatform.applications.mr_operating_point import Step, hold_focused_mirror_sources, hold_published_workpoint
     from msplatform.execution.stage_sources import guard_source_file
     from msplatform.io.manifest_records import guarded_input_records
 
@@ -521,7 +501,7 @@ def hold_prism_transport_sources(store, drift):
         _, manifest, _, summary, _ = enter_native_stage(
             held, store, record, mode='mirror_paired_response_samples', ready=True,
         )
-        names = ('source_request', 'sampling_plan', 'composition_plan', 'oa_focus_manifest', *_MIRROR_GEOMETRY_INPUTS)
+        names = ('source_request', 'sampling_plan', 'composition_plan', 'oa_focus_manifest', *MIRROR_GEOMETRY_INPUTS)
         sources = summary.get('sources', {})
         if (manifest.get('project') != 'multi_reflection_tof'
                 or summary.get('role') != 'mrtof_paired_mirror_sampled_response_basis'
@@ -546,9 +526,9 @@ def hold_prism_transport_sources(store, drift):
         if (declared.get('role') != GEOMETRY_MIRROR_RESPONSE_ROLE
                 or not same_stage_record(sampling['source_request'], request)
                 or any(not same_stage_record(declared[name], records[name])
-                       for name in ('composition_plan', *_MIRROR_GEOMETRY_INPUTS))):
+                       for name in ('composition_plan', *MIRROR_GEOMETRY_INPUTS))):
             raise ValueError('MR transport request does not bind the sampled focused geometry')
-        design, focus_manifest = _hold_focused_mirror_sources(held, store, data['oa_focus_run'], records)
+        design, focus_manifest = hold_focused_mirror_sources(held, store, records, run=data['oa_focus_run'])
         if design != saved.design or not same_stage_record(focus_manifest, records['oa_focus_manifest']):
             raise ValueError('MR transport focus differs from its sampled mirror')
         focus = load_json_object(Path(focus_manifest['path']).parent / 'oa_focus.json')
@@ -954,7 +934,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
     from msplatform.adapters.simion.resources import native_resource_path
     from msplatform.applications.mr_condition_sources import registered_native_manifest_record
     from msplatform.applications.mr_operating_point import (
-        Step, _hold_workpoint_result, first_prism_seed, hold_first_prism_trajectory, hold_published_workpoint, hold_return_stripe_entry,
+        Step, _hold_workpoint_result, first_prism_seed, hold_first_prism_trajectory, hold_focused_mirror_sources, hold_published_workpoint, hold_return_stripe_entry,
         planar_return_stripe_face, prism_transport_observation_planes, publish_workpoint, read_prism_transport_observations,
         second_prism_phase_origin_observation,
     )
@@ -1016,7 +996,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         held.enter_context(guarded_input_records([author_record, source_record, *clock_records.values(),
                                                   *native_sources.values()]))
         author = load_json_object(Path(author_record['path']))
-        design, _ = _hold_focused_mirror_sources(held, artifact_store, drift_result['oa_focus_run'], author)
+        design, _ = hold_focused_mirror_sources(held, artifact_store, author, run=drift_result['oa_focus_run'])
         if design != saved.design:
             raise ValueError('MR transport geometry differs from the saved workpoint')
         geometry_record, model_record = author['composition_plan'], author['physical_model']
@@ -1389,107 +1369,6 @@ def fit_prism_transport(
             tolerances=dict(zip(axes, map(float, tolerances), strict=True)))
 
 
-def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path,
-                                      *, oa_focus_run=None):
-    """Reopen a stopped same-Store regional response without accepting legacy CSV."""
-    from msplatform.applications.mr_condition_sources import (
-        absolute_stage_record,
-        enter_native_stage,
-        registered_native_manifest_record,
-        same_stage_record,
-    )
-    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
-        GROUPS,
-        AxisFieldResponseBasis,
-        AxisResponseBasis,
-    )
-    from msplatform.components.multi_reflection_tof.mirror_sampled_l1 import ResponseBasis
-    from msplatform.io.manifest_records import guarded_input_records
-    from msplatform.io.mirror_axis_response_samples import read_mirror_axis_response_samples
-    from msplatform.io.mirror_field_response_samples import read_mirror_field_response_samples
-
-    manifest_record = registered_native_manifest_record(artifact_store, str(response_manifest))
-    _, manifest, _, summary, hold_records = enter_native_stage(
-        held, artifact_store, manifest_record, mode='mirror_paired_response_samples', ready=True,
-    )
-    regional_ownership = summary.get('regional_ownership')
-    if (
-        manifest.get('project') != 'multi_reflection_tof'
-        or summary.get('schema_version') != 2
-        or summary.get('role') != 'mrtof_paired_mirror_sampled_response_basis'
-        or summary.get('status') != 'success'
-        or summary.get('fly_authorized') is not False
-        or summary.get('qualification_passed') is not False
-        or summary.get('basis_normalization_v') != 10000.0
-        or not isinstance(regional_ownership, list) or not regional_ownership
-    ):
-        raise ValueError('Mirror analysis requires a current, explicitly regional sampled response pair')
-
-    run_root = Path(manifest_record['path']).parent
-    sources = summary.get('sources')
-    source_names = ('sampling_plan', 'physical_model', 'numerical_contract', 'exact_k_manifest')
-    if oa_focus_run is not None:
-        source_names = ('sampling_plan', *_MIRROR_GEOMETRY_INPUTS, 'composition_plan', 'oa_focus_manifest')
-    if not isinstance(sources, Mapping) or any(
-        key not in sources or key not in manifest['inputs']
-        or not same_stage_record(sources[key], manifest['inputs'][key], run_root)
-        for key in source_names
-    ):
-        raise ValueError('Sampled mirror response differs from its sealed source records')
-    source_records = {key: absolute_stage_record(manifest['inputs'][key], run_root) for key in source_names}
-    if oa_focus_run is None:
-        exact = registered_native_manifest_record(artifact_store, source_records['exact_k_manifest']['path'])
-        if not same_stage_record(exact, source_records['exact_k_manifest']):
-            raise ValueError('Sampled mirror response differs from the exact-K Store generation')
-        enter_native_stage(held, artifact_store, exact, mode='analytic_mirror_exact_k_operating_point', ready=True)
-    held.enter_context(guarded_input_records([record for key, record in source_records.items()
-                                             if key not in ('exact_k_manifest', 'oa_focus_manifest')]))
-    if oa_focus_run is not None:
-        _, focus = _hold_focused_mirror_sources(held, artifact_store, oa_focus_run, source_records)
-        if not same_stage_record(focus, source_records['oa_focus_manifest']):
-            raise ValueError('Sampled mirror response differs from the OA focus workpoint')
-    sampling_plan = load_json_object(Path(source_records['sampling_plan']['path']))
-    probe_y_mm = sampling_plan.get('axis_y_mm')
-    if (sampling_plan.get('schema_version') != 2 or sampling_plan.get('regional_ownership') != regional_ownership
-            or type(probe_y_mm) not in (float, int) or not math.isfinite(probe_y_mm)):
-        raise ValueError('Sampled mirror response ownership differs from the frozen sampling plan')
-
-    publications = summary.get('outputs')
-    if not isinstance(publications, Mapping) or set(publications) != {'axis', 'field'}:
-        raise ValueError('Sampled mirror response must declare one axis and one field Parquet')
-    response_paths = {}
-    for role, filename in (
-        ('axis', 'mirror_axis_response_basis.parquet'),
-        ('field', 'mirror_l1_response_basis.parquet'),
-    ):
-        publication = absolute_stage_record(publications[role], run_root)
-        if Path(publication['path']) != run_root / 'results' / filename:
-            raise ValueError('Sampled mirror response output escapes its canonical Parquet role')
-        matches = [record for record in manifest['outputs'] if same_stage_record(record, publication, run_root)]
-        if len(matches) != 1:
-            raise ValueError('Sampled mirror response output is not uniquely bound by its manifest')
-        hold_records(matches, outputs_only=True)
-        response_paths[role] = Path(publication['path'])
-
-    normalization_v = summary['basis_normalization_v']
-    axis = read_mirror_axis_response_samples(response_paths['axis'], groups=GROUPS)
-    field = read_mirror_field_response_samples(response_paths['field'], groups=GROUPS)
-    for name, actual in (("x_grid", field["x_mm"]), ("z_grid", field["z_mm"]),
-                         ("z_grid", axis["z_mm"])):
-        start, step, count = _physical_sample_axis(sampling_plan.get(name))
-        if len(actual) != count or any(
-            not math.isclose(float(value), float(start + i * step), rel_tol=0, abs_tol=1e-10)
-            for i, value in enumerate(actual)
-        ):
-            raise ValueError("Sampled mirror response coordinates differ from the frozen physical lattice")
-    return (
-        source_records, regional_ownership,
-        AxisResponseBasis(axis['z_mm'], axis['response_v'], normalization_v),
-        AxisFieldResponseBasis(axis['z_mm'], axis['ez_response_v_per_mm'], normalization_v),
-        ResponseBasis(normalization_v=normalization_v, probe_y_mm=probe_y_mm, **field),
-    )
-
-
 def _planned_mirror_levels(plan):
     """Project the exact stored grid and published priority of a compiled plan."""
     levels=plan['levels']
@@ -1552,7 +1431,7 @@ def _hold_focused_mirror_request(store, oa, *, controls, x_grid, z_grid):
                           schema_version=1, role=GEOMETRY_MIRROR_RESPONSE_ROLE,
                           response_groups=['B', 'C', 'D', 'E'], basis_normalization_v=10000.,
                           diagnostic_ground_oa_detector=True)
-            source.update({role: file_record(inputs / (role + '.json')) for role in _MIRROR_GEOMETRY_INPUTS})
+            source.update({role: file_record(inputs / (role + '.json')) for role in MIRROR_GEOMETRY_INPUTS})
             key = 'mr-focused-response:' + canonical_json_sha256([oa.run_id, source, x_grid, z_grid])
             with store.claim_key(key) as cached:
                 if cached is not None:
@@ -1654,6 +1533,7 @@ def _simion_field_process_limits(limits):
 def run_mirror_response_basis(request, *, context, artifact_store, approved_native=False,
                               run_id=None, committed_new_bytes=None, oa_focus_run=None, focused_input_asset=None):
     """Publish four distinct paired responses and one sampled basis under one Store owner."""
+    from msplatform.applications import mr_condition_sources, mr_operating_point
     from msplatform.applications.mr_condition_sources import enter_native_stage, registered_native_manifest_record
     from msplatform.applications.mr_initial_field import (
         GEOMETRY_MIRROR_RESPONSE_ROLE, compile_geometry_mirror_responses, compile_mirror_response_request,
@@ -1720,7 +1600,7 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
         if any(source_record.get(key) != source_guard.get(key) for key in ('path', 'bytes', 'sha256', 'exists')):
             raise ValueError('Mirror sampling plan must bind the exact source request')
         bound = {'source_request': source_guard, 'sampling_plan': sampling_record, 'host_policy': host_policy_record}
-        roles = (*_MIRROR_GEOMETRY_INPUTS, 'composition_plan')
+        roles = (*MIRROR_GEOMETRY_INPUTS, 'composition_plan')
         for key in roles if fresh else (*roles, 'exact_k_manifest'):
             record = source[key]
             current = guard_source_file(held, Path(record['path']))
@@ -1728,7 +1608,7 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
                 raise ValueError('Mirror response source record differs: ' + key)
             bound[key] = current
         if fresh:
-            design, bound['oa_focus_manifest'] = _hold_focused_mirror_sources(held, artifact_store, oa_focus_run, bound)
+            design, bound['oa_focus_manifest'] = mr_operating_point.hold_focused_mirror_sources(held, artifact_store, bound, run=oa_focus_run)
             source_assets = (design.assembly_asset_id, design.conditions_asset_id, focused_input_asset)
             plans = compile_geometry_mirror_responses(source)
         else:
@@ -1771,6 +1651,9 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
         exporter = Path(str(files('msplatform').joinpath(_MIRROR_RESPONSE_EXPORTER))).resolve(strict=True)
         exporter_record = guard_source_file(held, exporter)
         owner_record = guard_source_file(held, Path(__file__))
+        source_code = [guard_source_file(held, Path(mr_condition_sources.__file__))]
+        if fresh:
+            source_code.append(guard_source_file(held, Path(mr_operating_point.__file__)))
         deadline = time.monotonic() + limits['wall_clock_seconds']
         def remaining_limits(original):
             remaining = math.floor(deadline - time.monotonic())
@@ -1805,7 +1688,7 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
             result = run_managed_stage(context, artifact_store=artifact_store,
                 descriptor=dict(project='multi_reflection_tof', mode='mirror_paired_response_samples', software=['SIMION 2020', 'Python 3.11']),
                 run_id=sample_id, payload=dict(source_records=bound, qualification='not_an_operating_point'),
-                committed_new_bytes=limits['transient_run_directory_bytes'], commitment_inputs=[policy, owner_record, exporter_record, *bound.values()],
+                committed_new_bytes=limits['transient_run_directory_bytes'], commitment_inputs=[policy, owner_record, exporter_record, *source_code, *bound.values()],
                 retention=stage['artifact_retention'], expected_operation_ids=operations,
                 operation_dependencies={op:[prior] for prior,op in zip(operations,operations[1:])},
                 action=partial(_sample_mirror_responses, members=members, sampling_plan=sampling, sources=bound,
@@ -1815,3 +1698,147 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
                 use_short_execution_path=True, completion_api=no_particle_batch_completion_api)
             scope['reported_status'] = result['status']
         return dict(result, store_run_id=scope['parent_run_id'])
+
+
+def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_store, context,
+                               approved_native: bool = False, source_revision: str | None = None) -> Workpoint:
+    """Run the SIMION stages from one design or continue from a sealed MR workpoint.
+
+    Options are the existing calculation inputs, supplied only for stages still
+    to run. The focused request and birth packet are recovered from the drift
+    workpoint; neither is an independent caller input.
+    """
+    from msplatform.applications.mr_operating_point import (
+        Design, _require_detector_focus, fit_stripe_workpoint, hold_published_workpoint, measure_detector_focus,
+        publish_detector_workpoint, publish_drift_period_workpoint, publish_oa_focus_workpoint,
+        publish_sampled_mirror_workpoint, solve_operating_point,
+    )
+    from msplatform.applications.native_tracing import run_native_trace
+    from msplatform.io.strict_json import load_json_object
+
+    if approved_native is not True:
+        raise ValueError("MR native operating point requires explicit execution approval")
+
+    store = artifact_store
+    hold = partial(hold_published_workpoint, store)
+
+    def options(value, stage):
+        if value is None:
+            raise ValueError(f"MR {stage} requires its authored calculation inputs")
+        return value
+
+    def publish(function, start, **inputs):
+        run, work = store.begin_run(scope="mrtof", operation="operating-point")
+        with store.run_writer(run):
+            store.mark_running(run)
+            try:
+                return function(store, work, start, run_id=run, **inputs)
+            except BaseException as failure:
+                status = store.run_status(run)
+                if status["execution_status"] == "running" and status["publication_status"] != "publishing":
+                    store.finish_run(run, "cancelled" if isinstance(failure, KeyboardInterrupt) else "failed",
+                                     reason=str(failure))
+                failure.add_note("Store run_id: " + run)
+                raise
+
+    @contextmanager
+    def transport_inputs(start):
+        authored = options(request.transport, "transport")
+        with hold_prism_transport_sources(store, start) as sources:
+            yield dict(authored, field_manifests={}, focused_input_asset=sources["focused_input_asset"],
+                       source_record=sources["source_record"], field_request=dict(
+                           authored["field_request"], source_request=sources["source_request"]))
+
+    def trace(start, inputs, **trial):
+        return trace_prism_transport(context, artifact_store=store, drift=start,
+                                            approved_native=True, **inputs, **trial)
+
+    def publish_oa_ingress(chosen):
+        inputs = options(request.oa, "OA focus")
+        source = inputs.get("source_run_id")
+        oa_request = inputs.get("request")
+        if (source is None) == (oa_request is None):
+            raise ValueError("MR OA focus needs either a native trace request or a sealed source run")
+        if oa_request is not None:
+            source = run_native_trace(oa_request, context=context, artifact_root=store.root,
+                                      high_water_bytes=store.high, low_water_bytes=store.low,
+                                      safety_bytes=store.safety, reserve_bytes=inputs["reserve_bytes"],
+                                      source_revision=source_revision)["run_id"]
+        return publish_oa_focus_workpoint(store, chosen, source_run_id=source,
+                                          reference_particle_id=inputs["reference_particle_id"])
+
+    class NativeCalculations:
+        def solve_mirror(self, _chosen, start):
+            fit = options(request.mirror_fit, "mirror fit")
+            response = run_focused_mirror_response(
+                store, start, context=context, approved_native=True, **options(request.mirror_field, "mirror field"))
+            if response["status"] != "success" or response["writers_confirmed"] is not True:
+                raise ValueError("MR mirror response did not complete and stop")
+            response_run = Path(response["manifest"]["path"]).parent.name
+            return publish(publish_sampled_mirror_workpoint, start, response_run=response_run, **fit)
+
+        def select_drift_period(self, _chosen, start):
+            return publish(publish_drift_period_workpoint, start)
+
+        def tune_first_prism(self, _chosen, start):
+            with transport_inputs(start) as inputs:
+                return trace(start, inputs)
+
+        def tune_second_prism(self, _chosen, start):
+            with hold(start.previous_run_id) as drift, transport_inputs(drift) as inputs:
+                return fit_prism_transport(
+                    context, artifact_store=store, first_prism=start, approved_native=True,
+                    **options(request.prism_fit, "prism fit"), **inputs)
+
+        def focus_stripes(self, _chosen, start):
+            if request.stripe_maximum_trials is None:
+                raise ValueError("MR Stripe focus requires an authored trial budget")
+            with (hold(start.previous_run_id) as first, hold(first.previous_run_id) as drift,
+                  transport_inputs(drift) as inputs):
+                def trial(pair):
+                    return trace(drift, inputs, stripe_workpoint=start, trial_stripe_biases_v=pair)["trajectory"]
+
+                return fit_stripe_workpoint(store, start, trial, maximum_trials=request.stripe_maximum_trials)
+
+        def focus_detector(self, _chosen, start):
+            from msplatform.applications.oa_mr_timing import detector_plane_secant
+
+            fit = options(request.detector_fit, "detector fit")
+            limit = fit["maximum_abs_slope_us_per_mm"]
+            _require_detector_focus(0., limit)  # Validate the authored limit before any trial.
+            with (hold(start.previous_run_id) as second, hold(second.previous_run_id) as first,
+                  hold(first.previous_run_id) as drift, transport_inputs(drift) as inputs):
+                record = load_json_object(store.inspect_run(drift.run_id) / "drift_period.json")
+
+                def trial(particle_ids, coordinate):
+                    return trace(drift, inputs, detector_workpoint=start, detector_particle_ids=particle_ids,
+                                 detector_te1=coordinate)
+
+                def measure(coordinate):
+                    return measure_detector_focus(
+                        store, start, trial, reference_particle_id=record["reference_particle_id"],
+                        half_span_mm=fit["half_span_mm"], te1_coordinate=coordinate)
+
+                coordinate = 0.
+                measured = measure(coordinate)
+                baseline = measured["detector_slope_us_per_mm"]
+                if abs(baseline) > limit:
+                    coordinate = fit.get("te1_coordinate")
+                    if type(coordinate) not in (int, float) or not -1. <= coordinate <= 1. or coordinate == 0.:
+                        raise ValueError("detector tuning requires an authored nonzero signed TE1 probe within one fine step")
+                    measured = measure(coordinate)
+                    response = measured["detector_slope_us_per_mm"]
+                    if abs(response) > limit:
+                        proposed = detector_plane_secant(0., coordinate, baseline, response)
+                        if not -1. <= proposed <= 1. or proposed in (0., coordinate):
+                            raise ValueError("detector TE1 root does not give a new coordinate within one fine step")
+                        coordinate = proposed
+                        measured = measure(coordinate)
+                return publish_detector_workpoint(
+                    store, start, trajectory_reference=measured["trajectory"], te1_coordinate=coordinate,
+                    maximum_abs_slope_us_per_mm=limit)
+
+    design = (Design(request.assembly_asset_id, request.conditions_asset_id)
+              if request.assembly_asset_id is not None else None)
+    return solve_operating_point(NativeCalculations(), hold, design=design, resume=request.resume,
+                                 publish_ingress=publish_oa_ingress)

@@ -1,8 +1,9 @@
 """Same-Store, stopped-source admission for the finite MR condition calculation."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import contextmanager, ExitStack
+from decimal import Decimal
 import json
 import math
 from pathlib import Path
@@ -302,3 +303,114 @@ def registered_native_manifest_record(store, value):
     return dict(validate_file_record(dict(selected, path=str(path), exists=True),
                                     'sealed resume handoff manifest'),
                 retention_role='required_evidence')
+
+
+MIRROR_GEOMETRY_INPUTS = ('physical_model', 'numerical_contract', 'oa_component_contract', 'oa_provider_plan')
+
+
+def physical_sample_axis(row):
+    """Regional samples are authored in mm, not on the coarse parent lattice."""
+    if (not isinstance(row, Mapping) or set(row) != {"start_mm", "step_mm", "count"}
+            or any(type(row[key]) not in (int, float) or not math.isfinite(row[key])
+                   for key in ("start_mm", "step_mm"))
+            or row["step_mm"] <= 0 or type(row["count"]) is not int or row["count"] < 2):
+        raise ValueError("Regional mirror sampling requires a finite increasing physical lattice in mm")
+    return Decimal(str(row["start_mm"])), Decimal(str(row["step_mm"])), row["count"]
+
+
+def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store, response_manifest: Path,
+                                      *, hold_focus: Callable | None = None):
+    """Reopen a stopped same-Store regional response without accepting legacy CSV."""
+    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
+        GROUPS,
+        AxisFieldResponseBasis,
+        AxisResponseBasis,
+    )
+    from msplatform.components.multi_reflection_tof.mirror_sampled_l1 import ResponseBasis
+    from msplatform.io.mirror_axis_response_samples import read_mirror_axis_response_samples
+    from msplatform.io.mirror_field_response_samples import read_mirror_field_response_samples
+
+    manifest_record = registered_native_manifest_record(artifact_store, str(response_manifest))
+    _, manifest, _, summary, hold_records = enter_native_stage(
+        held, artifact_store, manifest_record, mode='mirror_paired_response_samples', ready=True,
+    )
+    regional_ownership = summary.get('regional_ownership')
+    if (
+        manifest.get('project') != 'multi_reflection_tof'
+        or summary.get('schema_version') != 2
+        or summary.get('role') != 'mrtof_paired_mirror_sampled_response_basis'
+        or summary.get('status') != 'success'
+        or summary.get('fly_authorized') is not False
+        or summary.get('qualification_passed') is not False
+        or summary.get('basis_normalization_v') != 10000.0
+        or not isinstance(regional_ownership, list) or not regional_ownership
+    ):
+        raise ValueError('Mirror analysis requires a current, explicitly regional sampled response pair')
+
+    run_root = Path(manifest_record['path']).parent
+    sources = summary.get('sources')
+    if not isinstance(sources, Mapping):
+        raise ValueError('Sampled mirror response differs from its sealed source records')
+    focused = 'oa_focus_manifest' in sources or 'oa_focus_manifest' in manifest['inputs']
+    if focused != (hold_focus is not None) or (focused and not callable(hold_focus)):
+        raise ValueError('Focused sampled mirror response requires its sealed OA focus hold')
+    source_names = (('sampling_plan', *MIRROR_GEOMETRY_INPUTS, 'composition_plan', 'oa_focus_manifest') if focused
+                    else ('sampling_plan', 'physical_model', 'numerical_contract', 'exact_k_manifest'))
+    if any(
+        key not in sources or key not in manifest['inputs']
+        or not same_stage_record(sources[key], manifest['inputs'][key], run_root)
+        for key in source_names
+    ):
+        raise ValueError('Sampled mirror response differs from its sealed source records')
+    source_records = {key: absolute_stage_record(manifest['inputs'][key], run_root) for key in source_names}
+    if not focused:
+        exact = registered_native_manifest_record(artifact_store, source_records['exact_k_manifest']['path'])
+        if not same_stage_record(exact, source_records['exact_k_manifest']):
+            raise ValueError('Sampled mirror response differs from the exact-K Store generation')
+        enter_native_stage(held, artifact_store, exact, mode='analytic_mirror_exact_k_operating_point', ready=True)
+    held.enter_context(guarded_input_records([record for key, record in source_records.items()
+                                             if key not in ('exact_k_manifest', 'oa_focus_manifest')]))
+    if focused:
+        _, focus = hold_focus(held, artifact_store, source_records)
+        if not same_stage_record(focus, source_records['oa_focus_manifest']):
+            raise ValueError('Sampled mirror response differs from the OA focus workpoint')
+    sampling_plan = load_json_object(Path(source_records['sampling_plan']['path']))
+    probe_y_mm = sampling_plan.get('axis_y_mm')
+    if (sampling_plan.get('schema_version') != 2 or sampling_plan.get('regional_ownership') != regional_ownership
+            or type(probe_y_mm) not in (float, int) or not math.isfinite(probe_y_mm)):
+        raise ValueError('Sampled mirror response ownership differs from the frozen sampling plan')
+
+    publications = summary.get('outputs')
+    if not isinstance(publications, Mapping) or set(publications) != {'axis', 'field'}:
+        raise ValueError('Sampled mirror response must declare one axis and one field Parquet')
+    response_paths = {}
+    for role, filename in (
+        ('axis', 'mirror_axis_response_basis.parquet'),
+        ('field', 'mirror_l1_response_basis.parquet'),
+    ):
+        publication = absolute_stage_record(publications[role], run_root)
+        if Path(publication['path']) != run_root / 'results' / filename:
+            raise ValueError('Sampled mirror response output escapes its canonical Parquet role')
+        matches = [record for record in manifest['outputs'] if same_stage_record(record, publication, run_root)]
+        if len(matches) != 1:
+            raise ValueError('Sampled mirror response output is not uniquely bound by its manifest')
+        hold_records(matches, outputs_only=True)
+        response_paths[role] = Path(publication['path'])
+
+    normalization_v = summary['basis_normalization_v']
+    axis = read_mirror_axis_response_samples(response_paths['axis'], groups=GROUPS)
+    field = read_mirror_field_response_samples(response_paths['field'], groups=GROUPS)
+    for name, actual in (("x_grid", field["x_mm"]), ("z_grid", field["z_mm"]),
+                         ("z_grid", axis["z_mm"])):
+        start, step, count = physical_sample_axis(sampling_plan.get(name))
+        if len(actual) != count or any(
+            not math.isclose(float(value), float(start + i * step), rel_tol=0, abs_tol=1e-10)
+            for i, value in enumerate(actual)
+        ):
+            raise ValueError("Sampled mirror response coordinates differ from the frozen physical lattice")
+    return (
+        source_records, regional_ownership,
+        AxisResponseBasis(axis['z_mm'], axis['response_v'], normalization_v),
+        AxisFieldResponseBasis(axis['z_mm'], axis['ez_response_v_per_mm'], normalization_v),
+        ResponseBasis(normalization_v=normalization_v, probe_y_mm=probe_y_mm, **field),
+    )
