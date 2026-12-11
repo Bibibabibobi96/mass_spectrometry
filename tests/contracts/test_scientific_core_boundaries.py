@@ -42,7 +42,7 @@ DOMAIN_IMPORTS = {
     "assembly": SCIENTIFIC_DOMAINS | {"components"},
     "components": SCIENTIFIC_DOMAINS | {"gas", "components"},
     "execution": SCIENTIFIC_DOMAINS | {"execution", "results", "storage"},
-    "results": SCIENTIFIC_DOMAINS | {"results"},
+    "results": (SCIENTIFIC_DOMAINS - {"assembly"}) | {"results"},
     "examples": SCIENTIFIC_DOMAINS | {"examples"},
     "adapters": {"adapters", "components", "contracts", "io"},
     "applications": SCIENTIFIC_DOMAINS | {
@@ -858,6 +858,7 @@ lib.import_module('.helper', __package__)
             ("msplatform.io.strict_json", "from msplatform.cli import main"),
             ("msplatform.contracts.clock", "from msplatform.execution import recovery"),
             ("msplatform.results.artifacts", "from msplatform.execution import owner"),
+            ("msplatform.results.component_exit_history", "from msplatform.assembly.ip_mr_connection import validate_component_exit_binding"),
             ("msplatform.results.artifacts", "import subprocess"),
             ("msplatform.analysis.example", "from msplatform.results import open_artifact"),
             ("msplatform.io.file_identity", "import subprocess"),

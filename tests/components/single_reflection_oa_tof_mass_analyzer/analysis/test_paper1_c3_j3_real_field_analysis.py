@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from msplatform.applications.oa_recorded_c3 import compare_recorded_c3_sources
-from msplatform.assembly.models.oa_tof.paired_control_derivative import C3_EVENTS as EVENTS
+from msplatform.results.oa_recorded_three_zone import C3_EVENTS as EVENTS
 from msplatform.io.manifest_records import file_record
 import subprocess
 import sys

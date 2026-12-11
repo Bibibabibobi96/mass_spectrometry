@@ -11,7 +11,7 @@ from typing import Any
 from msplatform.results.mr_bunch_source import read_bunch_source_state_table
 from msplatform.io.mr_event_wire import parse_events
 from msplatform.analysis.particle_census import partition_cohort
-from msplatform.assembly.ip_mr_connection import validate_component_exit_binding
+from msplatform.results.component_exit_history import validate_component_exit_binding
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.contracts.particle_state import load_component_particle_state_csv
 from msplatform.io.file_identity import file_sha256
