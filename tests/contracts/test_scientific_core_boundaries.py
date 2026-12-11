@@ -296,7 +296,7 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         if len(parts) > 1 and parts[1] not in allowed:
             return f"{source_domain} imports a reverse dependency: {target}"
         return None
-    if parts[0] in {"common", "projects", "integrations"}:
+    if parts[0] in {"common", "projects", "integrations", "research", "presets"}:
         return f"scientific core imports a repository owner: {target}"
     if parts[0] in {"cadquery", "OCP"} and not source_module.startswith("msplatform.adapters.cadquery."):
         return f"{source_domain} imports optional CAD kernel: {target}"
@@ -879,6 +879,9 @@ lib.import_module('.helper', __package__)
             ("msplatform.capabilities", "import subprocess"),
             ("msplatform.backends.simion.geometry", "import subprocess"),
             ("msplatform.execution.process", "import common.host_resource_scheduler"),
+            ("msplatform.compute.api", "from research.reference_trace import defaults"),
+            ("msplatform.inputs.example", "import presets"),
+            ("msplatform.applications.example", "import importlib; importlib.import_module('presets')"),
             ("msplatform.examples", "from msplatform import capabilities"),
             ("msplatform.unreviewed.entry", "import math"),
             ("msplatform.capabilities", "from msplatform.components import unreviewed"),

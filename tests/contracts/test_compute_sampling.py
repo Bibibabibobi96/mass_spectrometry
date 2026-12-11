@@ -26,9 +26,17 @@ class ComputeSamplingTests(unittest.TestCase):
         self.assertEqual(set(before), {'no_field.toml', 'uniform_e.toml', 'uniform_b.toml', 'crossed_e_b.toml'})
         with tempfile.TemporaryDirectory() as directory:
             outside = Path(directory)
+            explicit_base = outside / 'selected-design.toml'
+            explicit_base.write_bytes(before['uniform_e.toml'])
             for question in ('reference_field_response', 'reference_injection_velocity'):
-                parameters = ROOT / 'research' / question / 'requests.toml'
+                source = ROOT / 'research' / question / 'requests.toml'
+                original = load_reference_requests(source)
+                parameters = outside / f'{question}-input.toml'
+                parameters.write_text(source.read_text(encoding='utf-8').replace(
+                    '../reference_trace/inputs/uniform_e.toml', explicit_base.name), encoding='utf-8')
                 requests = load_reference_requests(parameters)
+                self.assertEqual([request.to_dict() for request in requests],
+                                 [request.to_dict() for request in original])
                 store_path = outside / question
                 run = subprocess.run([sys.executable, '-I', '-B', '-m', 'msplatform', 'run-batch',
                     str(parameters), '--artifact-root', str(store_path)], cwd=outside,
