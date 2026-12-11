@@ -1339,7 +1339,6 @@ def plan_refined_mirror_field(
 
 
 class Calculations(Protocol):
-    def focus_oa(self, design: Design) -> str: ...
     def solve_mirror(self, design: Design, start: Workpoint) -> str: ...
     def select_drift_period(self, design: Design, start: Workpoint) -> str: ...
     def tune_first_prism(self, design: Design, start: Workpoint) -> str: ...
@@ -1354,15 +1353,15 @@ def solve_operating_point(
     *,
     design: Design | None = None,
     resume: str | None = None,
+    publish_ingress: Callable[[Design], str] | None = None,
 ) -> Workpoint:
-    """Run a new design or recover the design directly from a sealed workpoint.
+    """Continue one MR voltage search from a published ingress or later workpoint.
 
     The holder is the existing Store boundary: it must verify stopped successful
     publication, identities, immutable contents and the scientific output role.
     A failed calculation never returns a workpoint and cannot advance the chain.
     """
     steps = (
-        (Step.OA_FOCUS, lambda chosen, _: calculations.focus_oa(chosen)),
         (Step.MIRROR, calculations.solve_mirror),
         (Step.DRIFT_PERIOD, calculations.select_drift_period),
         (Step.FIRST_PRISM, calculations.tune_first_prism),
@@ -1378,10 +1377,19 @@ def solve_operating_point(
             design = prior.design
             if not isinstance(prior.step, Step):
                 raise ValueError("saved MR workpoint has an unknown calculation step")
-            position = next(i for i, (step, _) in enumerate(steps) if step is prior.step) + 1
+            position = (0 if prior.step is Step.OA_FOCUS else
+                        next(i for i, (step, _) in enumerate(steps) if step is prior.step) + 1)
         else:
             if design is None:
                 raise ValueError("a new MR operating point requires a design")
+            if publish_ingress is None:
+                raise ValueError("a new MR operating point requires its Assembly ingress publisher")
+            run_id = publish_ingress(design)
+            if not run_id:
+                raise ValueError("MR ingress did not publish a new workpoint")
+            prior = held.enter_context(hold_workpoint(run_id))
+            if prior != Workpoint(run_id, design, Step.OA_FOCUS, None):
+                raise ValueError("MR ingress did not publish the root workpoint required by the mirror")
             position = 0
 
         for step, run in steps[position:]:
@@ -1454,21 +1462,21 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
         return fields.trace_prism_transport(context, artifact_store=store, drift=start,
                                             approved_native=True, **inputs, **trial)
 
-    class NativeCalculations:
-        def focus_oa(self, chosen):
-            inputs = options(request.oa, "OA focus")
-            source = inputs.get("source_run_id")
-            oa_request = inputs.get("request")
-            if (source is None) == (oa_request is None):
-                raise ValueError("MR OA focus needs either a native trace request or a sealed source run")
-            if oa_request is not None:
-                source = run_native_trace(oa_request, context=context, artifact_root=store.root,
-                                          high_water_bytes=store.high, low_water_bytes=store.low,
-                                          safety_bytes=store.safety, reserve_bytes=inputs["reserve_bytes"],
-                                          source_revision=source_revision)["run_id"]
-            return publish_oa_focus_workpoint(store, chosen, source_run_id=source,
-                                              reference_particle_id=inputs["reference_particle_id"])
+    def publish_oa_ingress(chosen):
+        inputs = options(request.oa, "OA focus")
+        source = inputs.get("source_run_id")
+        oa_request = inputs.get("request")
+        if (source is None) == (oa_request is None):
+            raise ValueError("MR OA focus needs either a native trace request or a sealed source run")
+        if oa_request is not None:
+            source = run_native_trace(oa_request, context=context, artifact_root=store.root,
+                                      high_water_bytes=store.high, low_water_bytes=store.low,
+                                      safety_bytes=store.safety, reserve_bytes=inputs["reserve_bytes"],
+                                      source_revision=source_revision)["run_id"]
+        return publish_oa_focus_workpoint(store, chosen, source_run_id=source,
+                                          reference_particle_id=inputs["reference_particle_id"])
 
+    class NativeCalculations:
         def solve_mirror(self, _chosen, start):
             fit = options(request.mirror_fit, "mirror fit")
             response = fields.run_focused_mirror_response(
@@ -1541,4 +1549,5 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
 
     design = (Design(request.assembly_asset_id, request.conditions_asset_id)
               if request.assembly_asset_id is not None else None)
-    return solve_operating_point(NativeCalculations(), hold, design=design, resume=request.resume)
+    return solve_operating_point(NativeCalculations(), hold, design=design, resume=request.resume,
+                                 publish_ingress=publish_oa_ingress)

@@ -77,12 +77,32 @@ class OperatingPointTests(unittest.TestCase):
         if design is None and resume is None:
             design = self.design
         return solve_operating_point(self.calculations, self.calculations.hold_workpoint,
-                                     design=design, resume=resume)
+                                     design=design, resume=resume, publish_ingress=self.calculations.focus_oa)
 
     def test_new_run_requires_design_before_calculating(self):
         with self.assertRaisesRegex(ValueError, "requires a design"):
             solve_operating_point(self.calculations, self.calculations.hold_workpoint)
         self.assertEqual(self.calculations.calls, [])
+
+    def test_voltage_controller_requires_exact_separate_ingress_before_mirror(self):
+        calls = self.calculations
+        with self.assertRaisesRegex(ValueError, "requires its Assembly ingress publisher"):
+            solve_operating_point(calls, calls.hold_workpoint, design=self.design)
+        self.assertEqual(calls.calls, [])
+
+        wrong = Workpoint("wrong", Design("foreign-assembly", "physics-a"), Step.OA_FOCUS, None)
+        calls.runs[wrong.run_id] = wrong
+        with self.assertRaisesRegex(ValueError, "ingress did not publish the root workpoint"):
+            solve_operating_point(calls, calls.hold_workpoint, design=self.design,
+                                  publish_ingress=lambda design: wrong.run_id)
+        self.assertEqual(calls.calls, [])
+
+        accepted = calls.focus_oa(self.design)
+        calls.calls.clear()
+        result = solve_operating_point(calls, calls.hold_workpoint, resume=accepted,
+            publish_ingress=lambda design: self.fail("resume must not repeat the Assembly ingress"))
+        self.assertEqual(result.step, Step.DETECTOR_FOCUS)
+        self.assertEqual(calls.calls, list(Step)[1:])
 
     def test_native_entry_recovers_exact_sources_from_drift_and_finishes_only_remaining_steps(self):
         from unittest.mock import patch
