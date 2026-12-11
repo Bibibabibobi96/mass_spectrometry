@@ -471,7 +471,7 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
         if "groups" in drive:
             groups = copy.deepcopy(drive["groups"])
         else:
-            from msplatform.adapters.simion.prepared_model import scientific_multipole_drive
+            from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
             maps = compiled.frontend_geometry['electrode_bindings']
             groups = {name: scientific_multipole_drive(components[name], maps[name]) for name in selected}
         expanded = dict(groups=groups, clock=clock)

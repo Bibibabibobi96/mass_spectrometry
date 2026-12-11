@@ -15,13 +15,10 @@ from typing import Any, Mapping
 from msplatform.contracts.ip_schedule import resolve_ip_schedule_authorities
 from msplatform.contracts.clock import validate_drive_clock
 from msplatform.contracts.pulse import validate_pulse_timing
-from msplatform.components.rf_multipole.drive import validate_multipole_groups
-from msplatform.components.orthogonal_accelerator.drive import validate_oa_drive_groups
 from msplatform.contracts.electrode_sources import validate_contact_voltages
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.model_types import CompiledSimionGeometry
-from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
 from .lua_serialization import lua_value
 
 
@@ -84,6 +81,8 @@ def _authorities(compiled: CompiledSimionGeometry, components: Mapping[str, dict
 
 def _rf_groups(compiled, components_resolved, selected):
     """Project RF drives only after the caller has bound geometry authority."""
+    from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
+
     maps = compiled.frontend_geometry['electrode_bindings']
     return {instance: scientific_multipole_drive(components_resolved[instance], maps[instance])
             for instance in selected}
@@ -119,6 +118,8 @@ def _validate_timing(drive: Mapping[str, Any], *, requires_pulse: bool = True, s
 
 def _validate_oa_drive(drive: Mapping[str, Any], mappings: Mapping) -> None:
     """Bind physical OA drives to this native model's exact group and clock scope."""
+    from msplatform.components.orthogonal_accelerator.drive import validate_oa_drive_groups
+
     if not isinstance(drive, Mapping):
         raise ValueError('independent OA drive requires explicit clock and groups')
     _exact(drive, {'groups', 'clock'} | ({'pulse'} if 'pulse' in drive else set()), 'independent OA model drive')
@@ -157,6 +158,9 @@ def _validated_ip_schedule(schedule, clock, compiled, components, selected, ip):
 def _compile_rf_ip_model(compiled: CompiledSimionGeometry, components: Mapping[str, dict], *,
                          drive: Mapping[str, Any], physics: Mapping[str, Any]) -> CompiledPreparedModel:
     """Bind one explicit joint schedule to the exact public zero-epoch clock."""
+    from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
+    from msplatform.components.rf_multipole.drive import validate_multipole_groups
+
     geometry = compiled.frontend_geometry
     plan, maps = geometry['composition_plan'], geometry['electrode_bindings']
     selected = plan['scope']['instance_ids']
@@ -312,6 +316,7 @@ def _compile_split_model(compiled, components, *, drive, physics, split_facts):
     """Authenticate split geometry and retain distinct scientific drive groups."""
     from msplatform.adapters.simion.split_compiler import compile_split_geometry
     from msplatform.adapters.simion.tof_geometry import resolve_split_physical_geometry
+    from msplatform.components.rf_multipole.drive import validate_multipole_groups
     geometry = compiled.frontend_geometry
     oa, tof = geometry["oa_instance_id"], geometry["tof_instance_id"]
     domains = ["parent", *(["entrance_refinement"] if "entrance_refinement" in geometry["numerical_domains"] else [])]
@@ -416,6 +421,8 @@ def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved
     if independent_oa:
         _validate_oa_drive(drive, compiled.frontend_geometry['electrode_bindings'])
     else:
+        from msplatform.components.rf_multipole.drive import validate_multipole_groups
+
         _exact(drive, {'groups', 'clock'}, 'independent RF model drive')
         _validate_timing(drive, requires_pulse=False)
         validate_multipole_groups(drive['groups'], _rf_groups(compiled, components_resolved, selected))

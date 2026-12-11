@@ -174,7 +174,7 @@ def fixture_geometry_numerics(assembly):
 
 def _fixture_geometry():
     from importlib.resources import files
-    from msplatform.adapters.simion.prepared_model import scientific_multipole_drive
+    from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
     fixture=mf.current_fixture()
     example=json.loads(files('msplatform.examples').joinpath('rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'))
     components={name:resolve_component(req) for name,req in fixture['component_requests'].items()}

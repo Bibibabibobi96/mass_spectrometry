@@ -13,7 +13,8 @@ from msplatform.contracts.machine_contracts import validate_composition_plan_con
 from msplatform.components.rf_multipole.drive import validate_multipole_groups
 from msplatform.adapters.simion.model_types import CompiledSimionGeometry
 from .prepared_model import (RF_IP_PHYSICS, _exact, _validate_timing,
-                    _validated_ip_schedule, scientific_multipole_drive)
+                    _validated_ip_schedule)
+from .electrode_projection import scientific_multipole_drive
 from .oa_mr_prepared_model import _validated_mr_voltages
 
 

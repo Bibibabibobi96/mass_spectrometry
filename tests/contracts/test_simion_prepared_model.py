@@ -9,6 +9,7 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import subprocess
+import sys
 import shutil
 import tempfile
 import unittest
@@ -54,6 +55,29 @@ def oa_model_inputs():
 
 
 class PreparedModelTests(unittest.TestCase):
+    def test_common_model_read_and_field_binding_do_not_load_project_drive_code(self):
+        root = Path(__file__).resolve().parents[2]
+        assembly, _, compiled, drive = model_inputs(root)
+        model = compile_admitted_prepared_model(compiled, assembly["components_resolved"],
+            drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+        probe = '''
+import sys
+from msplatform.adapters.simion.field_binding import field_domains
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
+
+model = CompiledPreparedModel(sys.stdin.read())
+document = require_prepared_model(model)
+assert field_domains(model_geometry(model).frontend_geometry)
+assert not any(name.startswith(("msplatform.components.", "msplatform.assembly.models."))
+               for name in sys.modules), sorted(name for name in sys.modules if ".components." in name)
+print(document["model_identity_sha256"])
+'''
+        result = subprocess.run([sys.executable, "-B", "-c", probe], input=json.dumps(model.document),
+            cwd=root, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), model.document["model_identity_sha256"])
+
     def test_neutral_drive_contracts_keep_adapter_phase_limit_separate(self):
         from msplatform.contracts.clock import validate_drive_clock
         from msplatform.contracts.pulse import validate_pulse_timing

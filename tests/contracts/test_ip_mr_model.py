@@ -127,7 +127,7 @@ class RfIpMrModelTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from importlib.resources import files
-        from msplatform.adapters.simion.prepared_model import scientific_multipole_drive
+        from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
         IpMrModelTests.setUpClass()
         fixture=current_fixture()
         example=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'))
