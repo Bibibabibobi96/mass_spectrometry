@@ -161,6 +161,10 @@ class TwoPrismTrialRunnerTest(unittest.TestCase):
                     run_config=run / "run_config.json", run_id="inert-action", file_roles={}, capacity_session={},
                     context=SimpleNamespace(powershell_executable=Path("inert-pwsh"),
                         python_executable=Path(sys.executable), tools={}))
+                scratch = root / "store" / "work" / "inert"
+                scratch.mkdir(parents=True)
+                session.native_work_directory = lambda: scratch
+                session.writers_stopped = True
                 admitted = {}
                 session.add_input = lambda name, record: admitted.update({name: record})
                 def declare(path, role):
@@ -170,6 +174,8 @@ class TwoPrismTrialRunnerTest(unittest.TestCase):
                 calls = []
                 def native_boundary(operation, **kwargs):
                     calls.append(operation)
+                    self.assertTrue(kwargs["run_in_native_work"])
+                    self.assertEqual(kwargs["environment"]["MASS_SPECTROMETRY_OA_MR_PRIVATE_WORK"], str(scratch))
                     for record in kwargs["immutable_input_records"]:
                         verify_record("actual action input", record)
                     self.assertEqual(len(kwargs["immutable_input_records"]), 9)
@@ -178,6 +184,9 @@ class TwoPrismTrialRunnerTest(unittest.TestCase):
                     self.assertEqual(json.loads(Path(binding_record['path']).read_text()), {'producer_manifest': source_records['request']})
                     (run / "summary.json").write_text(json.dumps(dict(
                         role="mrtof_finite_3d_two_prism_voltage_trial", status="success")), encoding="utf-8")
+                    (scratch / "writers_stopped.json").write_text(json.dumps(dict(
+                        schema_version=1, role="oa_mr_private_writers_stopped", run_id=session.run_id,
+                        transport_sha256="")), encoding="utf-8")
                     return {"observation": {"exit_code": 0}}
                 session.run_process = native_boundary
                 arguments = dict(artifact_store=SimpleNamespace(root=root), request={"repository_root":str(root)},
@@ -516,8 +525,10 @@ foreach($name in @('Format-InvariantNumber','Invoke-ProjectPython')){
                     receipt_path=source_receipt)
                 solver = current / "inputs"
                 (solver / "4_instance_seed.iob").write_bytes(Path(config["inputs"]["iob_seed"]).read_bytes())
+                private_work = store.new_work()
+                held.callback(store.discard_work, private_work)
                 script = root / "stages.ps1"
-                script.write_text(r"""param($Repo,$Python,$Root,$Current,$Parent,$Case,$Metadata,$SourceReceipt)
+                script.write_text(r"""param($Repo,$Python,$Root,$Current,$Parent,$Case,$Metadata,$SourceReceipt,$privateWork)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
@@ -602,7 +613,11 @@ function Invoke-ResourceBudgetedProcesses {
   # The inert vendor boundary now supplies the production scientific transport.
   # Historical parent logs above remain untouched and have no invented CSV.
   $rows=@(for($i=1;$i-le$count;$i++){[pscustomobject]@{kind='terminal';ion=$i;splat=1;t_us=2;turns=0;x_mm=0;y_mm=0;z_mm=0;vx_mm_us=0;vy_mm_us=0;vz_mm_us=0;central_crossings=0}})
-  $rows|ConvertTo-Csv -NoTypeInformation|Set-Content -LiteralPath $spec.environment.MRTOF_SCIENTIFIC_EVENTS_PATH -Encoding utf8
+  $wirePath=[string]$spec.environment.MRTOF_SCIENTIFIC_EVENTS_PATH
+  if(-not$wirePath.StartsWith(($privateWork+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase)){
+    throw 'Vendor wire escaped its exact Store-owned work'
+  }
+  $rows|ConvertTo-Csv -NoTypeInformation|Set-Content -LiteralPath $wirePath -Encoding utf8
   ''|Set-Content -LiteralPath $spec.stderr
    if($OnProcessCompleted){$null=& $OnProcessCompleted ([pscustomobject]@{specification=$spec;exit_code=0;completed=$true;root_process_id=44;root_process_started_at_utc_ticks=123})}
   @{exit_code=0}
@@ -656,7 +671,7 @@ $checkpointAssemblyInputs=(Get-Content (Join-Path $Current run_manifest.json) -R
 """, encoding="utf-8")
                 completed = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-File", str(script),
                     str(REPO), sys.executable, str(root), str(current), str(parent), case,
-                    str(metadata_path), str(source_receipt)], cwd=REPO, capture_output=True, text=True,
+                    str(metadata_path), str(source_receipt), str(private_work)], cwd=REPO, capture_output=True, text=True,
                     encoding="utf-8", timeout=60)
                 output = completed.stdout + completed.stderr
                 if case in ("science_changed", "gui_missing", "mixed_missing"):
@@ -691,6 +706,9 @@ $checkpointAssemblyInputs=(Get-Content (Join-Path $Current run_manifest.json) -R
                                  [(1, 0, 1), (2, 1, 2)])
                 manifest = json.loads((current / "run_manifest.json").read_text(encoding="utf-8-sig"))
                 self.assertEqual(manifest["status"], "success")
+                self.assertFalse(list(current.rglob("*.csv")))
+                if not expected:
+                    self.assertFalse(any(private_work.iterdir()))
                 for inputs in (actual['checkpoint_inputs'],manifest['inputs']):
                     assembly_inputs={'composition_plan':current/'inputs/oa_mr_composition_plan.json'}
                     if local_scope is not None:
@@ -1034,6 +1052,8 @@ try{
     def test_new_run_owner_and_source_owners_are_separate(self):
         source = RUNNER.read_text(encoding="utf-8")
         create = source[source.index("$artifactRun=[IO.Path]::GetFullPath"):source.index("$runDir=$package.run_dir")]
+        private = source[source.index("$capacitySession=$env:MASS_SPECTROMETRY_OA_MR_CAPACITY_JSON"):
+                         source.index("$hostContext=$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON")]
         identities = "\n".join(line for line in source.splitlines()
                                if line.startswith(("$projectId=", "$providerProjectId=")))
         checks = "\n".join(line.strip().rstrip("`") for line in source.splitlines()
@@ -1047,6 +1067,20 @@ $fixtureRoot=Join-Path ([IO.Path]::GetTempPath()) ('oa-mr-owner-'+[guid]::NewGui
 $env:MASS_SPECTROMETRY_RUN_DIRECTORY=(Join-Path $fixtureRoot 'runs/fixture')
 $env:MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY=$env:MASS_SPECTROMETRY_RUN_DIRECTORY
 $env:MASS_SPECTROMETRY_OA_MR_CAPACITY_JSON='{"status":"active","lease_id":"store-reservation"}'
+$artifactStoreRoot=Join-Path $fixtureRoot 'store'
+$nativePrivate=Join-Path $artifactStoreRoot 'work/staging-0001'
+New-Item -ItemType Directory -Path $nativePrivate -Force|Out-Null
+$env:MASS_SPECTROMETRY_OA_MR_PRIVATE_WORK=$nativePrivate
+$privateAdmission=[scriptblock]::Create(@'
+""" + private + r"""
+'@)
+Push-Location -LiteralPath $nativePrivate
+try{. $privateAdmission;if($privateWork-cne$nativePrivate){throw 'Wrong private scratch'}}finally{Pop-Location}
+foreach($bad in @($null,$nativePrivate,$env:MASS_SPECTROMETRY_RUN_DIRECTORY)){
+ $env:MASS_SPECTROMETRY_OA_MR_PRIVATE_WORK=$bad
+ try{. $privateAdmission;throw 'Foreign work accepted'}
+ catch{if($_.Exception.Message-notlike 'OA-MR *private*'){throw}}
+}
 $bunchSourceManifest='source';$mirrorManifest='source';$stripeManifest='source';$manifest='source';$nativeBankManifest='source'
 function Check-Source {
  $required=$args[[array]::IndexOf($args,'--require-project')+1]
@@ -1756,8 +1790,8 @@ function Invoke-Fixture {
  $nativeFamilyExecutionAlias=@{execution_alias='borrowed-alias'};$nativeFamilyDirectory='canonical-family'
  $retainGuiWorkbenchFiles=$false;$runConfig=Join-Path $PWD 'README.md';$python='inert';$sourceRoot=[string]$PWD
  $managedPrivateScalar=[bool]$Typed
- $privateScalarDirectory=Join-Path $PWD 'fixture-private-scalar'
- $PrivateScalarTransportSha256='a'*64
+ $privateWork=Join-Path $PWD 'fixture-private-work'
+ $PrivateScalarTransportSha256=if($Typed){'a'*64}else{''}
  $artifactRoot='inert';$artifactRun='inert';$projectId='instrument_assembly';$package=@{artifact_run_dir='inert'};$RunId='inert';$resultDir='inert'
  $trajectoryRetentionReason='fixture';$observed=@{status='inert'}
  $runClock=[Diagnostics.Stopwatch]::StartNew();$nativePhaseTimings=[ordered]@{};$runDir='inert';$owner=@{result_path='inert'};$ownerOutputs=@();$nativeOperations=[Collections.Generic.List[object]]::new();$resourceReleases=[Collections.Generic.List[object]]::new();$summary='inert'
@@ -1769,12 +1803,12 @@ function Invoke-Fixture {
  $continuationEvidenceGuards=@()
  function Write-RunJson {
   param($Path,$Value,$Depth)
-  if($Value.Contains('role')-and$Value['role']-ceq'oa_mr_private_scalar_writers_stopped'){
+  if($Value.Contains('role')-and$Value['role']-ceq'oa_mr_private_writers_stopped'){
    if($Value.schema_version-ne1-or$Value.run_id-cne$RunId-or
       $Value.transport_sha256-cne$PrivateScalarTransportSha256-or
-      $Path-cne(Join-Path $privateScalarDirectory 'writers_stopped.json')){throw 'Wrong private scalar stopped receipt'}
-   if($script:fault-eq'private_receipt'){throw 'private receipt write failed'}
-   $script:events.Add('private_scalar_stopped')
+      $Path-cne(Join-Path $privateWork 'writers_stopped.json')){throw 'Wrong private stopped receipt'}
+   if($script:fault-in@('private_receipt','multiple')){throw 'private receipt write failed'}
+   $script:events.Add('private_stopped')
   }elseif($Value.status-eq'unknown'){$script:events.Add('unknown_result')}elseif($Value.status-ne'failed'){$script:events.Add('observe')}
  }
  function Get-Content {param($LiteralPath,[switch]$Raw) '{"status":"success"}'}
@@ -1803,9 +1837,7 @@ function Invoke-Fixture {
   return @{status=$(if($script:fault-eq'host_retained'){'acquired'}else{'released'});token=$Lease.token}
  }
  function Invoke-HostExecutionCompletionNotification {param($Outcome,$RunId) $script:events.Add('notify')}
- function Remove-TemporarySolverDirectory {param($Path)
-  $script:events.Add('temp');if($script:fault-in@('temp','multiple')){throw 'temp failed'}
- }
+ function Remove-TemporarySolverDirectory {throw 'Controller must not remove its Store private work'}
  function Exit-ArtifactWorkflowCapacitySession {param($Python,$RepoRoot,$Session)
   $script:events.Add('capacity');if($script:fault-eq'capacity'){throw 'capacity failed'}
   if($script:fault-ne'capacity_unreleased'){$Session.status='released'}
@@ -1827,7 +1859,7 @@ function Invoke-Fixture {
  @{fault=$Fault;primary=$Primary;stopped=$Stopped;owned=$Owned;error=$caught;secondary=$secondary;
    calls=@($script:events);capacity_status=$capacitySession.status;typed=[bool]$Typed}
 }
-$rows=@(foreach($fault in @('none','publish','guard','runtime','host','host_retained','temp','capacity','capacity_unreleased','seal','alias','multiple')){
+$rows=@(foreach($fault in @('none','publish','guard','runtime','host','host_retained','capacity','capacity_unreleased','seal','alias','multiple')){
  Invoke-Fixture $fault $true $true $true $tail
 })
 $rows+=@(Invoke-Fixture 'guard' $false $true $true $tail)
@@ -1849,10 +1881,12 @@ $rows|ConvertTo-Json -Depth 8 -Compress
         for row in rows:
             with self.subTest(**{key: row[key] for key in ("fault", "primary", "stopped", "owned", "typed")}):
                 calls = row["calls"]
-                should_issue_receipt = row["typed"] and row["fault"] == "none"
-                self.assertEqual("private_scalar_stopped" in calls, should_issue_receipt)
-                if should_issue_receipt:
-                    self.assertLess(calls.index("host"), calls.index("private_scalar_stopped"))
+                should_issue_receipt = (row["stopped"] or row["fault"] == "wave_stopped") and row["fault"] not in {
+                    "observation_unknown", "host", "host_retained", "private_receipt", "multiple",
+                }
+                self.assertEqual("private_stopped" in calls, should_issue_receipt)
+                if should_issue_receipt and row["owned"]:
+                    self.assertLess(calls.index("host"), calls.index("private_stopped"))
                 if row["primary"]:
                     self.assertEqual(row["error"], "science failed")
                 elif row["fault"] == "none":
@@ -1877,20 +1911,19 @@ $rows|ConvertTo-Json -Depth 8 -Compress
                     self.assertFalse(set(calls) & {"temp", "capacity", "seal", "alias"})
                     self.assertEqual(row["capacity_status"], "active")
                 else:
-                    self.assertIn("temp", calls)
                     self.assertNotIn("capacity", calls)
                     self.assertNotIn("alias", calls)
                     self.assertNotIn("seal", calls)
                 if row["fault"] == "private_receipt":
-                    self.assertEqual([item["stage"] for item in row["secondary"]], ["private_scalar_writer_completion"])
+                    self.assertEqual([item["stage"] for item in row["secondary"]], ["private_writer_completion"])
                     self.assertIn("private receipt write failed", row["secondary"][0]["message"])
-                elif row["fault"] in ("guard", "runtime", "host", "host_retained", "temp", "multiple"):
+                elif row["fault"] in ("guard", "runtime", "host", "host_retained", "multiple"):
                     self.assertTrue(row["secondary"])
                 else:
                     self.assertFalse(row["secondary"])
                 if row["fault"] == "multiple":
                     self.assertEqual([item["stage"] for item in row["secondary"]],
-                                     ["guard_release", "temporary_directory"], row["secondary"])
+                                     ["guard_release", "private_writer_completion"], row["secondary"])
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
     def test_native_stop_fact_requires_actual_wait_even_for_nonzero_exit(self):

@@ -132,6 +132,18 @@ $selectedPackageRoot=(Resolve-Path -LiteralPath ([string]$packageRootText).Trim(
 if(-not[string]::Equals($selectedPackageRoot,[IO.Path]::GetFullPath($packageRoot),[StringComparison]::OrdinalIgnoreCase)){throw 'Selected Python msplatform package differs from the entry package.'}
 $artifactStoreRoot=[string]$env:MASS_SPECTROMETRY_OA_MR_ARTIFACT_STORE_ROOT
 if(-not[IO.Path]::IsPathFullyQualified($artifactStoreRoot)){throw 'OA-MR requires its explicit ArtifactStore root.'}
+$capacitySession=$env:MASS_SPECTROMETRY_OA_MR_CAPACITY_JSON|ConvertFrom-Json
+if($capacitySession.status-ne'active'){throw 'OA-MR Store capacity reservation is not active.'}
+$privateWork=[string]$env:MASS_SPECTROMETRY_OA_MR_PRIVATE_WORK
+if(-not[IO.Path]::IsPathFullyQualified($privateWork)){throw 'OA-MR requires its private Store work directory.'}
+$privateWork=[IO.Path]::GetFullPath($privateWork)
+$workParent=Join-Path ([IO.Path]::GetFullPath($artifactStoreRoot)) 'work'
+if(-not[string]::Equals($privateWork,(Get-Location).ProviderPath,[StringComparison]::OrdinalIgnoreCase)-or
+   -not[string]::Equals((Split-Path -Parent $privateWork),$workParent,[StringComparison]::OrdinalIgnoreCase)-or
+   [string]::Equals($privateWork,[IO.Path]::GetFullPath($env:MASS_SPECTROMETRY_RUN_DIRECTORY),[StringComparison]::OrdinalIgnoreCase)-or
+   (Get-Item -LiteralPath $privateWork).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)){
+  throw 'OA-MR private work differs from the managed Store execution directory.'
+}
 $hostContext=$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON|ConvertFrom-Json -AsHashtable
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 $simion=if($SimionExe){[IO.Path]::GetFullPath($SimionExe)}else{Join-Path $env:ProgramFiles 'SIMION-2020\simion.exe'}
@@ -217,7 +229,7 @@ $hasPrivateScalarArguments=$PrivateScalarTransportSha256-ne''
 if($hasPrivateScalarArguments-ne$managedPrivateScalar){throw 'OA–MR private scalar transport does not match the formal binding.'}
 if($managedPrivateScalar){
   if($RetainGuiWorkbench){throw 'Typed OA–MR retained GUI reopen is not yet qualified.'}
-  $privateScalarDirectory=Join-Path (Get-Location).ProviderPath 'oa_mr_scalar'
+  $privateScalarDirectory=Join-Path $privateWork 'oa_mr_scalar'
   $expectedDescriptor=Join-Path $privateScalarDirectory 'transport.json'
   if($PrivateScalarTransportSha256-notmatch'^[0-9a-f]{64}$' -or
       (Get-FileHash -LiteralPath $expectedDescriptor -Algorithm SHA256).Hash-ine$PrivateScalarTransportSha256){
@@ -304,7 +316,7 @@ $nativeBankManifest=Join-Path $nativeCorridorRun 'run_manifest.json'
   # identity receipt carries only the sealed bank identity; it never opens PA
   # payloads and is deleted immediately after the CLI has verified the bundle.
   $nativeSystemRuntimeBundle=(Resolve-Path -LiteralPath $NativeSystemRuntimeBundlePath).Path
-  $identityPath=Join-Path ([IO.Path]::GetTempPath()) ('mrtof_native_system_identity_'+[guid]::NewGuid().ToString('N')+'.json')
+  $identityPath=Join-Path $privateWork 'native_system_identity.json'
   try{
     [IO.File]::WriteAllText($identityPath,(([ordered]@{schema_version=1;role='mrtof_private_native_corridor_family';status='prepared';run_id=$RunId;cache_key=$nativeBankKey;generation_sha256=[string]$nativeBankCache.generation_sha256;response_refine_performed=$false;controller_refine='solutions={0}';published_native_members_opened=$false}|ConvertTo-Json -Compress)),[Text.UTF8Encoding]::new($false))
     $nativeSystemRuntimePaths=((@(Invoke-ProjectPython -Arguments @('-m','msplatform.applications.oa_mr_runtime','resolve','--native-corridor-runtime-receipt',$identityPath,'--bundle',$nativeSystemRuntimeBundle))-join"`n")|ConvertFrom-Json -Depth 10)
@@ -353,8 +365,6 @@ $closeoutErrors=[Collections.Generic.List[object]]::new()
 # Local fact only: a native call that throws before its completion evidence
 # cannot authorize retention, payload deletion or capacity sealing.
 $writerCompletion=[pscustomobject]@{stopped=$true}
-$capacitySession=$env:MASS_SPECTROMETRY_OA_MR_CAPACITY_JSON|ConvertFrom-Json
-if($capacitySession.status-ne'active'){throw 'OA-MR Store capacity reservation is not active.'}
 $nativeFamilyExecutionAlias=$null
 $capacityProtectionRenewalPath=$null
 $guiWorkbenchIob=$null;$guiWorkbenchReceipt=$null
@@ -728,7 +738,7 @@ try{
   $temporarySolverDir=if($retainGuiWorkbenchFiles){
     Join-Path $artifactSolverDir 'gui_workbench'
   }else{
-    Join-Path ([IO.Path]::GetTempPath()) ('mrtof_downstream_'+[guid]::NewGuid().ToString('N'))
+    Join-Path $privateWork 'headless'
   }
   if($retainGuiWorkbenchFiles){$guiWorkbenchDirectory=$temporarySolverDir}
   New-Item -ItemType Directory -Path $temporarySolverDir|Out-Null
@@ -843,7 +853,7 @@ try{
       $resourceLease=Update-HostResourceStage -Lease $resourceLease -Stage 'mrtof_flight' `
         -Budget (Get-HostResourceBudget -Role SIMION -Stage 'mrtof_flight') -RetainedMemoryBytes 0
     }
-    $singleRuntimeRoot=Join-Path ([IO.Path]::GetTempPath()) ('mrtof_single_wire_'+[guid]::NewGuid().ToString('N'))
+    $singleRuntimeRoot=Join-Path $privateWork 'single'
     New-Item -ItemType Directory -Path $singleRuntimeRoot|Out-Null
     $singleEventWire=Join-Path $singleRuntimeRoot 'events.csv'
     $singleTrajectoryWire=if($trial.trajectory_recording){Join-Path $singleRuntimeRoot 'trajectory.csv'}else{''}
@@ -860,11 +870,9 @@ try{
       $publishArguments+=@('--trajectory-wire',$singleTrajectoryWire,'--trajectory-output',(Join-Path $resultDir 'oa_mr_single_trajectory.parquet'))
     }
     Invoke-ProjectPython -Arguments $publishArguments
-    Remove-TemporarySolverDirectory -Path $singleRuntimeRoot
-    $singleRuntimeRoot=$null
   }else{
     if($replayBatchIndexes.Count-gt0){
-    $batchRuntimeRoot=Join-Path ([IO.Path]::GetTempPath()) ('mrtof_batch_runtime_'+[guid]::NewGuid().ToString('N'))
+    $batchRuntimeRoot=Join-Path $privateWork 'batches'
     New-Item -ItemType Directory -Path $batchRuntimeRoot|Out-Null
     }
     $batchRecords=@{}
@@ -1091,7 +1099,6 @@ try{
   }
   # Static component guards remain live through every worker.  Flight performs
   # no Workbench save, so no post-flight payload scan or copy is necessary.
-  if($isBunchFlight-and$null-ne$batchRuntimeRoot){Remove-TemporarySolverDirectory -Path $batchRuntimeRoot;$batchRuntimeRoot=$null}
   # All SIMION workers are terminal here.  Post-processing is ordinary Python
   # over compact logs and must not reacquire or transition a heavy solver
   # reservation that the host scheduler may already have retired.
@@ -1254,7 +1261,7 @@ return t
     # The IOB stores the absolute paths passed to SIMION. Keeping this exact
     # directory in place is therefore part of the review artifact contract.
     $temporarySolverDir=$null
-  }elseif($null-ne$temporarySolverDir){Remove-TemporarySolverDirectory -Path $temporarySolverDir;$temporarySolverDir=$null}
+  }
   $artifactResultDir=Join-Path ([string]$package.artifact_run_dir) 'results'
   # The builder copies every executable companion beside the output IOB.  A
   # retained GUI package therefore runs the nested copies, not their root-level
@@ -1411,7 +1418,7 @@ return t
   $terminalStatus='failed'
   if($writerCompletion.stopped){
     try{
-      if($null-ne$temporarySolverDir-and(Test-Path -LiteralPath $temporarySolverDir -PathType Container)){
+      if($retainGuiWorkbenchFiles-and$null-ne$temporarySolverDir-and(Test-Path -LiteralPath $temporarySolverDir -PathType Container)){
         foreach($trajectoryCache in @(Get-ChildItem -LiteralPath $temporarySolverDir -File -Filter 'trj*.tmp')){[IO.File]::Delete($trajectoryCache.FullName)}
       }
       $failureSummary=[ordered]@{schema_version=1;role='mrtof_finite_3d_two_prism_voltage_trial';status='failed';reason=$failureRecord.Exception.Message;failure_stage=$failureStage;
@@ -1463,21 +1470,15 @@ return t
   # A retained host record is not a release. Unknown writers retain their
   # paths and capacity protection; exiting PowerShell does not preserve guards.
   $writersStopped=$writerCompletion.stopped-and(-not$hostReleaseRequired-or$hostReleased)
-  if($managedPrivateScalar-and$writersStopped){
+  if($writersStopped){
     try{
-      Write-RunJson -Path (Join-Path $privateScalarDirectory 'writers_stopped.json') -Value ([ordered]@{
-        schema_version=1;role='oa_mr_private_scalar_writers_stopped';run_id=$RunId;
+      Write-RunJson -Path (Join-Path $privateWork 'writers_stopped.json') -Value ([ordered]@{
+        schema_version=1;role='oa_mr_private_writers_stopped';run_id=$RunId;
         transport_sha256=$PrivateScalarTransportSha256
       })
-    }catch{$closeoutErrors.Add(@{stage='private_scalar_writer_completion';error=$_})}
+    }catch{$closeoutErrors.Add(@{stage='private_writer_completion';error=$_})}
   }
   if($writersStopped){
-  foreach($path in @($batchRuntimeRoot,$singleRuntimeRoot,$(if(-not$retainGuiWorkbenchFiles){$temporarySolverDir}))){
-    if($null-ne$path){
-      try{Remove-TemporarySolverDirectory -Path $path}
-      catch{$closeoutErrors.Add(@{stage='temporary_directory';error=$_})}
-    }
-  }
   if($null-ne$owner){
     try{
       $summaryDocument=Get-Content -LiteralPath $summary -Raw|ConvertFrom-Json -AsHashtable
