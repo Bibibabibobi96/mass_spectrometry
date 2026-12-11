@@ -224,7 +224,18 @@ print(document["model_identity_sha256"])
             drive['groups']['multipole'][rf_group]['dc_v'] = -7.5
             drive['groups']['oa']['repeller']['on_voltage_v'] = 4321.
             drive['groups']['tof']['reflectron_midgrid']['voltage_v'] = 5678.
+            drive['groups']['tof']['reflectron_backplate']['voltage_v'] = 7890.
             model = compile_admitted_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+            target_voltages = {}
+            for spec in model.document['downstream_geometry']['downstream_specs']:
+                if spec['role'] != 'detector':
+                    for row in spec['template_variables']['component']['electrodes']:
+                        target_voltages[spec['role'], row['local_electrode_id']] = row['voltage_v']
+            for group, targets in compiled.frontend_geometry['downstream_targets'].items():
+                for target in targets:
+                    if target['domain'] != 'detector':
+                        self.assertEqual(target_voltages[target['domain'], target['electrode_id']],
+                                         drive['groups']['tof'][group]['voltage_v'])
             domains = copy.deepcopy(numerics['frontend_domains'])
             domains['parent']['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.002, pulse_delta=.003)
             plan = plan_solve_fields(model, numerics=dict(frontend_domains=domains, rf_reference_voltage_v=10000.), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(frontend_domains=domains, rf_reference_voltage_v=10000.)).get("rf_reference_voltage_v")))
@@ -272,6 +283,16 @@ print(document["model_identity_sha256"])
                 else: invalid['groups']['multipole'][rf_group].pop('phase_rad')
                 with self.subTest(case=case), self.assertRaises(ValueError):
                     compile_admitted_prepared_model(compiled, assembly['components_resolved'], drive=invalid, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+            for case in ('missing_target', 'duplicate_target'):
+                forged = copy.deepcopy(compiled)
+                targets = forged.frontend_geometry['downstream_targets']
+                if case == 'missing_target':
+                    targets['reflectron_midgrid'].clear()
+                else:
+                    targets['reflectron_midgrid'].extend(targets['reflectron_backplate'])
+                with self.subTest(case=case), self.assertRaisesRegex(ValueError, 'authenticated scientific sources'):
+                    compile_admitted_prepared_model(forged, assembly['components_resolved'], drive=drive,
+                        physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             stale = copy.deepcopy(assembly['components_resolved'])
             stale['multipole']['drive']['phase_rad'] += .1
             with self.assertRaisesRegex(ValueError, 'facts differ from current scientific sources'):

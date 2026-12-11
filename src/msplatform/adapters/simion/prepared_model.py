@@ -200,8 +200,6 @@ def _finish_static_world_model(compiled, components, *, drive, physics, admit_sc
 
 def _assemble_split_model(compiled, components, *, drive, physics, domains, rf):
     """Lower the application-admitted drives into the exact SIMION targets."""
-    from msplatform.adapters.simion.tof_geometry import resolve_split_physical_geometry
-
     geometry = compiled.frontend_geometry
     oa, tof = geometry["oa_instance_id"], geometry["tof_instance_id"]
     targets = geometry["downstream_targets"]
@@ -224,15 +222,25 @@ def _assemble_split_model(compiled, components, *, drive, physics, domains, rf):
     on = {label: (drive["groups"][oa][group]["on_voltage_v"] if drive["groups"][oa][group]["kind"] == "pulse"
                   else drive["groups"][oa][group]["voltage_v"]) for group, label in geometry["electrode_bindings"][oa].items()}
     downstream = copy.deepcopy(compiled)
-    physical = resolve_split_physical_geometry(geometry["downstream_build_contract"])
-    roles = {row["component_electrode_id"]: row["role"] for row in physical["electrodes"]}
+    downstream_voltages = {}
+    for group, members in targets.items():
+        for member in members:
+            target = member["domain"], member["electrode_id"]
+            if target in downstream_voltages:
+                raise ValueError("duplicate downstream SIMION electrode target")
+            downstream_voltages[target] = drive["groups"][tof][group]["voltage_v"]
+    # The detector target participates in drive binding, but has no GEM voltage row.
+    downstream_voltages.pop(("detector", 1), None)
     for spec in downstream.downstream_specs:
         if spec["role"] == "detector":
             continue
         for row in spec["template_variables"]["component"]["electrodes"]:
-            role = roles[row["component_electrode_id"]]
-            group = "common_ground" if role in {"flight_tube_shield", "reflectron_entry_grid"} else role
-            row["voltage_v"] = drive["groups"][tof][group]["voltage_v"]
+            target = spec["role"], row["local_electrode_id"]
+            if target not in downstream_voltages:
+                raise ValueError("missing downstream SIMION electrode target")
+            row["voltage_v"] = downstream_voltages.pop(target)
+    if downstream_voltages:
+        raise ValueError("unbound downstream SIMION electrode target")
     contract = downstream.frontend_geometry["downstream_build_contract"]
     contract["electrodes_v"]["midgrid"] = drive["groups"][tof]["reflectron_midgrid"]["voltage_v"]
     contract["electrodes_v"]["backplate"] = drive["groups"][tof]["reflectron_backplate"]["voltage_v"]
