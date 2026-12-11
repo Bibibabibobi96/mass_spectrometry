@@ -10,6 +10,7 @@ from msplatform.adapters.simion.mr_compiler import render_complete_mr_geometry
 from msplatform.adapters.simion.oa_compiler import compile_independent_accelerators
 from msplatform.adapters.simion.rf_compiler import compile_independent_multipoles
 from msplatform.assembly.model import Assembly
+from msplatform.assembly.models.oa_mr import resolve_mr_assembly_geometry
 from msplatform.assembly.resolve_assembly import compile_assembly_layout, assembly_geometry_members
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
 from msplatform.io.file_identity import canonical_json_sha256
@@ -40,69 +41,16 @@ def compile_admitted_mr_geometry(
     plan = assembly.composition_plan
     selected = plan["scope"]["instance_ids"]
     components = assembly.components_resolved
-    groups = {name: plan["components"][name]["component_id"] for name in selected}
-    oa = [
-        name for name, project in groups.items() if project == "orthogonal_accelerator"
-    ]
-    ip = [name for name, project in groups.items() if project == 'ion_processor']
-    rf = [name for name, project in groups.items() if project == 'rf_multipole_ion_optics']
-    mr = [
-        name
-        for name, project in groups.items()
-        if project == "multi_reflection_tof"
-    ]
-    if (len(mr) != 1 or not ((len(selected),len(oa),len(ip),len(rf))
-                              in ((2,1,0,0),(2,0,1,0),(3,0,1,1)))):
-        raise ValueError(
-            "OA–MR geometry requires exactly one canonical OA and one complete MR; mixed IP is unsupported"
-        )
-    is_ip = bool(ip)
-    oa_id, mr_id = (ip if is_ip else oa)[0], mr[0]
-    oa_design = components[oa_id]
-    mr_design = components[mr_id]
-    edges = [
-        e
-        for e in plan["composition"]["connections"]
-        if e["connection_id"] in plan["scope"]["connection_ids"]
-        and e["upstream"] == {"instance_id": oa_id, "port_id": "extraction_exit" if is_ip else "axial_exit"}
-        and e["downstream"] == {"instance_id": mr_id, "port_id": "accelerator_entry"}
-    ]
-    if len(edges) != 1:
-        raise ValueError(
-            "exactly one selected OA axial-exit to MR entry connection required"
-        )
-    if rf:
-        rf_edges = [e for e in plan['composition']['connections']
-                    if e['connection_id'] in plan['scope']['connection_ids']
-                    and e['upstream'] == {'instance_id':rf[0],'port_id':'mechanical_exit'}
-                    and e['downstream'] == {'instance_id':oa_id,'port_id':'guide_inlet'}]
-        if len(rf_edges) != 1:
-            raise ValueError('exactly one selected RF mechanical-exit to IP inlet connection required')
-    if is_ip:
-        selected_edges = [e for e in plan['composition']['connections'] if e['connection_id'] in plan['scope']['connection_ids']]
-        if (len(selected_edges) != (2 if rf else 1)
-                or any(e['coupling_mode'] != 'monolithic_joint_solve' for e in selected_edges)):
-            raise ValueError('IP–MR geometry requires exactly the selected continuous mechanical connections')
-    poses = {
-        item["instance_id"]: copy.deepcopy(item["transform"])
-        for item in plan["composition"]["instances"]
-        if item["instance_id"] in selected
-    }
-    if not is_ip and iter_geometry_members(oa_design) != iter_geometry_members(
-        mr_design["accelerator_component_geometry"]
-    ):
-        raise ValueError(
-            "selected canonical OA mechanics differ from MR matching authority"
-        )
+    oa_id, mr_id, rf_id, is_ip, poses, oa_members = resolve_mr_assembly_geometry(
+        plan, components, oa_members=iter_geometry_members)
     domains = numerics["domains"]
     expected_domains = {'ip' if is_ip else 'oa','analyzer','detector'}
-    if rf: expected_domains.add('multipole')
+    if rf_id is not None: expected_domains.add('multipole')
     if not isinstance(domains, Mapping) or set(domains) != expected_domains:
         raise ValueError("exact OA, analyzer and detector domains required")
     mappings = numerics.get("electrode_group_native_ids", {})
     if not isinstance(mappings, Mapping) or set(mappings) - set(selected):
         raise ValueError("native mappings name unselected component")
-    rf_id = rf[0] if rf else None
     local_assets = {}
     local_specs = []
     if not is_ip:
@@ -131,7 +79,7 @@ def compile_admitted_mr_geometry(
         dict(composition_plan=plan, components_resolved=components, components_source=assembly.components_source)
     ) if is_ip else ()
     upstream_members = ([row for row in member_rows if row["instance_id"] == oa_id]
-                        if is_ip else list(iter_geometry_members(oa_design)))
+                        if is_ip else list(oa_members))
     rf_members = [row for row in member_rows if row["instance_id"] == rf_id] if rf_id is not None else []
     group_roles = {
         instance: {row["electrode_group_id"]: row["role"] for row in plan["components"][instance]["component_electrodes"]}

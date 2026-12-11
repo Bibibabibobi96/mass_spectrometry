@@ -268,9 +268,13 @@ class NativeExecutionTests(unittest.TestCase):
         self.assertIn("applications/simion_model_execution.py", owners["model"])
         self.assertIn("applications/simion_model_execution.py", owners["trace"])
         self.assertNotIn("applications/mr_geometry_admission.py", owners["geometry"])
+        self.assertIn("assembly/connection.py", owners["geometry"])
+        self.assertIn("applications/prepared_model_admission.py", owners["model"])
+        self.assertIn("assembly/connection.py", owners["model"])
         for role in ("simion_ip_mr_complete_geometry", "simion_oa_mr_complete_geometry"):
             mr_owners = _native_owner_sources(resolved, geometry_role=role)
             self.assertIn("applications/mr_geometry_admission.py", mr_owners["geometry"])
+            self.assertIn("assembly/models/oa_mr.py", mr_owners["geometry"])
             self.assertNotIn("applications/mr_geometry_admission.py", mr_owners["model"])
         trace_paths = {"applications/tracing_field_binding.py", "applications/ip_hs1_admission.py",
                        "applications/simion_tracing_execution.py", "results/terminal_facts.py",
