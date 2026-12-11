@@ -42,15 +42,14 @@ def _compile_rf_ip_model(compiled: CompiledSimionGeometry, components: Mapping[s
     """Bind one explicit joint schedule to the exact public zero-epoch clock."""
     from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
     from msplatform.components.rf_multipole.drive import validate_multipole_groups
+    from msplatform.assembly.connection import resolve_rf_ip_connection
 
     geometry = compiled.frontend_geometry
     plan, maps = geometry['composition_plan'], geometry['electrode_bindings']
     selected = plan['scope']['instance_ids']
-    rf = [n for n in selected if plan['components'][n]['component_id'] == 'rf_multipole_ion_optics']
-    ip = [n for n in selected if plan['components'][n]['component_id'] == 'ion_processor']
-    if len(selected) != 2 or len(rf) != 1 or len(ip) != 1 or set(components) != set(selected):
+    rf, ip = resolve_rf_ip_connection(plan)
+    if set(components) != {rf, ip}:
         raise ValueError('joint model requires exact RF and IP providers')
-    rf, ip = rf[0], ip[0]
     if not isinstance(physics, Mapping) or dict(physics) != RF_IP_PHYSICS or geometry.get('boundary') != 'grounded_pa_faces':
         raise ValueError('RF–IP model requires its actual grounded-face BVP')
     _exact(drive, {'groups', 'clock', 'ip_schedule'}, 'RF–IP drive')

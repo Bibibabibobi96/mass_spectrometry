@@ -1,10 +1,26 @@
 """Pure explicit pair registration, aperture and electrostatic/clock boundary agreement."""
 import copy
 import math
-from typing import Any
+from typing import Any, Mapping
 from msplatform.contracts.machine_contracts import ContractError,validate_schema
 from msplatform.io.file_identity import canonical_json_sha256 as _canonical_sha256
 from msplatform.assembly.port_mating import _dot,_norm,_subtract,_matrix_vector,_validate_rotation
+
+def resolve_rf_ip_connection(plan: Mapping) -> tuple[str, str]:
+    """Return the two physical instances of the selected continuous RF-IP assembly."""
+    names = plan["scope"]["instance_ids"]
+    kinds = {plan["components"][name]["component_id"]: name for name in names}
+    if len(names) != 2 or set(kinds) != {"rf_multipole_ion_optics", "ion_processor"}:
+        raise ValueError("IP geometry requires exactly one complete RF and one IP")
+    rf, ip = kinds["rf_multipole_ion_optics"], kinds["ion_processor"]
+    edges = plan["composition"]["connections"]
+    if (len(edges) != 1
+            or edges[0]["upstream"] != dict(instance_id=rf, port_id="mechanical_exit")
+            or edges[0]["downstream"] != dict(instance_id=ip, port_id="guide_inlet")
+            or edges[0]["coupling_mode"] != "monolithic_joint_solve"):
+        raise ValueError("RF-IP requires the actual continuous mechanical connection")
+    return rf, ip
+
 
 def _validate_transition_aperture(
     aperture: dict[str, Any],

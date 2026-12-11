@@ -50,16 +50,21 @@ def compile_admitted_simion_geometry(instrument, *, numerics, split_facts=None):
         canonical = fresh.composition_plan
         return independent(dict(composition_plan=canonical, components_resolved=components),
                            numerics=copy.deepcopy(dict(numerics)), canonical_plan=canonical)
-    if len(selected) == 2 and families == {'rf_multipole_ion_optics', 'ion_processor'}:
-        from msplatform.adapters.simion.ip_compiler import compile_ip_assembly_geometry as render
-    elif len(selected) == 2 and families == {'rf_multipole_ion_optics', 'orthogonal_accelerator'}:
-        from msplatform.adapters.simion.rf_oa_compiler import compile_rf_oa_geometry as render
-    else:
+    rf_ip = families == {'rf_multipole_ion_optics', 'ion_processor'}
+    if len(selected) != 2 or not (rf_ip or families == {'rf_multipole_ion_optics', 'orthogonal_accelerator'}):
         return compile_assembly_geometry(instrument, numerics=numerics, split_facts=split_facts)
     # Revalidate provider sources, exact interfaces and the canonical parent layout before translating.
     fresh = Assembly(plan, instrument.components)
-    return render(plan=fresh.composition_plan, components=fresh.components_resolved,
+    inputs = dict(plan=fresh.composition_plan, components=fresh.components_resolved,
                   sources=fresh.components_source, numerics=copy.deepcopy(dict(numerics)))
+    if rf_ip:
+        from msplatform.assembly.connection import resolve_rf_ip_connection
+        from msplatform.adapters.simion.ip_compiler import compile_ip_assembly_geometry
+
+        return compile_ip_assembly_geometry(**inputs, rf_ip=resolve_rf_ip_connection(inputs['plan']))
+    from msplatform.adapters.simion.rf_oa_compiler import compile_rf_oa_geometry
+
+    return compile_rf_oa_geometry(**inputs)
 
 
 def _plan_geometry_build(compiled, *, run_directory, seed_record, native_path_resource):
