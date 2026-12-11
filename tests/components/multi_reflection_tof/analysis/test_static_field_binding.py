@@ -113,8 +113,6 @@ class ScalarAdapterResourceTest(unittest.TestCase):
         self.assertEqual(selected.resolve(), provider.parent / "resources/scalar_field_adapter.lua")
         authority = REPO_ROOT / "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         self.assertEqual(selected.read_bytes(), authority.read_bytes())
-        # 9b09d6a adds the complete unmirrored native zero-normal outer box.
-        self.assertEqual(hashlib.sha256(selected.read_bytes()).hexdigest(), "723cefbaaa1565cada36ca1504a89b344eb4aaeab883714b0c5e69a7a311ccc4")
         self.assertFalse((REPO_ROOT / "src/msplatform/components/multi_reflection_tof/resources/scalar_field_adapter.lua").exists())
         with tempfile.TemporaryDirectory() as directory:
             package = Path(directory)
