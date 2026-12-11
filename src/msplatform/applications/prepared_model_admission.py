@@ -8,7 +8,7 @@ from typing import Any, Mapping
 from msplatform.adapters.simion.model_types import CompiledPreparedModel, CompiledSimionGeometry
 from msplatform.adapters.simion.prepared_model import (
     RF_IP_PHYSICS, RF_PHYSICS, _assemble_independent_model, _authorities, _exact, _seal_prepared_model,
-    _validate_oa_drive, _validate_timing, _compile_static_world_published_model, compile_prepared_model,
+    _validate_timing, _compile_static_world_published_model, compile_prepared_model,
     model_geometry, require_prepared_model,
 )
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
@@ -157,6 +157,8 @@ def _admit_mr_model_assembly(compiled, components, *, expect_ip):
 def _compile_oa_mr_model(compiled: CompiledSimionGeometry, components: Mapping[str, dict], *,
                         drive: Mapping[str, Any], physics: Mapping[str, Any]) -> CompiledPreparedModel:
     """Bind explicit OA waveform and MR physical voltages to three actual assets."""
+    from msplatform.components.orthogonal_accelerator.drive import validate_oa_drive
+
     if not isinstance(compiled, CompiledSimionGeometry):
         raise TypeError('OA–MR requires compiled SIMION geometry')
     geo = compiled.frontend_geometry
@@ -177,8 +179,8 @@ def _compile_oa_mr_model(compiled: CompiledSimionGeometry, components: Mapping[s
         raise ValueError('OA–MR physical asset poses differ from Assembly')
     _exact(drive, {'clock', 'oa_groups', 'pulse', 'mr_authority'}, 'OA–MR drive')
     mappings = geo['electrode_bindings']
-    _validate_oa_drive(dict(groups={oa: drive['oa_groups']}, clock=drive['clock'], pulse=drive['pulse']),
-                       {oa: mappings[oa]})
+    oa_drive = dict(groups={oa: drive['oa_groups']}, clock=drive['clock'], pulse=drive['pulse'])
+    _validate_timing(oa_drive, requires_pulse=validate_oa_drive(oa_drive, {oa: mappings[oa]}))
     values = _validated_mr_voltages(drive['mr_authority'], components[mr], mappings[mr])
     oa_group_ids = [row['electrode_group_id'] for row in plan['components'][oa]['component_electrodes']]
     native_rows = [dict(instance_id=oa, electrode_group_id=group,
@@ -288,6 +290,15 @@ def compile_admitted_prepared_model(compiled, components_resolved, *, drive, phy
     role = compiled.frontend_geometry.get('role') if isinstance(compiled, CompiledSimionGeometry) else None
     if role == 'simion_independent_rf_geometry':
         return _compile_independent_rf_model(compiled, components_resolved, drive=drive, physics=physics)
+    if role == 'simion_independent_oa_geometry':
+        from msplatform.components.orthogonal_accelerator.drive import validate_oa_drive
+
+        _authorities(compiled, components_resolved, canonical_plan=_independent_canonical_plan(compiled))
+        if not isinstance(physics, Mapping) or dict(physics) != RF_PHYSICS:
+            raise ValueError('independent component physics/boundary policy is unsupported')
+        pulsed = validate_oa_drive(drive, compiled.frontend_geometry['electrode_bindings'])
+        _validate_timing(drive, requires_pulse=pulsed)
+        return _assemble_independent_model(compiled, components_resolved, drive=drive, physics=physics)
     if role == 'simion_oa_mr_complete_geometry':
         return _compile_oa_mr_model(compiled, components_resolved, drive=drive, physics=physics)
     if role == 'simion_ip_mr_complete_geometry':
@@ -304,7 +315,7 @@ def compile_admitted_prepared_model(compiled, components_resolved, *, drive, phy
             split_facts=split_facts, canonical_plan=snapshot['composition_plan'], admitted_neutral_members=members,
             admit_schedule=_admit_world_ip_schedule)
     return compile_prepared_model(compiled, components_resolved, drive=drive, physics=physics,
-                                  split_facts=split_facts, canonical_plan=_independent_canonical_plan(compiled))
+                                  split_facts=split_facts)
 
 
 def project_admitted_resolved_drive(compiled, components_resolved, *, clock, pulse=None):

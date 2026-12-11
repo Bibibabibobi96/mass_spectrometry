@@ -16,8 +16,12 @@ def _finite(value: Any, label: str) -> float:
     return float(value)
 
 
-def validate_oa_drive_groups(group_drives: Mapping[str, Any], mappings: Mapping) -> bool:
-    """Validate exact scientific group coverage and return whether any is pulsed."""
+def validate_oa_drive(drive: Mapping[str, Any], mappings: Mapping) -> bool:
+    """Validate the authored OA voltage program, including whether it requires pulse timing."""
+    if not isinstance(drive, Mapping):
+        raise ValueError('independent OA drive requires explicit clock and groups')
+    _exact(drive, {'groups', 'clock'} | ({'pulse'} if 'pulse' in drive else set()), 'independent OA model drive')
+    group_drives = drive['groups']
     _exact(group_drives, set(mappings), 'independent OA drive instances')
     pulsed = False
     for instance, groups in mappings.items():
@@ -35,4 +39,6 @@ def validate_oa_drive_groups(group_drives: Mapping[str, Any], mappings: Mapping)
             if group == 'grounded_shield' and (pulse or row['voltage_v'] != 0.):
                 raise ValueError('declared grounded shield must remain static zero')
             pulsed |= pulse
+    if pulsed != ('pulse' in drive):
+        raise ValueError('independent OA pulse timing must match its actual pulse groups')
     return pulsed

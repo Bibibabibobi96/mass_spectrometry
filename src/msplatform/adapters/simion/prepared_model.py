@@ -91,19 +91,6 @@ def _validate_timing(drive: Mapping[str, Any], *, requires_pulse: bool = True, s
 
 
 
-def _validate_oa_drive(drive: Mapping[str, Any], mappings: Mapping) -> None:
-    """Bind physical OA drives to this native model's exact group and clock scope."""
-    from msplatform.components.orthogonal_accelerator.drive import validate_oa_drive_groups
-
-    if not isinstance(drive, Mapping):
-        raise ValueError('independent OA drive requires explicit clock and groups')
-    _exact(drive, {'groups', 'clock'} | ({'pulse'} if 'pulse' in drive else set()), 'independent OA model drive')
-    pulsed = validate_oa_drive_groups(drive['groups'], mappings)
-    if pulsed != ('pulse' in drive):
-        raise ValueError('independent OA pulse timing must match its actual pulse groups')
-    _validate_timing(drive, requires_pulse=pulsed)
-
-
 def _compile_static_raw_model(compiled, components, *, drive, physics, canonical_plan, admitted_neutral_members, admit_schedule):
     """Bind a workpoint to the exact upstream-admitted raw neutral geometry."""
     from msplatform.adapters.simion import generic_geometry
@@ -215,6 +202,7 @@ def _compile_split_model(compiled, components, *, drive, physics, split_facts):
     """Authenticate split geometry and retain distinct scientific drive groups."""
     from msplatform.adapters.simion.split_compiler import compile_split_geometry
     from msplatform.adapters.simion.tof_geometry import resolve_split_physical_geometry
+    from msplatform.components.orthogonal_accelerator.drive import validate_oa_drive
     from msplatform.components.rf_multipole.drive import validate_multipole_groups
     geometry = compiled.frontend_geometry
     oa, tof = geometry["oa_instance_id"], geometry["tof_instance_id"]
@@ -240,8 +228,8 @@ def _compile_split_model(compiled, components, *, drive, physics, split_facts):
     _exact(drive, {"groups", "pulse", "clock"}, "split model drive")
     rf = tuple(name for name in geometry["composition_plan"]["scope"]["instance_ids"] if name not in {oa, tof})
     _exact(drive["groups"], {oa, tof, *rf}, "split scientific instances")
-    _validate_oa_drive({"groups": {oa: drive["groups"][oa]}, "pulse": drive["pulse"],
-                        "clock": drive["clock"]}, {oa: geometry["electrode_bindings"][oa]})
+    oa_drive = {"groups": {oa: drive["groups"][oa]}, "pulse": drive["pulse"], "clock": drive["clock"]}
+    _validate_timing(oa_drive, requires_pulse=validate_oa_drive(oa_drive, {oa: geometry["electrode_bindings"][oa]}))
     if any((row["kind"] == "pulse" and row["off_voltage_v"] != 0.) or
            (row["kind"] == "static" and row["voltage_v"] != 0.) for row in drive["groups"][oa].values()):
         raise ValueError("selected OA policy requires all-zero OFF voltage")
@@ -309,11 +297,9 @@ def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved
         raise ValueError('joint MR prepared model requires application admission')
     if compiled.frontend_geometry.get('role') == 'simion_independent_rf_geometry':
         raise ValueError('independent RF prepared model requires application drive admission')
-    _authorities(compiled, components_resolved, canonical_plan=canonical_plan)
-    if not isinstance(physics, Mapping) or dict(physics) != RF_PHYSICS:
-        raise ValueError('independent component physics/boundary policy is unsupported')
-    _validate_oa_drive(drive, compiled.frontend_geometry['electrode_bindings'])
-    return _assemble_independent_model(compiled, components_resolved, drive=drive, physics=physics)
+    if compiled.frontend_geometry.get('role') == 'simion_independent_oa_geometry':
+        raise ValueError('independent OA prepared model requires application drive admission')
+    raise ValueError('legacy composite prepared-model production is retired; use independent components')
 
 
 def _assemble_independent_model(compiled, components_resolved, *, drive, physics):

@@ -104,6 +104,9 @@ print(document["model_identity_sha256"])
         self.assertEqual(document['field_status'], 'not_solved')
         self.assertEqual(document['source_status'], 'not_requested')
         self.assertEqual(set(document['drive']['groups']), set(assembly.components_resolved))
+        with self.assertRaisesRegex(ValueError, 'independent OA prepared model requires application drive admission'):
+            compile_prepared_model(compiled, assembly.components_resolved, drive=drive, physics=RF_PHYSICS,
+                                   canonical_plan=compiled.frontend_geometry['composition_plan'])
         self.assertEqual({row['variant_id'] for row in compiled.frontend_geometry['composition_plan']['components'].values()},
                          {'two_zone', 'three_zone'})
         self.assertNotIn('downstream_geometry', document)

@@ -2571,9 +2571,14 @@
               {
                 "exact": "src/msplatform/applications/prepared_model_admission.py",
                 "reason": "simion_application_prepared_model_admission_changed"
+              },
+              {
+                "exact": "src/msplatform/components/orthogonal_accelerator/drive.py",
+                "reason": "oa_physical_drive_validation_changed"
               }
             ],
             "modules": [
+              "tests/contracts/test_simion_prepared_model.py",
               "tests/contracts/test_simion_rf_prepared_model.py",
               "tests/contracts/test_oa_mr_model.py",
               "tests/contracts/test_ip_mr_model.py",
