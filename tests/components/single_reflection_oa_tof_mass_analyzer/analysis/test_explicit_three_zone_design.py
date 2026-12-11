@@ -73,7 +73,7 @@ class WorkingPointTests(unittest.TestCase):
         self.assertNotEqual(old.returncode,0)
 
     def test_explicit_design_consumed_by_real_layout_and_old_rejected(self):
-        from msplatform.components.single_reflection_oa_tof.layout import _compile_three_zone_design
+        from msplatform.assembly.models.oa_tof.layout import _compile_three_zone_design
         from msplatform.io.file_identity import file_sha256
         cfg=ROOT/'src/msplatform/components/single_reflection_oa_tof/config'
         base=json.loads((cfg/'resolved_geometry.json').read_text(encoding='utf-8'))
@@ -91,7 +91,7 @@ class WorkingPointTests(unittest.TestCase):
 
     def test_both_direct_current_readers_reject_old_v2_and_wrong_owner(self):
         from msplatform.assembly.models.oa_tof.physical_control import _base_values
-        from msplatform.components.single_reflection_oa_tof.layout import _compile_three_zone_design
+        from msplatform.assembly.models.oa_tof.layout import _compile_three_zone_design
         from msplatform.io.file_identity import file_sha256
 
         cfg=ROOT/'src/msplatform/components/single_reflection_oa_tof/config'

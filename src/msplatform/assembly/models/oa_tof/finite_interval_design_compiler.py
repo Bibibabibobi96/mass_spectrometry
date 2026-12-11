@@ -18,7 +18,7 @@ from msplatform.components.orthogonal_accelerator.accelerator_time_focus import 
     linear_phase_space_timing_coefficients,
     match_finite_phase_space_interval,
 )
-from msplatform.components.single_reflection_oa_tof.design_compilation import (
+from msplatform.assembly.models.oa_tof.design_compilation import (
     derive_accelerator_outer_envelope_min_z,
     derive_shield_bounds,
 )

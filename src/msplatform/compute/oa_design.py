@@ -2,12 +2,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from hashlib import sha256
 from typing import Any
 
-from msplatform.components.single_reflection_oa_tof.design_compilation import compile_design_overrides
-from msplatform.applications.oa_design import resolve_oatof_contract_documents
-from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized
+from msplatform.applications.oa_design import compile_oa_design_documents
 
 
 @dataclass(frozen=True)
@@ -38,17 +35,6 @@ class OaDesignProduct:
 
 def compile_oa_design(request: OaDesignRequest) -> OaDesignProduct:
     """Compile design dependencies then resolve geometry, with no solver or writes."""
-    baseline, changes = compile_design_overrides(
-        request.baseline, request.overrides, catalog=request.catalog)
-    identity = {
-        "baseline": "compute_input:oa_design_baseline",
-        "mode": "compute_input:oa_design_mode",
-        "solver_numerics": "compute_input:oa_design_solver_numerics",
-        "mode_sha256": sha256(serialized(request.mode).encode("utf-8")).hexdigest().upper(),
-        "solver_numerics_sha256": sha256(serialized(request.numerics).encode("utf-8")).hexdigest().upper(),
-        **(request.input_identity or {}),
-        "baseline_sha256": sha256(serialized(baseline).encode("utf-8")).hexdigest().upper(),
-    }
-    resolved = resolve_oatof_contract_documents(
-        baseline, request.mode, request.numerics, input_identity=identity)
-    return OaDesignProduct(baseline, resolved, changes)
+    return OaDesignProduct(*compile_oa_design_documents(
+        request.baseline, request.catalog, request.overrides, request.mode, request.numerics,
+        input_identity=request.input_identity))

@@ -2,6 +2,7 @@
 from __future__ import annotations
 import copy
 import math
+from functools import partial
 from msplatform.assembly.resolve_assembly import compile_assembly_layout, derive_assembly_scope
 from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform, relative_transform
 from msplatform.contracts.machine_contracts import ModelContractError
@@ -43,9 +44,11 @@ def validate_selected_oa_mr_connections(plan, components, sources, poses):
                 raise ValueError("MR accelerator connection is ambiguous")
             links[mr] = oa
     if links:
-        from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
+        from msplatform.components.registry import component_descriptor
+        member_provider = component_descriptor("orthogonal_accelerator").members
         for mr, oa in links.items():
-            _validate_oa_mr_mechanics(oa, mr, components, poses, oa_members=iter_geometry_members, sources=sources)
+            _validate_oa_mr_mechanics(oa, mr, components, poses,
+                oa_members=partial(member_provider, interface=interfaces[oa]), sources=sources)
 
 
 def resolve_mr_assembly_geometry(plan, components, *, oa_members, sources=None):

@@ -148,6 +148,16 @@ OA_IDEAL_ACCELERATOR_API = {
         "exact_accelerator_normalized_time_from_state", "compute_accelerator_time_derivatives",
     },
 }
+OA_JOINT_DESIGN_COMPONENT_EDGES = {
+    "design_compilation": {
+        "components.orthogonal_accelerator.accelerator_time_focus": {"accelerator_state", "focus_drift_mm"},
+    },
+    "finite_interval_design_compiler": {
+        "components.orthogonal_accelerator.accelerator_time_focus": {
+            "accelerator_state", "linear_phase_space_timing_coefficients", "match_finite_phase_space_interval",
+        },
+    },
+}
 CAPABILITY_ROOT_PLANNERS = {
     "compute.capability_planning": {"select_capability_plan"},
     "applications.capability_planning": {"select_native_capability_plan", "validate_native_trace_plan"},
@@ -218,7 +228,8 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         if (source_domain == "assembly" and len(parts) > 2 and parts[:2] == ["msplatform", "components"]
                 and parts[2] not in COMPONENT_INFRASTRUCTURE):
             oa_module = source_module.removeprefix("msplatform.assembly.models.oa_tof.")
-            if oa_module in OA_IDEAL_COMPONENT_CONSUMERS and _named_import_edge(target, OA_IDEAL_ACCELERATOR_API):
+            if (oa_module in OA_IDEAL_COMPONENT_CONSUMERS and _named_import_edge(target, OA_IDEAL_ACCELERATOR_API)
+                    or _named_import_edge(target, OA_JOINT_DESIGN_COMPONENT_EDGES.get(oa_module, {}))):
                 return None
             if source_module == "msplatform.assembly.models.mr_static_field" and target in {
                     "msplatform.components.multi_reflection_tof.voltage_authority",
@@ -562,6 +573,13 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
         self.assertEqual(core_boundary_errors(source, "msplatform.components.geometry_members", dependencies=set()), [])
         errors = core_boundary_errors(source, "msplatform.assembly.geometry_members", dependencies=set())
         self.assertTrue(any("assembly imports provider-specific physics" in error for error in errors))
+
+    def test_joint_oa_design_only_consumes_its_named_physics_operations(self):
+        source = "from msplatform.components.orthogonal_accelerator.accelerator_time_focus import focus_drift_mm"
+        root = "msplatform.assembly.models.oa_tof."
+        self.assertEqual(core_boundary_errors(source, root + "design_compilation", dependencies=set()), [])
+        self.assertTrue(core_boundary_errors(source, root + "finite_interval_design_compiler", dependencies=set()))
+        self.assertTrue(core_boundary_errors(source, "msplatform.assembly.unrelated", dependencies=set()))
 
     def test_shape_query_is_neutral_without_allowing_provider_imports(self):
         source = "from msplatform.components.shape_query import query_members"

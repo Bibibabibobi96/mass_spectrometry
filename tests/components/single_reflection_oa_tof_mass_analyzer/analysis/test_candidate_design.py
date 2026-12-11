@@ -5,9 +5,10 @@ import json
 import tempfile
 import unittest
 from functools import partial
+from importlib import import_module
 from pathlib import Path
 from tests.contracts.test_support.legacy_plan5_geometry import load_legacy_oatof_resolved
-from msplatform.components.single_reflection_oa_tof.design_compilation import EnvelopeReviewRequired
+from msplatform.assembly.models.oa_tof.design_compilation import EnvelopeReviewRequired
 from msplatform.components.single_reflection_oa_tof.split_projection import project_split_component_requests
 from msplatform.contracts.machine_contracts import load_json, sha256
 from msplatform.applications.oa_design import write_design_materials as _write_candidate
@@ -24,8 +25,15 @@ write_candidate = partial(_write_candidate, science_root=REPO_ROOT)
 
 
 class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
+    def test_retired_component_design_modules_are_not_importable(self):
+        for name in ("design_compilation", "finite_interval_design_compiler", "layout"):
+            module = f"msplatform.components.single_reflection_oa_tof.{name}"
+            with self.subTest(module=module), self.assertRaises(ModuleNotFoundError) as missing:
+                import_module(module)
+            self.assertEqual(missing.exception.name, module)
+
     def test_component_proposal_compilation_matches_frozen_workflow_without_mutation(self):
-        from msplatform.components.single_reflection_oa_tof.design_compilation import compile_design_proposal
+        from msplatform.assembly.models.oa_tof.design_compilation import compile_design_proposal
         request = self.base_request()
         request["constraints"] = []
         request["design_variables"] = ["accelerator_ring_width"]
@@ -386,7 +394,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
                 resolved_path = root / "resolved.json"
                 resolved_path.write_text(json.dumps(product.resolved_geometry), encoding="utf-8")
                 before = resolved_path.read_bytes()
-                with patch("msplatform.compute.oa_design.compile_design_overrides",
+                with patch("msplatform.applications.oa_design.compile_design_overrides",
                            side_effect=AssertionError("consumer must reuse resolved design")):
                     with self.assertRaisesRegex(ValueError, "explicit particle source seed"):
                         prepare_simion_inputs(SimionInputsRequest(load_json(resolved_path), root / "rejected", None))

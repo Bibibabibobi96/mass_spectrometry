@@ -22,7 +22,7 @@ msplatform results export-csv --kind oa-ideal-acceptance --table equations --ref
 
 2026-12-02：设计编译首个独立切面为 `compute.oa_design.OaDesignRequest` 与
 `compile_oa_design`：显式 baseline/catalog/overrides/mode/numerics 直接返回设计与 resolved geometry，
-不要求 proposal、campaign、Run 或供应商启动。物理依赖仍由组件 `design_compilation` 维护，
+不要求 proposal、campaign、Run 或供应商启动。物理依赖仍由组件 `assembly.models.oa_tof.design_compilation` 维护，
 几何/数值解析复用既有 resolver；本能力不自行持久化或授予 validated 资格。
 原 `compile_candidate_design.py` 独立模块与 CLI 已删除；已授权 proposal 检查作为现存
 `run_candidate` 的输入消费保留，并调用直接设计能力。radial 的纯 override 调用直接组件编译器，
