@@ -447,7 +447,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                     fields.trace_prism_transport(context, approved_native=True,
                         **dict(selection, field_manifests={"off": on}))
                 self.assertEqual(calls, [])
-                result = fields.trace_prism_transport(context, approved_native=True, **selection)
+                result = fields.trace_prism_transport(context, approved_native=True,
+                    **dict(selection, field_manifests={}))
             self.assertEqual(result["detector_particle_ids"], triplet)
             bound = fly.call_args.kwargs["contact_detector"]
             self.assertEqual(bound["observation_ids"], {pid: f"detector_active_face:{pid}" for pid in triplet})
