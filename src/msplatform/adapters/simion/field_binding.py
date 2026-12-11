@@ -5,11 +5,12 @@ functions consume already opened products; they do not choose a product or cache
 """
 from __future__ import annotations
 import json
+import math
 from pathlib import Path
 from collections.abc import Callable, Mapping
 
 from msplatform.io.file_identity import guarded_file_identity
-from msplatform.io.manifest_records import verify_record
+from msplatform.io.manifest_records import validate_file_record, verify_record
 from msplatform.adapters.simion.native_surface_state import validate_native_surface_state
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
@@ -21,6 +22,38 @@ def field_domains(geometry):
     pitch = geometry['pitch_mm']
     return {'world': {'dimensions': dict(zip(('nx','ny','nz'), geometry['dimensions'], strict=True)),
                       'cell_mm_xyz': {axis: pitch for axis in 'xyz'}}}
+
+
+def native_scalar_runtime_inputs(scalar_fields):
+    """Return guarded native files, resident nodes and the largest temporary response load."""
+    field_levels = tuple(level for phase in scalar_fields for level in (phase, *phase['refinement_windows']))
+    field_nodes = sum(math.prod(level['grid']['dimensions']) for level in field_levels)
+    field_records = tuple(level['records'][key] for level in field_levels for key in ('scalar_pa', 'surface')
+                          if level['records'][key] is not None)
+    if any(Path(level['sources'][key]) != Path(level['records'][key]['path'])
+           for level in field_levels for key in ('scalar_pa', 'surface') if level['sources'][key] is not None):
+        raise ValueError('Scalar fields must use exactly the guarded native files.')
+    adjust_source_bytes = 0
+    for level in field_levels:
+        voltages = level.get('fast_adjust_voltages_v')
+        boundary = level.get('fast_adjust_boundary_record')
+        if voltages is None:
+            if boundary is not None:
+                raise ValueError('Native boundary reference requires Fast Adjust voltages.')
+            continue
+        controller = Path(level['sources']['scalar_pa'])
+        members = [validate_file_record(record, 'native scalar response member')
+                   for record in level.get('fast_adjust_members', ())]
+        if [Path(record['path']) for record in members] != [
+                controller.with_suffix(f'.pa{index}') for index in range(1, len(voltages) + 1)]:
+            raise ValueError('Native scalar Fast Adjust requires its exact ordered response members.')
+        field_records += tuple(members)
+        if boundary is not None:
+            boundary = validate_file_record(boundary, 'native boundary reference')
+            field_records += (boundary,)
+        adjust_source_bytes = max(adjust_source_bytes, sum(record['bytes'] for record in members),
+                                  boundary['bytes'] if boundary is not None else 0)
+    return field_records, field_nodes, adjust_source_bytes
 
 
 def read_native_surface_mode(state_record, surface_record, grid):

@@ -710,8 +710,8 @@ def _transport_collision_inputs(field):
 def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, native_sources,
                          collision, mirror_turn=None):
     """Prepare one continuous Program independently of the reused collision carrier."""
+    from msplatform.adapters.simion.field_binding import native_scalar_runtime_inputs
     from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
-    from msplatform.io.manifest_records import validate_file_record
 
     program, observations = render_assembly_pulse_controls(trace_plan, scalar_fields=scalar_fields,
         collision_slots=['world'], drive=drive, geometry=trace_geometry, native_sources=native_sources,
@@ -729,33 +729,7 @@ def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, na
         dict(native_id=number, instance_id=mr, electrode_group_id='detector')],
         members=[dict(instance_id=mr, electrode_group_id='detector', member_id='detector')])
     collision_nodes = math.prod(collision['dimensions'])
-    field_levels = tuple(level for phase in scalar_fields for level in (phase, *phase['refinement_windows']))
-    field_nodes = sum(math.prod(level['grid']['dimensions']) for level in field_levels)
-    field_records = tuple(level['records'][key] for level in field_levels for key in ('scalar_pa', 'surface')
-                          if level['records'][key] is not None)
-    if any(Path(level['sources'][key]) != Path(level['records'][key]['path'])
-           for level in field_levels for key in ('scalar_pa', 'surface') if level['sources'][key] is not None):
-        raise ValueError('Transport fields must use exactly the guarded native files.')
-    adjust_source_bytes = 0
-    for level in field_levels:
-        voltages = level.get('fast_adjust_voltages_v')
-        boundary = level.get('fast_adjust_boundary_record')
-        if voltages is None:
-            if boundary is not None:
-                raise ValueError('Native boundary reference requires Fast Adjust voltages.')
-            continue
-        controller = Path(level['sources']['scalar_pa'])
-        members = [validate_file_record(record, 'native scalar response member')
-                   for record in level.get('fast_adjust_members', ())]
-        if [Path(record['path']) for record in members] != [
-                controller.with_suffix(f'.pa{index}') for index in range(1, len(voltages) + 1)]:
-            raise ValueError('Native scalar Fast Adjust requires its exact ordered response members.')
-        field_records += tuple(members)
-        if boundary is not None:
-            boundary = validate_file_record(boundary, 'native boundary reference')
-            field_records += (boundary,)
-        adjust_source_bytes = max(adjust_source_bytes, sum(record['bytes'] for record in members),
-                                  boundary['bytes'] if boundary is not None else 0)
+    field_records, field_nodes, adjust_source_bytes = native_scalar_runtime_inputs(scalar_fields)
     # The scalar controllers stay live. Fast Adjust runs one region at a time;
     # allow its entire response family as temporary read memory. The host
     # guard still enforces actual process memory and gives an independent margin.
