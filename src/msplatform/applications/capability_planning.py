@@ -62,9 +62,21 @@ def compile_admitted_simion_geometry(instrument, *, numerics, split_facts=None):
         from msplatform.adapters.simion.ip_compiler import compile_ip_assembly_geometry
 
         return compile_ip_assembly_geometry(**inputs, rf_ip=resolve_rf_ip_connection(inputs['plan']))
+    from functools import partial
+    from msplatform.assembly.connection import resolve_rf_oa_connection
     from msplatform.adapters.simion.rf_oa_compiler import compile_rf_oa_geometry
+    from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
+    from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
+    from msplatform.components.rf_multipole.geometry_members import contains_point
 
-    return compile_rf_oa_geometry(**inputs)
+    rf, oa = resolve_rf_oa_connection(inputs['plan'])
+    if set(inputs['components']) != {rf, oa}:
+        raise ValueError("joint geometry requires exactly one RF and one OA")
+    rf_design = inputs['components'][rf]
+    topology = build_electrode_topology(rf_design)
+    return compile_rf_oa_geometry(**inputs, rf=rf, oa=oa, topology=topology,
+        members=iter_geometry_members(inputs['components'][oa]),
+        rf_contains=partial(contains_point, rf_design, admitted_topology=topology))
 
 
 def _plan_geometry_build(compiled, *, run_directory, seed_record, native_path_resource):

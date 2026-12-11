@@ -17,13 +17,10 @@ from msplatform.components.shape_query import oa_witness_extent as _extent, oa_w
 from msplatform.adapters.simion.oa_compiler import _samples, render_accelerator_body
 from msplatform.adapters.simion.physical_samples import sample_node, standalone_rf_samples
 from msplatform.adapters.simion.rf_electrode_mapping import (
-    build_simion_electrode_map,
+    bind_admitted_electrode_groups,
     SIMION_MAX_ADJUSTABLE_ELECTRODE_ID,
 )
 from msplatform.adapters.simion.rf_geometry import render_physical_gem
-from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
-from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
-from msplatform.components.rf_multipole.geometry_members import contains_point
 from msplatform.contracts.rigid_transform import RigidTransform
 
 
@@ -60,14 +57,10 @@ def _local_point(gu, pose, box, cells):
 
 
 def compile_rf_oa_geometry(*, plan: Mapping, components: Mapping, sources: Mapping,
-                           numerics: Mapping) -> CompiledSimionGeometry:
+                           numerics: Mapping, rf: str, oa: str, topology, members,
+                           rf_contains) -> CompiledSimionGeometry:
     """Render admitted whole components; field coupling and tracing remain unproven."""
     names = plan["scope"]["instance_ids"]
-    rf = [n for n in names if plan["components"][n]["component_id"] == "rf_multipole_ion_optics"]
-    oa = [n for n in names if plan["components"][n]["component_id"] == "orthogonal_accelerator"]
-    if len(names) != 2 or len(rf) != 1 or len(oa) != 1 or set(components) != set(names):
-        raise ValueError("joint geometry requires exactly one RF and one OA")
-    rf, oa = rf[0], oa[0]
     if not isinstance(numerics, Mapping) or set(numerics) != {
         "parent_domain",
         "boundary",
@@ -82,14 +75,6 @@ def compile_rf_oa_geometry(*, plan: Mapping, components: Mapping, sources: Mappi
         raise ValueError("parent domain requires explicit grid and bounds")
     cells = normalize_cell_mm_xyz(domain["cell_mm_xyz"])
     box, dims = _numerical_box(domain["pa_bounds_mm"], cells)
-    edges = plan["composition"]["connections"]
-    if (
-        len(edges) != 1
-        or edges[0]["upstream"] != dict(instance_id=rf, port_id="mechanical_exit")
-        or edges[0]["downstream"] != dict(instance_id=oa, port_id="side_entry")
-        or edges[0]["coupling_mode"] != "monolithic_joint_solve"
-    ):
-        raise ValueError("RF–OA requires its explicit mechanical exit to side-entry connection")
     rows = {row["instance_id"]: row for row in plan["composition"]["instances"]}
     poses = {name: RigidTransform.from_contract(rows[name]["transform"]) for name in names}
     local = {name: _local_domain(poses[name], box, cells, dims) for name in names}
@@ -102,10 +87,7 @@ def compile_rf_oa_geometry(*, plan: Mapping, components: Mapping, sources: Mappi
         or not all(isinstance(mappings[n], Mapping) for n in names)
     ):
         raise ValueError("native mappings must explicitly cover both components")
-    rf_map = build_simion_electrode_map(
-        components[rf], build_electrode_topology(components[rf]), requested_native_ids=mappings[rf]
-    )
-    members = iter_geometry_members(components[oa])
+    rf_map = bind_admitted_electrode_groups(topology, mappings[rf])
     groups = {m["electrode_group_id"] for m in members}
     oa_map = dict(mappings[oa])
     if set(oa_map) != groups or any(
@@ -123,7 +105,7 @@ def compile_rf_oa_geometry(*, plan: Mapping, components: Mapping, sources: Mappi
             upper = origin + (local[oa]["dimensions"]["n" + "xyz"[j]] - 1) * pitch
             if lo <= origin or hi >= upper:
                 raise ValueError("grounded parent faces contact or clip OA metal")
-    for group in build_electrode_topology(components[rf]):
+    for group in topology:
         for pointer in group["member_refs"]:
             body = components[rf]
             for token in pointer.split("/")[1:]:
@@ -148,14 +130,14 @@ def compile_rf_oa_geometry(*, plan: Mapping, components: Mapping, sources: Mappi
                     raise ValueError("grounded parent faces contact or clip RF metal")
     rf_samples = [
         _world_gu(s, local[rf], poses[rf], box, cells, dims)
-        for s in standalone_rf_samples(components[rf], rf_map, local[rf])
+        for s in standalone_rf_samples(components[rf], rf_map, local[rf], admitted_topology=topology)
     ]
     oa_samples = [_world_gu(s, local[oa], poses[oa], box, cells, dims) for s in _samples(members, oa_map, local[oa])]
     for s in rf_samples:
         if any(_inside(m["shape"], _local_point(s["gu"], poses[oa], box, cells), boundary=True) for m in members):
             raise ValueError("RF physical witness overlaps OA metal")
     for s in oa_samples:
-        if contains_point(components[rf], _local_point(s["gu"], poses[rf], box, cells)):
+        if rf_contains(_local_point(s["gu"], poses[rf], box, cells)):
             raise ValueError("OA physical witness overlaps RF metal")
     fmt = format_number
 
@@ -167,7 +149,8 @@ def compile_rf_oa_geometry(*, plan: Mapping, components: Mapping, sources: Mappi
             + ",".join(fmt(p[k]) for k in ("az_deg", "el_deg", "rt_deg"))
         )
 
-    rf_body = render_physical_gem(components[rf], local[rf]["cell_mm_xyz"], electrode_group_native_ids=rf_map)
+    rf_body = render_physical_gem(components[rf], local[rf]["cell_mm_xyz"],
+        electrode_group_native_ids=rf_map, admitted_topology=topology)
     oa_body = render_accelerator_body(
         components[oa], plan["components"][oa]["variant_id"], oa_map, local[oa]["cell_mm_xyz"]
     )

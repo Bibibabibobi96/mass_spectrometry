@@ -29,11 +29,12 @@ def iter_geometry_members(resolved):
     return tuple(result)
 
 
-def contains_point(design, point):
+def contains_point(design, point, *, admitted_topology=None):
     from msplatform.components.rf_multipole.round_rod_geometry import points_inside_rods
     import numpy as np
 
-    for group in build_electrode_topology(design):
+    topology = build_electrode_topology(design) if admitted_topology is None else admitted_topology
+    for group in topology:
         for pointer in group["member_refs"]:
             body = design
             for token in pointer.split("/")[1:]:

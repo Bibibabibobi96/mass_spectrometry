@@ -22,6 +22,22 @@ def resolve_rf_ip_connection(plan: Mapping) -> tuple[str, str]:
     return rf, ip
 
 
+def resolve_rf_oa_connection(plan: Mapping) -> tuple[str, str]:
+    """Return the selected RF–OA pair with its actual continuous side-entry connection."""
+    names = plan["scope"]["instance_ids"]
+    kinds = {plan["components"][name]["component_id"]: name for name in names}
+    if len(names) != 2 or set(kinds) != {"rf_multipole_ion_optics", "orthogonal_accelerator"}:
+        raise ValueError("joint geometry requires exactly one RF and one OA")
+    rf, oa = kinds["rf_multipole_ion_optics"], kinds["orthogonal_accelerator"]
+    edges = plan["composition"]["connections"]
+    if (len(edges) != 1
+            or edges[0]["upstream"] != dict(instance_id=rf, port_id="mechanical_exit")
+            or edges[0]["downstream"] != dict(instance_id=oa, port_id="side_entry")
+            or edges[0]["coupling_mode"] != "monolithic_joint_solve"):
+        raise ValueError("RF–OA requires its explicit mechanical exit to side-entry connection")
+    return rf, oa
+
+
 def _validate_transition_aperture(
     aperture: dict[str, Any],
     downstream_normal: list[float],

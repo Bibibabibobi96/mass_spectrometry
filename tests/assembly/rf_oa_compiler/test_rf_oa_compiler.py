@@ -131,6 +131,13 @@ def check_variant(variant):
         rejected = capabilities(dict(query, arguments=dict(assembly=forged, numerics=num)))
         assert rejected["contract_status"] == "rejected"
         render.assert_not_called()
+    disconnected_recipe = copy.deepcopy(recipe)
+    disconnected_recipe["connections"] = []
+    disconnected = assemble(disconnected_recipe, {"multipole": rf, "oa": oa})
+    with patch("msplatform.adapters.simion.rf_oa_compiler.compile_rf_oa_geometry") as render:
+        rejected = capabilities(dict(query, arguments=dict(assembly=disconnected, numerics=num)))
+        assert rejected["contract_status"] == "rejected"
+        render.assert_not_called()
     renum = copy.deepcopy(num)
     renum["electrode_group_native_ids"]["oa"] = {x: 201 + i for i, x in enumerate(reversed(oag))}
     changed = compile_admitted_simion_geometry(ass, numerics=renum)
@@ -139,6 +146,32 @@ def check_variant(variant):
 
 
 class RfOaCompilerTests(unittest.TestCase):
+    def test_admitted_rf_witness_preserves_closed_caps_and_shell(self):
+        from unittest.mock import patch
+        from msplatform.components.rf_multipole.geometry_members import contains_point
+        from tests.components.rf_multipole_ion_optics.domain.test_simion_geometry import resolved_design, shell
+
+        design = resolved_design(shell())
+        rod = design["geometry_mm"]["rod_array"]["rods"][0]
+        body = design["geometry_mm"]["enclosure_layout"]["bodies"][0]
+        rod_cap = [rod["center_x_mm"], rod["center_y_mm"], rod["z_max_mm"]]
+        shell_cap = [body["outer_radius_mm"], 0., body["z_max_mm"]]
+        for ellipse in (False, True):
+            with self.subTest(ellipse=ellipse):
+                if ellipse:
+                    radius = rod.pop("radius_mm")
+                    rod.update(semi_major_axis_mm=radius, semi_minor_axis_mm=radius/2,
+                               major_axis_angle_rad=0.25)
+                topology = build_electrode_topology(design)
+                points = (rod_cap, shell_cap, [*rod_cap[:2], rod_cap[2] + 1.],
+                          [shell_cap[0] + 1., *shell_cap[1:]])
+                expected = [contains_point(design, pt) for pt in points]
+                self.assertEqual(expected, [True, True, False, False])
+                with patch('msplatform.components.rf_multipole.geometry_members.build_electrode_topology',
+                           side_effect=AssertionError('admitted witness re-derived topology')):
+                    self.assertEqual([contains_point(design, pt, admitted_topology=topology)
+                                      for pt in points], expected)
+
     def test_three_zone_full_geometry_public_and_guards(self):
         check_variant("three")
 
