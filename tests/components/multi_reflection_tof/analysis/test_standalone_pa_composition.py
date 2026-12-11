@@ -115,6 +115,45 @@ class StandaloneCompositionTest(unittest.TestCase):
         self.assertEqual(len(read.call_args_list), 2 * result['blocks'])
         self.assertEqual(sum(call.args[0].name == str(self.base) for call in read.call_args_list), result['blocks'])
 
+    def test_sealed_result_outlives_shared_candidate_and_basis_can_rebuild_it(self):
+        import json
+
+        from msplatform.storage import ArtifactStore
+
+        store = ArtifactStore(self.root / "store")
+        basis = store.new_work()
+        for source in (self.base, self.response):
+            (basis / source.name).write_bytes(source.read_bytes())
+            (basis / source.with_suffix(".pa-surf").name).write_bytes(b"frozen fractional surface")
+        basis_id = store.put_asset("pa_basis", "basis", basis)
+
+        def compose(root, coefficient):
+            work = store.new_work()
+            c.compose_standalone_pa(root / "base.pa", work / "candidate.pa",
+                                    [(root / "response.pa", coefficient)], chunk_nodes=7)
+            return store.put_asset("pa_workpoint", "candidate", work)
+
+        with store.claim_verified(basis_id) as root:
+            candidate_id = compose(root, .42)
+            with store.claim_verified(candidate_id) as batch_one, store.claim_verified(candidate_id) as batch_two:
+                self.assertEqual(batch_one, batch_two)
+                self.assertEqual(store.collect(1, asset_ids=(candidate_id,))["released_bytes"], 0)
+                before = {path.name: path.read_bytes() for path in batch_one.iterdir()}
+            run_work = store.new_work()
+            (run_work / "recipe.json").write_text(json.dumps({"coefficient": .42}), encoding="utf-8")
+            (run_work / "result.json").write_text('{"complete_batches":[0,1]}', encoding="utf-8")
+            run_id, _ = store.publish_run(run_work, required_assets=(basis_id,),
+                                          provenance_assets=(candidate_id,))
+
+        self.assertGreater(store.collect(1, asset_ids=(candidate_id,))["released_bytes"], 0)
+        self.assertEqual(store.asset_status(candidate_id)["state"], "deleted")
+        result = store.inspect_run(run_id)
+        self.assertEqual(json.loads((result / "result.json").read_bytes()), {"complete_batches": [0, 1]})
+        with store.claim_verified(basis_id) as root:
+            rebuilt_id = compose(root, json.loads((result / "recipe.json").read_bytes())["coefficient"])
+        with store.claim_verified(rebuilt_id) as rebuilt:
+            self.assertEqual({path.name: path.read_bytes() for path in rebuilt.iterdir()}, before)
+
     def test_new_payload_validation_reads_every_node_in_bounded_blocks(self):
         original = c.np.fromfile
         counts = []
