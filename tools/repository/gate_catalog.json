@@ -4542,7 +4542,7 @@
       "matches": [
         {"regex": "^src/msplatform/(?:applications/(?:capability_planning|mr_geometry_admission)|adapters/simion/(?:geometry_compiler|ip_compiler|mr_compiler|rf_oa_compiler))\\.py$", "reason": "assembly_specific_simion_geometry_changed"},
         {
-          "regex": "^src/msplatform/(?:applications/(?:assembly_fields|native_tracing(?:_admission)?|simion_operations|simion_tracing_execution)\\.py|inputs/native_trace_(?:assets|contract)\\.py|adapters/simion/(?:assembly_geometry|generic_geometry|field_worker|tracing_workbench|tracing_program|rf_tracing_(?:program|collection)|tracing_collection|terminal_recording)\\.py|adapters/simion/resources/(?:build_tracing_iob|iob_core|build_dirichlet_patch_operating_pa|export_detached_standalone_pa|scalar_field_adapter|split_scalar_field|native_terminal_recording)\\.lua)$",
+          "regex": "^src/msplatform/(?:applications/(?:assembly_fields|native_tracing(?:_admission)?|simion_operations|simion_tracing_execution)\\.py|inputs/native_trace_(?:assets|contract)\\.py|adapters/simion/(?:assembly_geometry|generic_geometry|field_worker|tracing_workbench|tracing_program|rf_tracing_(?:program|collection)|tracing_collection|terminal_recording)\\.py|adapters/simion/resources/(?:build_tracing_iob|iob_core|build_dirichlet_patch_operating_pa|export_detached_standalone_pa|raw_collision_pa|scalar_field_adapter|split_scalar_field|native_terminal_recording)\\.lua)$",
           "reason": "native_assembly_workpoint_consumer_changed"
         },
         {
@@ -4834,7 +4834,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:applications/simion_tracing_execution|adapters/simion/(?:tracing_workbench|resources/(?:build_tracing_iob|iob_core|export_detached_standalone_pa)))\\.(?:py|lua)$", "reason": "native_assembly_workbench_consumer_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:applications/simion_tracing_execution|adapters/simion/(?:tracing_workbench|resources/(?:build_tracing_iob|iob_core|export_detached_standalone_pa|raw_collision_pa)))\\.(?:py|lua)$", "reason": "native_assembly_workbench_consumer_changed"}],
             "modules": ["tests/contracts/test_assembly_pulse_workbench.py", "tests/contracts/test_simion_assembly_collision_carrier_plan.py", "tests/simion/test_projection_collision_carrier.py"],
             "dependency_profile": "locked"
           },

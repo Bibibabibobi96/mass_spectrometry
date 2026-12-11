@@ -266,8 +266,8 @@ FLY2与工作台姿态使用同一合同；runtime将SIMION世界状态逆转到
 
 历史r07/r10运行、源身份与旧碰撞绑定边界见[历史记录](../../../../../docs/history/projects/dual_pressure_rectilinear_ion_processor/20261016__native-flight-and-source-identity.md)。旧N=10结果不作为当前N=100已验证N2结果。当前真实统计与功能判据统一见[项目状态](PROJECT.md)。
 
-原生场另输出`native_field_samples_project.csv`，保存转换后的项目位置/电场向量；
-原生局部场CSV保留，电势为旋转不变量。默认全过程图角色和元数据区分全母群、条件LP子群及unknown，
+现行运行保留已发布的局部场 Parquet，在内存中转换项目位置与电场向量，不再另写一份项目场表；
+只有显式重分析冻结的历史输入才发布 `native_field_samples_project.parquet`。电势为旋转不变量。默认全过程图角色和元数据区分全母群、条件LP子群及unknown，
 全母群展宽不能以LP局部展宽替代。
 
 早期准备包`20261016_015429__test__simion__ion-processor-n100-user-workbench`从同一冻结GEM独立Refine，
