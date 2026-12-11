@@ -20,7 +20,7 @@ class StaticWorldModelTests(unittest.TestCase):
         self.drive=dict(groups={'first':{'body':dict(kind='static',voltage_v=1.25)},'second':{'body':dict(kind='static',voltage_v=0)}},clock=dict(clock_epoch_id='test',authority_sha256='0'*64,phase_reference_instrument_time_us=0))
 
     def test_shared_exterior_drives_real_world_geometry_without_solver_overrides(self):
-        from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+        from msplatform.applications.comsol_tracing import project_assembly_geometry
         from msplatform.applications.native_tracing import _compile_simion_geometry
 
         box = {'min': [-5, -5, -5], 'max': [20, 5, 5]}

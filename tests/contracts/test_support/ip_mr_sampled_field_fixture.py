@@ -14,7 +14,7 @@ from unittest.mock import patch
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as sf, test_ip_mr_model as mf
 from tests.contracts.test_support import carrier_rf_pulse_scalar_owner_fixture as owner_fixture
 from msplatform.assembly.factory import assemble
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis
 from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model

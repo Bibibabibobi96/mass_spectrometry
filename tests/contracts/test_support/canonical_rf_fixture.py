@@ -46,7 +46,7 @@ def sample_fixture(context, budget, retention, obj, members, groups):
     from tests.contracts.test_generic_scalar_binding import scalar_raw_fixture_data
     from tests.contracts.test_carrier_rf_pulse_scalar_binding import CarrierRfPulseScalarAdmissionTests, SOLUTION
     from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import publish_fixture
-    from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+    from msplatform.applications.comsol_tracing import project_assembly_geometry
     from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
     from msplatform.adapters.simion.standalone_pa_composition import PaHeader
     from msplatform.results.artifacts import open_artifact

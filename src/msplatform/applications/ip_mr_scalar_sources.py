@@ -9,7 +9,7 @@ from typing import Any
 from msplatform.assembly.model import Assembly
 from msplatform.assembly.ip_mr_scalar_basis import project_ip_mr_basis_vectors
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.io.file_identity import canonical_json_sha256

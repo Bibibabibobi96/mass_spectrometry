@@ -7,7 +7,7 @@ from tests.contracts import test_neutral_ip_primitives as primitive_fixture
 from msplatform.adapters.simion.prepared_model import RF_PHYSICS, require_prepared_model
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.linear_scalar_fields import compile_linear_terms
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.io.file_identity import file_sha256
 

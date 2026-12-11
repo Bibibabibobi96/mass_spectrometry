@@ -284,7 +284,6 @@ class ComsolParticleTracingTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), before)
 
     def test_prepare_preserves_background_and_rejects_mismatched_bases(self):
-        assembly = SimpleNamespace(composition_plan={}, components_resolved={}, components_source={})
         projection = {'outer_box_mm': {}, 'assembly_frame_id': 'world', 'members': [], 'electrode_groups': [
             {'instance_id': 'oa', 'electrode_group_id': 'pulse'},
             {'instance_id': 'tof', 'electrode_group_id': 'mirror'}]}
@@ -305,11 +304,9 @@ class ComsolParticleTracingTests(unittest.TestCase):
                       drive={'on_us': 1.0, 'off_us': 2.0}, source=source,
                       numerics={'maximum_step_us': .01, 'relative_tolerance': 1e-6, 'absolute_tolerance': 1e-7},
                       observation_times_us=[0.0, 1.0, 2.0, 3.0])
-        with patch('msplatform.adapters.comsol.assembly_particle_tracing.Assembly', SimpleNamespace), \
-             patch('msplatform.adapters.comsol.assembly_particle_tracing.project_assembly_geometry', return_value=projection), \
-             patch('msplatform.adapters.comsol.assembly_particle_tracing.validate_component_particle_state_rows', return_value=SimpleNamespace(rows=[row])):
+        with patch('msplatform.adapters.comsol.assembly_particle_tracing.validate_component_particle_state_rows', return_value=SimpleNamespace(rows=[row])):
             with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[off, on]):
-                plan = prepare_assembly_pulse(assembly, None, None, **kwargs)
+                plan = prepare_assembly_pulse(projection, None, None, **kwargs)
             self.assertEqual(plan['background']['request']['group_voltages'][1]['voltage_v'], 200)
             self.assertEqual(plan['native']['background_solution_tag'], 'sol_off')
             self.assertEqual(plan['field_study'], 'transient')
@@ -322,28 +319,28 @@ class ComsolParticleTracingTests(unittest.TestCase):
             nonzero_off['request']['group_voltages'][0]['voltage_v'] = 500
             with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[nonzero_off, on]), \
                  self.assertRaisesRegex(ValueError, 'requires zero OFF voltage'):
-                prepare_assembly_pulse(assembly, None, None, **kwargs)
+                prepare_assembly_pulse(projection, None, None, **kwargs)
             missing_species = {key: value for key, value in source.items() if key != 'species'}
             with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[off, on]), \
                  self.assertRaisesRegex(ValueError, 'explicit species'):
-                prepare_assembly_pulse(assembly, None, None, **{**kwargs, 'source': missing_species})
+                prepare_assembly_pulse(projection, None, None, **{**kwargs, 'source': missing_species})
             wrong_species = copy.deepcopy(source)
             wrong_species['species'][0]['mass_kg'] *= 2
             with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[off, on]), \
                  self.assertRaisesRegex(ValueError, 'disagree with declared species'):
-                prepare_assembly_pulse(assembly, None, None, **{**kwargs, 'source': wrong_species})
+                prepare_assembly_pulse(projection, None, None, **{**kwargs, 'source': wrong_species})
             changed = copy.deepcopy(on)
             changed['request']['group_voltages'][1]['voltage_v'] = 0
             with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[off, changed]), self.assertRaises(ValueError):
-                prepare_assembly_pulse(assembly, None, None, **kwargs)
+                prepare_assembly_pulse(projection, None, None, **kwargs)
             changed = copy.deepcopy(on)
             changed['model']['sha256'] = 'b' * 64
             with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[off, changed]), self.assertRaisesRegex(ValueError, 'independent MPH'):
-                prepare_assembly_pulse(assembly, None, None, **kwargs)
+                prepare_assembly_pulse(projection, None, None, **kwargs)
 
     def test_direct_plan_requires_exact_unsolved_v9_projection_and_group_order(self):
         from msplatform.adapters.comsol.assembly_particle_tracing import _prepare_direct_particle_plan
-        from msplatform.applications.comsol_tracing import compile_trace_requirements
+        from msplatform.applications.comsol_tracing import compile_trace_requirements, trace_prepared_assembly_pulse
         from msplatform.assembly.detector_surface import resolve_detector_surface
         from tests.contracts.test_comsol_workflow import ComsolWorkflowTests
 
@@ -370,8 +367,15 @@ class ComsolParticleTracingTests(unittest.TestCase):
             controls.update(detector_face=detector_face, projection=projection, off_request=expected['requests']['off'],
                             on_request=expected['requests']['on'], maximum_mesh_elements=1000,
                             native_electrode_voltages=expected['native_electrode_voltages'])
-            with patch('msplatform.adapters.comsol.assembly_native_scope.require_supported_artifact') as guard:
-                plan = _prepare_direct_particle_plan(fixture.instrument, artifact, **controls)
+            with (patch('msplatform.applications.comsol_tracing.require_supported_artifact') as guard,
+                  patch('msplatform.applications.comsol_tracing.open_artifact', return_value=artifact),
+                  patch('msplatform.adapters.comsol.assembly_particle_tracing.direct_assembly_mesh_policy',
+                        return_value=(1000, {})),
+                  patch('msplatform.adapters.comsol.assembly_particle_tracing._run_particle_trace',
+                        side_effect=lambda _, plan, *_args, **_kwargs: plan)):
+                plan = trace_prepared_assembly_pulse({}, context=None, epoch_record={},
+                    position_atol_m=1e-12, velocity_atol_m_s=1e-5,
+                    **{k: v for k, v in controls.items() if k != 'maximum_mesh_elements'})
                 guard.assert_called_once_with(artifact)
                 self.assertEqual(plan['schema_version'], 2)
                 self.assertEqual(plan['detector_active_face'], dict(detector_face,
@@ -392,10 +396,10 @@ class ComsolParticleTracingTests(unittest.TestCase):
                      == ('oa', 'repeller'))['voltage_v'] = 0
                 (root / 'request').write_text(json.dumps(bad), encoding='utf-8')
                 with self.assertRaisesRegex(ValueError, 'OFF request'):
-                    _prepare_direct_particle_plan(fixture.instrument, artifact, **controls)
+                    _prepare_direct_particle_plan(artifact, **controls)
                 artifact.metadata.update(field_status='solved')
                 with self.assertRaisesRegex(ValueError, 'verified unsolved'):
-                    _prepare_direct_particle_plan(fixture.instrument, artifact, **controls)
+                    _prepare_direct_particle_plan(artifact, **controls)
 
     def test_direct_publication_requires_actual_edge_and_mesh_evidence(self):
         from msplatform.adapters.comsol.assembly_particle_tracing import _require_direct_field_facts
@@ -425,7 +429,7 @@ class ComsolParticleTracingTests(unittest.TestCase):
 
     def test_authored_detector_frozen_from_validated_assembly(self):
         from msplatform.applications.native_tracing import _assembly
-        from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+        from msplatform.applications.comsol_tracing import project_assembly_geometry
         from msplatform.assembly.detector_surface import resolve_detector_surface
         from msplatform.inputs.tracing_author import read_trace_author
         path = Path(__file__).resolve().parents[2] / 'src/msplatform/examples/oa_split_tof_native_small_v1.json'

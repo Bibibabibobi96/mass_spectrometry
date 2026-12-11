@@ -57,10 +57,10 @@ class ComsolWorkflowTests(unittest.TestCase):
         with patch('msplatform.adapters.comsol.assembly_particle_tracing.direct_assembly_mesh_policy',
                    return_value=(100_000, {'sha256': 'mesh-policy'})), \
              patch('msplatform.applications.comsol_tracing.build_geometry', return_value=geometry) as build, \
-             patch('msplatform.adapters.comsol.assembly_electrostatic_model.prepare_model', return_value=model) as prepare, \
-             patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_basis_model') as solve, \
-             patch('msplatform.adapters.comsol.assembly_particle_tracing.trace_assembly_pulse') as old_trace, \
-             patch('msplatform.adapters.comsol.assembly_particle_tracing.trace_prepared_assembly_pulse',
+             patch('msplatform.applications.comsol_tracing.prepare_model', return_value=model) as prepare, \
+             patch('msplatform.applications.comsol_tracing.prepare_basis_model') as solve, \
+             patch('msplatform.applications.comsol_tracing.trace_assembly_pulse') as old_trace, \
+             patch('msplatform.applications.comsol_tracing.trace_prepared_assembly_pulse',
                    return_value=expected) as direct:
             trajectory, receipts = run_comsol_stages(self.recipe(), self.instrument, self.particles,
                 context=context, invoke=lambda f: f(), stage_cache=cache,
@@ -73,7 +73,7 @@ class ComsolWorkflowTests(unittest.TestCase):
         prepare.assert_called_once_with(geometry, request=compiled['requests']['off'], context=context)
         solve.assert_not_called()
         old_trace.assert_not_called()
-        self.assertEqual(direct.call_args.args, (self.instrument, model.reference))
+        self.assertEqual(direct.call_args.args, (model.reference,))
         self.assertEqual(direct.call_args.kwargs['on_request'], compiled['requests']['on'])
         self.assertEqual(direct.call_args.kwargs['source'], compiled['source'])
         self.assertEqual(direct.call_args.kwargs['detector_face'],
@@ -96,8 +96,8 @@ class ComsolWorkflowTests(unittest.TestCase):
                 'on': {'projection': compiled['projection'], 'request': compiled['requests']['on']}}
         authored = resolve_detector_surface(self.instrument, compiled['projection']['members'])
         with patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_assembly_pulse', return_value=plan) as prepare, \
-             patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_basis_model') as solve, \
-             patch('msplatform.adapters.comsol.assembly_particle_tracing.trace_assembly_pulse', return_value=trajectory) as trace:
+             patch('msplatform.applications.comsol_tracing.prepare_basis_model') as solve, \
+             patch('msplatform.applications.comsol_tracing.trace_assembly_pulse', return_value=trajectory) as trace:
             result, receipts = run_comsol_stages(recipe, self.instrument, self.particles, context=object(),
                 invoke=lambda f: f(), stage_cache=cache, implementation={'version': 'a'}, epoch_record={'sha256': 'epoch'})
             self.assertIs(result, trajectory)

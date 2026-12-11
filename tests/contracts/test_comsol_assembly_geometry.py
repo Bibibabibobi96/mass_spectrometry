@@ -4,7 +4,8 @@ import unittest
 from unittest.mock import patch
 from tests.contracts.test_geometry_members import real_snapshot
 from msplatform.assembly.resolve_assembly import assembly_geometry_members
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_geometry import project_geometry_members
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 
 
 class ComsolAssemblyGeometryTests(unittest.TestCase):
@@ -12,7 +13,11 @@ class ComsolAssemblyGeometryTests(unittest.TestCase):
         snapshot=real_snapshot();before=copy.deepcopy(snapshot)
         projected=project_assembly_geometry(snapshot,outer_box_mm={'min':[-10000]*3,'max':[10000]*3})
         self.assertEqual(snapshot,before)
-        self.assertEqual(projected['members'],list(assembly_geometry_members(snapshot)))
+        members = assembly_geometry_members(snapshot)
+        self.assertEqual(projected['members'], list(members))
+        self.assertEqual(projected, project_geometry_members(
+            members, assembly_frame_id=snapshot['composition_plan']['assembly_frame_id'],
+            outer_box_mm={'min': [-10000]*3, 'max': [10000]*3}))
         self.assertEqual(projected['assembly_frame_id'],snapshot['composition_plan']['assembly_frame_id'])
         self.assertEqual(sum(len(row['member_ids']) for row in projected['electrode_groups']),len(projected['members']))
         self.assertNotIn('boundary_input',projected);self.assertNotIn('numerics_input',projected)
@@ -22,10 +27,10 @@ class ComsolAssemblyGeometryTests(unittest.TestCase):
         for box in ({'min':[0,0,0],'max':[0,1,1]}, {'min':[0,0,0],'max':[1,1,1]}, {'min':[0,0],'max':[1,1,1]}):
             with self.subTest(box=box),self.assertRaises(ValueError):project_assembly_geometry(snapshot,outer_box_mm=box)
         members=list(assembly_geometry_members(snapshot));bad=copy.deepcopy(members);bad[0]['shape']['kind']='unsupported'
-        with patch('msplatform.adapters.comsol.assembly_geometry.assembly_geometry_members',return_value=bad):
+        with patch('msplatform.applications.comsol_tracing.assembly_geometry_members',return_value=bad):
             with self.assertRaisesRegex(ValueError,'unsupported COMSOL'):project_assembly_geometry(snapshot,outer_box_mm=good)
         bad=copy.deepcopy(members);bad[0]['transform']['rotation']=[[.5,.5,0],[.5,-.5,0],[0,0,1]]
-        with patch('msplatform.adapters.comsol.assembly_geometry.assembly_geometry_members',return_value=bad):
+        with patch('msplatform.applications.comsol_tracing.assembly_geometry_members',return_value=bad):
             with self.assertRaisesRegex(ValueError,'axis-permutation'):project_assembly_geometry(snapshot,outer_box_mm=good)
 
 class ComsolOaMrPolygonTests(unittest.TestCase):
@@ -92,7 +97,7 @@ class ComsolOaMrPolygonTests(unittest.TestCase):
         self.assertEqual(world_bounds(member), ([12, 18, 29], [17, 23, 34]))
         self.assertEqual(member, before)
         snapshot = {'composition_plan': {'assembly_frame_id': 'world'}}
-        with patch('msplatform.adapters.comsol.assembly_geometry.assembly_geometry_members', return_value=[member]):
+        with patch('msplatform.applications.comsol_tracing.assembly_geometry_members', return_value=[member]):
             accepted = project_assembly_geometry(snapshot, outer_box_mm={'min': [0, 0, 0], 'max': [40, 40, 40]})
             self.assertEqual(accepted['members'], [before])
             with self.assertRaisesRegex(ValueError, 'clips or touches'):

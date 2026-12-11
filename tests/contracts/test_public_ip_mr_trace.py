@@ -50,7 +50,7 @@ class PublicIpMrTraceTests(unittest.TestCase):
             _resolved_hs1_gas(study,resources)
 
     def test_real_v2_ip_mr_basis_and_frozen_v1_rejection_without_process_owner(self):
-        from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+        from msplatform.applications.comsol_tracing import project_assembly_geometry
         from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis, resolve_ip_mr_scalar_basis
         from msplatform.results.artifacts import open_artifact
         from tests.contracts.test_carrier_rf_pulse_scalar_binding import CarrierRfPulseScalarAdmissionTests

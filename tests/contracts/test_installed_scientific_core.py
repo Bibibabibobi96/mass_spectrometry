@@ -2659,7 +2659,7 @@ comsol_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
 for owner_name in (
     'native_execution', 'model_execution', 'ei_model',
     'wehnelt_model', 'geometry_execution', 'assembly_geometry',
-    'assembly_native_scope', 'assembly_electrostatic_model', 'assembly_field_solution',
+    'assembly_electrostatic_model', 'assembly_field_solution',
     'assembly_field_export', 'assembly_particle_tracing', 'particle_data',
     'detector_facts', 'ip_prism', 'gas_flow',
     'historical_detector_extraction', 'paired_static_model', 'paired_static_model_source', 'paired_static_sample_facts',
@@ -2733,7 +2733,9 @@ from msplatform.results import field_solution_product as asm_field_product
 asm_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
 for asm_module in (asm_model, asm_solution, asm_export, asm_field_product):
     assert pathlib.Path(asm_module.__file__).resolve().is_relative_to(asm_pure)
-assert callable(asm_model.prepare_model) and callable(asm_solution.solve_stationary)
+from msplatform.applications import comsol_tracing as asm_application
+assert callable(asm_application.prepare_model) and callable(asm_application.solve_stationary)
+assert not hasattr(asm_model, 'prepare_model') and not hasattr(asm_solution, 'solve_stationary')
 assert callable(asm_solution.recover_stationary) and callable(asm_export.export_world_scalar)
 asm_resources = {'assembly_electrostatic_model.m', 'verify_assembly_electrostatic_bindings.m',
     'solve_assembly_stationary.m', 'read_assembly_stationary_solution.m',
@@ -3438,7 +3440,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
         assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
     installed_comsol_snapshot = dict(composition_plan=actual_assembly.composition_plan,
         components_resolved=actual_assembly.components_resolved, components_source=actual_assembly.components_source)
-    installed_comsol_projection = installed_comsol_geometry.project_assembly_geometry(
+    installed_comsol_projection = installed_comsol_application.project_assembly_geometry(
         installed_comsol_snapshot, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3})
     assert len(installed_comsol_projection['members']) == 77
     assert len(installed_comsol_projection['electrode_groups']) == 51

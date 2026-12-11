@@ -5,7 +5,7 @@ import json
 import unittest
 
 from tests.contracts import test_ip_mr_model as fixtures
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.model_types import CompiledPreparedModel

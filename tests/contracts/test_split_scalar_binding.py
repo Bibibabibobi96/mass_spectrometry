@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from msplatform import assembly, components
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.assembly.models.oa_tof.split_fields import split_scalar_workpoints as _workpoints
 from msplatform.applications.split_scalar_fields import resolve_split_scalar_basis

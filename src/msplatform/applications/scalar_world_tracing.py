@@ -56,7 +56,7 @@ def compile_scalar_inputs(inputs: dict) -> dict:
     from msplatform.adapters.comsol.assembly_field_export import validate_grid
     from msplatform.results.comsol_field_source import validate_field_solution_source
     from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
-    from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+    from msplatform.applications.comsol_tracing import project_assembly_geometry
     from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
     from msplatform.adapters.simion.model_types import CompiledPreparedModel
     from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model

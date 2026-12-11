@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from msplatform.applications.cad_projection import resolve_step_projection
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.inputs.assembly import capture_assembly_sources, capture_recorded_assembly_sources
 from msplatform.inputs.tracing_author import read_trace_author

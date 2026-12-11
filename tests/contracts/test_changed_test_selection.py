@@ -3390,6 +3390,15 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                          "tests/contracts/test_step_probe_culling.py",
                          "tests/contracts/test_step_probe_culling_kernel.py"} <= set(selected[0]["Modules"]))
         self.assertTrue(set(selected[0]["Modules"]) <= set(selected[1]["Modules"]))
+        app = selected[paths.index("src/msplatform/applications/comsol_tracing.py")]
+        consumers = {"tests/contracts/test_comsol_native_scope.py",
+                     "tests/contracts/test_comsol_assembly_electrostatic_model_managed.py",
+                     "tests/contracts/test_comsol_stationary_managed_failure.py",
+                     "tests/contracts/test_comsol_stationary_recovery_managed.py",
+                     "tests/contracts/test_comsol_workflow.py",
+                     "tests/contracts/test_comsol_particle_tracing.py"}
+        self.assertTrue(consumers <= set(app["Modules"]))
+        self.assertFalse(consumers & set(selected[-1]["Modules"]))
 
     def test_joint_geometry_changes_select_actual_consumers(self) -> None:
         common = "machine_contracts"

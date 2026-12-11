@@ -41,39 +41,6 @@ def _stationary_save_optimization(runtime: Mapping[str, Any]) -> str:
     return value
 
 
-def solve_stationary(model: Mapping[str, Any] | OpenedArtifact, *, solver_numerics: Mapping[str, Any],
-                     context: ExecutionContext, request: Mapping[str, Any] | None = None,
-                     artifact_store=None) -> OpenedArtifact:
-    """Solve a prepared model or a new voltage workpoint on a saved solution."""
-    from contextlib import nullcontext
-    from uuid import uuid4
-    from msplatform.execution.native_source_guard import guard_native_source
-    from msplatform.execution.owner import current_managed_native_store, standalone_native_store
-    from msplatform.execution.stage_policy import read_stage_policy
-    from msplatform.contracts.machine_contracts import ContractError
-    if solver_numerics != {'kind': 'comsol_stationary_default'}:
-        raise ValueError('explicit comsol_stationary_default solver numerics required')
-    parent = current_managed_native_store()
-    if artifact_store is None and parent is None:
-        raise ContractError('COMSOL stationary solve requires an explicit ArtifactStore or protected parent scope')
-    store = artifact_store if artifact_store is not None else parent['store']
-    if parent is not None and parent['store'] is not store:
-        raise ContractError('COMSOL stationary solve must use the parent Store')
-    reference = model.reference if isinstance(model, OpenedArtifact) else model
-    kind = 'field_solution' if request is not None else 'prepared_model'
-    source_assets = set()
-    with guard_native_source(reference, expected_kind=kind,
-                             expected_artifact_root=context.workspace / 'artifacts', artifact_store=store,
-                             asset_ids=source_assets) as source:
-        stage, authority = read_stage_policy(context, 'solve_assembly_stationary', required_roles=('solver_native_binary',))
-        scope = (standalone_native_store(store, task_key='standalone-field:' + uuid4().hex,
-                    budget=stage['limits']['transient_run_directory_bytes'], required_assets=tuple(sorted(source_assets)))
-                 if parent is None else nullcontext())
-        with scope:
-            return _solve_stationary_guarded(source, solver_numerics=solver_numerics, context=context,
-                                             request=request, stage=stage, authority=authority)
-
-
 def _solve_stationary_guarded(source, *, solver_numerics, context, request, stage, authority):
     from datetime import datetime
     from functools import partial
@@ -90,8 +57,6 @@ def _solve_stationary_guarded(source, *, solver_numerics, context, request, stag
     if solver_numerics != {'kind': 'comsol_stationary_default'}:
         raise ValueError('explicit comsol_stationary_default solver numerics required')
     reuse = request is not None
-    from msplatform.adapters.comsol.assembly_native_scope import require_supported_artifact
-    require_supported_artifact(source)
     metadata = source.metadata
     expected_scope = 'single_stationary_workpoint' if reuse else 'assembly_electrostatic_unsolved'
     expected_status = 'solved' if reuse else 'not_solved'

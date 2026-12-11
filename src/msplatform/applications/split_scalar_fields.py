@@ -12,7 +12,7 @@ from pathlib import Path
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.results.comsol_field_source import resolve_model_source_manifests
 from msplatform.contracts.native_process_receipt import validate_writer_completion
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record

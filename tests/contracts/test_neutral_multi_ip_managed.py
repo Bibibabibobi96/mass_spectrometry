@@ -16,7 +16,7 @@ from tests.contracts.test_generic_scalar_binding import scalar_raw_fixture_data
 from tests.contracts.test_support.generic_scalar_owner_harness import make_inert
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.applications import simion_operations as operations
 from msplatform.adapters.simion.prepared_model import RF_PHYSICS

@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from tests.contracts import test_execution_runtime as execution_fixture
 from msplatform.adapters.comsol import assembly_field_solution, native_execution
+from msplatform.applications.comsol_tracing import solve_stationary
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
@@ -139,7 +140,7 @@ class StationaryRecoveryManagedTests(unittest.TestCase):
             with (patch.object(native_execution, 'freeze_native_sources', side_effect=sources),
                   patch.object(RunSession, 'run_process', new=inert_transport)):
                 with self.assertRaises(ProcessExecutionError):
-                    assembly_field_solution.solve_stationary(source, solver_numerics={'kind': 'comsol_stationary_default'}, context=context, artifact_store=store)
+                    solve_stationary(source, solver_numerics={'kind': 'comsol_stationary_default'}, context=context, artifact_store=store)
                 manifests = list(store.root.glob('assets/native_stage/*/*/runs/*assembly-field*/run_manifest.json'))
                 self.assertEqual(len(manifests), 1)
                 failed_path = manifests[0]
@@ -281,7 +282,7 @@ class StationaryRecoveryManagedTests(unittest.TestCase):
                 return original_run_process(session, operation_id, **kwargs)
             with (patch.object(native_execution, 'freeze_native_sources', side_effect=sources),
                   patch.object(RunSession, 'run_process', new=inert_transport)):
-                parent = assembly_field_solution.solve_stationary(source, solver_numerics={'kind':'comsol_stationary_default'}, context=context, artifact_store=store)
+                parent = solve_stationary(source, solver_numerics={'kind':'comsol_stationary_default'}, context=context, artifact_store=store)
                 old_request = json.loads(parent.data_path('request').read_text(encoding='utf-8-sig'))
                 new_request = json.loads(json.dumps(old_request))
                 new_request['group_voltages'][0]['voltage_v'] = 18.0
@@ -289,7 +290,7 @@ class StationaryRecoveryManagedTests(unittest.TestCase):
                 stage['runtime']={'mph_save_optimization':'size'}
                 policy.write_text(json.dumps({'schema_version':1,'role':'execution_stage_policy','stages':{'solve_assembly_stationary':stage,'recover_assembly_stationary':{key:value for key,value in stage.items() if key!='runtime'}}}),encoding='utf-8')
                 control.write_text(json.dumps({'case':'reuse_success'}),encoding='utf-8')
-                normal=assembly_field_solution.solve_stationary(parent,solver_numerics={'kind':'comsol_stationary_default'},request=new_request,context=context, artifact_store=store)
+                normal=solve_stationary(parent,solver_numerics={'kind':'comsol_stationary_default'},request=new_request,context=context, artifact_store=store)
                 self.assertEqual(normal.data_path('prepared_manifest').read_bytes(),source.manifest_location.read_bytes())
                 normal_manifest=json.loads(normal.manifest_location.read_text(encoding='utf-8-sig'))
                 self.assertEqual(normal.metadata['mph_save_optimization'],'size')
@@ -300,7 +301,7 @@ class StationaryRecoveryManagedTests(unittest.TestCase):
                 self.assertEqual(parent.data_path('model').read_bytes(),parent_bytes)
                 control.write_text(json.dumps({'case':'reuse_reopen_failure'}),encoding='utf-8')
                 with self.assertRaises(ProcessExecutionError):
-                    assembly_field_solution.solve_stationary(parent,solver_numerics={'kind':'comsol_stationary_default'},request=new_request,context=context, artifact_store=store)
+                    solve_stationary(parent,solver_numerics={'kind':'comsol_stationary_default'},request=new_request,context=context, artifact_store=store)
                 manifests=list(store.root.glob('assets/native_stage/*/*/runs/*assembly-field*/run_manifest.json'))
                 failed_paths=[path for path in manifests if json.loads(path.read_text(encoding='utf-8-sig'))['status']=='failed']
                 self.assertEqual(len(failed_paths),1);failed_path=failed_paths[0];failed_bytes=failed_path.read_bytes()

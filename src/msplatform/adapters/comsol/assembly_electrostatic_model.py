@@ -17,7 +17,6 @@ from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.recorded_file_removal import write_json_atomic
-from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.results.artifacts import open_artifact
 
@@ -63,39 +62,7 @@ def validate_request(projection: Mapping[str, Any], request: Mapping[str, Any]) 
         mesh=dict(global_automatic_level=level,electrode_hmax_mm=_finite(mesh['electrode_hmax_mm'],'electrode hmax',positive=True)), study=dict(kind='stationary'))
 
 
-def prepare_model(geometry: Any, *, request: Mapping[str, Any], context: Any, artifact_store=None) -> Any:
-    """Publish an independently reopenable unsolved model from a verified geometry.
-
-    The geometry source is held throughout preparation, including native reads.
-    All scientific and numerical choices must be supplied explicitly by the caller.
-    """
-    from contextlib import nullcontext
-    from msplatform.execution.native_source_guard import guard_native_source
-    from msplatform.execution.owner import current_managed_native_store, standalone_native_store
-    from msplatform.results.artifacts import OpenedArtifact
-    parent = current_managed_native_store()
-    if artifact_store is None and parent is None:
-        raise ContractError('COMSOL model preparation requires an explicit ArtifactStore or protected parent scope')
-    store = artifact_store if artifact_store is not None else parent['store']
-    if parent is not None and parent['store'] is not store:
-        raise ContractError('COMSOL model preparation must use the parent Store')
-    reference = geometry.reference if isinstance(geometry, OpenedArtifact) else geometry
-    source_assets = set()
-    with guard_native_source(reference, expected_kind='geometry_artifact',
-                             expected_artifact_root=context.workspace / 'artifacts', artifact_store=store,
-                             asset_ids=source_assets) as source:
-        stage, authority = read_stage_policy(context,'prepare_assembly_electrostatic_model',required_roles=('solver_native_binary',))
-        if stage.get('runtime'):raise ContractError('COMSOL model has no runtime overrides')
-        scope = (standalone_native_store(store, task_key='standalone-model:' + uuid4().hex,
-                    budget=stage['limits']['transient_run_directory_bytes'], required_assets=tuple(sorted(source_assets)))
-                 if parent is None else nullcontext())
-        with scope:
-            return _prepare_model_guarded(source, request=request, context=context, stage=stage, authority=authority)
-
-
 def _prepare_model_guarded(source, *, request, context, stage, authority):
-    from msplatform.adapters.comsol.assembly_native_scope import require_supported_artifact
-    require_supported_artifact(source)
     if source.metadata.get('backend')!='comsol' or source.metadata.get('scope')!='geometry_only' or source.metadata.get('native_reopen_verified') is not True:raise ContractError('verified COMSOL geometry-only source required')
     paths={name:source.data_path(name) for name in ('projection','geometry_validation','descriptor','build_geometry','reopen_geometry')}
     projection=json.loads(paths['projection'].read_text(encoding='utf-8-sig')); resolved=validate_request(projection,request)

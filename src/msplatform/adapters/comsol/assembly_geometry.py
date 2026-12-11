@@ -7,10 +7,9 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from msplatform.assembly.geometry_primitives import world_bounds
-from msplatform.assembly.resolve_assembly import assembly_geometry_members
 
 
 def _supported(shape: Mapping, *, ideal: bool) -> None:
@@ -78,7 +77,7 @@ def _native_shape(shape: Mapping, transform: Mapping) -> tuple[dict, bool]:
     return copy.deepcopy(dict(shape)), kind.startswith("ip_")
 
 
-def project_assembly_geometry(assembly: Mapping, *, outer_box_mm: Mapping) -> dict:
+def project_geometry_members(members: Sequence[Mapping], *, assembly_frame_id: str, outer_box_mm: Mapping) -> dict:
     """Bind exact canonical members and an explicit assembly-frame outer box.
 
     Only signed-permutation poses and world-xy ideal sheets are admitted in the
@@ -92,7 +91,6 @@ def project_assembly_geometry(assembly: Mapping, *, outer_box_mm: Mapping) -> di
         raise ValueError("outer box coordinates must have three axes")
     if any(type(x) not in (int, float) or not math.isfinite(x) for x in (*lo, *hi)) or any(a >= b for a,b in zip(lo,hi,strict=True)):
         raise ValueError("outer box must have finite positive extents")
-    members = assembly_geometry_members(assembly)
     if not members:
         raise ValueError("complete assembly has no physical members")
     groups: dict[tuple[str, str], list[str]] = {}
@@ -114,7 +112,7 @@ def project_assembly_geometry(assembly: Mapping, *, outer_box_mm: Mapping) -> di
         groups.setdefault(key, []).append(member["member_id"])
     native_shapes = [_native_shape(member["shape"], member["transform"]) for member in members]
     result = {"role": "comsol_canonical_assembly_geometry_projection", "schema_version": 1,
-            "assembly_frame_id": assembly["composition_plan"]["assembly_frame_id"],
+            "assembly_frame_id": assembly_frame_id,
             "outer_box_mm": {"min": list(lo), "max": list(hi)},
             "members": copy.deepcopy(list(members)),
             "electrode_groups": [{"instance_id": k[0], "electrode_group_id": k[1], "member_ids": v}

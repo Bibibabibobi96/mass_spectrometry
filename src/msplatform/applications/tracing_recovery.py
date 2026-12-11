@@ -117,6 +117,7 @@ def tracing_applicability(plan):
                 package / 'adapters/simion/prepared_model.py',
                 package / 'assembly/ip_mr_scalar_basis.py',
                 package / 'adapters/comsol/assembly_geometry.py',
+                package / 'applications/comsol_tracing.py',
                 package / 'adapters/comsol/assembly_electrostatic_model.py',
             )
         else:

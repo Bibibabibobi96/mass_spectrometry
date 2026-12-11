@@ -2204,6 +2204,23 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:applications/comsol_tracing|adapters/comsol/(?:assembly_geometry|assembly_electrostatic_model|assembly_field_solution|assembly_particle_tracing))\\.py$",
+                "reason": "comsol_frozen_geometry_and_native_admission_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_comsol_native_scope.py",
+              "tests/contracts/test_comsol_assembly_electrostatic_model_managed.py",
+              "tests/contracts/test_comsol_stationary_managed_failure.py",
+              "tests/contracts/test_comsol_stationary_recovery_managed.py",
+              "tests/contracts/test_comsol_workflow.py",
+              "tests/contracts/test_comsol_particle_tracing.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:io/executable_files|applications/comsol_tracing|adapters/comsol/(?:tool_paths|geometry_execution))\\.py$", "reason": "comsol_selected_livelink_geometry_changed"}],
             "modules": ["tests/contracts/test_comsol_assembly_geometry_execution.py"],
             "dependency_profile": "locked"

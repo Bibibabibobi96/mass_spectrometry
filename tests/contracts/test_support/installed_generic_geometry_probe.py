@@ -11,6 +11,7 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
     import subprocess
     import sysconfig
     from msplatform.adapters.comsol import assembly_geometry, assembly_electrostatic_model
+    from msplatform.applications import comsol_tracing
     from msplatform.adapters.simion import resources
     from msplatform.applications import linear_scalar_fields, prepared_model_admission
     from msplatform.adapters.simion import prepared_model as model, rf_tracing_program
@@ -29,7 +30,7 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
     lua = Path(lua_provider['path']).resolve(strict=True)
 
     purelib = Path(sysconfig.get_paths()['purelib']).resolve()
-    for module in (assembly_geometry, assembly_electrostatic_model, model, linear_scalar_fields, prepared_model_admission,
+    for module in (assembly_geometry, assembly_electrostatic_model, comsol_tracing, model, linear_scalar_fields, prepared_model_admission,
                    neutral_sampled_field, rf_tracing_program, tracing_execution, simion_tracing_plan, tracing_units, tracing_recovery, unit_records,
                    tracing_collection, resources):
         assert Path(module.__file__).resolve().is_relative_to(purelib), module.__file__
@@ -40,7 +41,7 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
     native_sources = {name: path.read_text(encoding='utf8') for name, path in paths.items()}
     snapshot = dict(composition_plan=product.composition_plan, components_resolved=product.components_resolved,
                     components_source=product.components_source)
-    projection = assembly_geometry.project_assembly_geometry(snapshot,
+    projection = comsol_tracing.project_assembly_geometry(snapshot,
         outer_box_mm={'min': [-100.0]*3, 'max': [100.0]*3})
     start = float(packet['rows'][0]['instrument_time_us'])
     drive = dict(clock=dict(packet['clock'], phase_reference_instrument_time_us=0.0),
@@ -262,6 +263,7 @@ def run_neutral_ip(root, lua_provider):
     import subprocess
     from msplatform import assembly, components
     from msplatform.adapters.comsol import assembly_geometry, assembly_electrostatic_model
+    from msplatform.applications import comsol_tracing
     from msplatform.adapters.simion import resources
     from msplatform.adapters.simion import prepared_model as model
     from msplatform.adapters.simion import rf_tracing_program
@@ -270,7 +272,7 @@ def run_neutral_ip(root, lua_provider):
     from msplatform.io.manifest_records import verify_record
 
     purelib = Path(sysconfig.get_paths()['purelib']).resolve()
-    for module in (assembly, components, assembly_geometry, assembly_electrostatic_model, model,
+    for module in (assembly, components, assembly_geometry, assembly_electrostatic_model, comsol_tracing, model,
                    linear_scalar_fields, prepared_model_admission, rf_tracing_program, resources):
         assert Path(module.__file__).resolve().is_relative_to(purelib), module.__file__
     fixture = json.loads((Path(root) / 'installed_neutral_ip_fixture.json').read_text(encoding='utf8'))
@@ -289,7 +291,7 @@ def run_neutral_ip(root, lua_provider):
     document = model.require_prepared_model(prepared)
     snapshot = dict(composition_plan=product.composition_plan, components_resolved=product.components_resolved,
                     components_source=product.components_source)
-    projection = assembly_geometry.project_assembly_geometry(snapshot, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3})
+    projection = comsol_tracing.project_assembly_geometry(snapshot, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3})
     groups = [(g['instance_id'], g['electrode_group_id']) for g in projection['electrode_groups']]
     samples = {}; bases = {}; weights = {}
     for index, key in enumerate(groups):

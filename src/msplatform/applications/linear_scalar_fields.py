@@ -5,7 +5,7 @@ from msplatform.contracts.stage_wire import stage_wire_version
 import copy
 import math
 from collections.abc import Mapping
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.adapters.simion.prepared_model import _validate_timing, resolve_ip_schedule_authorities
 from msplatform.applications.scalar_samples import attach_refinement_windows, scalar_basis_schema_version, verify_scalar_sample

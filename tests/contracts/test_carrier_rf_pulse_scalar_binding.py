@@ -10,7 +10,7 @@ from pathlib import Path
 
 from msplatform import assembly as assembly_api, components as component_api, examples as example_api
 from msplatform import particle_release as particle_release_api
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.adapters.simion.prepared_model import PHYSICS, model_geometry
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model

@@ -12,7 +12,7 @@ from unittest.mock import patch
 from msplatform import assembly, components
 from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.applications.scalar_world_tracing import compile_scalar_inputs
 from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry

@@ -182,7 +182,8 @@ def neutral_source_paths(model_value: Any) -> dict[str, Path]:
     from msplatform.assembly import scalar_representation
     from msplatform.results import scalar_sample_lineage
     from msplatform.adapters.simion import scalar_samples as native_scalar_samples
-    modules=[neutral_sampled_fields,neutral_native,scalar_domain_coverage,collision_sources,collision_conversion,linear_scalar_fields,scalar_samples,scalar_representation,scalar_sample_lineage,native_scalar_samples,field_admission,field_binding,native_surface_state,prepared_model,assembly_geometry,static_field_binding,collision_pa,generic_geometry,gem_primitives,comsol_geometry,assembly_electrostatic_model,assembly_field_export,assembly_field_solution,field_solution_product,shape_query,geometry_members,registry,catalog,cad_geometry,cadquery_geometry,assembly_model,resolve_assembly,rigid_transform,execution_inputs]
+    from msplatform.applications import comsol_tracing
+    modules=[neutral_sampled_fields,comsol_tracing,neutral_native,scalar_domain_coverage,collision_sources,collision_conversion,linear_scalar_fields,scalar_samples,scalar_representation,scalar_sample_lineage,native_scalar_samples,field_admission,field_binding,native_surface_state,prepared_model,assembly_geometry,static_field_binding,collision_pa,generic_geometry,gem_primitives,comsol_geometry,assembly_electrostatic_model,assembly_field_export,assembly_field_solution,field_solution_product,shape_query,geometry_members,registry,catalog,cad_geometry,cadquery_geometry,assembly_model,resolve_assembly,rigid_transform,execution_inputs]
     paths={module.__name__:Path(module.__file__).resolve(strict=True) for module in modules}
     snapshot=model_value.document['geometry']['frontend_geometry']['source_snapshot']
     for name in snapshot['composition_plan']['scope']['instance_ids']:

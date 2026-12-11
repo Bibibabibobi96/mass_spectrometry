@@ -287,7 +287,7 @@ update existing potential features, and
 returns typed vertex coordinates, element connectivity and element-to-entity data.
 Calling a study again does not, by itself, establish that its mesh stayed unchanged.
 
-The existing `assembly_field_solution.solve_stationary` accepts an explicit new
+The existing `msplatform.applications.comsol_tracing.solve_stationary` accepts an explicit new
 complete voltage request with a saved `field_solution`. Its reuse branch verifies
 the old bindings and unchanged non-voltage request, sets existing `V0` features,
 and writes a separate solution. `assembly_mesh_identity` compares typed and shaped

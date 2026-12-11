@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import math
 from collections.abc import Mapping, Sequence
 from datetime import datetime
@@ -10,21 +11,29 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from msplatform.adapters.comsol import geometry_execution
+from msplatform.adapters.comsol import assembly_electrostatic_model, assembly_field_solution, assembly_particle_tracing, geometry_execution
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_geometry import project_geometry_members
 from msplatform.assembly.electrostatic_domain import ElectrostaticDomain
 from msplatform.assembly.model import Assembly
-from msplatform.contracts.machine_contracts import ContractError
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
+from msplatform.contracts.machine_contracts import ContractError, validate_composition_plan_contract
 from msplatform.contracts.pulse import project_pulsed_voltage_groups, validate_pulse_timing, voltage_drive_study
 from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.stage_policy import read_stage_policy
-from msplatform.io.manifest_records import file_record
+from msplatform.io.manifest_records import file_record, record_path, require_completed_terminal_publication, verify_record
 from msplatform.physics import CONSTANTS
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
+
+
+def project_assembly_geometry(snapshot: Mapping, *, outer_box_mm: Mapping) -> dict:
+    """Resolve physical ownership before COMSOL projects an explicit member list."""
+    members = assembly_geometry_members(snapshot)
+    return project_geometry_members(members, assembly_frame_id=snapshot['composition_plan']['assembly_frame_id'],
+                                    outer_box_mm=outer_box_mm)
 
 
 def _validation(value: Mapping[str, float], box: Mapping[str, Sequence[float]]) -> dict[str, float]:
@@ -52,6 +61,92 @@ def resolve_geometry_request(assembly: Assembly, *, outer_box_mm: Mapping[str, S
     return dict(assembly=snapshot, projection=projection, validation=validation)
 
 
+_RETIRED_COMPONENT = 'single_reflection_oa_tof_mass_analyzer'
+
+
+def require_supported_plan(plan: Mapping) -> None:
+    """Admit current v9 scope and reject the retired physical composite identity."""
+    if not isinstance(plan, Mapping) or not isinstance(plan.get('components'), Mapping) or not plan['components']:
+        raise ValueError('COMSOL native execution requires complete Assembly component provenance')
+    for component in plan['components'].values():
+        if (not isinstance(component, Mapping) or type(component.get('schema_version')) is not int
+                or component['schema_version'] != 5 or not isinstance(component.get('component_id'), str)
+                or not component['component_id'] or 'project_id' in component):
+            raise ValueError('COMSOL native execution requires explicit component physical identities')
+        if component['component_id'] == _RETIRED_COMPONENT:
+            raise ValueError('retired composite component cannot start new COMSOL native execution')
+    validate_composition_plan_contract(dict(plan))
+
+
+def require_supported_assembly(assembly: Assembly) -> None:
+    if not isinstance(assembly, Assembly):
+        raise ValueError('COMSOL native execution requires a complete Assembly')
+    require_supported_plan(assembly.composition_plan)
+
+
+def _linked_product(record: dict, product_id: str, kind: str) -> tuple[dict, dict]:
+    verify_record('upstream native manifest', record)
+    path = record_path(record)
+    require_completed_terminal_publication(path)
+    manifest = json.loads(path.read_text(encoding='utf-8-sig'))
+    product = manifest.get('products', {}).get(product_id)
+    if (manifest.get('status') != 'success' or not isinstance(product, dict) or product.get('kind') != kind
+            or product.get('status') != 'complete' or not isinstance(product.get('data'), dict)
+            or product.get('metadata', {}).get('backend') != 'comsol'):
+        raise ValueError('native upstream product provenance differs')
+    return manifest, product['data']
+
+
+def _bound_link(manifest: dict, data: dict, name: str) -> dict:
+    record = data.get(name)
+    if not isinstance(record, dict) or record not in [*manifest.get('inputs', {}).values(), *manifest.get('outputs', [])]:
+        raise ValueError('native upstream link is not manifest bound: ' + name)
+    return record
+
+
+def require_supported_artifact(artifact: OpenedArtifact) -> None:
+    """Trace a native source to its manifest-bound geometry Assembly and verify projection.
+
+    Read only small provenance records: never rehash a large MPH merely to
+    classify the project. The existing owner protects the native payload.
+    """
+    original_projection = json.loads(artifact.data_path('projection').read_text(encoding='utf-8-sig'))
+    if artifact.kind == 'field_solution':
+        record = artifact.data_records.get('prepared_manifest')
+        if not isinstance(record, dict):
+            raise ValueError('field solution lacks prepared-model provenance')
+        manifest, data = _linked_product(record, 'model', 'prepared_model')
+        record = _bound_link(manifest, data, 'geometry_manifest')
+        manifest, data = _linked_product(record, 'geometry', 'geometry_artifact')
+    elif artifact.kind == 'prepared_model':
+        record = artifact.data_records.get('geometry_manifest')
+        if not isinstance(record, dict):
+            raise ValueError('prepared model lacks geometry provenance')
+        manifest, data = _linked_product(record, 'geometry', 'geometry_artifact')
+    elif artifact.kind == 'geometry_artifact':
+        manifest = json.loads(artifact.manifest_location.read_text(encoding='utf-8-sig'))
+        data = artifact.data_records
+    else:
+        raise ValueError('COMSOL geometry provenance is required')
+    config = manifest.get('run_config')
+    if not isinstance(config, dict):
+        raise ValueError('geometry producer lacks manifest-bound run configuration')
+    verify_record('geometry run configuration', config)
+    params = json.loads(record_path(config).read_text(encoding='utf-8-sig')).get('parameters')
+    if not isinstance(params, dict) or params.get('action') != 'build_comsol_geometry':
+        raise ValueError('geometry provenance lacks original native Assembly action')
+    snapshot = params.get('assembly')
+    if not isinstance(snapshot, Mapping):
+        raise ValueError('geometry provenance lacks frozen Assembly')
+    require_supported_plan(snapshot.get('composition_plan'))
+    projection_record = _bound_link(manifest, data, 'projection')
+    verify_record('geometry projection', projection_record)
+    projection = json.loads(record_path(projection_record).read_text(encoding='utf-8-sig'))
+    if (original_projection != projection or params.get('projection') != projection
+            or project_assembly_geometry(snapshot, outer_box_mm=projection['outer_box_mm']) != projection):
+        raise ValueError('geometry provenance and published projection differ')
+
+
 def build_geometry(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[float]],
                    geometry_validation: Mapping[str, float], context: ExecutionContext,
                    artifact_store=None) -> OpenedArtifact:
@@ -60,7 +155,6 @@ def build_geometry(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[fl
     Outer-box coordinates and position sanity are in mm; normal sanity is
     dimensionless. Sanity samples do not establish whole-face accuracy.
     """
-    from msplatform.adapters.comsol.assembly_native_scope import require_supported_assembly
     require_supported_assembly(assembly)
     request = resolve_geometry_request(assembly, outer_box_mm=outer_box_mm, geometry_validation=geometry_validation)
     snapshot, projection, validation = request['assembly'], request['projection'], request['validation']
@@ -208,6 +302,141 @@ def compile_trace_requirements(inputs, instrument, particles):
     return compiled
 
 
+def prepare_model(geometry: Any, *, request: Mapping[str, Any], context: Any, artifact_store=None) -> Any:
+    """Publish an independently reopenable unsolved model from a verified geometry.
+
+    The geometry source is held throughout preparation, including native reads.
+    All scientific and numerical choices must be supplied explicitly by the caller.
+    """
+    from contextlib import nullcontext
+    from msplatform.execution.native_source_guard import guard_native_source
+    from msplatform.execution.owner import current_managed_native_store, standalone_native_store
+    parent = current_managed_native_store()
+    if artifact_store is None and parent is None:
+        raise ContractError('COMSOL model preparation requires an explicit ArtifactStore or protected parent scope')
+    store = artifact_store if artifact_store is not None else parent['store']
+    if parent is not None and parent['store'] is not store:
+        raise ContractError('COMSOL model preparation must use the parent Store')
+    reference = geometry.reference if isinstance(geometry, OpenedArtifact) else geometry
+    source_assets = set()
+    with guard_native_source(reference, expected_kind='geometry_artifact',
+                             expected_artifact_root=context.workspace / 'artifacts', artifact_store=store,
+                             asset_ids=source_assets) as source:
+        stage, authority = read_stage_policy(context,'prepare_assembly_electrostatic_model',required_roles=('solver_native_binary',))
+        if stage.get('runtime'):raise ContractError('COMSOL model has no runtime overrides')
+        scope = (standalone_native_store(store, task_key='standalone-model:' + uuid4().hex,
+                    budget=stage['limits']['transient_run_directory_bytes'], required_assets=tuple(sorted(source_assets)))
+                 if parent is None else nullcontext())
+        with scope:
+            require_supported_artifact(source)
+            return assembly_electrostatic_model._prepare_model_guarded(
+                source, request=request, context=context, stage=stage, authority=authority)
+
+
+def solve_stationary(model: Mapping[str, Any] | OpenedArtifact, *, solver_numerics: Mapping[str, Any],
+                     context: ExecutionContext, request: Mapping[str, Any] | None = None,
+                     artifact_store=None) -> OpenedArtifact:
+    """Solve a prepared model or a new voltage workpoint on a saved solution."""
+    from contextlib import nullcontext
+    from msplatform.execution.native_source_guard import guard_native_source
+    from msplatform.execution.owner import current_managed_native_store, standalone_native_store
+    if solver_numerics != {'kind': 'comsol_stationary_default'}:
+        raise ValueError('explicit comsol_stationary_default solver numerics required')
+    parent = current_managed_native_store()
+    if artifact_store is None and parent is None:
+        raise ContractError('COMSOL stationary solve requires an explicit ArtifactStore or protected parent scope')
+    store = artifact_store if artifact_store is not None else parent['store']
+    if parent is not None and parent['store'] is not store:
+        raise ContractError('COMSOL stationary solve must use the parent Store')
+    reference = model.reference if isinstance(model, OpenedArtifact) else model
+    kind = 'field_solution' if request is not None else 'prepared_model'
+    source_assets = set()
+    with guard_native_source(reference, expected_kind=kind,
+                             expected_artifact_root=context.workspace / 'artifacts', artifact_store=store,
+                             asset_ids=source_assets) as source:
+        stage, authority = read_stage_policy(context, 'solve_assembly_stationary', required_roles=('solver_native_binary',))
+        scope = (standalone_native_store(store, task_key='standalone-field:' + uuid4().hex,
+                    budget=stage['limits']['transient_run_directory_bytes'], required_assets=tuple(sorted(source_assets)))
+                 if parent is None else nullcontext())
+        with scope:
+            require_supported_artifact(source)
+            return assembly_field_solution._solve_stationary_guarded(
+                source, solver_numerics=solver_numerics, context=context, request=request,
+                stage=stage, authority=authority)
+
+
+def prepare_basis_model(model: Mapping[str, Any] | OpenedArtifact, *, on_request: Mapping[str, Any],
+                        context: Any, artifact_store=None) -> tuple[OpenedArtifact, OpenedArtifact]:
+    """Compute and cold-reopen two workpoints in one managed COMSOL model.
+
+    Requires the existing unsolved Assembly model and an explicit stage policy;
+    this path is implemented but has not yet been validated in native COMSOL.
+    """
+    source = open_artifact(model, expected_kind='prepared_model')
+    stage, authority = read_stage_policy(context, 'solve_assembly_pulse_basis', required_roles=('solver_native_binary',))
+    with assembly_particle_tracing._native_store_scope(
+            context, artifact_store, budget=stage['limits']['transient_run_directory_bytes'], sources=(source,)) as store:
+        require_supported_artifact(source)
+        if (source.metadata.get('backend') != 'comsol' or source.metadata.get('scope') != 'assembly_electrostatic_unsolved'
+                or source.metadata.get('native_reopen_verified') is not True):
+            raise ValueError('verified unsolved Assembly electrostatic model required')
+        projection = json.loads(source.data_path('projection').read_text(encoding='utf-8-sig'))
+        old = json.loads(source.data_path('request').read_text(encoding='utf-8-sig'))
+        off, on = validate_request(projection, old), validate_request(projection, on_request)
+        if off != old or any(off[key] != on[key] for key in ('relative_permittivity', 'exterior', 'mesh', 'study')):
+            raise ValueError('two basis workpoints may differ only in group voltages')
+        assembly_particle_tracing._require_tools(context)
+        maximum_mesh_elements = assembly_particle_tracing._basis_mesh_limit(stage)
+        manifest = dict(source.reference['manifest'], path=str(source.manifest_location))
+        result = run_managed_stage(context,
+            descriptor={'project': 'instrument_assembly', 'mode': 'pulse_basis', 'software': ['COMSOL', 'MATLAB']},
+            run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__comsol__pulse-basis-' + uuid4().hex[:12],
+            payload={'action': 'solve_assembly_pulse_basis', 'on_request': on, 'maximum_mesh_elements': maximum_mesh_elements, 'stage_policy': stage},
+            committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[authority],
+            retention=stage['artifact_retention'], source_references=[{'manifest_record': manifest}],
+            expected_operation_ids=('solve_pulse_basis', 'reopen_pulse_basis'),
+            operation_dependencies={'reopen_pulse_basis': ['solve_pulse_basis']},
+            action=partial(assembly_particle_tracing._execute_basis, source=source, off=off, on=on, projection=projection, maximum_mesh_elements=maximum_mesh_elements, limits=stage['limits']),
+            action_record=file_record(Path(assembly_particle_tracing.__file__), 'required_evidence'), use_short_execution_path=True,
+            completion_api=no_particle_batch_completion_api, artifact_store=store)
+    return tuple(open_artifact({'manifest': result['manifest'], 'product_id': name}, expected_kind='field_solution')
+                 for name in ('background', 'on'))
+
+
+def trace_assembly_pulse(projection: Mapping, background: Mapping[str, Any], on: Mapping[str, Any], *,
+                         detector_face: Mapping[str, Any] | None,
+                         pulse_groups: list[dict], drive: Mapping[str, Any], source: Mapping[str, Any],
+                         numerics: Mapping[str, Any], observation_times_us: list[float],
+                         epoch_record: Mapping[str, Any], position_atol_m: float, velocity_atol_m_s: float,
+                         context: Any, artifact_store=None) -> OpenedArtifact:
+    """Run a managed COMSOL CPT batch; numerical/native qualification is separate."""
+    background = open_artifact(background, expected_kind='field_solution')
+    on = open_artifact(on, expected_kind='field_solution')
+    require_supported_artifact(background)
+    require_supported_artifact(on)
+    plan = assembly_particle_tracing.prepare_assembly_pulse(projection, background, on, detector_face=detector_face, pulse_groups=pulse_groups,
+        drive=drive, source=source, numerics=numerics, observation_times_us=observation_times_us)
+    return assembly_particle_tracing._run_particle_trace(context, plan, (background, on), epoch_record=epoch_record,
+        position_atol_m=position_atol_m, velocity_atol_m_s=velocity_atol_m_s, artifact_store=artifact_store)
+
+
+def trace_prepared_assembly_pulse(prepared_model: Mapping[str, Any], *, detector_face, projection,
+                                  off_request, on_request, pulse_groups, drive, source, numerics,
+                                  observation_times_us, epoch_record, context, position_atol_m,
+                                  velocity_atol_m_s, native_electrode_voltages, artifact_store=None):
+    """Solve the prescribed native drive from one held unsolved model and trace its species."""
+    artifact = open_artifact(prepared_model, expected_kind='prepared_model')
+    require_supported_artifact(artifact)
+    mesh_limit, mesh_authority = assembly_particle_tracing.direct_assembly_mesh_policy(context)
+    plan = assembly_particle_tracing._prepare_direct_particle_plan(artifact, detector_face=detector_face, projection=projection,
+        off_request=off_request, on_request=on_request, maximum_mesh_elements=mesh_limit,
+        pulse_groups=pulse_groups, drive=drive, source=source, numerics=numerics,
+        observation_times_us=observation_times_us, native_electrode_voltages=native_electrode_voltages)
+    return assembly_particle_tracing._run_particle_trace(context, plan, (artifact,), epoch_record=epoch_record,
+        position_atol_m=position_atol_m, velocity_atol_m_s=velocity_atol_m_s, artifact_store=artifact_store,
+        extra_authorities=(mesh_authority,))
+
+
 def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context: Any,
                       invoke: Any, stage_cache: Any, implementation: dict,
                       epoch_record: dict) -> tuple[Any, dict]:
@@ -217,14 +446,11 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
     receipt. A new drive traces from its own prepared model; a requested
     solved basis uses only its explicitly frozen OFF/ON products.
     """
-    from msplatform.adapters.comsol.assembly_electrostatic_model import prepare_model
-    from msplatform.adapters.comsol.assembly_particle_tracing import (
-        direct_assembly_mesh_policy, prepare_assembly_pulse, trace_assembly_pulse, trace_prepared_assembly_pulse,
-    )
     from msplatform.assembly.detector_surface import resolve_detector_surface
     from msplatform.io.file_identity import canonical_json_sha256
 
     prepared = compile_trace_requirements(inputs, instrument, particles)
+    require_supported_assembly(instrument)
     detector_face = resolve_detector_surface(instrument, prepared['projection']['members'])
     receipts = {}
     declared = inputs['field_source'].get('reference')
@@ -233,7 +459,7 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
     trace_options = {key: value for key, value in trace_inputs.items() if key != 'birth_validation'}
     validation = prepared['birth_validation']
     if declared is None:
-        mesh_limit, mesh_authority = direct_assembly_mesh_policy(context)
+        mesh_limit, mesh_authority = assembly_particle_tracing.direct_assembly_mesh_policy(context)
         geometry_key = canonical_json_sha256({'stage': 'comsol_geometry', 'projection': prepared['projection'],
                                               'validation': prepared['geometry']['geometry_validation'], 'implementation': implementation})
         geometry, receipts['geometry'] = stage_cache('geometry', geometry_key, 'geometry_artifact',
@@ -250,7 +476,7 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
             'field_study': prepared['field_study'], 'waveforms': prepared['native_electrode_voltages'],
             'inputs': trace_inputs, 'epoch_sha256': epoch_record['sha256'], 'implementation': implementation})
         trajectory, receipts['trace'] = stage_cache('trace', trace_key, 'trajectory_result',
-            lambda: invoke(lambda: trace_prepared_assembly_pulse(instrument, model.reference,
+            lambda: invoke(lambda: trace_prepared_assembly_pulse(model.reference,
                 detector_face=detector_face, projection=prepared['projection'], off_request=prepared['requests']['off'],
                 on_request=prepared['requests']['on'], native_electrode_voltages=prepared['native_electrode_voltages'],
                 epoch_record=epoch_record, context=context,
@@ -275,7 +501,7 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
     receipts['basis_on']['execution_kind'] = 'explicit_reference_validation'
     if on.reference['product_id'] != 'on' or on.reference['manifest']['sha256'] != background.reference['manifest']['sha256']:
         raise ValueError('COMSOL ON product must share the protected basis manifest')
-    plan = prepare_assembly_pulse(instrument, background, on, detector_face=detector_face,
+    plan = assembly_particle_tracing.prepare_assembly_pulse(prepared['projection'], background, on, detector_face=detector_face,
         pulse_groups=prepared['pulse_groups'],
         drive=prepared['drive'], source=prepared['source'], numerics=prepared['numerics'],
         observation_times_us=prepared['observation_times_us'])
@@ -285,7 +511,7 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
     trace_key = canonical_json_sha256({'stage': 'comsol_particle', 'basis': basis_key, 'inputs': trace_inputs,
                                        'epoch_sha256': epoch_record['sha256'], 'implementation': implementation})
     trajectory, receipts['trace'] = stage_cache('trace', trace_key, 'trajectory_result',
-        lambda: invoke(lambda: trace_assembly_pulse(instrument, background.reference, on.reference,
+        lambda: invoke(lambda: trace_assembly_pulse(prepared['projection'], background.reference, on.reference,
             detector_face=detector_face, pulse_groups=prepared['pulse_groups'], drive=prepared['drive'], source=prepared['source'],
             numerics=prepared['numerics'], observation_times_us=prepared['observation_times_us'],
             epoch_record=epoch_record, context=context, **validation)))

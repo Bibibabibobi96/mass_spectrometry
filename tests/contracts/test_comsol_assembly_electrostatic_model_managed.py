@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from tests.contracts import test_execution_runtime as execution_fixture
 from msplatform.adapters.comsol import assembly_electrostatic_model as subject
+from msplatform.applications.comsol_tracing import prepare_model
 from msplatform.adapters.comsol import native_execution
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.run_session import RunSession
@@ -35,7 +36,7 @@ def source_action(session):
 
 class ManagedSyntheticModelTests(unittest.TestCase):
     # This inert fixture isolates process transport; provenance is covered separately.
-    @patch('msplatform.adapters.comsol.assembly_native_scope.require_supported_artifact', new=lambda _: None)
+    @patch('msplatform.applications.comsol_tracing.require_supported_artifact', new=lambda _: None)
     @patch.dict(os.environ, {'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': ''})
     def test_managed_owner_and_failure_order(self):
         for case in ('success', 'source_tamper', 'model_tamper', 'process_failure'):
@@ -89,7 +90,7 @@ class ManagedSyntheticModelTests(unittest.TestCase):
                 with (patch.object(subject, 'freeze_native_sources', side_effect=sources),
                       patch.object(RunSession, 'run_process', new=inert_transport)):
                     if case == 'success':
-                        product = subject.prepare_model(geometry, request=REQUEST, context=context, artifact_store=store)
+                        product = prepare_model(geometry, request=REQUEST, context=context, artifact_store=store)
                         self.assertEqual(product.metadata['field_status'], 'not_solved')
                         self.assertIn('geometry_validation', product.data_records)
                         self.assertIn('reopen_geometry', product.data_records)
@@ -111,7 +112,7 @@ class ManagedSyntheticModelTests(unittest.TestCase):
                         self.assertEqual([x['operation_id'] for x in completion['writer_completion']['operations']], ['build_model', 'reopen_model'])
                     else:
                         with self.assertRaises(ProcessExecutionError if case == 'process_failure' else (AssertionError, ProcessExecutionError)) as caught:
-                            subject.prepare_model(geometry, request=REQUEST, context=context, artifact_store=store)
+                            prepare_model(geometry, request=REQUEST, context=context, artifact_store=store)
                         self.assertRegex(str(caught.exception), '23' if case == 'process_failure' else '(?i)(changed|immutable|denied|access|exit)')
                         manifests = list(store.root.glob('assets/native_stage/*/*/runs/*assembly-model*/run_manifest.json'))
                         self.assertEqual(len(manifests), 1)

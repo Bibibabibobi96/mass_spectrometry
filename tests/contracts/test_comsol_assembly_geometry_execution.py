@@ -36,7 +36,7 @@ class ComsolResourceOwnershipTests(unittest.TestCase):
         import msplatform.adapters.comsol as adapter
         modules = (
             'native_execution', 'model_execution', 'ei_model', 'wehnelt_model',
-            'geometry_execution', 'assembly_geometry', 'assembly_native_scope',
+            'geometry_execution', 'assembly_geometry',
             'assembly_electrostatic_model', 'assembly_field_solution', 'assembly_field_export',
             'assembly_particle_tracing', 'particle_data', 'detector_facts', 'ip_prism',
             'gas_flow', 'historical_detector_extraction', 'paired_static_model',
@@ -55,6 +55,12 @@ class ComsolResourceOwnershipTests(unittest.TestCase):
         for namespace in ('adapters', 'backends'):
             with self.assertRaises(ModuleNotFoundError):
                 importlib.import_module(f'msplatform.{namespace}.comsol.prepulse_replay')
+        with self.assertRaises(ModuleNotFoundError):
+            importlib.import_module('msplatform.adapters.comsol.assembly_native_scope')
+        from msplatform.adapters.comsol import assembly_electrostatic_model, assembly_field_solution, assembly_geometry
+        self.assertFalse(hasattr(assembly_electrostatic_model, 'prepare_model'))
+        self.assertFalse(hasattr(assembly_field_solution, 'solve_stationary'))
+        self.assertFalse(hasattr(assembly_geometry, 'project_assembly_geometry'))
         for name in adapter.__all__:
             with self.subTest(operation=name):
                 self.assertTrue(getattr(adapter, name).__module__.startswith('msplatform.adapters.comsol.'))
