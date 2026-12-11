@@ -394,6 +394,55 @@ class StorePAFamilyCacheTests(unittest.TestCase):
                     stage={'limits': {'transient_run_directory_bytes': 32*1024**2,
                                       'compact_final_retained_bytes': 32*1024**2}}, policy={})
 
+        # A first build in an otherwise empty Store stopped after freezing
+        # its members but before any independent verifier completed.
+        import subprocess
+        import sys
+        from msplatform.storage import ArtifactStore
+
+        first_store = ArtifactStore(self.root / "interrupted")
+        bank_identity = made[0].manifest['identity']
+        key = made[0].manifest['store_key']
+        with first_store.inplace_asset('native_stage', 'first-writer') as (stage_id, run_root, claim_id, _):
+            config = run_root / 'runs' / 'fixture-run' / 'run_config.json'
+            config.parent.mkdir(parents=True)
+            config.write_text('{"run_id":"fixture-run"}', encoding='utf-8')
+            with store_owner.hold_store_pa_family_builder(first_store, bank_identity, names,
+                    producer_run_config=config, stage_asset_id=stage_id, stage_claim_id=claim_id) as (
+                    asset_id, directory, _, _):
+                subprocess.run([sys.executable, '-B', '-c',
+                    'from pathlib import Path; import sys; '
+                    '[Path(sys.argv[1], name).write_bytes(name.encode()) for name in sys.argv[2:]]',
+                    str(directory / 'payload'), *names], cwd=directory / 'payload', timeout=30, check=True)
+                pending = store_owner.advance_private_pa_family(directory, asset_id, bank_identity, names)
+                self.assertEqual(pending.action_required, 'verify')
+                self.assertIsNotNone(pending.inventory_sha256)
+        transaction = directory / 'transaction.json'
+        self.assertIsNone(json.loads(transaction.read_bytes())['verification'])
+        paths = (config, transaction, *(directory / 'payload' / name for name in names))
+        before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in paths}
+
+        reopened = ArtifactStore(first_store.root)
+        self.assertEqual(reopened.asset_status(asset_id)['state'], 'publishing')
+        self.assertIsNone(reopened.find_asset(key))
+        with patch('msplatform.execution.native_source_guard.guard_ready_store_evidence',
+                return_value=nullcontext(({}, lambda *_args, **_kwargs: None))), patch(
+                'msplatform.execution.owner.run_managed_stage',
+                side_effect=AssertionError('unexpected build or verifier dispatch')) as dispatch:
+            with ExitStack() as held, self.assertRaisesRegex(PAFamilyCacheError, 'builder is unfinished'):
+                hold_regional_fast_adjust_family(
+                    held, SimpleNamespace(tools={'simion': self.source/'field.pa'}),
+                    artifact_store=reopened, geometry_identity={'source': 'inert'}, boundary_policy='bounded',
+                    phase='steady', axis_ids=['a'], voltages=[{'a': 1.}, {'a': 2.}],
+                    baseline=({'sha256': 'F'*64}, regions), load_endpoints=lambda: self.fail('would solve'),
+                    stage={'limits': {'transient_run_directory_bytes': 32*1024**2,
+                                      'compact_final_retained_bytes': 32*1024**2}}, policy={})
+            dispatch.assert_not_called()
+        self.assertEqual({path: (path.read_bytes(), path.stat().st_mtime_ns) for path in paths}, before)
+        self.assertEqual(reopened.asset_status(asset_id)['state'], 'publishing')
+        self.assertIsNone(reopened.find_asset(key))
+        self.assertFalse((directory / 'generation').exists())
+
     def test_native_regional_reopen_requires_original_combined_baseline(self):
         import subprocess
         from msplatform.adapters.simion.resources import native_resource_path
