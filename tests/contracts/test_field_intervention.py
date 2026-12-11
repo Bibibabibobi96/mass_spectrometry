@@ -4,10 +4,8 @@ from msplatform.contracts.field_intervention import resolve_field_selector
 import tempfile
 import unittest
 
-from msplatform.adapters.simion.field_intervention import (
-    analyze_field_intervention,
-    build_field_intervention_argv,
-)
+from msplatform.adapters.simion.field_intervention import build_field_intervention_argv
+from msplatform.applications.oa_field_diagnostics import analyze_field_intervention
 
 
 class FieldInterventionTests(unittest.TestCase):

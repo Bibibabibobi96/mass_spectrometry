@@ -5,7 +5,7 @@ from contextlib import contextmanager, nullcontext
 import json
 import shutil
 
-from msplatform.adapters.simion.field_intervention import analyze_field_intervention
+from msplatform.applications.oa_field_diagnostics import analyze_field_intervention
 from msplatform.results.oa_field_history import select_sweep_history, select_matrix_history
 from msplatform.execution.native_source_guard import guard_historical_run, guard_supplied_native_stage_manifests
 from msplatform.execution.owner import _publish_analysis_payload, store_growth_accountant
