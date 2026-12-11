@@ -72,6 +72,7 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
     root=Path(run_directory)
     joint=compiled.frontend_geometry.get('role')=='simion_rf_ip_geometry'
     static_world=compiled.frontend_geometry.get('role')=='simion_neutral_world_collision_geometry'
+    from msplatform.adapters.simion.field_binding import field_domains, read_native_surface_mode
     from msplatform.adapters.simion.rf_fields import _mirror_oa
     mirror_oa = _mirror_oa(compiled.frontend_geometry)
     names=['world'] if static_world else ['parent'] if joint else compiled.frontend_geometry['composition_plan']['scope']['instance_ids']
@@ -94,13 +95,12 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
             if (not {'carrier_record','witness_record'} <= set(asset)
                     or set(asset)-{'carrier_record','surface_record','witness_record','state_record'}):
                 raise ValueError('static operating field requires exact operating and surface evidence records')
-            from msplatform.adapters.simion.rf_fields import _static_surface_mode, _field_domains
             surface=asset.get('surface_record'); carrier=Path(asset['carrier_record']['path'])
             mode='present'
             if 'state_record' in asset:
-                domain=_field_domains(compiled.frontend_geometry)['world']
+                domain=field_domains(compiled.frontend_geometry)['world']
                 grid=dict(domain['dimensions'], **{'d'+axis+'_mm':domain['cell_mm_xyz'][axis] for axis in 'xyz'})
-                mode=_static_surface_mode(asset['state_record'],surface,grid)
+                mode=read_native_surface_mode(asset['state_record'],surface,grid)
             elif surface is None:
                 raise ValueError('static surface state or fractional surface is required')
             if (carrier.suffix.lower()!='.pa' or (surface is not None and carrier.with_suffix('.pa-surf') != Path(surface['path']))
@@ -115,10 +115,9 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
                 raise ValueError('static operating voltage map differs from native electrodes')
             text+='spec.instances['+str(index)+'].operating_voltages='+lua_value(values)+'\n'
         elif mirror_oa:
-            from msplatform.adapters.simion.rf_fields import _static_surface_mode, _field_domains
-            domain = _field_domains(compiled.frontend_geometry)[name]
+            domain = field_domains(compiled.frontend_geometry)[name]
             grid = dict(domain['dimensions'], **{'d'+axis+'_mm':domain['cell_mm_xyz'][axis] for axis in 'xyz'})
-            if _static_surface_mode(asset.get('state_record'), None, grid) != 'empty':
+            if read_native_surface_mode(asset.get('state_record'), None, grid) != 'empty':
                 raise ValueError('mirror OA tracing requires verified empty surface')
             carrier = Path(asset['carrier_record']['path'])
             surface = None

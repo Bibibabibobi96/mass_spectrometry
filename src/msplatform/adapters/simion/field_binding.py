@@ -8,10 +8,35 @@ import json
 from pathlib import Path
 from collections.abc import Callable, Mapping
 
+from msplatform.io.file_identity import guarded_file_identity
+from msplatform.io.manifest_records import verify_record
+from msplatform.adapters.simion.native_surface_state import validate_native_surface_state
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.adapters.simion.model_execution import _clock_reference
-from msplatform.adapters.simion.rf_fields import (_mirror_oa, _field_domains, _domain_labels, _static_surface_mode)
+
+def field_domains(geometry):
+    if geometry.get('role') != 'simion_neutral_world_collision_geometry':
+        return geometry['numerical_domains']
+    pitch = geometry['pitch_mm']
+    return {'world': {'dimensions': dict(zip(('nx','ny','nz'), geometry['dimensions'], strict=True)),
+                      'cell_mm_xyz': {axis: pitch for axis in 'xyz'}}}
+
+
+def read_native_surface_mode(state_record, surface_record, grid):
+    """Verify an explicit producer surface state, or an older present-only asset."""
+    present = surface_record is not None
+    if present:
+        verify_record('static fractional surface', surface_record)
+        if surface_record['bytes'] <= 0:
+            raise ValueError('static fractional surface is empty')
+    if state_record is None:
+        if not present:
+            raise ValueError('static surface state or fractional surface is required')
+        return 'present'
+    with guarded_file_identity(state_record['path'], expected_bytes=state_record['bytes'], expected_sha256=state_record['sha256']):
+        state = json.loads(Path(state_record['path']).read_text(encoding='utf-8-sig'))
+    return validate_native_surface_state(state, grid=grid, surface_present=present)
 
 def decode_field_model(path: Path) -> tuple[CompiledPreparedModel, dict]:
     """Decode the actual compiled prepared-model member, without selecting applicability."""
@@ -93,8 +118,10 @@ def downstream_assets(metadata: Mapping, member_record: Callable[[str], dict]) -
 
 
 def rf_family_assets(metadata: Mapping, geometry: Mapping, member_record: Callable[[str], dict]) -> dict:
+    from msplatform.adapters.simion.rf_fields import _mirror_oa, _domain_labels
+
     bindings = metadata.get('native_assets')
-    if not isinstance(bindings, Mapping) or set(bindings) != set(_field_domains(geometry)):
+    if not isinstance(bindings, Mapping) or set(bindings) != set(field_domains(geometry)):
         raise ValueError('RF FieldBundle lacks exactly its actual numerical domains')
     assets, used = {}, set()
     for name, keys in bindings.items():
@@ -117,9 +144,9 @@ def rf_family_assets(metadata: Mapping, geometry: Mapping, member_record: Callab
                             witness_record=member_record(keys['surface_witnesses']))
         if mirror:
             state = member_record(keys['surface_state'])
-            grid = _field_domains(geometry)[name]
+            grid = field_domains(geometry)[name]
             native_grid = dict(grid['dimensions'], **{'d'+axis+'_mm': grid['cell_mm_xyz'][axis] for axis in 'xyz'})
-            if _static_surface_mode(state, None, native_grid) != 'empty':
+            if read_native_surface_mode(state, None, native_grid) != 'empty':
                 raise ValueError('mirror OA requires verified empty surface')
             assets[name]['state_record'] = state
     return assets
@@ -142,9 +169,9 @@ def static_world_assets(metadata: Mapping, geometry: Mapping, member_record: Cal
     if path.suffix.lower() != '.pa' or (surface is not None and Path(surface['path']) != path.with_suffix('.pa-surf')):
         raise ValueError('static standalone operating PA or surface path differs')
     if state is not None:
-        domain = _field_domains(geometry)['world']
+        domain = field_domains(geometry)['world']
         grid = dict(domain['dimensions'], **{'d'+axis+'_mm': domain['cell_mm_xyz'][axis] for axis in 'xyz'})
-        mode = _static_surface_mode(state, surface, grid)
+        mode = read_native_surface_mode(state, surface, grid)
         if mode=='empty' and path.with_suffix('.pa-surf').exists():
             raise ValueError('empty static surface unexpectedly has a companion')
     elif surface is None:

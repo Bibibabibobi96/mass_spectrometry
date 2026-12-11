@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import json
 import math
-from pathlib import Path
 from typing import Mapping
 
-from msplatform.io.file_identity import canonical_json_sha256, guarded_file_identity
+from msplatform.io.file_identity import canonical_json_sha256
+from msplatform.adapters.simion.field_binding import field_domains
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model, RF_PHYSICS, RF_IP_PHYSICS
 
@@ -19,14 +19,6 @@ def _mirror_oa(geometry):
     return (geometry.get('role') == 'simion_independent_oa_geometry' and
             all(row.get('symmetry') == 'mirror_x' and row.get('surface') == 'none'
                 for row in geometry['numerical_domains'].values()))
-
-
-def _field_domains(geometry):
-    if geometry.get('role') != 'simion_neutral_world_collision_geometry':
-        return geometry['numerical_domains']
-    pitch = geometry['pitch_mm']
-    return {'world': {'dimensions': dict(zip(('nx','ny','nz'), geometry['dimensions'], strict=True)),
-                      'cell_mm_xyz': {axis: pitch for axis in 'xyz'}}}
 
 
 def _field_contract(geometry):
@@ -111,7 +103,7 @@ def rf_spatial_identity(model: CompiledPreparedModel, native_assets: Mapping, *,
     result = dict(schema_version=1, role=_field_contract(geometry)[1],
         raw_geometry={name: records([row['raw_record'], *row['surface_records'], *([row['state_record']] if 'state_record' in row else [])])
                       for name, row in native_assets.items()},
-        numerical_domains=_field_domains(geometry), electrode_bindings=(geometry['electrode_mapping'] if geometry.get('role') == 'simion_neutral_world_collision_geometry' else geometry['electrode_bindings']),
+        numerical_domains=field_domains(geometry), electrode_bindings=(geometry['electrode_mapping'] if geometry.get('role') == 'simion_neutral_world_collision_geometry' else geometry['electrode_bindings']),
         physics=require_prepared_model(model)['physics'], numerics=dict(numerics),
         tool_identity=dict(tool_identity), auditor_identity=auditor_identity)
     if geometry.get('role') == 'simion_neutral_world_collision_geometry':
@@ -153,21 +145,3 @@ def static_world_operating_identity(model: CompiledPreparedModel, native_assets:
     result = dict(schema_version=1, role='simion_static_world_operating_identity',
                   spatial_operator=spatial, voltages=static_world_voltage_vector(model))
     return dict(result, identity_sha256=canonical_json_sha256(result))
-
-
-def _static_surface_mode(state_record, surface_record, grid):
-    """Verify an explicit producer surface state, or an older present-only asset."""
-    from msplatform.io.manifest_records import verify_record
-    from msplatform.adapters.simion.native_surface_state import validate_native_surface_state
-    present = surface_record is not None
-    if present:
-        verify_record('static fractional surface', surface_record)
-        if surface_record['bytes'] <= 0:
-            raise ValueError('static fractional surface is empty')
-    if state_record is None:
-        if not present:
-            raise ValueError('static surface state or fractional surface is required')
-        return 'present'
-    with guarded_file_identity(state_record['path'], expected_bytes=state_record['bytes'], expected_sha256=state_record['sha256']):
-        state = json.loads(Path(state_record['path']).read_text(encoding='utf-8-sig'))
-    return validate_native_surface_state(state, grid=grid, surface_present=present)

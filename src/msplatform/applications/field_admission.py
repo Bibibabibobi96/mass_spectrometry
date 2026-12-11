@@ -13,7 +13,7 @@ from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion import field_binding as _native
-from msplatform.adapters.simion.rf_fields import (_field_domains, _field_contract, STATIC_WORLD_OPERATING_REPRESENTATION)
+from msplatform.adapters.simion.rf_fields import (_field_contract, STATIC_WORLD_OPERATING_REPRESENTATION)
 
 @dataclass(frozen=True)
 class FieldModelSource:
@@ -133,7 +133,7 @@ def require_rf_reuse(reference, *, identity, geometry):
            for row in assets.values() for record in [*row['family_records'], row['witness_record']]):
         raise ValueError('RF fractional family is not owned by its declared original producer')
     receipts = json.loads(producer.data_path('field_native_receipts').read_text(encoding='utf-8'))
-    expected = {'refine_'+name for name in _field_domains(geometry)}
+    expected = {'refine_'+name for name in _native.field_domains(geometry)}
     if (not isinstance(receipts, list) or {row.get('operation_id') for row in receipts} != expected
             or len(receipts) != len(expected)
             or any(row.get('observation', {}).get('exit_confirmed') is not True
