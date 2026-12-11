@@ -386,3 +386,19 @@ class CarrierIdentityTests(unittest.TestCase):
                 records={'native_stdout__unit_0001': old_log, 'native_stdout__unit_0002': self.record('retained-tail.stdout.log')})
             resumed_dispatch.assert_not_called()
             self.assertEqual(ready['summary']['native_calls'], 0)
+
+            # The same publish-only path retains the exact admitted fields, not the collision PA.
+            witness = [dict(particle_id=37, old_instance=2, new_instance=1, old_workpoint='on', new_workpoint='on')]
+            collect.return_value['assembly_observations'] = {'field_selection_witness': witness}
+            pulse = dict(mode='timed', time_us=.5, width_us=10.)
+            roles = ['background', 'oa', 'tof']
+            fields = {role: {'points': {phase: {'record': self.record(f'{role}-{phase}.pa')}
+                                         for phase in ('off', 'on')}} for role in roles}
+            controls = dict(configuration, build_metadata={'field_selection_pulse': pulse,
+                'native_instance_observations': {'slot_roles': roles}}, field_workpoints=fields)
+            selected = execution.fly_assembly_pulse(**{**controls, 'partition': [(u, None, m) for u, _, m in partition]},
+                records={'native_stdout__unit_0001': old_log, 'native_stdout__unit_0002': self.record('retained-tail.stdout.log')})
+            evidence = selected['manifest_extra_fields']['products']['trajectory']['metadata']['assembly_field_selection']
+            self.assertEqual(evidence['transitions'], witness)
+            self.assertEqual(evidence['pulse'], pulse)
+            self.assertEqual(evidence['slots'][1]['workpoints']['on'], fields['oa']['points']['on']['record'])

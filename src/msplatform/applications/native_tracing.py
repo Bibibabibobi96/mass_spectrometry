@@ -249,6 +249,16 @@ def _run_simion_assembly_pulse_stages(inputs, instrument, particles, *, context,
     return trajectory, receipts
 
 
+def _retain_assembly_field_selection(trajectory, trace_receipt):
+    """Keep the bounded selected-PA witness after the native Fly bundle is collected."""
+    field_selection = trajectory.metadata.get('assembly_field_selection')
+    if field_selection is not None:
+        product = trajectory.verify_product_record()
+        if product is None or product['metadata'].get('assembly_field_selection') != field_selection:
+            raise ValueError('selected Assembly PA evidence lacks its verified native product')
+        trace_receipt['assembly_field_selection'] = field_selection
+
+
 def _archive_comsol_detector_contract(trajectory, directory):
     """Freeze the actual guarded native plan; the full field asset may later be collected."""
     import hashlib
@@ -1399,6 +1409,7 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
                     if carrier_owner['kind'] != 'artifact_store_native_stage':
                         raise ValueError('Assembly collision carriers are not owned by the selected Store')
                     required_assets.append(carrier_owner['asset_id'])
+                    _retain_assembly_field_selection(trajectory, batch_receipts['trace'])
                 if assembly_pulse and (tracing_execution or {}).get("assembly_pulse_selection") is not None:
                     pilot_owner = batch_receipts['pulse_pilot_reference']['producer_owner']
                     if pilot_owner['kind'] != 'artifact_store_native_stage':

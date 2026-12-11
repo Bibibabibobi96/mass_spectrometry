@@ -1158,6 +1158,7 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, car
     def render(subset):
         program, metadata = render_assembly_pulse_controls(subset, binding=binding, drive=drive,
             geometry=geometry, native_sources=native_sources)
+        metadata['field_selection_pulse'] = subset['flight']['pulse']
         metadata['terminal_evidence'] = dict(schema_version=1, native_run=session.run_id)
         return append_terminal_recorder(program, recorder_source=native_sources['native_terminal_recording.lua'],
                                         native_run=session.run_id), metadata
@@ -1328,7 +1329,8 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, car
         return fly_assembly_pulse(session, plan=plan, geometry=geometry, drive=drive, physical_sha=physical_sha,
             iob=iob, binary=binary, build_metadata=build_metadata, records=records,
             immutable_inputs=(*borrowed, *solved_records), limits=limits, allow_asynchronous_io=allow_asynchronous_io,
-            collision_sources=contacts, partition=partition, dispatch_profiles=dispatch_profiles, measured_dispatch=measured,
+            collision_sources=contacts, field_workpoints=workpoints, partition=partition,
+            dispatch_profiles=dispatch_profiles, measured_dispatch=measured,
             record_batch_exits=record_batch_exits)
     except BaseException as failure:
         error = failure
@@ -1364,7 +1366,7 @@ def bind_assembly_pulse_evidence(session, plan, build_metadata):
 
 def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, binary, build_metadata,
                        records, immutable_inputs, limits, allow_asynchronous_io, collision_sources=None, contact_detector=None,
-                       partition=(), dispatch_profiles=(), measured_dispatch=None, record_batch_exits=None):
+                       field_workpoints=None, partition=(), dispatch_profiles=(), measured_dispatch=None, record_batch_exits=None):
     """Fly the cold-verified workbench and publish the existing typed trace product."""
     from contextlib import ExitStack
     from msplatform.adapters.simion.collision_pa import contact_member
@@ -1459,6 +1461,16 @@ def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, bin
 
         result, version = _publish_split_particle_data(session, plan, collection, geometry, {'drive': drive},
             executable_identity, records, contact_attribution=attribute_contact, contact_detector=contact_detector)
+    field_selection = {}
+    if field_workpoints is not None:
+        slot_roles = build_metadata['native_instance_observations']['slot_roles']
+        transitions = collection['assembly_observations'].pop('field_selection_witness')
+        field_selection['assembly_field_selection'] = dict(
+            status='observed' if transitions else 'not_observed',
+            frame_id=geometry['native_frame_id'], clock=drive['clock'], pulse=build_metadata['field_selection_pulse'],
+            slots=[dict(instance=index, role=role, workpoints={phase: row['record']
+                for phase, row in field_workpoints[role]['points'].items()})
+                for index, role in enumerate(slot_roles, 1)], transitions=transitions)
     collection.pop('mr_stripe_phase', None)
     collection.pop('mr_phase_origin', None)  # The canonical event is in events.parquet; the native bracket is in stdout.
     collection_metadata = _publish_tracing_collection(session, collection, records, execution_ids=list(rows), rf=True)
@@ -1478,7 +1490,7 @@ def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, bin
         native_calls=native_calls, refine_calls=0, field_recomputed=False,
         particle_data_schema_version=2, particle_data_integrity=result.data_integrity,
         backend_version=version, backend_version_evidence='producer_verified', scientific_qualification='not_granted',
-        **collection_metadata)
+        **collection_metadata, **field_selection)
     return dict(status='success', summary=metadata, output_paths=paths, required_output_paths=paths,
         retention_preserve_paths=[], manifest_extra_fields={'products': {'trajectory': dict(schema_version=2,
             kind='trajectory_result', status='complete', metadata=metadata, data=data)}})

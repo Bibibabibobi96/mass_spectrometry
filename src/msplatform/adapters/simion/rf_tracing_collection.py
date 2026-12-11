@@ -52,6 +52,44 @@ def _assembly_observation_contract(metadata):
     return native, sheets, definitions
 
 
+def _field_selection_witness(raw, pulse, background_slot):
+    """Keep a single-particle bracket, preferring a complete in-gate local switch."""
+    from msplatform.contracts.pulse import validate_pulse_timing
+
+    validate_pulse_timing(pulse)
+
+    # The field composer applies voltage_waveforms.rectangular_gate on this same instrument clock.
+    def workpoint(time_us):
+        active = pulse['mode'] == 'held_on' or (pulse['mode'] == 'timed'
+            and pulse['time_us'] <= time_us < pulse['time_us'] + pulse['width_us'])
+        return 'on' if active else 'off'
+
+    first, preferred, previous = [], [], {}
+    for kind, row, *_ in raw:
+        if kind != 'transition':
+            continue
+        pid = row['particle_id']
+        prior = previous.pop(pid, None)
+        if not row['old_instance'] or not row['new_instance']:
+            continue
+        start, end = row['start_time_us'], row['instrument_time_us']
+        transition = dict(row, old_workpoint=workpoint(start), new_workpoint=workpoint(end))
+        if not first:
+            first = [transition]
+        phase = 'off' if pulse['mode'] == 'held_off' else 'on'
+        if transition['old_workpoint'] != phase or transition['new_workpoint'] != phase:
+            continue
+        if not preferred:
+            preferred = [transition]
+        if (prior and prior['old_instance'] != row['new_instance']
+                and prior['new_instance'] == row['old_instance'] == background_slot
+                and prior['instrument_time_us'] <= start):
+            return [prior, transition]
+        if row['new_instance'] == 1:
+            previous[pid] = transition
+    return preferred or first
+
+
 def _collect_assembly_observations(raw, metadata, births, terminals):
     """Authenticate native wire, retaining references and count/order summaries only."""
     native, _, definitions = _assembly_observation_contract(metadata)
@@ -112,8 +150,12 @@ def _collect_assembly_observations(raw, metadata, births, terminals):
             identity = (kind, *key, row['direction'])
         counts[identity] = counts.get(identity, 0) + 1
         order.append(dict(particle_id=pid, kind=kind, identity=list(identity[1:]), log=str(path), raw_line_number=number))
-    return dict(status='authenticated', counts=[dict(kind=k[0], identity=list(k[1:]), count=v) for k,v in counts.items()],
-                order=order, raw_logs=list(dict.fromkeys(str(item[3]) for item in raw)))
+    result = dict(status='authenticated', counts=[dict(kind=k[0], identity=list(k[1:]), count=v) for k,v in counts.items()],
+                  order=order, raw_logs=list(dict.fromkeys(str(item[3]) for item in raw)))
+    if 'field_selection_pulse' in metadata:
+        result['field_selection_witness'] = _field_selection_witness(
+            raw, metadata['field_selection_pulse'], roles.index('background'))
+    return result
 
 
 def _assembly_plane_read_options(metadata, source_provenance):
@@ -280,7 +322,8 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
         if metadata.get('plane_observations')!=definitions or metadata.get('propagation_stop')!=policy:
             raise ValueError('RF units disagree on observations/stop')
         if assembly and any(metadata.get(k) != assembly_metadata.get(k) for k in (
-                'native_instance_observations', 'ideal_surface_observations', 'plane_observation_authority', 'mirror_turn')):
+                'native_instance_observations', 'ideal_surface_observations', 'plane_observation_authority',
+                'mirror_turn', 'field_selection_pulse')):
             raise ValueError('Assembly units disagree on native observation metadata')
         clock=metadata['source_clock'];birth_values=clock['original_birth_times_us'];deadline_values=clock['absolute_deadlines_us']
         if birth_values!=[mothers[pid]['particle_birth_time_us'] for pid in ids] or len(deadline_values)!=len(ids):
