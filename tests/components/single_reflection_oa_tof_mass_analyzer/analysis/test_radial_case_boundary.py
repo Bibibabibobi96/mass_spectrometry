@@ -110,7 +110,8 @@ class RadialCaseBoundaryTests(unittest.TestCase):
         from msplatform.applications import oa_radial as radial
         script=Path(radial.__file__).resolve().parents[1]/'applications/resources/run_oa_flight.ps1'
         code=script.read_text(encoding='utf-8').split("$code=@'\n",1)[1].split("\n'@",1)[0]
-        for arm in ('success','unrelated_stage','conflicting_receipt','foreign_iob','wrong_cwd','changed_source_count','foreign_ion','claim_failed'):
+        for arm in ('success','unrelated_stage','conflicting_receipt','foreign_iob','wrong_cwd','changed_source_count','foreign_ion','claim_failed',
+                    'unregistered_family'):
             with self.subTest(arm=arm),tempfile.TemporaryDirectory() as directory:
                 store=Path(directory)/'store';source=store/'assets/native_stage/slot/source/runs/donor';current=store/'assets/native_stage/slot/current/runs/consumer'
                 for path in (source/'inputs',source/'results',source/'simion',current/'simion',current/'results'):path.mkdir(parents=True,exist_ok=True)
@@ -159,7 +160,9 @@ class RadialCaseBoundaryTests(unittest.TestCase):
                     held_state['family']=True
                     try:yield generation.parent
                     finally:held_state['family']=False
-                fake_store=SimpleNamespace(root=store,claim_verified=claim)
+                family_path=generation.parent.relative_to(store)
+                registered={} if arm=='unregistered_family' else {family_path:'family'}
+                fake_store=SimpleNamespace(root=store,claim_verified=claim,asset_id_at_path=registered.get)
                 def observe(command,**kwargs):
                     self.assertTrue(all(held_state.values()));calls.append(command)
                     self.assertEqual(kwargs['cwd'],current/'simion')
@@ -174,6 +177,9 @@ class RadialCaseBoundaryTests(unittest.TestCase):
                      patch('msplatform.execution.process_observation.run_observed_process',side_effect=observe):
                     with self.assertRaises(SystemExit) as stopped:exec(compile(code,str(script)+'::<native-worker>','exec'),{})
                     self.assertEqual(stopped.exception.code,0 if arm=='success' else 1,result_path.read_text(encoding='utf-8'))
+                if arm=='unregistered_family':
+                    self.assertIn('Recorded PA family has no exact Store owner',
+                                  json.loads(result_path.read_bytes())['exception'])
                 self.assertEqual(len(calls),1 if arm=='success' else 0)
                 self.assertFalse(any(held_state.values()))
                 self.assertEqual(before,{path:path.read_bytes() for path in before})
