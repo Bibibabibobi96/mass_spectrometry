@@ -899,8 +899,8 @@ def _execute_world_collision_carrier(session, *, inputs, identity, limits, allow
     definition = owned(raw, 'solver_native_binary')
     definition_surface = owned(raw_surface, 'solver_native_binary')
     for index, operation in enumerate(plan.operations, 1):
-        extra = controls if index == 1 else [file_record(definition), file_record(state),
-            *([file_record(definition_surface)] if definition_surface.is_file() else [])]
+        extra = controls if index == 1 else [file_record(definition, 'solver_native_binary'), file_record(state, 'required_evidence'),
+            *([file_record(definition_surface, 'solver_native_binary')] if definition_surface.is_file() else [])]
         argv = tracing_prepare_arguments(operation, native_source_directory=native,
             resource_names=tuple(_world_collision_resources()), executable=executable,
             allow_asynchronous_io=allow_asynchronous_io)
