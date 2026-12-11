@@ -18,7 +18,8 @@ from unittest.mock import patch
 from tests.assembly.rf_ip import test_ip_compiler as ip_fixture
 from msplatform.applications import simion_operations as operations
 from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
-from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model, require_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, require_prepared_model
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.rf_fields import _domain_labels, plan_rf_fields
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record
@@ -53,8 +54,12 @@ class JointIpModelTests(unittest.TestCase):
 
     def test_real_provider_schedule_and_field_plan(self):
         before=copy.deepcopy((self.compiled,self.drive))
-        model=compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
+        model=compile_admitted_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
         doc=require_prepared_model(model)
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+        with self.assertRaisesRegex(ValueError, 'legacy composite prepared-model production is retired'):
+            compile_prepared_model(self.compiled, self.compiled.components_resolved,
+                drive=self.drive, physics=RF_IP_PHYSICS)
         self.assertEqual(len([r for r in doc['native_drive_rows'] if r['kind']=='ip_schedule']),15)
         self.assertEqual(doc['drive']['ip_schedule']['native_timing']['primary_quench_us'],7500)
         self.assertEqual((self.compiled,self.drive),before)
@@ -81,7 +86,7 @@ class JointIpModelTests(unittest.TestCase):
         from tests.contracts.test_simion_rf_prepared_model import assets_at
         from msplatform.adapters.simion.native_plans import plan_model_preparation
         from msplatform.adapters.simion.resources import structural_seed_path
-        model=compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
+        model=compile_admitted_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory).resolve();assets=assets_at(root/'source',self.compiled)
             seed=file_record(structural_seed_path(1),'required_evidence')
@@ -105,7 +110,7 @@ class JointIpModelTests(unittest.TestCase):
         selected=os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1')
         if not selected: self.skipTest('plain Lua unavailable')
         self.assertTrue(Path(selected).is_file(),'selected Lua executable is unavailable')
-        model=compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
+        model=compile_admitted_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
         cases=[(0.,[500,-500,495,-505,500,500,-500,-500,-2,5,-1,0,50,0,-5]),
                (1500.,[500,-500,505,-495,500,500,-500,-500,25,5,-1,0,50,0,5]),
                (6750.,[500,-500,505,-495,2500,2500,1500,1500,25,2005,1999,0,2050,2000,5]),
@@ -132,7 +137,7 @@ class JointIpModelTests(unittest.TestCase):
         from msplatform.execution.terminal_publication import publish_terminal_state
         from msplatform.storage import ArtifactStore
 
-        model=compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
+        model=compile_admitted_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory); source_root=root/'artifacts/source'; assets=assets_at(source_root,self.compiled)
             original_clock=clock_reference();clock_dir=source_root/'clock';clock_dir.mkdir()
@@ -197,7 +202,7 @@ class JointIpModelTests(unittest.TestCase):
         selected=os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1')
         if not selected: self.skipTest('plain Lua unavailable')
         self.assertTrue(Path(selected).is_file(),'selected Lua executable is unavailable')
-        model=compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
+        model=compile_admitted_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);raw=root/'body.pa#';raw.write_bytes(b'INERT_RAW')
             surface=root/'body.pa-surf';surface.write_bytes(b'INERT_SURFACE')
@@ -233,9 +238,9 @@ class JointIpModelTests(unittest.TestCase):
             with self.subTest(change=change):
                 bad=copy.deepcopy(self.drive);change(bad)
                 with self.assertRaises((ValueError,KeyError)):
-                    compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=bad,physics=RF_IP_PHYSICS)
+                    compile_admitted_prepared_model(self.compiled,self.compiled.components_resolved,drive=bad,physics=RF_IP_PHYSICS)
         with self.assertRaisesRegex(ValueError,'grounded-face'):
-            compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,
+            compile_admitted_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,
                                    physics=dict(field_model='external_electrostatic_linear',boundary_policy='native_zero_neumann'))
 
     def test_nonzero_verified_clock_authority_is_refused_before_owner(self):

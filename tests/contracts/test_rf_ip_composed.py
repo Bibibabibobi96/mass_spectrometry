@@ -14,7 +14,8 @@ from tests.contracts.test_simion_native_plans import LUA
 from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
 from msplatform.assembly.factory import assemble
 from msplatform.applications import simion_operations as operations
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_IP_PHYSICS
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.ip_hs1_admission import prepare_rf_ip_hs1
 from tests.contracts.test_ip_mr_tracing_program import render_admitted_rf_controls
 from msplatform.applications.simion_tracing_plan import plan_tracing_execution
@@ -42,7 +43,7 @@ class ComposedRfIpHs1Tests(unittest.TestCase):
         bounds['parent_domain']['pa_bounds_mm']['x_min'] += 5
         bounds['parent_domain']['pa_bounds_mm']['x_max'] += 5
         compiled = compile_admitted_simion_geometry(assembly, numerics=bounds)
-        model = compile_prepared_model(compiled, compiled.components_resolved, drive=fixture.drive, physics=RF_IP_PHYSICS)
+        model = compile_admitted_prepared_model(compiled, compiled.components_resolved, drive=fixture.drive, physics=RF_IP_PHYSICS)
         _, _, packet, clocks, propagation, numerics = rf_tracing_case()
         first=packet['rows'][0]
         packet['realization']['spec']['species']=dict(species_kind='ion',mass_amu=first['mass_amu'],charge_state=first['charge_state'])

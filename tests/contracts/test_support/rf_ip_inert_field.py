@@ -218,7 +218,8 @@ def make_installed_fixture(root):
     """Create one author-side field producer and explicit child inputs."""
     from tests.contracts.test_joint_ip_model import JointIpModelTests
     from tests.contracts.test_simion_rf_tracing import rf_tracing_case
-    from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model
+    from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS
+    from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
     from tests.components.ion_processor.test_functional import (
         HS1_SOURCE_FIXTURE,
     )
@@ -227,7 +228,7 @@ def make_installed_fixture(root):
     case.setUp()
     try:
         compiled = case.compiled
-        model = compile_prepared_model(
+        model = compile_admitted_prepared_model(
             compiled,
             compiled.components_resolved,
             drive=case.drive,
