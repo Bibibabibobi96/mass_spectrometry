@@ -1639,12 +1639,6 @@ def build_successor_program(
         build_metadata["instance_roles"] = dict(formal_iob_config["instance_roles"])
         build_metadata["physical_frontend_topology_id"] = native_analyzer_config["accelerator_topology_id"]
         build_metadata["provider_placements"] = analyzer_config["provider_placements"]
-        build_metadata["physical_rod_piece_count"] = 0
-        if multipoles_by_instance:
-            from msplatform.components.rf_multipole.electrode_topology import scientific_multipole_rod_pieces
-
-            build_metadata["physical_rod_piece_count"] = sum(
-                len(scientific_multipole_rod_pieces(provider)) for provider in multipoles_by_instance.values())
         build_metadata["rf_instance_order"] = rf_instances
         build_metadata["runtime_representation"] = _field_bank.STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION
         build_metadata["standalone_dynamic_field_roles"] = [

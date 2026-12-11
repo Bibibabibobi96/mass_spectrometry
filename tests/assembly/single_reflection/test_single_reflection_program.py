@@ -383,7 +383,7 @@ end
         self.assertIn("pre_pulse_frontend_accelerator", program)
         self.assertIn("single_flight_continuous_rf_next_sample", program)
         self.assertEqual(hashlib.sha256((json.dumps(metadata,sort_keys=True,indent=2)+'\n').encode()).hexdigest(),
-                         '6c9c05b14616d2ecf2493bf28377a1d94e5ce86c98b0ed4214aba451e38073c7')
+                         '3ce2a71d41922e17ac1e6c527fcd79f2ce491ce7e3c9a4b457fdf54d2cc920f8')
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -836,7 +836,6 @@ print('INJECTED_PUBLIC_EDGE_CAP=PASS')
         metadata = {}
         program = self.build(build_metadata=metadata)
         self.assertEqual((self.upstream,self.design,self.geometry,self.oatof),before)
-        self.assertEqual(metadata["physical_rod_piece_count"],32)
         self.assertEqual(metadata["physical_frontend_topology_id"],"three_zone_frontend_contract_derived_v1")
         self.assertEqual(metadata["instance_roles"],dict(flight_tube=1,reflectron=2,accelerator=3,detector=4))
         self.assertIn("sim_segment_global=1",program)
