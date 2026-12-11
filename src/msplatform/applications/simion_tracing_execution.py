@@ -2039,11 +2039,13 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         collection['effective_flight'] = copy.deepcopy(plan['flight'])
         if plan.get('discovery_resolution') is not None:
             collection['discovery_resolution'] = copy.deepcopy(plan['discovery_resolution'])
-    publish_rf_ip = (plan['flight'].get('tracing_kind') == 'rf_ip'
-                     and plan['flight'].get('original_birth_si') is True)
+    publish_original_birth = (plan['flight'].get('tracing_kind') in {'rf_ip', 'ip_mr'}
+                              and plan['flight'].get('original_birth_si') is True)
     publish_focus = plan['flight'].get('oa_focus_runtime') is not None
-    if plan['flight'].get('tracing_kind') in {'split_oa_tof', 'neutral_sampled'} or publish_rf_ip or publish_focus:
-        if plan['flight']['tracing_kind'] == 'neutral_sampled' or publish_rf_ip or publish_focus:
+    publish_particle_data = (plan['flight'].get('tracing_kind') in {'split_oa_tof', 'neutral_sampled'}
+                             or publish_original_birth or publish_focus)
+    if publish_particle_data:
+        if plan['flight']['tracing_kind'] == 'neutral_sampled' or publish_original_birth or publish_focus:
             if not publish_focus and plan['observations'].get('plane_observations'):
                 raise ValueError('this SI publication currently requires no plane observations')
             provenance = plan['source_provenance']
@@ -2071,7 +2073,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         native_calls=collection['native_calls'],refine_calls=0,field_recomputed=False,scientific_qualification='not_granted',
         shared_dispatcher_migration='installed',unit_count=len(plan['units']),unit_size=plan['unit_size'],
         reused_unit_count=len(recovery['reused_unit_keys']) if recovery else 0, **collection_metadata)
-    if plan['flight'].get('tracing_kind') in {'split_oa_tof', 'neutral_sampled'} or publish_rf_ip or publish_focus:
+    if publish_particle_data:
         metadata.update(particle_data_schema_version=2, particle_data_integrity=result.data_integrity,
                         backend_version=version, backend_version_evidence='producer_verified',
                         frame_id=geometry['native_frame_id'])

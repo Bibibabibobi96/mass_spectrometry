@@ -505,6 +505,10 @@ def _flight_request(inputs, instrument, particles, *, focus_authority=None):
         if selected != []:
             raise ValueError("public RF-IP SI tracing requires explicitly empty plane observations")
         propagation["publication_contract"] = "original_birth_si_v1"
+    elif (selected == [] and inputs["resolved_release"].get("role") == "canonical_recorded_birth_request"
+          and providers.count("ion_processor") == 1 and providers.count("multi_reflection_tof") == 1
+          and len(providers) == 2 + providers.count("rf_multipole") and providers.count("rf_multipole") <= 1):
+        propagation["publication_contract"] = "original_birth_si_v1"
     return propagation, observations
 
 
@@ -1418,7 +1422,8 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
                     expected_frame = (inputs["composition"]["assembly_frame_id"] if comsol or assembly_pulse else
                         geometry["domain"]["frame_id"] if geometry.get("role") == "simion_neutral_world_collision_geometry"
                         else json.loads(field.data_path("compiled_model").read_text(encoding="utf-8-sig"))["native_frame_id"]
-                        if geometry.get("role") in {"simion_rf_ip_geometry", "simion_independent_oa_geometry"} else geometry["native_frame_id"])
+                        if geometry.get("role") in {"simion_rf_ip_geometry", "simion_independent_oa_geometry", "simion_ip_mr_complete_geometry"}
+                        else geometry["native_frame_id"])
                 if data["metadata"]["frame_id"] != expected_frame:
                     raise ValueError("native batch result has a different frame")
                 expected_clock = {"basis": "experiment_relative", "unit": "s", **particle_document(particles)["clock"]}

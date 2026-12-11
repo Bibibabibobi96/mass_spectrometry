@@ -262,10 +262,10 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
     focus_authority = observations.get('oa_focus_authority') if isinstance(observations, Mapping) else None
     focus = focus_authority is not None
     if publication is not None:
-        valid_publication = (publication == 'original_birth_si_v1' and joint_ip) or (publication == 'oa_focus_original_birth_si_v1' and focus and raw_geometry.get('role') == 'simion_independent_oa_geometry')
+        valid_publication = (publication == 'original_birth_si_v1' and (joint_ip or ip_mr)) or (publication == 'oa_focus_original_birth_si_v1' and focus and raw_geometry.get('role') == 'simion_independent_oa_geometry')
         if (not valid_publication or propagation.get('scope') != 'continuous_assembly' or propagation.get('stop') is not None
                 or propagation.get('consumed_plane_events') != []):
-            raise ValueError('RF鈥揑P SI publication requires one continuous original-birth cohort')
+            raise ValueError('SI publication requires one continuous original-birth cohort')
         expected.add('publication_contract')
     if independent_component:
         expected.add('dynamics')
@@ -279,7 +279,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
             or set(observations)-{'plane_observations','observation_times_us','native_field_observation','field_intervention','pulse_discovery','oa_focus_authority','oa_focus_field_mode'} or not isinstance(observations['plane_observations'],list)):
         raise ValueError('tracing observations require the explicit existing plane definitions')
     if publication is not None and not focus and observations['plane_observations'] != []:
-        raise ValueError('RF鈥揑P SI publication currently requires explicit empty plane observations')
+        raise ValueError('SI publication currently requires explicit empty plane observations')
     if 'field_intervention' in observations:
         from msplatform.contracts.field_intervention import _case
         case = observations['field_intervention']
@@ -357,7 +357,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
                 or provenance.get('execution_particle_ids') != ids
                 or [row.get('particle_id') for row in provenance.get('mother_records', [])] != ids
                 or any(row['instrument_time_us'] != row['particle_birth_time_us'] for row in rows)):
-            raise ValueError('RF鈥揑P SI publication requires the complete original-birth mother')
+            raise ValueError('SI publication requires the complete original-birth mother')
     if particles.get('role') == 'canonical_recorded_birth_realization':
         provenance['recorded_birth_source'] = copy.deepcopy(particles['recorded_source'])
     if birth_source_authority is not None:
