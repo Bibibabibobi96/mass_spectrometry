@@ -1212,13 +1212,19 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
                     data_integrity=dict(status='complete', detector_observation=dict(
                         status='complete', cohort_particle_ids=list(ids))))
         args = dict(particle_ids=ids, frame_id=frame, clock=clock, detector_identity=detector)
-        self.assertAlmostEqual(measure_typed_detector_focus(data, **args), -2.)
+        self.assertAlmostEqual(measure_typed_detector_focus(data, **args, birth_axis=(0., 0., 1.)), -2.)
         rotated = deepcopy(data)
         for birth in rotated['initial_states']:
             birth['position_m'] = [birth['position_m'][2], 0., 0.]
         self.assertAlmostEqual(measure_typed_detector_focus(rotated, **args, birth_axis=(1., 0., 0.)), -2.)
-        with self.assertRaisesRegex(ValueError, 'original birth z'):
+        with self.assertRaisesRegex(TypeError, 'birth_axis'):
             measure_typed_detector_focus(rotated, **args)
+        for wrong_axis in ((0., 0., 1.), (0., 1., 0.)):
+            with self.subTest(wrong_axis=wrong_axis), self.assertRaisesRegex(ValueError, 'declared axis'):
+                measure_typed_detector_focus(rotated, **args, birth_axis=wrong_axis)
+        reversed_args = dict(args, particle_ids=ids[::-1])
+        self.assertAlmostEqual(measure_typed_detector_focus(
+            rotated, **reversed_args, birth_axis=(-1., 0., 0.)), 2.)
         for wrong in ('missing', 'duplicate', 'wrong_surface', 'non_z', 'terminal_unknown'):
             invalid = deepcopy(data)
             if wrong == 'missing':
@@ -1232,7 +1238,7 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
             else:
                 invalid['terminal_states'][-1]['physical_outcome'] = 'unknown'
             with self.subTest(wrong=wrong), self.assertRaises(ValueError):
-                measure_typed_detector_focus(invalid, **args)
+                measure_typed_detector_focus(invalid, **args, birth_axis=(0., 0., 1.))
 
     def test_controlled_z_pair_reports_detector_focus_without_cohort_regression(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

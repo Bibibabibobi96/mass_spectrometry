@@ -414,13 +414,13 @@ def _detector_focus_span(births, birth_axis):
                    for offset, projection in zip(offsets, z, strict=True))
             or any(row["lineage_status"] != "primary_birth" or row["parent_particle_id"] is not None
                    or any(row[key] != reference[key] for key in fixed) for row in births)):
-        raise ModelContractError("controlled typed detector focus changes variables other than original birth z")
+        raise ModelContractError("controlled detector focus requires symmetric original births along the declared axis")
     return z[2] - z[0]
 
 
 def detector_focus_particle_ids(initial_states, *, reference_particle_id, half_span_mm: float,
-                                birth_axis=(0., 0., 1.)):
-    """Order the exact original triplet by z and verify its authored half-span in mm."""
+                                birth_axis):
+    """Order the original triplet along the resolved birth axis and check its authored half-span."""
     if type(half_span_mm) not in (int, float) or not math.isfinite(half_span_mm) or half_span_mm <= 0.:
         raise ModelContractError("authored detector focus half-span must be positive")
     if len(initial_states) != 3:
@@ -437,11 +437,11 @@ def detector_focus_particle_ids(initial_states, *, reference_particle_id, half_s
 
 
 def measure_typed_detector_focus(data, *, particle_ids, frame_id, clock, detector_identity,
-                                 birth_axis=(0., 0., 1.)):
-    """Measure signed dt/dz (us/mm) for ordered negative, center and positive births.
+                                 birth_axis):
+    """Measure signed time slope (us/mm) along the explicitly resolved birth axis.
 
     Consume the existing decoded SI particle product after Store admission. The
-    caller supplies the frozen original-source frame/clock and detector identity.
+    caller supplies the frozen birth axis, source frame/clock and detector identity.
     A missing, duplicate, or wrong-surface hit is never a zero residual.
     """
     ids = tuple(particle_ids)
