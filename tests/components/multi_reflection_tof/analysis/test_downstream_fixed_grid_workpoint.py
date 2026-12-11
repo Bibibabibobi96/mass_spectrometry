@@ -22,7 +22,7 @@ from msplatform.components.multi_reflection_tof.workpoint_math import (
     RESIDUAL_NAMES, UNKNOWN_NAMES, solve_linearized_step, resolve_numerics, resolve_active_stripe_axes,
 )
 from msplatform.io.file_identity import file_sha256
-from msplatform.adapters.comsol.static_field_source import scalar_binding_problem
+from msplatform.applications.static_field_binding import scalar_binding_problem
 from msplatform.applications import mr_corridor_field
 from msplatform.results import static_field_lineage as _source_records
 from msplatform.contracts.machine_contracts import ModelContractError
@@ -661,7 +661,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                    "analyzer_electrode_voltages_v": values.copy(), "stripe_biases_v": [-27., 54.],
                    "prism_voltages_v": [190., -190.]}
         module = "msplatform.applications.static_field_binding"
-        with patch(module + ".load_binding", return_value=binding), patch(module + "._comsol_source.scalar_binding_problem") as direct:
+        with patch(module + ".load_binding", return_value=binding), patch(module + ".scalar_binding_problem") as direct:
             problem = workpoint_field_problem(receipt)
             problem.pop("geometry_sha256")
             self.assertEqual(problem, binding["response_family"])
@@ -683,7 +683,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
         for index, resolved in enumerate(variants):
             family = {"geometry_sha256": f"sealed-bytes-{index}", "solver_numerics": {"mesh": "mesh6"}}
             with patch(module + ".load_binding", return_value={"geometry": resolved}), \
-                 patch(module + "._comsol_source.scalar_binding_problem", return_value=family):
+                 patch(module + ".scalar_binding_problem", return_value=family):
                 problems.append(workpoint_field_problem(receipt))
         self.assertEqual(problems[0], problems[1])
         self.assertEqual(problems[0], problems[2])
@@ -692,7 +692,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             if changed == geometry:
                 family["solver_numerics"]["mesh"] = "mesh5"
             with patch(module + ".load_binding", return_value={"geometry": changed}), \
-                 patch(module + "._comsol_source.scalar_binding_problem", return_value=family):
+                 patch(module + ".scalar_binding_problem", return_value=family):
                 self.assertNotEqual(problems[0], workpoint_field_problem(receipt))
 
     def test_runner_uses_explicit_installed_execution_context(self) -> None:

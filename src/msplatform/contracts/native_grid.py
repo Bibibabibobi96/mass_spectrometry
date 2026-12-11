@@ -1,4 +1,4 @@
-"""Validate declared native generation-grid quantum and exact cell extents.
+"""Validate scalar grid spacing, generation-grid quantum and exact cell extents.
 
 Historical consumers retain their own pitch contracts and do not call these
 new-grid-only checks. No geometry, PA parser or solver is owned here.
@@ -7,6 +7,16 @@ from __future__ import annotations
 import math
 from typing import Any, Mapping
 from msplatform.contracts.machine_contracts import ModelContractError
+
+def validate_scalar_grid_pitch_mm(grid: dict[str, Any]) -> list[float]:
+    """Require current scalar-grid spacing [dx, dy, dz] in mm; no scalar fallback."""
+    pitch = grid.get("pitch_mm")
+    if not isinstance(pitch, list) or len(pitch) != 3 or any(
+            isinstance(v, bool) or not isinstance(v, (int, float))
+            or not math.isfinite(v) or v <= 0 for v in pitch):
+        raise ValueError("pitch_mm must be [dx, dy, dz] with finite positive numeric spacing")
+    return [float(v) for v in pitch]
+
 
 def validate_generation_grid_pitch(contract: Mapping[str, Any], pitch_mm: object) -> float:
     """Validate new target spacing against the contract quantum; never round a grid.

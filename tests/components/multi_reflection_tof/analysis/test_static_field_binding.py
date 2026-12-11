@@ -2341,7 +2341,7 @@ print("METADATA_WITHOUT_WORKPOINT_PASS")
 
     def resolve(self, author, samples):
         with patch("msplatform.applications.static_field_binding.load_binding", side_effect=lambda path, **kw: copy.deepcopy(samples[str(path)])), \
-                patch("msplatform.adapters.comsol.static_field_source.scalar_binding_problem",
+                patch("msplatform.applications.static_field_binding.scalar_binding_problem",
                       side_effect=lambda component, *args, **kwargs: component["fixture_family"]):
             return _resolve_voltage_responses(author, Path("combined.json"))
 
@@ -2589,7 +2589,7 @@ print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
             with patch("msplatform.applications.mr_field_authority.derive_reference_field_authority", return_value=(
                     binding["authority"], {})), \
                     patch("msplatform.applications.static_field_binding.load_binding", return_value=provider_source), \
-                    patch("msplatform.adapters.comsol.static_field_source.scalar_binding_problem",
+                    patch("msplatform.applications.static_field_binding.scalar_binding_problem",
                           side_effect=lambda component, *args, **kwargs: component["fixture_family"]):
                 validate_response_candidate(candidate, {"source_binding_path": "source.json"})
 
@@ -2636,7 +2636,7 @@ print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
         with patch("msplatform.applications.static_field_binding.load_binding", return_value=source), \
                 patch("msplatform.applications.mr_corridor_field.compile_request",
                       side_effect=AssertionError("Must not prepare a new field solve")), \
-                patch("msplatform.adapters.comsol.static_field_source.scalar_binding_problem",
+                patch("msplatform.applications.static_field_binding.scalar_binding_problem",
                       side_effect=lambda component, *args, **kwargs: component["fixture_family"]):
             validate_response_candidate(binding, request)
             for changes in (dict(role="wrong"), dict(schema_version=2),

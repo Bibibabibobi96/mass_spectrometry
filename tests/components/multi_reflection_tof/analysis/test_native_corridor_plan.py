@@ -33,7 +33,7 @@ class NativeCorridorPlanTest(unittest.TestCase):
             self.assertFalse((PROJECT.parents[3] / "src/msplatform/adapters/simion/resources" / name).exists())
 
     def test_generation_quantum_checks_new_grids_without_restricting_old_consumers(self):
-        from msplatform.assembly.models.mr_static_field import validate_scalar_grid_pitch_mm
+        from msplatform.contracts.native_grid import validate_scalar_grid_pitch_mm
         contract = json.loads(CONTRACT.read_text(encoding='utf-8-sig'))
         for pitch in ([.01, .02, .03], [.05, .1, .25]):
             before = pitch.copy()
