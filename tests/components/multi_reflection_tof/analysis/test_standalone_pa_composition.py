@@ -101,6 +101,20 @@ class StandaloneCompositionTest(unittest.TestCase):
                 self.assertFalse(result['refine_performed'])
                 self.assertFalse(result['qualification_passed'])
 
+    def test_first_response_reuses_base_blocks_without_changing_output(self):
+        same_bytes = self.root / 'independent_base.pa'
+        same_bytes.write_bytes(self.base.read_bytes())
+        expected = self.root / 'expected.pa'
+        c.compose_standalone_pa(self.base, expected, [(same_bytes, -.37), (self.response, .42)], chunk_nodes=7)
+
+        with patch.object(c, '_read_block', wraps=c._read_block) as read:
+            result = c.compose_standalone_pa(
+                self.base, self.output, [(self.base, -.37), (self.response, .42)], chunk_nodes=7,
+            )
+        self.assertEqual(self.output.read_bytes(), expected.read_bytes())
+        self.assertEqual(len(read.call_args_list), 2 * result['blocks'])
+        self.assertEqual(sum(call.args[0].name == str(self.base) for call in read.call_args_list), result['blocks'])
+
     def test_new_payload_validation_reads_every_node_in_bounded_blocks(self):
         original = c.np.fromfile
         counts = []

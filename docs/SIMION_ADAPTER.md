@@ -319,7 +319,7 @@ PA transaction advance/accounting、capacity lease请求和无transport CLI已�
 以下公共入口仅负责 PA 表示、工作点导出与缓存，不选择项目电压，也不授予物理工作点资格。
 普通mode -2 `.pa`的头部读取、有界分块校验和仿射组合由安装实现
 [`standalone_pa_composition.py`](../src/msplatform/adapters/simion/standalone_pa_composition.py)提供；
-它只接受调用方已保护的独立PA，不读取原生family、不执行Refine或Fly，source与发布仍归工作流owner。
+它只接受调用方已保护的独立PA，不读取原生family、不执行Refine或Fly，source与发布仍归工作流owner。若首个非零响应就是同一基准 PA，则直接复用已解码的块，不重复读文件，也不改变乘加顺序。
 
 [`export_fast_adjusted_standalone_pa.lua`](../src/msplatform/adapters/simion/resources/export_fast_adjusted_standalone_pa.lua)只在可写、一次性的 build staging
 中使用。输入必须是原生 family controller `.pa0`、全量 `ID=V` 工作点表和一个尚不存在的 `.pa` 输出路径。
