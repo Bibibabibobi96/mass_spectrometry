@@ -14,6 +14,7 @@ import argparse
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import math
 import re
 import stat
 from typing import Any, Mapping, Sequence
@@ -27,6 +28,43 @@ ROLE = "simion_standalone_pa_response_set"
 POLICY_ID = "new_pa_object_export_surface_none_v1"
 SHA256 = re.compile(r"^[0-9A-Fa-f]{64}$")
 NATIVE_RESPONSE = re.compile(r"^.+\.pa([0-9]+)$", re.IGNORECASE)
+
+
+def affine_native_voltages(baseline: Mapping[str, float], endpoints: Sequence[Mapping[str, float]],
+                           candidate: Mapping[str, float]) -> list[float]:
+    """Compute native 10 kV-normalized settings: baseline first, endpoints in order."""
+    from math import fsum
+
+    keys = set(baseline)
+    vectors = (baseline, *endpoints, candidate)
+    if (not keys or not 1 <= len(endpoints) <= 126 or
+            any(set(row) != keys or any(type(v) not in (int, float) or not math.isfinite(v)
+                                       for v in row.values()) for row in vectors)):
+        raise ValueError("native responses require the same finite voltage vector")
+    covered = set()
+    weights = []
+    for endpoint in endpoints:
+        changed = [key for key in baseline if endpoint[key] != baseline[key]]
+        if len(changed) != 1 or changed[0] in covered:
+            raise ValueError("native response endpoints must each change one distinct voltage")
+        key, = changed
+        covered.add(key)
+        step = endpoint[key] - baseline[key]
+        if not math.isfinite(step):
+            raise ValueError("native response step is nonfinite")
+        weights.append((candidate[key] - baseline[key]) / step)
+    if any(candidate[key] != baseline[key] for key in keys - covered):
+        raise ValueError("candidate changes a voltage outside the native response basis")
+    if any(not math.isfinite(v) or not math.isfinite(10000. * v) for v in weights):
+        raise ValueError("native response adjustment overflows")
+    try:
+        native = [10000. * fsum([1., *(-weight for weight in weights)]),
+                  *(10000. * weight for weight in weights)]
+    except OverflowError as error:
+        raise ValueError("native response adjustment overflows") from error
+    if any(not math.isfinite(v) for v in native):
+        raise ValueError("native response adjustment overflows")
+    return native
 
 
 class StandalonePaResponseSetError(ValueError):

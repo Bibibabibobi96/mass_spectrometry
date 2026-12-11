@@ -734,6 +734,7 @@ def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, na
     if any(Path(level['sources'][key]) != Path(level['records'][key]['path'])
            for level in field_levels for key in ('scalar_pa', 'surface') if level['sources'][key] is not None):
         raise ValueError('Transport fields must use exactly the guarded native files.')
+    adjust_source_bytes = 0
     for level in field_levels:
         voltages = level.get('fast_adjust_voltages_v')
         if voltages is None:
@@ -745,10 +746,13 @@ def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, na
                 controller.with_suffix(f'.pa{index}') for index in range(1, len(voltages) + 1)]:
             raise ValueError('Native scalar Fast Adjust requires its exact ordered response members.')
         field_records += tuple(members)
-    # The payload floor covers raw+carrier construction and both live phase stacks;
-    # the existing RunSession limits still account for surface and solver overhead.
+        adjust_source_bytes = max(adjust_source_bytes, sum(record['bytes'] for record in members))
+    # The scalar controllers stay live. Fast Adjust runs one region at a time;
+    # allow its entire response family as temporary read memory. The host
+    # guard still enforces actual process memory and gives an independent margin.
     capacity_floor = dict(transient_run_directory_bytes=16 * collision_nodes,
-        process_tree_working_set_bytes=10 * max(2 * collision_nodes, collision_nodes + field_nodes))
+        process_tree_working_set_bytes=max(20 * collision_nodes,
+            10 * (collision_nodes + field_nodes) + adjust_source_bytes))
     return dict(program=program, observations=observations, collision=collision,
                 capacity_floor=capacity_floor, field_records=field_records, contact_geometry=contact_geometry)
 

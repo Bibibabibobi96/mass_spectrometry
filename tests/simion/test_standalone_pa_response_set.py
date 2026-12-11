@@ -14,11 +14,28 @@ from msplatform.io import immutable_inventory
 from msplatform.adapters.simion.standalone_pa_response_set import (
     POLICY_ID,
     ResponseExport,
+    affine_native_voltages,
     StandalonePaResponseSetError,
     select_standalone_pa_records,
     validate_standalone_pa_response_set,
     write_standalone_pa_response_set,
 )
+
+
+class NativeAffineVoltageTests(unittest.TestCase):
+    def test_voltage_only_weights_preserve_the_common_baseline(self):
+        baseline = dict(prism_one=50., prism_two=-100., mirror=300.)
+        endpoints = [dict(baseline, prism_one=52.), dict(baseline, prism_two=-104.)]
+        self.assertEqual(affine_native_voltages(baseline, endpoints, baseline),
+                         [10000., 0., 0.])
+        self.assertEqual(affine_native_voltages(baseline, endpoints,
+                         dict(baseline, prism_one=51., prism_two=-101.)), [2500., 5000., 2500.])
+        with self.assertRaisesRegex(ValueError, "outside the native response basis"):
+            affine_native_voltages(baseline, endpoints, dict(baseline, mirror=301.))
+        with self.assertRaisesRegex(ValueError, "distinct voltage"):
+            affine_native_voltages(baseline, [endpoints[0], endpoints[0]], baseline)
+        with self.assertRaisesRegex(ValueError, "same finite voltage vector"):
+            affine_native_voltages(baseline, endpoints, dict(baseline, mirror=float("nan")))
 
 
 class StandalonePaResponseSetTests(unittest.TestCase):
