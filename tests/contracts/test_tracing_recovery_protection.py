@@ -73,6 +73,17 @@ class TracingRecoveryProtectionTests(unittest.TestCase):
                                            recovery_reader=select_tracing_recovery_records):
                         admitted = inspect_tracing_recovery(plan, manifest)
                         self.assertEqual(admitted["reused_unit_keys"], ["unit_0001"])
+                        implementation = Path(inspect_tracing_recovery.__code__.co_filename)
+                        read_bytes = Path.read_bytes
+
+                        def changed_implementation(path):
+                            return read_bytes(path) + (b"# changed implementation" if path == implementation else b"")
+
+                        with (
+                            patch.object(Path, "read_bytes", changed_implementation),
+                            self.assertRaisesRegex(ValueError, "scientific applicability or partition differs"),
+                        ):
+                            inspect_tracing_recovery(plan, manifest)
                         index = Path(admitted["index_path"])
                         with self.assertRaises(PermissionError):
                             index.unlink()

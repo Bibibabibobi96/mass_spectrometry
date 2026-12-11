@@ -115,7 +115,9 @@ def tracing_applicability(plan):
                 package / 'assembly/models/oa_mr.py',
                 package / 'applications/prepared_model_admission.py',
                 package / 'adapters/simion/prepared_model.py',
-                package / 'adapters/comsol/ip_mr_scalar_basis.py',
+                package / 'assembly/ip_mr_scalar_basis.py',
+                package / 'adapters/comsol/assembly_geometry.py',
+                package / 'adapters/comsol/assembly_electrostatic_model.py',
             )
         else:
             scalar_sources = (
