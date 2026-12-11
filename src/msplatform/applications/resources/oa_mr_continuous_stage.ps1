@@ -954,7 +954,7 @@ try{
     foreach($path in @($dispatchRequestPath,$resourceProfilesPath,$runtimeDispatchPlanPath,$(if($null-eq$batchContinuationPlan){$batchPlanPath}),$batchContinuationPlanPath)){
       if($null-ne$path-and(Test-Path -LiteralPath $path -PathType Leaf)-and-not$checkpointOutputs.Contains($path)){[void]$checkpointOutputs.Add($path)}
     }
-    Write-VerifiedRunManifest -Python $python -RepoRoot $sourceRoot -RunConfig $runConfig `
+    Write-VerifiedRunManifest -Python $python -PublicationCode 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' -RepoRoot $sourceRoot -RunConfig $runConfig `
       -Manifest (Join-Path $runDir 'run_manifest.json') -Status checkpoint `
       -Software @('SIMION 2020','Python 3.11') -Outputs @($checkpointOutputs)|Out-Null
     if($ownsHostResourceLease-and$replayBatchIndexes.Count-gt0){
@@ -1031,7 +1031,7 @@ try{
       }
       Write-RunJson -Path $exitPath -Value $exitValue
       if(-not$checkpointOutputs.Contains($exitPath)){[void]$checkpointOutputs.Add($exitPath)}
-      Write-VerifiedRunManifest -Python $python -RepoRoot $sourceRoot -RunConfig $runConfig `
+      Write-VerifiedRunManifest -Python $python -PublicationCode 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' -RepoRoot $sourceRoot -RunConfig $runConfig `
         -Manifest (Join-Path $runDir 'run_manifest.json') -Status checkpoint `
         -Software @('SIMION 2020','Python 3.11') -Outputs @($checkpointOutputs)|Out-Null
       if($batchRecords.ContainsKey($completedBatchIndex)){
@@ -1048,7 +1048,7 @@ try{
       Write-RunJson -Path $runConfig -Value $checkpointConfig
     }
     if($null-ne$observedBatchIndex){
-      Write-VerifiedRunManifest -Python $python -RepoRoot $sourceRoot -RunConfig $runConfig `
+      Write-VerifiedRunManifest -Python $python -PublicationCode 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' -RepoRoot $sourceRoot -RunConfig $runConfig `
         -Manifest (Join-Path $runDir 'run_manifest.json') -Status checkpoint `
         -Software @('SIMION 2020','Python 3.11') -Outputs @($checkpointOutputs)|Out-Null
     }

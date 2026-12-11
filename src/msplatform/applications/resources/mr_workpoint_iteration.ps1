@@ -1305,7 +1305,7 @@ function Save-NativeWorkflowCheckpoint {
     external_interruption=[bool]$ExternalInterruption;resume_requires_new_run_id=$true
     native_family_manifest=$nativeFamilyManifest
   })
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config `
+  Write-VerifiedRunManifest -Python $python -PublicationCode 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' -RepoRoot $repoRoot -RunConfig $package.run_config `
     -Status checkpoint -Software @('SIMION 2020','Python 3.11','NumPy') -Outputs (@($package.summary)+$checkpointOutputs) | Out-Host
 }
 
@@ -2290,7 +2290,7 @@ try {
     if(Test-Path -LiteralPath $recoveryStatePath -PathType Leaf){$checkpointOutputs += $recoveryStatePath}
     $reconstructedCheckpointPath = Join-Path $package.result_dir 'reconstructed_checkpoint.json'
     if (Test-Path -LiteralPath $reconstructedCheckpointPath -PathType Leaf) { $checkpointOutputs += $reconstructedCheckpointPath }
-      Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config `
+      Write-VerifiedRunManifest -Python $python -PublicationCode 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' -RepoRoot $repoRoot -RunConfig $package.run_config `
       -Status checkpoint -Software @('SIMION 2020','Python 3.11','NumPy') -Outputs $checkpointOutputs
     $current = @($decision.proposed_voltages_v | ForEach-Object { [double]$_ })
   }
