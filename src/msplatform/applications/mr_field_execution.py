@@ -737,7 +737,10 @@ def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, na
     adjust_source_bytes = 0
     for level in field_levels:
         voltages = level.get('fast_adjust_voltages_v')
+        boundary = level.get('fast_adjust_boundary_record')
         if voltages is None:
+            if boundary is not None:
+                raise ValueError('Native boundary reference requires Fast Adjust voltages.')
             continue
         controller = Path(level['sources']['scalar_pa'])
         members = [validate_file_record(record, 'native scalar response member')
@@ -746,7 +749,11 @@ def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, na
                 controller.with_suffix(f'.pa{index}') for index in range(1, len(voltages) + 1)]:
             raise ValueError('Native scalar Fast Adjust requires its exact ordered response members.')
         field_records += tuple(members)
-        adjust_source_bytes = max(adjust_source_bytes, sum(record['bytes'] for record in members))
+        if boundary is not None:
+            boundary = validate_file_record(boundary, 'native boundary reference')
+            field_records += (boundary,)
+        adjust_source_bytes = max(adjust_source_bytes, sum(record['bytes'] for record in members),
+                                  boundary['bytes'] if boundary is not None else 0)
     # The scalar controllers stay live. Fast Adjust runs one region at a time;
     # allow its entire response family as temporary read memory. The host
     # guard still enforces actual process memory and gives an independent margin.

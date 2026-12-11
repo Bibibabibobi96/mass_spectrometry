@@ -1,6 +1,26 @@
 -- Official scalar-V field_array consumer; collision PAs remain independent.
 simion.early_access(8.2)
 local adjusted_voltages = {}
+local function restore_reference_face_mask(pa, path)
+  local reference = assert(simion.pas:open(path), 'cannot open native boundary reference')
+  if reference==pa then error('native boundary reference must not be the adjusted PA') end
+  if reference.nx~=pa.nx or reference.ny~=pa.ny or reference.nz~=pa.nz
+      or reference.dx_mm~=pa.dx_mm or reference.dy_mm~=pa.dy_mm or reference.dz_mm~=pa.dz_mm
+      or reference.symmetry~=pa.symmetry then
+    reference:close()
+    error('native boundary reference grid differs')
+  end
+  local nx,ny,nz=pa.nx-1,pa.ny-1,pa.nz-1
+  local function restore(x,y,z)
+    local metal=reference:electrode(x,y,z)
+    if pa:electrode(x,y,z)~=metal then pa:electrode(x,y,z,metal) end
+  end
+  for y=0,ny do for z=0,nz do restore(0,y,z); restore(nx,y,z) end end
+  for x=1,nx-1 do for z=0,nz do restore(x,0,z); restore(x,ny,z) end end
+  for x=1,nx-1 do for y=1,ny-1 do restore(x,y,0); restore(x,y,nz) end end
+  reference:close()
+end
+
 local function load_native_field(binding, reuse_workbench)
   local pa
   local crop = binding.memory_consumer_crop
@@ -102,6 +122,9 @@ local function load_native_field(binding, reuse_workbench)
   assert(pa.nx == size[1] and pa.ny == size[2] and pa.nz == size[3], 'native dimensions differ')
   assert(pa.dx_mm == pitch[1] and pa.dy_mm == pitch[2] and pa.dz_mm == pitch[3], 'native pitch differs')
   local voltages = binding.fast_adjust_voltages_v
+  local boundary = binding.fast_adjust_boundary_pa
+  assert(boundary==nil or (type(boundary)=='string' and boundary~='' and voltages~=nil and not same_path(boundary)),
+    'native boundary reference requires an independent Fast Adjust PA')
   if voltages ~= nil then
     assert(not reused and not crop and pa.fast_adjust
       and binding.scalar_pa:lower():match('%.pa0$'),
@@ -118,14 +141,16 @@ local function load_native_field(binding, reuse_workbench)
     end
     local prior = adjusted_voltages[pa]
     if prior then
+      assert(prior.boundary == boundary, 'one native scalar PA cannot use two boundary references during Fly')
       for id,value in pairs(selected) do
-        assert(prior[id] == value, 'one native scalar PA cannot serve two voltage settings during Fly')
+        assert(prior.voltages[id] == value, 'one native scalar PA cannot serve two voltage settings during Fly')
       end
     else
       -- Apply once to a scalar object outside the collision IOB. Neither this
       -- call nor any subsequent query saves the PA0 or its response members.
       pa:fast_adjust(selected)
-      adjusted_voltages[pa] = selected
+      if boundary then restore_reference_face_mask(pa,boundary) end
+      adjusted_voltages[pa] = {voltages=selected,boundary=boundary}
     end
   else
     assert(not adjusted_voltages[pa], 'an adjusted PA cannot be borrowed as a fixed scalar field')

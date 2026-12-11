@@ -35,7 +35,8 @@ class AssemblyPulseSelectionTests(unittest.TestCase):
     def test_native_candidate_adjusts_once_and_queries_one_scalar(self):
         field = dict(mode='native_static_pa', grid=dict(origin_mm=[0, 0, 0],
             pitch_mm=[1, 1, 1], dimensions=[21, 21, 21]), geometry={}, refinement_windows=[],
-            sources={'scalar_pa': 'basis.pa0'}, fast_adjust_voltages_v=[100, -20])
+            sources={'scalar_pa': 'basis.pa0'}, fast_adjust_voltages_v=[100, -20],
+            fast_adjust_boundary_record=dict(path='reference.pa', exists=True, bytes=51, sha256='a'*64))
         options = dict(scalar_adapter_source=(RESOURCES/'scalar_field_adapter.lua').read_text(encoding='utf-8'),
                        scalar_composer_source=(RESOURCES/'split_scalar_field.lua').read_text(encoding='utf-8'))
         program = render_native_pulse_scalar(field, **options)
@@ -48,19 +49,29 @@ class AssemblyPulseSelectionTests(unittest.TestCase):
             render_native_pulse_scalar(field, dict(field, fast_adjust_voltages_v=[200, -20]), **options)
         with self.assertRaisesRegex(ValueError, 'PA0 and finite'):
             render_native_pulse_scalar(dict(field, sources={'scalar_pa': 'basis.pa'}), **options)
+        with self.assertRaisesRegex(ValueError, 'requires Fast Adjust voltages'):
+            render_native_pulse_scalar(dict(field, fast_adjust_voltages_v=None), **options)
         if not LUA.is_file():
             self.skipTest('standalone Lua unavailable')
         script = '''
-local adjust,queries=0,0
+local adjust,queries,closed,changes=0,0,0,0
+local expected={symmetry='3dplanar[x]',nx=21,ny=21,nz=21,dx_mm=1,dy_mm=1,dz_mm=1,
+  electrode=function(_,x,y,z) return x==0 and y==7 and z==11 end,
+  close=function() closed=closed+1 end}
 local pa={path='basis.pa0',symmetry='3dplanar[x]',
   nx=21,ny=21,nz=21,dx_mm=1,dy_mm=1,dz_mm=1,electrode_numbers={2,1},
   fast_adjust=function(self,v)
     assert(v[1]==100 and v[2]==-20);adjust=adjust+1
   end,
   potential=function() return 0 end,inside_vc=function() return true end,
-  field_vc=function() assert(adjust==1);queries=queries+1;return 6,0,0 end,
+  electrode=function(_,x,y,z,value)
+    if value~=nil then assert(x==0 and y==7 and z==11 and value==true); changes=changes+1 end
+    return false
+  end,
+  field_vc=function() assert(adjust==1 and closed==1 and changes==1);queries=queries+1;return 6,0,0 end,
   save=function() error('must not save') end}
 simion={early_access=function() end, pas={open=function(_,path)
+  if path=='reference.pa' then assert(adjust==1);return expected end
   assert(path=='basis.pa0');return pa end},wb={instances={}}}
 local field=(function()
 PROGRAM

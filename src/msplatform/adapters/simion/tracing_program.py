@@ -191,11 +191,11 @@ def render_native_pulse_scalar(off: dict, on: dict | None = None, *, scalar_adap
 
     def serialize(field):
         for level in (field, *field["refinement_windows"]):
-            values = level.get("fast_adjust_voltages_v")
+            spec = (level.get("fast_adjust_voltages_v"), level.get("fast_adjust_boundary_record"))
             path = level["sources"]["scalar_pa"].replace("\\", "/").casefold()
-            if path in configured_controllers and configured_controllers[path] != values:
-                raise ValueError("one native scalar PA cannot serve two voltage settings during Fly")
-            configured_controllers[path] = values
+            if path in configured_controllers and configured_controllers[path] != spec:
+                raise ValueError("one native scalar PA cannot serve two voltage settings or boundaries during Fly")
+            configured_controllers[path] = spec
         return ("{ " + _scalar_field_lua_fields(field) + ", refinement_windows = "
                 + _scalar_refinement_windows_lua(field["refinement_windows"]) + " }")
 

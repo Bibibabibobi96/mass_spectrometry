@@ -80,13 +80,23 @@ def _scalar_field_lua_fields(binding: dict[str, Any], *, private_scalar_level: i
         if private_scalar_level is not None:
             raise ValueError("Native PA cannot use a managed OA–MR private scalar level")
         voltages = binding.get("fast_adjust_voltages_v")
+        boundary = binding.get("fast_adjust_boundary_record")
         native_adjust = ""
+        if boundary is not None and voltages is None:
+            raise ValueError("native boundary reference requires Fast Adjust voltages")
         if voltages is not None:
             if (not isinstance(voltages, list) or not 1 <= len(voltages) <= 127
                     or any(type(value) not in (int, float) or not math.isfinite(value) for value in voltages)
                     or not binding["sources"]["scalar_pa"].lower().endswith(".pa0")):
                 raise ValueError("native in-memory Fast Adjust requires a PA0 and finite ordered voltages")
             native_adjust = ", fast_adjust_voltages_v = " + _lua_vector(voltages)
+            if boundary is not None:
+                from msplatform.io.manifest_records import validate_file_record
+
+                path = validate_file_record(boundary, "native boundary reference")["path"]
+                if not str(path).lower().endswith(".pa"):
+                    raise ValueError("native boundary reference requires a standalone physical PA")
+                native_adjust += ", fast_adjust_boundary_pa = " + json.dumps(str(path))
         return (f"mode = 'native_static_pa', scalar_pa = {json.dumps(binding['sources']['scalar_pa'])}, "
                 f"origin_mm = {_lua_vector(grid['origin_mm'])}, pitch_mm = {_lua_vector(grid['pitch_mm'])}, "
                 f"dimensions = {_lua_vector(grid['dimensions'])}, symmetry = 'x'"
