@@ -538,6 +538,33 @@ class ArtifactStoreTests(unittest.TestCase):
         self.assertEqual(self.store.collect(),
                          {"released_bytes": 0, "failures": [], "protected_assets_skipped": 0})
 
+    def test_scoped_collection_preserves_other_caches_and_active_claims(self) -> None:
+        unrelated = self.asset("unrelated")
+        candidate = self.asset("candidate")
+        with self.store.claim(candidate):
+            self.assertEqual(self.store.collect(100, asset_ids=(candidate,)),
+                             {"released_bytes": 0, "failures": [], "protected_assets_skipped": 1})
+        self.assertEqual(self.store.collect(100, asset_ids=(candidate,))["released_bytes"], 3)
+        self.assertEqual(self.store.asset_status(candidate)["state"], "deleted")
+        self.assertEqual(self.store.asset_status(unrelated)["state"], "ready")
+
+    def test_scoped_collection_does_not_remove_required_input(self) -> None:
+        candidate = self.asset("required-pa")
+        work = self.store.new_work()
+        (work / "result").write_bytes(b"retained flight result")
+        self.store.publish_run(work, required_assets=(candidate,))
+        self.assertEqual(self.store.collect(100, asset_ids=(candidate,))["protected_assets_skipped"], 1)
+        self.assertEqual(self.store.asset_status(candidate)["state"], "ready")
+
+    def test_scoped_collection_does_not_retry_other_pending_deletes(self) -> None:
+        unrelated = self.asset("unrelated")
+        candidate = self.asset("candidate")
+        with patch("msplatform.storage.store.shutil.rmtree", side_effect=PermissionError("locked")):
+            self.store.collect(100, asset_ids=(unrelated,))
+        self.assertEqual(self.store.collect(100, asset_ids=(candidate,))["released_bytes"], 3)
+        self.assertEqual(self.store.asset_status(unrelated)["state"], "delete_pending")
+        self.assertEqual(self.store.collect()["released_bytes"], 3)
+
     def test_failed_candidates_are_attempted_once_per_pass(self) -> None:
         first = self.asset("first")
         second = self.asset("second")

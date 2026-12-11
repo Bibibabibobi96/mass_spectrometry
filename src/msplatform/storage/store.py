@@ -1096,15 +1096,21 @@ class ArtifactStore:
         with process_file_lock(self.root / ".gc.lock", timeout_seconds=0):
             yield
 
-    def collect(self, target_bytes: int = 0) -> dict[str, object]:
+    def collect(self, target_bytes: int = 0, *, asset_ids: tuple[str, ...] | None = None) -> dict[str, object]:
         """Delete only unprotected cache assets, retaining failures for recovery.
 
         target_bytes is the number of bytes sought, not a guarantee. Passing zero
         processes previously pending deletes only. Bytes are credited after removal;
         protected skips count only candidates actually considered in this pass.
+        An explicit asset list confines the pass, including pending retries, to
+        the supplied IDs; it never changes eligibility or protection.
         """
         if type(target_bytes) is not int or target_bytes < 0:
             raise ValueError("target_bytes must be a nonnegative integer")
+        if asset_ids is not None and (type(asset_ids) is not tuple
+                or any(type(item) is not str or not item.strip() for item in asset_ids)):
+            raise ValueError("asset_ids must be a tuple of nonempty asset IDs")
+        selected = None if asset_ids is None else frozenset(asset_ids)
         released = 0
         protected = 0
         failures = []
@@ -1116,6 +1122,8 @@ class ArtifactStore:
                     WHERE state IN ('delete_pending','ready')
                     ORDER BY CASE state WHEN 'delete_pending' THEN 0 ELSE 1 END,created,id""").fetchall()
             for asset_id, initial_state in candidates:
+                if selected is not None and asset_id not in selected:
+                    continue
                 if initial_state == "ready" and released >= target_bytes:
                     break
                 with self._transaction() as db:
