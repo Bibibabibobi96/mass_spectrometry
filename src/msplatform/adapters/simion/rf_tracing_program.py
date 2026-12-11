@@ -297,7 +297,7 @@ end
         if (not isinstance(mirror_turn, Mapping)
                 or set(mirror_turn) - {'observe_stripe_phase'} != {
                     'particle_id', 'arm_observation_id', 'frame_id', 'mirror_regions',
-                    'arm_aperture_mm', 'target_half_oscillation_count'}
+                    'arm_aperture_mm', 'entry_path', 'target_half_oscillation_count'}
                 or ('observe_stripe_phase' in mirror_turn and mirror_turn['observe_stripe_phase'] is not True)
                 or type(mirror_turn['particle_id']) is not int or mirror_turn['particle_id'] not in ids
                 or not isinstance(mirror_turn['frame_id'], str) or not mirror_turn['frame_id']
@@ -306,6 +306,23 @@ end
                        and item['schema_version'] == 3 and item.get('particle_id') == mirror_turn['particle_id']
                        for item in definitions or ()) != 1):
             raise ValueError('MR mirror turn requires an exact native-frame particle and arm-plane binding')
+        entry_path = mirror_turn['entry_path']
+        bound_planes = {item['observation_id'] for item in definitions or ()
+                        if item['schema_version'] == 3 and item.get('particle_id') == mirror_turn['particle_id']}
+        if not isinstance(entry_path, list) or not entry_path:
+            raise ValueError('MR mirror turn requires a preceding plane sequence')
+        for step in entry_path:
+            if (not isinstance(step, Mapping) or set(step) - {'y_bounds_mm'} != {'observation_id', 'direction'}
+                    or not isinstance(step['observation_id'], str)
+                    or step['observation_id'] not in bound_planes
+                    or step['observation_id'] == mirror_turn['arm_observation_id']
+                    or step['direction'] not in ('inward', 'outward')):
+                raise ValueError('MR mirror turn entry plane is not bound to the reference particle')
+            bounds = step.get('y_bounds_mm')
+            if 'y_bounds_mm' in step and (not isinstance(bounds, list) or len(bounds) != 2
+                    or any(type(value) not in (int, float) or not math.isfinite(value) for value in bounds)
+                    or bounds[0] >= bounds[1]):
+                raise ValueError('MR mirror turn entry requires finite ordered limits')
         aperture = mirror_turn['arm_aperture_mm']
         if (not isinstance(aperture, Mapping) or set(aperture) != {'x_mm', 'y_mm'}
                 or any(not isinstance(bounds, list) or len(bounds) != 2
@@ -331,10 +348,26 @@ end
         observer += ('local mr_counter_factory=(function()\n'+native_sources['mirror_cycle_counter.lua']
                      +'\nend)()\nlocal mr_turn_config='+lua_value(mirror_turn)+'\n')
         observer += r"""local mr_counter,mr_turn_emitted,mr_slow_emitted,mr_target_emitted=nil,false,false,false
+local mr_entry_step,mr_entry_time=1,-math.huge
+local mr_plane_hits
+local function queue_mr_crossing(id,direction,hit)
+  if single_flight_canonical_particle_id()~=mr_turn_config.particle_id then return end
+  mr_plane_hits=mr_plane_hits or {}
+  mr_plane_hits[#mr_plane_hits+1]={id=id,direction=direction,hit=hit}
+end
 local function arm_mirror(id,direction,hit)
+  if mr_counter or hit.t_us<=mr_entry_time then return end
+  local step=mr_turn_config.entry_path[mr_entry_step]
+  if step then
+    local y=step.y_bounds_mm
+    if id==step.observation_id and direction==step.direction
+        and (not y or (y[1]<=hit.y_mm and hit.y_mm<=y[2])) then
+      mr_entry_step,mr_entry_time=mr_entry_step+1,hit.t_us
+    end
+    return
+  end
   local aperture=mr_turn_config.arm_aperture_mm
-  if not mr_counter and id==mr_turn_config.arm_observation_id and direction=='outward'
-      and single_flight_canonical_particle_id()==mr_turn_config.particle_id
+  if id==mr_turn_config.arm_observation_id and direction=='outward'
       and hit.vy_mm_us>0 and hit.vz_mm_us>0
       and aperture.x_mm[1]<hit.x_mm and hit.x_mm<aperture.x_mm[2]
       and aperture.y_mm[1]<hit.y_mm and hit.y_mm<aperture.y_mm[2] then
@@ -438,10 +471,17 @@ end
     if program.count(anchor) != 1:
         raise ValueError('Assembly accepted interval hook differs')
     if mirror_turn is not None:
-        observer = observer.replace('  assembly_observe_planes(p,e)\n',
-            '  assembly_observe_planes(p,e,arm_mirror)\n  observe_mr_turn(e)\n', 1)
+        observer = observer.replace('  assembly_observe_planes(p,e)\n', r"""  assembly_observe_planes(p,e,not mr_counter and queue_mr_crossing)
+  if mr_plane_hits then
+    table.sort(mr_plane_hits,function(a,b) return a.hit.t_us<b.hit.t_us end)
+    for _,event in ipairs(mr_plane_hits) do arm_mirror(event.id,event.direction,event.hit) end
+    mr_plane_hits=nil
+  end
+  observe_mr_turn(e)
+""", 1)
         observer = observer.replace('  return assembly_observation_initialize_run()\n',
             '  mr_counter,mr_turn_emitted,mr_slow_emitted,mr_target_emitted=nil,false,false,false\n'
+            '  mr_entry_step,mr_entry_time=1,-math.huge\n'
             '  return assembly_observation_initialize_run()\n', 1)
     program = program.replace(anchor, observer+anchor, 1)
     metadata = dict(tracing_kind='assembly_pulse', plane_observations=definitions or None,

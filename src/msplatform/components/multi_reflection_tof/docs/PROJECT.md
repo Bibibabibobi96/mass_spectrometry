@@ -669,6 +669,14 @@ MR 调压从已核验的入口工作点开始。上游组合和连接由 Assembl
 
 P1 保存连续轨迹的引用；P2 根据同一粒子的实测入射状态、现行棱镜几何和 Mirror–Stripe 目标方向计算初值。低场参考位置由接地屏蔽板开口与棱镜净空共同确定，不等同于实际转折点。解析初值、软件测试和在途运行均不能证明有限场修正、条带或探测器聚焦已获原生验收。
 
+粒子可在 MR 局部坐标的 `z=0` 任一侧出生。穿面由相邻已接受步相对该观测面的有符号距离和运动方向决定；
+在面上出生不是一次穿面。入口装配位姿或初态改变后，首次穿面的方向与总次数可以不同。
+P2 不按从出生累计的穿面序号取数据，而是匹配同一粒子的 P2 入射、随后首个满足开口和方向条件的低场穿面、
+再后的有效镜内转折。现有 P2 原生证据限定在通往正侧镜的装配；粒子出生侧本身不决定走哪一侧镜。
+原生镜转折观察器与冷读校验均先按装配给出的观测面绑定同粒子的 P1 出口、负侧镜往返和 P2 入射，
+再接受后续低场穿面。同一步内的多个事件按插值时刻排序，不按面声明顺序。换位装配仍须独立原生验证；
+不沿用旧工作点的穿面序号。
+
 仍有调用的 staged 控制与恢复见 [SIMION 实施说明](SIMION.md)。组件的 `workpoint_controller_state.py` 和 `workpoint_decisions` 分别负责状态规划与数值判定；`applications.mr_workpoint_control --controller-request - --output -` 传递请求，PowerShell 核验身份、执行飞行并按原顺序保存检查点。现行观测准入归 `applications.mr_workpoint_observation`，科学检查点重建归 `applications.mr_workpoint_recovery`；两者复用同一准入边界。
 
 历史 `prepared_joint` 记录只由 `results.historical_joint_source` 核验，历史质心由 `applications.historical_centroid_analysis` 只读复核；两者不参与现行飞行或工作点决策。封存运行的源 z–能量–时间诊断走 `msplatform oa-mr-timing`，诊断不授予最终科学资格。

@@ -231,13 +231,15 @@ segment.terminate()
         args['geometry']['ideal_surface_projections'] = []
         args['plan']['rows'][0].update(velocity_x_m_s=0, velocity_y_m_s=1000, velocity_z_m_s=3000)
         args['geometry']['passive_observation_planes'] = {
-            'tof': {'p2_exit': PlaneSurface('world', (0, 0, 10), (0, 0, 1))}}
+            'tof': {name: PlaneSurface('world', (0, 0, z), (0, 0, 1))
+                    for name, z in [('p2_exit', 10), ('p2_entry', 9)]}}
         args['plan']['observations']['plane_observations'] = [
-            dict(schema_version=3, observation_id='p2_exit', source_instance_id='tof',
-                 surface_id='p2_exit', particle_id=91, max_records=8)]
+            dict(schema_version=3, observation_id=name, source_instance_id='tof',
+                 surface_id=name, particle_id=91, max_records=8) for name in ('p2_exit', 'p2_entry')]
         args['native_sources']['mirror_cycle_counter.lua'] = (
             RESOURCES / 'mirror_cycle_counter.lua').read_text(encoding='utf-8')
         args['mirror_turn'] = dict(particle_id=91, arm_observation_id='p2_exit', frame_id='world',
+            entry_path=[dict(observation_id='p2_entry', direction='outward')],
             arm_aperture_mm=dict(x_mm=[-1, 1], y_mm=[0, 2]),
             mirror_regions=dict(negative=dict(z_min_mm=-20, z_max_mm=-10), positive=dict(z_min_mm=10, z_max_mm=20)),
             target_half_oscillation_count=3)
@@ -268,14 +270,16 @@ segment.terminate()
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'mirror.lua'
             def run(generated, protocol, *flags):
-                path.write_text(prefix + generated + suffix, encoding='utf-8')
+                birth_z = 9.5 if 'missing_entry' in flags else 8
+                path.write_text(prefix.replace('ion_pz_mm=8;', f'ion_pz_mm={birth_z};') + generated + suffix,
+                                encoding='utf-8')
                 replay = subprocess.run([str(lua), str(path), *flags], cwd=folder,
                                         capture_output=True, text=True, timeout=30)
                 self.assertEqual(replay.returncode, 0, replay.stdout + replay.stderr)
                 self.assertIn('PLANE_OBSERVATION_V1: observation_id=p2_exit', replay.stdout)
                 log = Path(folder) / 'mirror.log'
                 log.write_text(replay.stdout + 'status,Fly completed. 1 splats\n', encoding='utf-8')
-                row = dict(args['plan']['rows'][0], position_x_mm=0, position_y_mm=0, position_z_mm=8,
+                row = dict(args['plan']['rows'][0], position_x_mm=0, position_y_mm=0, position_z_mm=birth_z,
                            mass_amu=100, charge_state=1)
                 facts = read_rf_tracing_facts([log], source_rows={91: row}, source_provenance=dict(
                     state_kind='source_birth', execution_particle_ids=[91], mother_particle_ids=[91],
@@ -287,7 +291,9 @@ segment.terminate()
             turn, facts = run(program, metadata)
             self.assertEqual((turn['particle_id'], turn['instrument_time_us'], turn['z_mm'],
                               turn['vz_mm_per_us'], turn['localization']), (91, 5.5, 12.5, 0, 'linear_bracket'))
-            self.assertEqual(facts['observation']['rows'][0]['observation_id'], 'p2_exit')
+            self.assertEqual({row['observation_id'] for row in facts['observation']['rows']},
+                             {'p2_entry', 'p2_exit'})
+            self.assertIsNone(run(program, metadata, 'missing_entry')[0])
             self.assertIsNone(run(program, metadata, 'retract')[0])
             self.assertEqual(run(program, metadata, 'stripe_phase')[1]['stripe_phase'], [])
             stripe = copy.deepcopy(args)

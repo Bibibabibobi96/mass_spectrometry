@@ -497,6 +497,7 @@ def prism_transport_observation_planes(physical_model, *, frame_id: str) -> dict
 def second_prism_phase_origin_observation(physical_model, field_geometry, *, frame_id: str, reference_particle_id: int):
     """Observe the original ion after P2 in its own MR frame, independently of PA pitch."""
     from msplatform.components.multi_reflection_tof.mirror_geometry_parameters import derive_mirror_boundaries
+    from msplatform.components.multi_reflection_tof.prism_handoff import prism_station_bounds
     from msplatform.contracts.drift_phase_contract import resolve_drift_phase_contract
 
     section = field_geometry['two_prism_low_field_reference_section']
@@ -511,9 +512,17 @@ def second_prism_phase_origin_observation(physical_model, field_geometry, *, fra
         raise ValueError('MR turn observer requires a nonempty physical mirror cavity')
     phase = resolve_drift_phase_contract(physical_model)
     aperture = section['transit_aperture_project_mm']
+    entry_y_min, entry_y_max, _, _ = prism_station_bounds(physical_model, "second_prism")
     return (PlaneSurface(frame_id, (0., 0., position), (0., 0., 1.)),
             dict(frame_id=frame_id, particle_id=reference_particle_id, arm_observation_id='p2_low_field_reference',
                  arm_aperture_mm={axis: aperture[axis] for axis in ('x_mm', 'y_mm')},
+                 entry_path=[
+                     dict(observation_id='first_prism_exit', direction='inward'),
+                     dict(observation_id='negative_mirror_entrance', direction='inward'),
+                     dict(observation_id='negative_mirror_entrance', direction='outward'),
+                     dict(observation_id='second_prism_entry', direction='outward',
+                          y_bounds_mm=[entry_y_min, entry_y_max]),
+                 ],
                  mirror_regions=dict(negative=dict(z_min_mm=-outer, z_max_mm=-inner),
                                      positive=dict(z_min_mm=inner, z_max_mm=outer)),
                  target_half_oscillation_count=phase.target_half_oscillation_count))

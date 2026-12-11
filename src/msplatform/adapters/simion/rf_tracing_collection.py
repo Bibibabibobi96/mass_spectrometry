@@ -205,14 +205,27 @@ def _mr_phase_origin(raw, declaration, frame, observation, births, terminals):
             or velocity[1] <= 0 or velocity[2] != 0):
         raise ValueError('MR mirror turn differs from the positive mirror region or direction')
     aperture = declaration['arm_aperture_mm']
-    arm = next((plane for plane in (observation or {}).get('rows', ())
-                if plane['observation_id'] == declaration['arm_observation_id']
-                and plane['particle_id'] == pid and plane['direction'] == 'outward'
+    planes = sorted((plane for plane in (observation or {}).get('rows', ())
+                     if plane['particle_id'] == pid), key=lambda plane: plane['instrument_time_us'])
+    entry_time = -math.inf
+    for step in declaration['entry_path']:
+        bounds = step.get('y_bounds_mm')
+        entry = next((plane for plane in planes
+                      if plane['instrument_time_us'] > entry_time
+                      and plane['observation_id'] == step['observation_id']
+                      and plane['direction'] == step['direction']
+                      and (bounds is None or bounds[0] <= plane['y_mm'] <= bounds[1])), None)
+        if entry is None:
+            raise ValueError('MR mirror turn lacks its preceding accepted entry sequence')
+        entry_time = entry['instrument_time_us']
+    arm = next((plane for plane in planes
+                if plane['instrument_time_us'] > entry_time
+                and plane['observation_id'] == declaration['arm_observation_id'] and plane['direction'] == 'outward'
                 and plane['vy_mm_per_us'] > 0 and plane['vz_mm_per_us'] > 0
                 and all(aperture[axis][0] < plane[axis] < aperture[axis][1] for axis in ('x_mm', 'y_mm'))), None)
     localization = row['localization']
     if (arm is None or (observation or {}).get('status') != 'complete'
-            or not births[pid]['instrument_time_us'] <= arm['instrument_time_us'] <= start
+            or not births[pid]['instrument_time_us'] <= entry_time < arm['instrument_time_us'] <= start
             or not arm['instrument_time_us'] < time
             or not start <= time < end <= terminals[pid]['instrument_time_us']
             or not ((localization == 'linear_bracket' and start < time)

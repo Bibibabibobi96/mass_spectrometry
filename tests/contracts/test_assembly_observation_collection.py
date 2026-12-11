@@ -64,6 +64,7 @@ class AssemblyCollectionTests(unittest.TestCase):
 
     def test_mr_turn_needs_same_particle_crossing_and_continued_native_lifetime(self):
         declaration = dict(frame_id='mr', particle_id=7, arm_observation_id='p2_exit',
+                           entry_path=[dict(observation_id='p2_entry', direction='outward')],
                            arm_aperture_mm=dict(x_mm=[-1, 1], y_mm=[0, 2]),
                            mirror_regions=dict(positive=dict(z_min_mm=8, z_max_mm=12)))
         plane = dict(observation_id='p2_exit', particle_id=7, direction='outward', instrument_time_us=4.,
@@ -72,9 +73,11 @@ class AssemblyCollectionTests(unittest.TestCase):
                     velocity_mm_per_us=[0, 2, 0], bracket_start_us=5., bracket_end_us=7.,
                     localization='linear_bracket')
 
-        def admit(rows, *, frame='mr', crossing=plane):
+        entry = dict(plane, observation_id='p2_entry', instrument_time_us=3.)
+
+        def admit(rows, *, frame='mr', crossing=plane, path=(entry,)):
             raw = [(row, [7, 8]) for row in rows]
-            return _mr_phase_origin(raw, declaration, frame, dict(status='complete', rows=[crossing]),
+            return _mr_phase_origin(raw, declaration, frame, dict(status='complete', rows=[crossing, *path]),
                                     {7: dict(instrument_time_us=1)}, {7: dict(instrument_time_us=9)})
 
         result = admit([turn])
@@ -82,6 +85,9 @@ class AssemblyCollectionTests(unittest.TestCase):
         self.assertIsNone(admit([]))
         self.assertEqual(admit([dict(turn, bracket_start_us=6., localization='sampled_zero')])['localization'],
                          'sampled_zero')
+        self.assertEqual(admit([turn], path=(dict(plane, instrument_time_us=2.), entry)), result)
+        with self.assertRaisesRegex(ValueError, 'entry sequence'):
+            admit([turn], path=())
         for changed in (dict(ion=2), dict(particle_id=8), dict(position_mm=[0, 1, 13]),
                         dict(velocity_mm_per_us=[0, 2, 0.1]), dict(bracket_start_us=3),
                         dict(bracket_end_us=10), dict(localization='sampled_zero')):

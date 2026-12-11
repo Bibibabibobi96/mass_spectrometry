@@ -305,28 +305,35 @@ end
         metadata = {}
         program = _instrument_plane_observations(skeleton, [definition], geometry, build_metadata=metadata)
         tail = '''ion_number=1
-local function cross(x,t)
- previous={t=t,x=x,y=0,z=1,vx=0,vy=0,vz=-1}
- now=t+2;ion_px_mm=x;ion_py_mm=0;ion_pz_mm=-1;ion_vx_mm=0;ion_vy_mm=0;ion_vz_mm=-1
+local function step(x,t,z0,z1)
+ local vz=(z1-z0)/2
+ previous={t=t,x=x,y=0,z=z0,vx=0,vy=0,vz=vz}
+ now=t+2;ion_px_mm=x;ion_py_mm=0;ion_pz_mm=z1;ion_vx_mm=0;ion_vy_mm=0;ion_vz_mm=vz
  segment.other_actions()
 end
-cross(.5,1);cross(2,4)
 '''
         with TemporaryDirectory() as folder:
             path = Path(folder) / 'program.lua'
-            path.write_text(program + tail, encoding='utf8')
-            completed = subprocess.run(['C:/Program Files/SIMION-2020/lua.exe', str(path)], cwd=folder,
-                                       capture_output=True, text=True, timeout=30, check=True)
             log = Path(folder) / 'native.log'
-            log.write_text(completed.stdout, encoding='utf8')
-            result = read_plane_observations([log], [91], [1], [definition],
-                plane_authority=metadata['plane_observation_authority'], native_frame_id='world')
-            self.assertEqual(len(result['rows']), 1)
-            self.assertEqual(result['rows'][0]['direction'], 'inward')
-            self.assertEqual(result['rows'][0]['x_mm'], .5)
-            self.assertEqual(result['rows'][0]['vz_mm_per_us'], -1.)
-            with self.assertRaises(ValueError):
-                read_plane_observations([log], [91], [1], [definition], native_frame_id='world')
+            for steps, expected in (
+                ('step(.5,1,1,-1);step(2,4,-1,1)', [('inward', 1, -1.)]),
+                ('step(.5,1,-1,1);step(.5,3,1,-1);step(.5,5,-1,1)',
+                 [('outward', 1, 1.), ('inward', 1, -1.), ('outward', 2, 1.)]),
+                ('step(.5,1,0,1);step(.5,3,1,2)', []),
+            ):
+                with self.subTest(steps=steps):
+                    path.write_text(program + tail + steps + '\n', encoding='utf8')
+                    completed = subprocess.run(['C:/Program Files/SIMION-2020/lua.exe', str(path)], cwd=folder,
+                                               capture_output=True, text=True, timeout=30, check=True)
+                    log.write_text(completed.stdout, encoding='utf8')
+                    result = read_plane_observations([log], [91], [1], [definition],
+                        plane_authority=metadata['plane_observation_authority'], native_frame_id='world')
+                    self.assertEqual([(row['direction'], row['occurrence'], row['vz_mm_per_us'])
+                                      for row in result['rows']], expected)
+                    self.assertTrue(all(row['x_mm'] == .5 and row['z_mm'] == 0 for row in result['rows']))
+                    if expected:
+                        with self.assertRaises(ValueError):
+                            read_plane_observations([log], [91], [1], [definition], native_frame_id='world')
 
     def test_actual_log_parser_closes_mixed_mother_without_detector_hits(self):
         rows = {91: source(91, 100., 1), 7: source(7, 100., 2), 103: source(103, 200., 1)}
