@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 from tests.assembly.rf_ip import test_ip_compiler as ip_fixture
 from msplatform.applications import simion_operations as operations
-from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
+from msplatform.components.rf_multipole.drive import scientific_multipole_drive
 from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, require_prepared_model
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.rf_fields import _domain_labels, plan_rf_fields
@@ -49,7 +49,7 @@ class JointIpModelTests(unittest.TestCase):
         epoch=ROOT/'src/msplatform/examples/instrument_epoch_v1.json'
         self.identity=dict(clock_epoch_id='instrument_clock_epoch_v1',authority_sha256=file_sha256(epoch))
         self.clock=dict(self.identity,phase_reference_instrument_time_us=0.)
-        groups=scientific_multipole_drive(self.compiled.components_resolved['multipole'],self.compiled.frontend_geometry['electrode_bindings']['multipole'])
+        groups=scientific_multipole_drive(self.compiled.components_resolved['multipole'])
         self.drive=dict(groups={'multipole':groups},clock=self.clock,ip_schedule=dict(baseline=self.baseline,native_operating_point=self.point,clock=self.identity))
 
     def test_real_provider_schedule_and_field_plan(self):

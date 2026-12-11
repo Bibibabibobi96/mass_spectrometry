@@ -91,7 +91,6 @@ def compile_admitted_published_neutral_model(compiled, components, *, drive, phy
 def _compile_rf_ip_model(compiled: CompiledSimionGeometry, components: Mapping[str, dict], *,
                          drive: Mapping[str, Any], physics: Mapping[str, Any]) -> CompiledPreparedModel:
     """Bind one explicit joint schedule to the exact public zero-epoch clock."""
-    from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
     from msplatform.components.rf_multipole.drive import validate_multipole_groups
     from msplatform.assembly.connection import resolve_rf_ip_connection
 
@@ -106,7 +105,7 @@ def _compile_rf_ip_model(compiled: CompiledSimionGeometry, components: Mapping[s
     _exact(drive, {'groups', 'clock', 'ip_schedule'}, 'RF–IP drive')
     _validate_timing(drive, requires_pulse=False)
     frozen = _validated_ip_schedule(drive['ip_schedule'], drive['clock'], compiled, components, selected, ip)
-    expected = {rf: scientific_multipole_drive(components[rf], maps[rf])}
+    expected = _rf_groups(compiled, components, (rf,))
     validate_multipole_groups(drive['groups'], expected)
     electrodes = components[ip]['projection']['electrodes']
     if len(electrodes) != 15 or set(maps[ip]) != {row['name'] for row in electrodes}:
@@ -230,10 +229,9 @@ def _compile_ip_mr_model(compiled: CompiledSimionGeometry, components: Mapping[s
     mappings=geo['electrode_bindings']
     if set(mappings)!=set(selected): raise ValueError('IP–MR scientific component maps differ')
     if rf:
-        from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
         from msplatform.components.rf_multipole.drive import validate_multipole_groups
 
-        expected={rf:scientific_multipole_drive(components[rf],mappings[rf])}
+        expected = _rf_groups(compiled, components, (rf,))
         validate_multipole_groups(drive['groups'],expected)
     electrodes=components[ip]['projection']['electrodes']
     if len(electrodes)!=15 or set(mappings[ip])!={row['name'] for row in electrodes}:
@@ -265,11 +263,17 @@ def _compile_ip_mr_model(compiled: CompiledSimionGeometry, components: Mapping[s
 
 def _rf_groups(compiled, components_resolved, selected):
     """Project RF drives only after the caller has bound geometry authority."""
-    from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
+    from msplatform.adapters.simion.rf_electrode_mapping import bind_admitted_electrode_groups
+    from msplatform.components.rf_multipole.drive import scientific_multipole_drive
+    from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
 
     maps = compiled.frontend_geometry['electrode_bindings']
-    return {instance: scientific_multipole_drive(components_resolved[instance], maps[instance])
-            for instance in selected}
+    groups = {}
+    for instance in selected:
+        resolved = components_resolved[instance]
+        bind_admitted_electrode_groups(build_electrode_topology(resolved), maps[instance])
+        groups[instance] = scientific_multipole_drive(resolved)
+    return groups
 
 
 def _compile_independent_rf_model(compiled, components, *, drive, physics):

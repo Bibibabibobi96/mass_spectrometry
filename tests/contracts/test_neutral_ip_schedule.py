@@ -74,10 +74,9 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
          groups={}
          for row in candidate.frontend_geometry['electrode_mapping']:
           groups.setdefault(row['instance_id'],{})[row['electrode_group_id']]=({'kind':'ip_schedule','schedule_index':next(e['electrode_id'] for e in electrodes if e['name']==row['electrode_group_id'])} if row['instance_id']==name else {'kind':'static','voltage_v':0.})
-         from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
+         from msplatform.components.rf_multipole.drive import scientific_multipole_drive
          rf_id=next(instance for instance in groups if instance!=name)
-         rf_map={row['electrode_group_id']:row['native_id'] for row in candidate.frontend_geometry['electrode_mapping'] if row['instance_id']==rf_id}
-         groups[rf_id]=scientific_multipole_drive(candidate.components_resolved[rf_id],rf_map)
+         groups[rf_id]=scientific_multipole_drive(candidate.components_resolved[rf_id])
          candidate_drive=copy.deepcopy(drive);candidate_drive['groups']=groups
          candidate_model=compile_admitted_prepared_model(candidate,candidate.components_resolved,drive=candidate_drive,physics=RF_PHYSICS)
          if name=='ion_processor':joined_model=candidate_model

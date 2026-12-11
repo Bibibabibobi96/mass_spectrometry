@@ -116,9 +116,8 @@ class SplitTofSimionTests(unittest.TestCase):
                                                 seed_record=SEED, native_path_resource=NATIVE_PATH)
             self.assertEqual([row["operation_id"] for row in geometry_plan.operations],
                              ["geometry_flight_tube", "geometry_reflectron", "geometry_detector", "geometry_parent", "build_geometry", "verify_geometry"])
-            from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
-            drive["groups"]["multipole"] = scientific_multipole_drive(rf.resolved_design,
-                triple_result.frontend_geometry["electrode_bindings"]["multipole"])
+            from msplatform.components.rf_multipole.drive import scientific_multipole_drive
+            drive["groups"]["multipole"] = scientific_multipole_drive(rf.resolved_design)
             triple_model = compile_admitted_prepared_model(triple_result, triple_inputs["components_resolved"], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(triple_result))
             self.assertTrue(triple_model.document["electrical_projection"]["rf_groups"]["multipole"])
             from msplatform.adapters.simion.prepared_model import model_geometry

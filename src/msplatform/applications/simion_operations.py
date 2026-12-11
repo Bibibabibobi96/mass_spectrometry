@@ -370,7 +370,7 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
     from uuid import uuid4
     from msplatform.adapters.simion.model_types import CompiledSimionGeometry
     from msplatform.applications.prepared_model_admission import (
-        project_admitted_resolved_drive, compile_admitted_prepared_model,
+        _rf_groups, project_admitted_resolved_drive, compile_admitted_prepared_model,
     )
     from msplatform.applications.simion_model_execution import execute_model
     from msplatform.adapters.simion.resources import structural_seed_path
@@ -474,9 +474,7 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
         if "groups" in drive:
             groups = copy.deepcopy(drive["groups"])
         else:
-            from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
-            maps = compiled.frontend_geometry['electrode_bindings']
-            groups = {name: scientific_multipole_drive(components[name], maps[name]) for name in selected}
+            groups = _rf_groups(compiled, components, selected)
         expanded = dict(groups=groups, clock=clock)
     else:
         expanded = project_admitted_resolved_drive(compiled, components, clock=clock, pulse=drive["pulse"])

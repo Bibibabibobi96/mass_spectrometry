@@ -135,7 +135,7 @@ class RfIpMrModelTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from importlib.resources import files
-        from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
+        from msplatform.components.rf_multipole.drive import scientific_multipole_drive
         IpMrModelTests.setUpClass()
         fixture=current_fixture()
         example=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'))
@@ -162,8 +162,7 @@ class RfIpMrModelTests(unittest.TestCase):
             'ip':domain(-10.,220.,.1),'analyzer':domain(-1000.,1000.,.1),'detector':domain(-1000.,1000.,.1),
             'multipole':{'cell_mm_xyz':dict.fromkeys('xyz',.1)}}})
         cls.drive=copy.deepcopy(IpMrModelTests.drive)
-        cls.drive['groups']={'multipole':scientific_multipole_drive(cls.compiled.components_resolved['multipole'],
-            cls.compiled.frontend_geometry['electrode_bindings']['multipole'])}
+        cls.drive['groups']={'multipole':scientific_multipole_drive(cls.compiled.components_resolved['multipole'])}
 
     def test_full_rf_ip_mr_is_unsolved_and_retains_groups(self):
         before=copy.deepcopy((self.compiled,self.drive))
