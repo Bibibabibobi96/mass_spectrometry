@@ -97,6 +97,15 @@ class MrStepProjectionTests(unittest.TestCase):
         changed=resolve_component(dict(provider_id='multi_reflection_tof',geometry_profile_id=profile,design=source))
         altered=assemble(a.composition_plan['composition'],dict(a.components,**{self.mr:changed}))
         with self.assertRaisesRegex(ValueError,'relative pose differs'):assembly_geometry_members(snapshot(altered))
+        from msplatform.assembly.resolve_assembly import compile_assembly_layout
+        data = snapshot(altered)
+        full = data["composition_plan"]
+        data["composition_plan"] = compile_assembly_layout(full["composition"], full["components"], local_scope={
+            "instance_ids": [self.mr], "research_scope": "MR only",
+            "boundary_assumptions": "Connected OA excluded from the selected geometry",
+        })
+        self.assertEqual(data["composition_plan"]["scope"]["connection_ids"], [])
+        self.assertEqual({member["instance_id"] for member in assembly_geometry_members(data)}, {self.mr})
     def test_missing_intended_source_members_refuse(self):
         for family in ('mirror_electrodes','mirror_e_closures','mirror_ground_shields','stripe_electrodes','central_ground_electrodes','prism_electrodes','prism_ground_shields'):
             data=copy.deepcopy(snapshot(self.assembly));data['components_resolved'][self.mr][family].pop()

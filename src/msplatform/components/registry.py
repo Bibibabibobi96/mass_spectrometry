@@ -11,7 +11,6 @@ from msplatform.contracts.machine_contracts import ContractError
 Resolve = Callable[[Mapping[str, Any], str | None], tuple[Mapping[str, Any], Mapping[str, Any]]]
 Validate = Callable[[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]], None]
 Members = Callable[[Mapping[str, Any], Mapping[str, Any]], Iterable[Mapping[str, Any]]]
-Connections = Callable[[str, Mapping[str, Any], Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]], None]
 
 
 @dataclass(frozen=True)
@@ -23,7 +22,6 @@ class ProviderDescriptor:
     validate: Validate
     members: Members
     source_closure: tuple[str, ...]
-    validate_connections: Connections | None = None
 
     def __post_init__(self) -> None:
         if any(not isinstance(value, str) or not value.strip() or value != value.strip()
@@ -31,8 +29,6 @@ class ProviderDescriptor:
             raise ContractError('provider and component identities must be nonempty')
         if not all(callable(value) for value in (self.resolve, self.validate, self.members)):
             raise ContractError('provider resolve, validation and physical member capabilities are required')
-        if self.validate_connections is not None and not callable(self.validate_connections):
-            raise ContractError('optional connection validator must be callable')
         if (not isinstance(self.source_closure, tuple) or not self.source_closure
                 or any(not isinstance(value, str) or not value
                        or any(not part.isidentifier() for part in value.split('.')) for value in self.source_closure)

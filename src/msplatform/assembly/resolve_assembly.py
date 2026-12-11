@@ -258,7 +258,7 @@ def read_historical_assembly_plan(plan: dict) -> dict:
 def assembly_geometry_members(assembly: Mapping[str, Any]) -> tuple[dict, ...]:
     """Resolve complete members and retain each explicit local-to-Assembly pose."""
     from msplatform.components.geometry_members import project_provider_members
-    from msplatform.components.registry import component_descriptor
+    from msplatform.assembly.models.oa_mr import validate_selected_oa_mr_connections
 
     if not isinstance(assembly, Mapping) or set(assembly) != {'composition_plan', 'components_resolved', 'components_source'}:
         raise ValueError('complete Assembly snapshot with component sources required')
@@ -276,13 +276,7 @@ def assembly_geometry_members(assembly: Mapping[str, Any]) -> tuple[dict, ...]:
         interface = plan['components'][instance]
         resolved = components[instance]
         result.extend(project_provider_members(instance, interface, resolved, sources[instance], poses[instance]))
-    for instance in selected:
-        descriptor = component_descriptor(plan['components'][instance]['component_id'])
-        if descriptor.validate_connections is not None:
-            arguments = copy.deepcopy((plan, components, sources, poses))
-            descriptor.validate_connections(instance, *arguments)
-            if arguments != (plan, components, sources, poses):
-                raise ValueError('provider connection validation mutated its source')
+    validate_selected_oa_mr_connections(plan, components, sources, poses)
     return tuple(result)
 
 

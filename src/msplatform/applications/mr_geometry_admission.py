@@ -42,7 +42,7 @@ def compile_admitted_mr_geometry(
     selected = plan["scope"]["instance_ids"]
     components = assembly.components_resolved
     oa_id, mr_id, rf_id, is_ip, poses, oa_members = resolve_mr_assembly_geometry(
-        plan, components, oa_members=iter_geometry_members)
+        plan, components, oa_members=iter_geometry_members, sources=assembly.components_source)
     domains = numerics["domains"]
     expected_domains = {'ip' if is_ip else 'oa','analyzer','detector'}
     if rf_id is not None: expected_domains.add('multipole')

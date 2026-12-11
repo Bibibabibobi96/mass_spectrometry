@@ -6,7 +6,49 @@ from msplatform.assembly.resolve_assembly import compile_assembly_layout, derive
 from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform, relative_transform
 from msplatform.contracts.machine_contracts import ModelContractError
 
-def resolve_mr_assembly_geometry(plan, components, *, oa_members):
+def _validate_oa_mr_mechanics(oa, mr, components, poses, *, oa_members, sources=None):
+    upstream_members = oa_members(components[oa])
+    if upstream_members != oa_members(components[mr]["accelerator_component_geometry"]):
+        raise ValueError("selected canonical OA mechanics differ from MR matching authority")
+    expected = sources[mr].get("accelerator_to_mr") if sources is not None else None
+    if expected is not None:
+        relative = relative_transform(
+            RigidTransform.from_contract(poses[oa]), RigidTransform.from_contract(poses[mr]))
+        declared = RigidTransform.from_contract(expected)
+        if (relative.from_frame_id != declared.from_frame_id or relative.to_frame_id != declared.to_frame_id
+                or any(not math.isclose(a, b, rel_tol=0, abs_tol=1e-12) for left, right in
+                       zip(relative.rotation, declared.rotation, strict=True) for a, b in zip(left, right, strict=True))
+                or any(not math.isclose(a, b, rel_tol=0, abs_tol=1e-12) for a, b in
+                       zip(relative.translation_mm, declared.translation_mm, strict=True))):
+            raise ValueError("MR frozen OA relative pose differs from actual assembly")
+    return upstream_members
+
+
+def validate_selected_oa_mr_connections(plan, components, sources, poses):
+    """Check only actual selected OA-to-MR mechanical connections."""
+    selected = set(plan["scope"]["instance_ids"])
+    selected_edges = set(plan["scope"]["connection_ids"])
+    interfaces = plan["components"]
+    links = {}
+    for edge in plan["composition"]["connections"]:
+        if edge["connection_id"] not in selected_edges:
+            continue
+        source, target = edge["upstream"], edge["downstream"]
+        oa, mr = source["instance_id"], target["instance_id"]
+        if (oa in selected and mr in selected and source["port_id"] == "axial_exit"
+                and target["port_id"] == "accelerator_entry"
+                and interfaces[oa]["component_id"] == "orthogonal_accelerator"
+                and interfaces[mr]["component_id"] == "multi_reflection_tof"):
+            if mr in links:
+                raise ValueError("MR accelerator connection is ambiguous")
+            links[mr] = oa
+    if links:
+        from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
+        for mr, oa in links.items():
+            _validate_oa_mr_mechanics(oa, mr, components, poses, oa_members=iter_geometry_members, sources=sources)
+
+
+def resolve_mr_assembly_geometry(plan, components, *, oa_members, sources=None):
     """Admit the selected OA or IP chain, actual mating ports and physical poses."""
     selected = plan["scope"]["instance_ids"]
     groups = {name: plan["components"][name]["component_id"] for name in selected}
@@ -27,8 +69,6 @@ def resolve_mr_assembly_geometry(plan, components, *, oa_members):
         )
     is_ip = bool(ip)
     upstream_id, mr_id = (ip if is_ip else oa)[0], mr[0]
-    upstream_design = components[upstream_id]
-    mr_design = components[mr_id]
     edges = [
         e
         for e in plan["composition"]["connections"]
@@ -59,9 +99,8 @@ def resolve_mr_assembly_geometry(plan, components, *, oa_members):
     }
     upstream_members = None
     if not is_ip:
-        upstream_members = oa_members(upstream_design)
-        if upstream_members != oa_members(mr_design["accelerator_component_geometry"]):
-            raise ValueError("selected canonical OA mechanics differ from MR matching authority")
+        upstream_members = _validate_oa_mr_mechanics(
+            upstream_id, mr_id, components, poses, oa_members=oa_members, sources=sources)
     return upstream_id, mr_id, rf[0] if rf else None, is_ip, poses, upstream_members
 
 
