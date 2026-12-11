@@ -60,7 +60,8 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     propagation=dict(schema_version=1,scope='continuous_assembly',dynamics=dict(kinematics='nonrelativistic',collisions='hs1',space_charge='none'),end_policy=dict(maximum_particle_age_us=200.),consumed_plane_events=[],stop=None,publication_contract='original_birth_si_v1')
     numerics=dict(maximum_step_us=.001,trajectory_quality=17,rf_steps_per_period=80,grouped=0)
     from dataclasses import asdict
-    from msplatform.compute.trace_input import validate_trace_path
+    from msplatform.compute.trace_input import calculate_trace_input
+    from msplatform.inputs.tracing_author import read_trace_author
 
     def author_record(path):
         record=file_record(path)
@@ -91,11 +92,9 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
             tracing=dict(end_policy=propagation['end_policy'],simion=numerics)))
     trace_author=root/'trace.json'
     trace_author.write_text(json.dumps(study),encoding='utf8')
-    public=validate_trace_path(trace_author,context=context,artifact_root=store.root)
-    test.assertEqual(public['capabilities']['verification_scope'],'scientific_compilation_only')
-    test.assertIs(public['capabilities']['native_verified'],False)
-    test.assertEqual(public['resolved']['field_source']['reference']['reference']['manifest']['sha256'],manifest['sha256'])
-    packet,=realize_particle_release(public['resolved']['resolved_release'],resource_root=root)
+    resolved=read_trace_author(trace_author).to_dict()
+    test.assertEqual(resolved['field_source']['reference']['reference']['manifest']['sha256'],manifest['sha256'])
+    packet,=realize_particle_release(resolved['resolved_release'],resource_root=root)
     test.assertEqual([row['particle_id'] for row in packet['rows']],ids)
     from msplatform.execution.run_session import RunSession
     original=RunSession.run_process;observed=[]
@@ -147,8 +146,15 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     with test.assertRaisesRegex(ValueError,'absolute predecessor'):
         operations.trace_particles(ref,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context,hs1_request=request,recovery_reference={'path':'relative'},artifact_store=store)
     with patch.object(RunSession,'run_process',new=inert):
-        result=operations.trace_particles(ref,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context,hs1_request=request,artifact_store=store)
-    test.assertEqual((result.kind,result.product_id),('trajectory_result','trajectory'))
+        submitted=calculate_trace_input(trace_author,artifact_root=store.root,context=context,reserve_bytes=100_000_000)
+    public_root=store.inspect_run(submitted['run_id'])
+    preflight=json.loads((public_root/'preflight.json').read_bytes())
+    test.assertEqual(preflight['verification_scope'],'scientific_compilation_only')
+    test.assertIs(preflight['native_verified'],False)
+    receipts=json.loads((public_root/'native_stages.json').read_bytes())
+    test.assertEqual(receipts['field']['reference']['manifest']['sha256'],manifest['sha256'])
+    result=open_artifact(dict(manifest=receipts['trace_0']['producer_owner']['manifest'],product_id='trajectory'),expected_kind='trajectory_result')
+    test.assertEqual(result.product_id,'trajectory')
     test.assertEqual(observed,['build_tracing_iob','verify_tracing_iob','tracing_fly'])
     collection=json.loads(result.data_path('collection').read_text(encoding='utf8'))
     provenance=json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
@@ -158,7 +164,11 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     test.assertNotIn('original_mother', collection)
     test.assertEqual(len(provenance['mother_records']),len(packet['rows']))
     from msplatform.results.particle_data import read_particle_data
-    typed=read_particle_data(result.data_path('particle_data_execution_json').parent)
+    typed=read_particle_data(public_root)
+    inner=read_particle_data(result.data_path('particle_data_execution_json').parent)
+    for role in ('initial_states','terminal_states','events'):
+        test.assertEqual(typed[role],inner[role])
+    test.assertEqual(typed['data_integrity']['detector_observation']['status'],'not_requested')
     test.assertEqual([row['particle_id'] for row in typed['initial_states']],
                      [row['particle_id'] for row in packet['rows']])
     test.assertEqual(typed['metadata']['clock'],dict(basis='experiment_relative',unit='s',**packet['clock']))
