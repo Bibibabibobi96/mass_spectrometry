@@ -104,10 +104,11 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
                 previous = private_by_run.setdefault(session.run_id, private_pas)
                 self.assertEqual(previous, private_pas)
             from msplatform.adapters.simion import generic_geometry
-            from msplatform.adapters.simion import mr_geometry
+            from msplatform.adapters.simion import gem_primitives
             from msplatform.components import cad_geometry
             from msplatform.adapters.cadquery import geometry as cadquery_geometry
-            for module in (generic_geometry, mr_geometry, cad_geometry, cadquery_geometry):
+            self.assertFalse(any(Path(path).name in {'mr_geometry.py', 'msplatform_adapters_simion_mr_geometry.py'} for path in actual))
+            for module in (generic_geometry, gem_primitives, cad_geometry, cadquery_geometry):
                 self.assertIn(selected_source_paths.get(module.__name__, str(Path(module.__file__).resolve())), actual)
                 copy_name = module.__name__.replace('.', '_') + '.py'
                 self.assertTrue(any(Path(path).name == copy_name and 'native_sources' in Path(path).parts for path in actual))
