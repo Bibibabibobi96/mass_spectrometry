@@ -7,9 +7,7 @@ from msplatform.adapters.simion.lua_serialization import (
     _lua_vector,
 )
 from msplatform.contracts.machine_contracts import ModelContractError
-from msplatform.components.multi_reflection_tof.operating_authority import (
-    finite as _finite,
-)
+from msplatform.contracts.source_phase_space import finite_source_value as _finite
 
 
 def _single_center_source_fly2(
