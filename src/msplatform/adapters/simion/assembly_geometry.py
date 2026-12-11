@@ -11,7 +11,7 @@ from typing import Any
 
 from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.adapters.simion.gem_primitives import (
-    centered_box3d, cylinder_z, extrude_polygon_bands, format_number, grounded_pa_face_lines, polygon_bands,
+    centered_box3d, cylinder_x, cylinder_z, extrude_polygon_bands, format_number, grounded_pa_face_lines, polygon_bands,
 )
 
 
@@ -71,7 +71,6 @@ def _world_primitive(shape: Mapping[str, Any], transform: RigidTransform, roundi
                         for term in extrude_polygon_bands(x, band)), lower, upper
     if kind in {'ip_box', 'ip_cylinder_x'}:
         from msplatform.components.shape_query import shape_bounds
-        from msplatform.adapters.simion.ip_geometry import _primitive
         local = {'shape': kind[3:], **{key: value for key, value in shape.items() if key != 'kind'}}
         local_lo, local_hi = shape_bounds(local)
         center = [(a+b)/2 for a,b in zip(local_lo,local_hi,strict=True)]
@@ -89,13 +88,13 @@ def _world_primitive(shape: Mapping[str, Any], transform: RigidTransform, roundi
             lower.append(min(endpoints));upper.append(max(endpoints))
         if kind == 'ip_box':
             _record_rounding(world+span, rounding)
-            return _primitive(dict(shape='box',min_mm=lower,max_mm=upper)),lower,upper
+            return centered_box3d(*[(a+b)/2 for a,b in zip(lower,upper)],
+                                  *[b-a for a,b in zip(lower,upper)]),lower,upper
         radius = local['radius_mm']; axis = next(i for i in range(3) if abs(rotation[i][0]) == 1)
         height = local_hi[0]-local_lo[0]
         if axis == 0:
             _record_rounding([lower[0],upper[0],world[1],world[2],radius], rounding)
-            return _primitive(dict(shape='cylinder_x',x_min_mm=lower[0],x_max_mm=upper[0],
-                center_y_mm=world[1],center_z_mm=world[2],radius_mm=radius)),lower,upper
+            return cylinder_x(lower[0],upper[0],world[1],world[2],radius),lower,upper
         top = list(world); top[axis] += height/2
         _record_rounding(top+[radius,height], rounding)
         if axis == 2:

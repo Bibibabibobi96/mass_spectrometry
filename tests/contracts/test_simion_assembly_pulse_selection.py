@@ -2,6 +2,7 @@
 import copy
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -32,6 +33,17 @@ def render(value):
 
 
 class AssemblyPulseSelectionTests(unittest.TestCase):
+    def test_shared_program_import_does_not_load_rf_geometry_or_prepared_model(self):
+        code = (
+            "import sys; import msplatform.adapters.simion.tracing_program; "
+            "unwanted = [name for name in sys.modules if name.startswith(("
+            "'msplatform.components.rf_multipole', 'msplatform.adapters.simion.rf_geometry', "
+            "'msplatform.adapters.simion.prepared_model'))]; assert not unwanted, unwanted"
+        )
+        result = subprocess.run([sys.executable, "-B", "-c", code], cwd=ROOT, capture_output=True,
+                                text=True, timeout=30, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_native_candidate_adjusts_once_and_queries_one_scalar(self):
         field = dict(mode='native_static_pa', grid=dict(origin_mm=[0, 0, 0],
             pitch_mm=[1, 1, 1], dimensions=[21, 21, 21]), geometry={}, refinement_windows=[],

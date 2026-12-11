@@ -10,17 +10,10 @@ import re
 from typing import Any, Callable, Mapping
 
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform, relative_transform
-from msplatform.adapters.simion.rf_geometry import segmented_rod_electrode_ids
 from msplatform.contracts.particle_source_provenance import validate_native_particle_ids
 from msplatform.adapters.simion.lua_serialization import lua_number as _lua_number, lua_value as _lua_value
 from msplatform.adapters.simion.particle_source_wire import canonical_clock_lua
 from msplatform.adapters.simion import field_bank as _field_bank
-from msplatform.components.rf_multipole.electrode_topology import scientific_multipole_rod_pieces
-from msplatform.adapters.simion.electrode_projection import (
-    ROD_ELECTRODE_IDS,
-    project_pa_plus_mode_voltages,
-    require_pa_plus_solution_model,
-)
 class BoundaryContractError(ValueError):
     """Raised when a pure integration boundary is incomplete or ambiguous."""
 
@@ -763,6 +756,9 @@ def _upstream_rod_drive(upstream: Mapping[str, Any]) -> dict[str, Any]:
     Bare-guide rods are individual physical rods, never fictitious axial
     segments. This projection does not create shields or entrance electrodes.
     """
+    from msplatform.adapters.simion.electrode_projection import ROD_ELECTRODE_IDS
+    from msplatform.adapters.simion.rf_geometry import segmented_rod_electrode_ids
+
     if upstream.get("role") == "ion_processor_bare_guide_interface":
         if upstream.get("schema_version") != 1:
             raise ValueError("unsupported bare-guide interface schema")
@@ -837,6 +833,10 @@ def resolve_standalone_dynamic_operating_coefficients(
     RF vector is normalized per volt returned by ``differential_at(time)``;
     the pulse vector is the exact on-minus-off difference.
     """
+
+    from msplatform.adapters.simion.electrode_projection import (
+        ROD_ELECTRODE_IDS, project_pa_plus_mode_voltages, require_pa_plus_solution_model,
+    )
 
     pa_plus_model = require_pa_plus_solution_model(pa_plus_model)
     mode_ids = pa_plus_model["mode_ids"]
@@ -1635,8 +1635,12 @@ def build_successor_program(
         build_metadata["instance_roles"] = dict(formal_iob_config["instance_roles"])
         build_metadata["physical_frontend_topology_id"] = native_analyzer_config["accelerator_topology_id"]
         build_metadata["provider_placements"] = analyzer_config["provider_placements"]
-        build_metadata["physical_rod_piece_count"] = sum(
-            len(scientific_multipole_rod_pieces(provider)) for provider in multipoles_by_instance.values())
+        build_metadata["physical_rod_piece_count"] = 0
+        if multipoles_by_instance:
+            from msplatform.components.rf_multipole.electrode_topology import scientific_multipole_rod_pieces
+
+            build_metadata["physical_rod_piece_count"] = sum(
+                len(scientific_multipole_rod_pieces(provider)) for provider in multipoles_by_instance.values())
         build_metadata["rf_instance_order"] = rf_instances
         build_metadata["runtime_representation"] = _field_bank.STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION
         build_metadata["standalone_dynamic_field_roles"] = [

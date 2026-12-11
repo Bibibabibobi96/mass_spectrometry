@@ -36,6 +36,13 @@ def cylinder_z(cx: float, cy: float, cz: float, radius: float, length: float) ->
     )
 
 
+def cylinder_x(x_min: float, x_max: float, cy: float, cz: float, radius: float) -> str:
+    """Serialize the legacy -Z cylinder rotated to occupy [x_min, x_max]."""
+    f = format_number
+    return (f"locate({f(x_max)},{f(cy)},{f(cz)},1,90) {{ cylinder(0,0,0,"
+            f"{f(radius)},,{f(x_max-x_min)}) }}")
+
+
 def grounded_pa_face_lines(box: dict) -> list[str]:
     """Serialize the six explicitly declared grounded numerical faces."""
     lines = []
