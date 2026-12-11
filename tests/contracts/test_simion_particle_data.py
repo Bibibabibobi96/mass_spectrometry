@@ -284,9 +284,12 @@ class SimionParticleDataTests(unittest.TestCase):
                 self.assertIsNone(terminal['electrode_id'])
 
     def test_rf_deadline_liveness_needs_exact_live_accepted_callback(self):
-        pid, deadline = 7, 6.25
+        pid, deadline, step = 7, 6.25, 0.125
+        rewind = deadline - step
+        rebased = {'rewound_one_step', 'wrong_step', 'wrong_raw_clock', 'other_epoch', 'other_run', 'capture_gap'}
         for name in ('exact', 'earlier_terminal', 'collected_terminal_one_ulp_late', 'one_ulp_late', 'missing_phase',
-                     'contact_phase', 'other_instance', 'unverified_contact', 'missing_authority'):
+                     'contact_phase', 'other_instance', 'unverified_contact', 'missing_authority', 'other_terminal_reason',
+                     'rewind_one_ulp_late', *sorted(rebased)):
             with self.subTest(name=name):
                 source, collection, _ = self.collected_fixture()
                 collection.update(native_shared_states=[], canonical_events=[])
@@ -298,25 +301,37 @@ class SimionParticleDataTests(unittest.TestCase):
                 records = collection['terminal_evidence']['particle_evidence'][0]['raw']['records']
                 terminal = collection['native_terminals'][0]
                 late = math.nextafter(deadline, math.inf)
-                time = 6.24 if name == 'earlier_terminal' else late if name == 'one_ulp_late' else deadline
-                records[-1].update(instrument_time_us=time, splat=None)
-                terminal['instrument_time_us'] = late if name == 'collected_terminal_one_ulp_late' else time
+                time = {'earlier_terminal': 6.24, 'one_ulp_late': late,
+                        'rewind_one_ulp_late': math.nextafter(rewind, math.inf)}.get(name, rewind if name in rebased else deadline)
+                clock = dict(particle_id=pid, ion=1, native_run='sealed-run', ion_run=1, raw_birth_us=0., source_origin_us=0.)
+                records[0].update(clock, capture_sequence=1)
+                records[-1].update(clock, capture_sequence=12, instrument_time_us=time, raw_tof_us=time, splat=None)
+                terminal.update(ion=1, instrument_time_us=late if name == 'collected_terminal_one_ulp_late' else time,
+                                reason='unknown' if name == 'other_terminal_reason' else 'deadline')
                 request = dict(records[-1], event='deadline_endpoint', reason='absolute_deadline',
                                instrument_time_us=max(time, deadline))
+                if time < deadline:
+                    request['x_mm'] += 0.04
                 outcome = collection['census']['terminal_taxonomy']['particle_outcomes'][0]
                 outcome.update(category='programmatic_deadline_stop', request_boundary=request,
                                deadline_instrument_time_us=None if name == 'missing_authority' else deadline)
                 if name != 'missing_phase':
-                    records[1:1] = [dict(request, event='other_actions_before', splat=-1 if name == 'contact_phase' else 0),
-                                    dict(request, event='other_actions_after', splat=1)]
-                    if name == 'other_instance':
-                        records[2]['instance'] = 3
+                    before = dict(request, event='other_actions_before', capture_sequence=10, raw_step_us=step,
+                                  raw_tof_us=request['instrument_time_us'], splat=-1 if name == 'contact_phase' else 0)
+                    after = dict(before, event='other_actions_after', capture_sequence=11, splat=1)
+                    after.update({'other_instance': {'instance': 3}, 'wrong_step': {'raw_step_us': step / 2},
+                                  'wrong_raw_clock': {'raw_tof_us': time}, 'other_epoch': {'source_origin_us': 1.},
+                                  'other_run': {'native_run': 'foreign-run'}, 'capture_gap': {'capture_sequence': 12}}.get(name, {}))
+                    records[1:1] = [before, after]
                 if name == 'unverified_contact':
                     outcome['native_preaction_contact'] = dict(splat=-1)
                 observed = native_result_rows({pid: source[pid]}, collection, backend_version='SIMION 8.2',
                     observation_bindings={}, observation_times_us=(), constants=CONSTANTS,
                     detector_instance=None)['terminal_rows'][0]
-                self.assertEqual('alive_at_time_limit' in observed['detail'], name == 'exact')
+                self.assertEqual('alive_at_time_limit' in observed['detail'], name in {'exact', 'rewound_one_step'})
+                self.assertEqual('observed_live_instrument_time_us=6.25' in observed['detail'], name == 'rewound_one_step')
+                self.assertEqual(observed['time_s'], terminal['instrument_time_us'] * 1e-6)
+                self.assertEqual(observed['position_m'][0], terminal['x_mm'] * 1e-3)
                 self.assertEqual((observed['physical_outcome'], observed['stop_reason']), ('unknown', 'time_limit'))
                 self.assertIsNone(observed['component_id'])
                 self.assertIsNone(observed['electrode_id'])

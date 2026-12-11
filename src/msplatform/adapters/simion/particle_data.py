@@ -41,16 +41,34 @@ def _live_rf_deadline(outcome, phases, final, collected):
     request = outcome.get('request_boundary')
     before = phases.get('other_actions_before')
     after = phases.get('other_actions_after')
-    # RF emits the endpoint and sets splat=1 only from a live accepted step.
-    # A late/rewound callback can explain a stop, not prove life at the deadline.
-    return (isinstance(request, Mapping) and request.get('reason') == 'absolute_deadline'
-            and outcome.get('deadline_instrument_time_us') == final['instrument_time_us']
-            and before is not None and before.get('splat') == 0
-            and after is not None and after.get('splat') == 1
-            and final['splat'] in (None, 1) and final['instance'] > 0
-            and outcome.get('native_preaction_contact') is None
-            and all(row.get(key) == final[key] for row in (request, before, after, collected)
-                    for key in ('instrument_time_us', 'instance', *COORDINATES)))
+    if (not isinstance(request, Mapping) or request.get('reason') != 'absolute_deadline'
+            or before is None or before.get('splat') != 0 or after is None or after.get('splat') != 1
+            or before['instrument_time_us'] != outcome.get('deadline_instrument_time_us')
+            or final['splat'] not in (None, 1) or not 0 < final['instance'] == before['instance']
+            or collected.get('reason') != 'deadline' or outcome.get('native_preaction_contact') is not None):
+        return False
+    state = ('particle_id', 'ion', 'instrument_time_us', 'instance', *COORDINATES)
+    def same_state(left, right):
+        return all(left.get(key) == right.get(key) for key in state)
+
+    identity = ('particle_id', 'ion', 'native_run', 'ion_run', 'raw_birth_us', 'source_origin_us')
+    seq = before.get('capture_sequence')
+    if (not same_state(request, before) or not same_state(after, before) or not same_state(collected, final)
+            or any(before.get(key) is None or any(row.get(key) != before[key]
+                for row in (phases['initialize'], after, final)) for key in identity)
+            or type(seq) is not int or after.get('capture_sequence') != seq + 1
+            or final.get('capture_sequence') != seq + 2):
+        return False
+    if same_state(before, final):
+        return True
+    # SIMION can record terminal state at the start of the last step after an
+    # exact live endpoint triggers splat=1. Prove that link without moving either timestamp.
+    step = before.get('raw_step_us')
+    raw_time = before.get('raw_tof_us')
+    return (type(step) in (int, float) and step > 0 and step == after.get('raw_step_us')
+            and type(raw_time) in (int, float) and raw_time == after.get('raw_tof_us')
+            and raw_time - step == final.get('raw_tof_us')
+            and before['instrument_time_us'] - step == final['instrument_time_us'])
 
 
 def _coordinates(row: Mapping[str, Any]) -> tuple[list[float], list[float], float]:
@@ -235,6 +253,9 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
         elif category == 'programmatic_deadline_stop' and _live_rf_deadline(
                 taxonomy[pid], phases, final, native_terminal):
             result['detail'] += LIVE_DEADLINE_DETAIL
+            observed_time = taxonomy[pid]['deadline_instrument_time_us']
+            if observed_time != final['instrument_time_us']:
+                result['detail'] += f'; observed_live_instrument_time_us={observed_time:.17g}'
         contact_step = None
         contact = taxonomy[pid].get('native_preaction_contact')
         if (taxonomy[pid].get('terminal_event') == 'non_detector_splat'
