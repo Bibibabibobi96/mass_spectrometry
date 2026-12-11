@@ -255,7 +255,7 @@ def _plan_neutral_multi_tracing_workbench(compiled, *, admission, run_directory,
 
 
 def plan_world_collision_carrier(*, gem, grid, physical_samples, run_directory, native_work_directory,
-                                 native_path_resource, x_mirror=False):
+                                 native_path_resource, x_mirror=False, retain_definition=False):
     """Rasterize mounted solids and retain only the standalone collision carrier."""
     from msplatform.adapters.simion.native_plan_primitives import native_ascii_path, operation
 
@@ -263,7 +263,7 @@ def plan_world_collision_carrier(*, gem, grid, physical_samples, run_directory, 
     path_resource = native_ascii_path(native_path_resource)
     gem_path, spec_path = root / "inputs/world_collision.gem", root / "inputs/world_collision.lua"
     scratch = native_ascii_path(native_work_directory)
-    raw = scratch / "world.pa#"
+    raw = (root / "simion/collision/definition" if retain_definition else scratch) / "world.pa#"
     wire = scratch / "world_surface.csv"
     carrier = root / "simion/collision/world.pa"
     witness = root / "results/world_surface.parquet"

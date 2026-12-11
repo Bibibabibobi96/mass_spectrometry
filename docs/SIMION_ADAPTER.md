@@ -749,6 +749,12 @@ the field and tracing owners. This path performs no native operations and does
 not copy the PA family. It does not reuse the previous scalar field or relax the
 declared stage budget. Other field paths retain their existing reuse rules.
 
+The managed SIMION world-collision producer reuses one Store asset for identical
+physical geometry, placement, grid, labels, and producer resources, independently
+of electrode voltages. It keeps the labelled raw PA#, detached carrier, and
+fractional-surface evidence together. MR transport uses this producer; a bound
+operating-PA exporter is not interchangeable with a geometry-only producer.
+
 The sampled IP–MR tracing consumer retains each collision asset's actual
 fractional surface companion and/or verified surface-state record. An empty
 surface-state proof does not require a fabricated `.pa-surf` file. Admission

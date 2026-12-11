@@ -5,7 +5,7 @@ No PA, solver, Store or field qualification is produced by these tests.
 from __future__ import annotations
 
 import copy
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack, nullcontext, contextmanager
 import json
 import math
 from pathlib import Path
@@ -106,10 +106,10 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         contacts = {1: (mounted, definition, dict(electrode_mapping=[dict(member, native_id=25)], members=[member]))}
         sealed_iob = file_record(iob, "solver_native_binary")
         calls, bound = [], {}
-        ids = ("raster_world_collision", "build_world_collision", "build_tracing_iob", "verify_tracing_iob", "fly")
+        ids = ("build_tracing_iob", "verify_tracing_iob", "fly")
         def child(name, **args):
             calls.append((name, args))
-            (self.root / "operation_0005.stdout.log").write_bytes(b"synthetic test receipt")
+            (self.root / "operation_0003.stdout.log").write_bytes(b"synthetic test receipt")
         session = SimpleNamespace(run_id="transport-test", context=SimpleNamespace(tools={"simion": binary}),
             expected_operation_ids=ids, log_dir=self.root, canonical_path=Path, run_process=child,
             input_dir=self.root, declare_file=lambda path, role: path, add_inputs=bound.update)
@@ -117,7 +117,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                     flight={}, observations={}, source_provenance={"software_fixture": 42})
         payload = dict(prepared=dict(program="-- pulse", observations={}), trace_plan=plan,
                        geometry=dict(native_frame_id="instrument"), drive=dict(clock={}), physical_sha="fixture",
-                       geometry_identity={}, source_identity={}, limits={}, allow_asynchronous_io=None)
+                       geometry_identity={}, source_identity={}, limits={}, allow_asynchronous_io=None, collision_product={})
         publisher = SimpleNamespace(data_integrity={"status": "synthetic"})
 
         def capture(*args, contact_attribution, **kwargs):
@@ -179,6 +179,9 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         stage = dict(limits={"transient_run_directory_bytes": 700}, artifact_retention={}, runtime={})
         policy = file_record(author)
         refs = [file_record(off), file_record(on)]
+        collision_manifest = self.root / "collision.json"
+        collision_manifest.write_text("{}", encoding="utf-8")
+        collision_reference = file_record(collision_manifest)
         session = SimpleNamespace(run_dir=self.root, result_dir=self.root / "results",
                                   native_work_directory=lambda: self.root / "scratch")
         options = dict(artifact_store=store, drift=drift, field_manifests={"off": off}, focused_input_asset="focus",
@@ -227,9 +230,9 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             return nullcontext(parent)
         def owner(ctx, **spec):
             self.assertIs(ctx, context)
-            self.assertEqual(spec["source_references"], [{"manifest_record": row} for row in refs])
+            self.assertEqual(spec["source_references"], [{"manifest_record": row} for row in (*refs, collision_reference)])
             self.assertEqual(spec["operation_dependencies"]["fly"], ["verify_tracing_iob"])
-            self.assertEqual(spec["expected_operation_ids"][0], "raster_world_collision")
+            self.assertEqual(spec["expected_operation_ids"][0], "build_tracing_iob")
             self.assertEqual({row["max_records"] for row in
                               planner.call_args.kwargs["observations"]["plane_observations"]}, {expected_plane_records})
             self.assertIs(spec["action"](session), traced)
@@ -250,6 +253,13 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             if detector_checkpoint is not None:
                 product["metadata"]["physical_source_sha256"] = spec["payload"]["physical_sha256"]
             return dict(status="success", manifest=refs[0])
+        @contextmanager
+        def mock_collision_product():
+            with (patch.object(fields, "_transport_collision_inputs", return_value=({}, {})),
+                  patch("msplatform.applications.simion_tracing_execution.hold_world_collision_carrier",
+                        return_value=({}, {"manifest": collision_reference}))):
+                yield
+
         with (patch.object(operating, "hold_published_workpoint", return_value=nullcontext(drift)) as reopened,
               patch.object(operating, "first_prism_seed", return_value=SimpleNamespace(prism_bias_v=-37.)) as seed,
               patch.object(fields, "_hold_focused_mirror_sources", return_value=(design, {})) as held_geometry,
@@ -261,6 +271,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
               patch.object(fields, "run_managed_stage", side_effect=owner) as managed,
               patch.object(fields, "solve_transport_fields", side_effect=solve_fields),
               patch.object(fields, "hold_transport_fields", side_effect=open_fields),
+              mock_collision_product(),
               patch.object(fields, "plan_transport_pulse", return_value={}) as prepare,
               patch.object(fields, "execute_transport_pulse", return_value=traced) as fly,
               patch.object(operating, "read_prism_transport_observations", return_value=(entry, post_prism)) as measure,
@@ -957,15 +968,20 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertEqual(reserve.call_args.kwargs["budget"], admitted["committed_new_bytes"])
             resources = REPO / "src/msplatform/adapters/simion/resources"
             options = dict(drive=drive, trace_plan=trace_plan,
-                run_directory=stage, native_work_directory=self.root / "private",
-                native_path_resource=resources / "native_run_path.lua",
                 native_sources={name:(resources/name).read_text(encoding="utf-8") for name in (
                     "rf_tracing.lua", "pulse_timing_hook.lua", "voltage_waveforms.lua",
                     "scalar_field_adapter.lua", "split_scalar_field.lua")})
             with patch.object(fields, "hold_transport_field", side_effect=[off, scalar]) as protect, ExitStack() as held:
                 pair = fields.hold_transport_fields(held, store, field_manifests=field_manifests,
                         field_request=common, drive=drive, oa_instance="accelerator", oa_electrodes=oa_electrodes)
-                prepared = fields.plan_transport_pulse(scalar_fields=pair, trace_geometry=trace_geometry, **options)
+                collision_inputs, mesh = fields._transport_collision_inputs(pair[0])
+                self.assertEqual(collision_inputs, fields._transport_collision_inputs(pair[1])[0])
+                self.assertNotEqual(pair[0]["records"]["scalar_pa"], pair[1]["records"]["scalar_pa"])
+                self.assertEqual(collision_inputs["gem"], occupied)
+                self.assertEqual(collision_inputs["physical_samples"], sampled)
+                self.assertEqual(collision_inputs["labels"], occupancy["collision_native_ids"])
+                prepared = fields.plan_transport_pulse(scalar_fields=pair, trace_geometry=trace_geometry,
+                                                       collision=mesh, **options)
                 from msplatform.applications.simion_tracing_execution import _particle_observation_bindings
 
                 authority = prepared["observations"]["plane_observation_authority"]
@@ -978,33 +994,27 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertEqual(protect.call_args_list[0].kwargs["request"]["oa_voltages_v"],
                                  {str(i): 0. for i in oa_drive})
                 self.assertEqual(protect.call_args_list[1].kwargs["request"], field_request)
-                carrier = prepared["carrier"]
-                self.assertEqual(carrier.materializations[str(stage / "inputs/world_collision.gem")], occupied)
-                raw, conversion = carrier.operations
-                self.assertEqual(raw["success_marker"], "BUILD_GEOMETRY=PASS ROLE=world")
-                self.assertEqual(conversion["success_marker"], "RAW_COLLISION_BUILD=PASS")
-                self.assertEqual(conversion["arguments"][-2:], ["-", "x"])
-                self.assertEqual(conversion["arguments"][5], raw["outputs"][0])
-                self.assertNotIn(raw["outputs"][0], carrier.declared_outputs)
-                self.assertIn(conversion["outputs"][0], carrier.declared_outputs)
-                spec = carrier.materializations[str(stage / "inputs/world_collision.lua")]
-                self.assertIn("mirror_x=true", spec)
-                self.assertTrue(all(row["label"] in spec for row in sampled))
                 for phase in (off, scalar):
                     path = json.dumps(str(phase["sources"]["scalar_pa"]), ensure_ascii=False)
                     self.assertIn("scalar_pa = " + path, prepared["program"])
-                world, witnesses, state = map(Path, carrier.declared_outputs)
+                from msplatform.io.simion_surface_samples import write_surface_samples
+
+                collision_root = self.root / "cached_collision"
+                collision_root.mkdir()
+                world = collision_root / "world.pa"
+                witnesses = collision_root / "witness.parquet"
+                state = collision_root / "state.json"
+                definition_path = collision_root / "world.pa#"
+                definition_surface = collision_root / "raw.pa-surf"
                 artifact_paths = dict(source_record=world, surface_record=world.with_suffix(".pa-surf"),
                                       witness_record=witnesses, state_record=state)
-                for path in artifact_paths.values():
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(path.name.encode())  # files stand in for a licensed producer
+                for path in (*artifact_paths.values(), definition_path, definition_surface):
+                    if path != witnesses:
+                        path.write_bytes(path.name.encode())
+                write_surface_samples(witnesses, [(1, 2, 3, None, 0.125, None)])
                 mount = dict(geometry_identity=file_record(gem), source_identity=file_record(frozen / "request.json"),
                     source_rows=[{}], run_directory=stage, native_path_resource=resources / "native_run_path.lua")
                 files = {key:file_record(path) for key, path in artifact_paths.items()}
-                with self.assertRaisesRegex(ValueError, "planned collision carrier"):
-                    fields.plan_transport_workbench(prepared,
-                        carrier_records=dict(files, source_record=file_record(gem)), **mount)
                 with patch("msplatform.adapters.simion.tracing_workbench.render_restart_fly2",
                            return_value="particles{coordinates=0}"):
                     workbench = fields.plan_transport_workbench(prepared, carrier_records=files, **mount)
@@ -1014,19 +1024,12 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertIn("x_mirror=true", workbench_spec)
                 self.assertTrue(all(row["label"] in workbench_spec for row in sampled))
                 self.assertEqual(workbench.operations[-1]["success_marker"], "ASSEMBLY_PULSE_TRACING_IOB_REOPEN=PASS")
-                from msplatform.adapters.simion.tracing_workbench import plan_world_collision_carrier
                 owned = self.root / "owned"
                 scratch = self.root / "scratch"
                 scratch.mkdir()
-                action_carrier = plan_world_collision_carrier(gem=occupied, grid=dict(zip(
-                    ("nx","ny","nz","dx_mm","dy_mm","dz_mm"), (*occupancy["dimensions"], *occupancy["pitch_mm"]), strict=True)),
-                    physical_samples=sampled, run_directory=owned, native_work_directory=scratch,
-                    native_path_resource=resources / "native_run_path.lua",
-                    x_mirror=True)
                 log_dir = owned / "logs"
                 log_dir.mkdir(parents=True)
-                phases = {operation["operation_id"]: (operation["outputs"], operation.get("optional_surface"),
-                    operation["success_marker"]) for operation in action_carrier.operations}
+                phases = {}
                 iob_path = owned / "simion/tracing/instrument.iob"
                 phases["build_tracing_iob"] = ([str(iob_path)], None, "ASSEMBLY_PULSE_TRACING_IOB=PASS")
                 phases["verify_tracing_iob"] = ([], None, "ASSEMBLY_PULSE_TRACING_IOB_REOPEN=PASS")
@@ -1043,20 +1046,14 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                     declare_file=lambda path, role: Path(path), canonical_path=Path, run_process=child,
                     expected_operation_ids=tuple(phases), native_work_directory=lambda: scratch)
                 launch = dict(geometry_identity=mount["geometry_identity"], source_identity=mount["source_identity"],
-                              source_rows=[{}], allow_asynchronous_io=None)
-                prepared = dict(prepared, carrier=action_carrier)
+                              source_rows=[{}], allow_asynchronous_io=None,
+                              collision_product=dict(files, definition_record=file_record(definition_path, "solver_native_binary"),
+                                definition_surface_record=file_record(definition_surface, "solver_native_binary")))
                 bounds = prepared["capacity_floor"]
                 self.assertEqual(bounds["transient_run_directory_bytes"], 16 * occupancy["nodes"])
                 with self.assertRaisesRegex(ValueError, "array payload floor"):
                     fields.prepare_transport_workbench(session, prepared, **launch,
                         limits=dict(bounds, process_tree_working_set_bytes=bounds["process_tree_working_set_bytes"] - 1))
-                self.assertEqual(observed, [])
-                from dataclasses import replace
-                raster, translation = action_carrier.operations
-                wrong = dict(translation, arguments=[*translation["arguments"][:-1], "y"])
-                with self.assertRaisesRegex(ValueError, "planned mirrored definition"):
-                    fields.prepare_transport_workbench(session,
-                        dict(prepared, carrier=replace(action_carrier, operations=(raster, wrong))), **launch, limits=bounds)
                 self.assertEqual(observed, [])
                 with patch("msplatform.adapters.simion.tracing_workbench.render_restart_fly2",
                            return_value="particles{coordinates=0}"):
@@ -1075,13 +1072,13 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertEqual(len(prepared["field_records"]), 2 * sum(
                     int(row["records"]["surface"] is not None) + 1 for row in (scalar, *scalar["refinement_windows"])))
                 mounted, definition, contact_geometry = contacts[1]
-                raw_path = Path(action_carrier.operations[0]["outputs"][0])
+                raw_path = definition_path
                 self.assertEqual(set(contacts), {1})
                 self.assertEqual(definition, file_record(raw_path, "solver_native_binary"))
-                self.assertEqual(mounted["source_record"]["path"], action_carrier.declared_outputs[0])
+                self.assertEqual(mounted["source_record"]["path"], str(world))
                 self.assertTrue(mounted["x_mirror"])
                 self.assertEqual(mounted["placement"]["x_mm"], 0)
-                self.assertEqual([row for row in guards if Path(row["path"]).is_relative_to(scratch)], [definition])
+                self.assertFalse([row for row in guards if Path(row["path"]).is_relative_to(scratch)])
                 self.assertIn(definition, observed[1][1]["immutable_input_records"])
                 expected_label, = (row["native_electrode_id"] for row in occupancy["collision_native_ids"]
                                    if row["component_namespace"] == "detector")
@@ -1089,9 +1086,9 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                                  [dict(native_id=expected_label, instance_id=mr["instance_id"],
                                        electrode_group_id="detector")])
                 self.assertFalse(list(owned.rglob("*.csv")))
-                self.assertEqual([step["run_in_native_work"] for _, step in observed], [True, True, False, False])
+                self.assertEqual([step["run_in_native_work"] for _, step in observed], [False, False])
                 from msplatform.io.simion_surface_samples import read_surface_samples
-                self.assertEqual(read_surface_samples(owned / "results/world_surface.parquet"),
+                self.assertEqual(read_surface_samples(witnesses),
                                  [(1, 2, 3, None, 0.125, None)])
                 self.assertIn(json.dumps(str(scratch / "world_surface.csv"), ensure_ascii=False),
                               (owned / "inputs/tracing_iob.lua").read_text(encoding="utf-8"))

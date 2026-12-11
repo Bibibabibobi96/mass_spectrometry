@@ -171,6 +171,59 @@ class CarrierIdentityTests(unittest.TestCase):
         self.assertNotEqual(self.identity(), baseline)
 
 
+    def test_world_geometry_reuses_one_store_product_and_rejects_electric_inputs(self):
+        from contextlib import ExitStack, nullcontext
+        from msplatform.applications import simion_tracing_execution as execution
+        from msplatform.execution.owner import managed_native_store
+        from msplatform.storage import ArtifactStore
+
+        store = ArtifactStore(self.root / "store")
+        context = SimpleNamespace(workspace=self.root, tools={"simion": self.executable})
+        geometry = dict(gem="inert no-voltage geometry",
+                        grid={"nx": 3, "ny": 3, "nz": 3}, physical_samples=[{"gu": [0, 0, 0]}],
+                        x_mirror=True, labels=[{"native_electrode_id": 1}], placement_mm=[0, 0, 0, 2, 2, 2])
+        stage = dict(limits=dict(transient_run_directory_bytes=32768, process_tree_working_set_bytes=32768),
+                     artifact_retention={})
+        policy = self.record("policy.json")
+        products = {}
+
+        def produce(_, **options):
+            index = len(products)
+            manifest = self.record(f"{index}-manifest.json")
+            state = self.root / f"{index}-state.json"
+            state.write_text('{"mode":"empty"}', encoding="utf-8")
+            reference = {"manifest": manifest, "product_id": "world_collision_carrier"}
+            records = dict(source_record=self.record(f"{index}.pa"), definition_record=self.record(f"{index}.pa#"),
+                           witness_record=self.record(f"{index}.parquet"), state_record=file_record(state))
+            products[manifest["path"]] = SimpleNamespace(kind="geometry_artifact", reference=reference,
+                data_records=records, data_path=lambda key: Path(records[key]["path"]),
+                metadata=dict(identity=options["payload"]["identity"], labels=options["action"].keywords["inputs"]["labels"]))
+            return dict(status="success", writers_confirmed=True, manifest=manifest)
+
+        def artifact(reference, **_):
+            return products[reference["manifest"]["path"]]
+
+        def hold(inputs):
+            with ExitStack() as held, managed_native_store(store, task_key="test-collision", lifetime=held, account=lambda _: None):
+                return execution.hold_world_collision_carrier(context, store, held,
+                    inputs=inputs, stage=stage, policy=policy, budget=32768)
+
+        with (patch("msplatform.execution.owner.run_managed_stage", side_effect=produce) as native,
+              patch("msplatform.results.artifacts.open_artifact", side_effect=artifact),
+              patch("msplatform.applications.simion_source_admission.guard_simion_native_source",
+                    side_effect=lambda reference, **kwargs: nullcontext(artifact(reference, **kwargs)))):
+            first = hold(geometry)
+            self.assertEqual(first, hold(copy.deepcopy(geometry)))
+            self.assertEqual(native.call_count, 1)
+            for changed in (dict(geometry, gem="other groove"), dict(geometry, grid={"nx": 4, "ny": 3, "nz": 3}),
+                            dict(geometry, labels=[{"native_electrode_id": 2}]),
+                            dict(geometry, placement_mm=[1, 0, 0, 3, 2, 2])):
+                self.assertNotEqual(first[1], hold(changed)[1])
+            self.assertEqual(native.call_count, 5)
+            with self.assertRaisesRegex(ValueError, "explicit geometry"):
+                hold(dict(geometry, voltages_v={"1": 400}))
+
+
     def test_distinct_cohorts_reuse_one_carrier_and_keep_separate_traces(self):
         from msplatform.applications import assembly_fields, native_tracing, simion_operations
         from msplatform.results import artifacts

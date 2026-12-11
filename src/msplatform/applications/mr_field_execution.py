@@ -690,27 +690,29 @@ def solve_transport_fields(context, *, artifact_store, focused_input_asset, fiel
     return manifests
 
 
-def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, native_sources,
-                         run_directory, native_work_directory, native_path_resource, mirror_turn=None):
-    """Prepare one continuous Program with the exact OA drive and physically independent collision GEM."""
+def _transport_collision_inputs(field):
     from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
-    from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
-    from msplatform.adapters.simion.tracing_workbench import plan_world_collision_carrier
 
-    field = scalar_fields[0]
-    program, observations = render_assembly_pulse_controls(trace_plan, scalar_fields=scalar_fields,
-        collision_slots=['world'], drive=drive, geometry=trace_geometry, native_sources=native_sources,
-        mirror_turn=mirror_turn)
     grid = field['grid']
-    collision_gem, collision = build_static_c0_gem(field['geometry'], field['authority'],
+    gem, mesh = build_static_c0_gem(field['geometry'], field['authority'],
         dict(box_mm=field['authority']['boundary_contract']['box_mm'],
              pitch_mm=grid['pitch_mm'], dimensions=grid['dimensions'],
              mirror_axes=['x'], surface='fractional'), boundary_mode='grounded_enclosure', collision_only=True)
     carrier_grid = dict(zip(("nx", "ny", "nz", "dx_mm", "dy_mm", "dz_mm"),
-                            (*collision["dimensions"], *collision["pitch_mm"]), strict=True))
-    carrier = plan_world_collision_carrier(gem=collision_gem, grid=carrier_grid,
-        physical_samples=collision["physical_samples"], run_directory=run_directory,
-        native_work_directory=native_work_directory, native_path_resource=native_path_resource, x_mirror=True)
+                            (*mesh["dimensions"], *mesh["pitch_mm"]), strict=True))
+    return dict(gem=gem, grid=carrier_grid, physical_samples=mesh['physical_samples'],
+                x_mirror=True, labels=mesh['collision_native_ids'],
+                placement_mm=mesh['box_mm']), mesh
+
+
+def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, native_sources,
+                         collision, mirror_turn=None):
+    """Prepare one continuous Program independently of the reused collision carrier."""
+    from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
+
+    program, observations = render_assembly_pulse_controls(trace_plan, scalar_fields=scalar_fields,
+        collision_slots=['world'], drive=drive, geometry=trace_geometry, native_sources=native_sources,
+        mirror_turn=mirror_turn)
     composition = trace_geometry['composition_plan']
     mr, = (name for name in composition['scope']['instance_ids']
            if composition['components'][name]['component_id'] == 'multi_reflection_tof')
@@ -735,19 +737,11 @@ def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, na
     # the existing RunSession limits still account for surface and solver overhead.
     capacity_floor = dict(transient_run_directory_bytes=16 * collision_nodes,
         process_tree_working_set_bytes=10 * max(2 * collision_nodes, collision_nodes + field_nodes))
-    return dict(program=program, observations=observations, carrier=carrier, collision=collision,
+    return dict(program=program, observations=observations, collision=collision,
                 capacity_floor=capacity_floor, field_records=field_records, contact_geometry=contact_geometry)
 
 
 def _transport_world_instance(prepared, carrier_records):
-    carrier, witness, state = map(Path, prepared['carrier'].declared_outputs)
-    expected = dict(source_record=carrier, witness_record=witness, state_record=state)
-    if 'surface_record' in carrier_records:
-        expected['surface_record'] = carrier.with_suffix('.pa-surf')
-    if set(carrier_records) != set(expected) or any(
-            Path(carrier_records[key]['path']).resolve() != path.resolve() for key, path in expected.items()):
-        raise ValueError('World workbench requires the planned collision carrier and witnesses.')
-
     mesh = prepared['collision']
     x0, y0, z0, x1, y1, z1 = mesh['box_mm']
     grid = dict(zip(("nx", "ny", "nz", "dx_mm", "dy_mm", "dz_mm"),
@@ -780,11 +774,11 @@ def plan_transport_workbench(prepared, *, carrier_records, geometry_identity, so
 
 
 def prepare_transport_workbench(session, prepared, *, geometry_identity, source_identity, source_rows,
-                                limits, allow_asynchronous_io, borrowed=()):
+                                limits, allow_asynchronous_io, collision_product, borrowed=()):
     """Produce and cold-reopen the world workbench inside the current RunSession."""
     from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths
     from msplatform.adapters.simion.resources import native_resource_path
-    from msplatform.adapters.simion.surface_wire import close_surface_capture
+    from msplatform.adapters.simion.surface_wire import write_private_surface_wire
     from msplatform.adapters.simion.tracing_execution import require_tracing_workbench_completion, tracing_prepare_arguments
     from msplatform.applications.simion_tracing_execution import _unique_inputs
     from msplatform.execution.resources import resource_path
@@ -794,21 +788,9 @@ def prepare_transport_workbench(session, prepared, *, geometry_identity, source_
         if type(limits.get(key)) is not int or limits[key] < floor:
             raise ValueError(f'Transport {key} is below the array payload floor ({floor} bytes).')
 
-    carrier = prepared['carrier']
-    raster, translate = carrier.operations
-    raw, wire = map(Path, raster['outputs'][:2])
-    raw_surface = Path(raster['optional_surface'])
-    scratch = session.native_work_directory()
-    if any(item.parent != scratch for item in (raw, wire, raw_surface)):
-        raise ValueError('Transport intermediates must use this run’s private Store scratch.')
-    args = translate['arguments']
-    if (Path(args[5]) != raw or session.canonical_path(Path(args[6])) != session.canonical_path(carrier.declared_outputs[0]) or args[-1] != 'x'):
-        raise ValueError('World collision translation differs from the planned mirrored definition and carrier.')
-
     executable = session.context.tools['simion']
     native_dir = session.input_dir / 'native_sources'
-    resources = ("build_frontend_geometry.lua", "gem2pa_geometry.lua", "raw_collision_pa.lua",
-                 "build_tracing_iob.lua", "iob_core.lua")
+    resources = ("build_tracing_iob.lua", "iob_core.lua")
     frozen = []
 
     def owned(path, role='required_evidence'):
@@ -846,21 +828,13 @@ def prepare_transport_workbench(session, prepared, *, geometry_identity, source_
         require_tracing_workbench_completion((session.log_dir / f'operation_{ordinal:04d}.stdout.log').read_bytes(),
                                               operation)
 
-    path, witness, state = (owned(path, 'solver_native_binary' if Path(path).suffix == '.pa' else 'required_evidence')
-                            for path in carrier.declared_outputs)
-    surface = owned(translate['optional_surface'], 'solver_native_binary')
-    controls = materialize(carrier)
-    run(raster, list(controls.values()), private_work=True)
-    close_surface_capture(wire, witness)
-    definition = file_record(raw, 'solver_native_binary')
-    inputs = [definition, file_record(state)]
-    if raw_surface.exists():
-        inputs.append(file_record(raw_surface, 'solver_native_binary'))
-    run(translate, inputs, private_work=True)
-    records = dict(source_record=file_record(path, 'solver_native_binary'), witness_record=file_record(witness),
-                   state_record=file_record(state))
-    if surface.exists():
-        records['surface_record'] = file_record(surface, 'solver_native_binary')
+    records = dict(collision_product)
+    definition = records.pop('definition_record')
+    definition_surface = records.pop('definition_surface_record', None)
+    if definition_surface is not None:
+        borrowed = (*borrowed, definition_surface)
+    witness = Path(records['witness_record']['path'])
+    wire = write_private_surface_wire(session, records['witness_record'], name='world_surface.csv')
     workbench = plan_transport_workbench(prepared, carrier_records=records, geometry_identity=geometry_identity,
         source_identity=source_identity, source_rows=source_rows, run_directory=session.run_dir,
         native_path_resource=native_path)
@@ -873,7 +847,7 @@ def prepare_transport_workbench(session, prepared, *, geometry_identity, source_
             raise ValueError('The transport structural seed changed during freezing.')
         seeds.append(copied)
     retained_inputs = [geometry_identity, source_identity, *records.values(), *seeds]
-    verification_inputs = [*retained_inputs, file_record(wire, 'required_evidence')]
+    verification_inputs = [*retained_inputs, definition, file_record(wire, 'required_evidence')]
     iob = Path(workbench.declared_outputs[0])
     for item in workbench.declared_outputs:
         owned(item, 'solver_native_binary')
@@ -904,7 +878,7 @@ def _transport_detector_plane(composition, resolved, mr, pose):
 
 
 def execute_transport_pulse(session, *, prepared, trace_plan, geometry, drive, physical_sha,
-                            geometry_identity, source_identity, limits, allow_asynchronous_io, borrowed=(),
+                            geometry_identity, source_identity, limits, allow_asynchronous_io, collision_product, borrowed=(),
                             contact_detector=None):
     """Continue the managed MR run from preparation to a single native Fly."""
     from msplatform.adapters.simion.resources import native_resource_path
@@ -923,7 +897,7 @@ def execute_transport_pulse(session, *, prepared, trace_plan, geometry, drive, p
     iob, guards, contacts = prepare_transport_workbench(session, dict(prepared, program=program),
         geometry_identity=geometry_identity, source_identity=source_identity,
         source_rows=trace_plan['native_source_rows'], limits=limits, allow_asynchronous_io=allow_asynchronous_io,
-        borrowed=(*borrowed, recorder_record, *records.values()))
+        borrowed=(*borrowed, recorder_record, *records.values()), collision_product=collision_product)
     return fly_assembly_pulse(session, plan=trace_plan, geometry=geometry, drive=drive, physical_sha=physical_sha,
         iob=iob, binary=binary, build_metadata=metadata, records=records, immutable_inputs=guards,
         limits=limits, allow_asynchronous_io=allow_asynchronous_io, collision_sources=contacts,
@@ -989,7 +963,6 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
     from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS, resolve_voltage_authority
     from msplatform.contracts.rigid_transform import RigidTransform
     from msplatform.execution.owner import standalone_native_store
-    from msplatform.execution.resources import resource_path
     from msplatform.execution.stage_policy import read_stage_policy
     from msplatform.inputs.mr_physical_model import read_current_physical_model
     from msplatform.io.file_identity import canonical_json_sha256
@@ -1141,8 +1114,10 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 held, artifact_store, recorded_trial_reference['manifest'], mode='mr_prism_transport', ready=True)
             seed_request = load_json_object(Path(seed_manifest['inputs']['execution_request']['path']))
             references = [row['manifest_record'] for row in seed_request['capacity']['source_references']]
-            if len(references) != len(field_phases):
-                raise ValueError('Saved prism trial does not bind the exact field phases')
+            collision_reference_row = seed_request['payload'].get('collision_carrier')
+            if (len(references) != len(field_phases) + int(collision_reference_row is not None)
+                    or (collision_reference_row is not None and references.pop() != collision_reference_row)):
+                raise ValueError('Saved prism trial does not bind the exact field phases and collision source')
             seed_fields = {phase: Path(registered_native_manifest_record(artifact_store, record['path'])['path'])
                            for phase, record in zip(field_phases, references, strict=True)}
             if any(seed_fields.get(phase) != Path(path) for phase, path in field_manifests.items()):
@@ -1201,7 +1176,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                                     contains=contains)
         plan = plan_assembly_pulse_trace(particles=particles, geometry=geometry,
             drive=drive, clock_records=clock_records, propagation=propagation, observations=observations, numerics=numerics)
-        ids = ('raster_world_collision', 'build_world_collision', 'build_tracing_iob', 'verify_tracing_iob', 'fly')
+        ids = ('build_tracing_iob', 'verify_tracing_iob', 'fly')
         plan['expected_operation_ids'] = ids
 
         def execute(session):
@@ -1209,12 +1184,12 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 trace_plan=plan, trace_geometry=geometry,
                 native_sources={key: Path(value['path']).read_text(encoding='utf-8-sig')
                                 for key, value in native_sources.items()},
-                run_directory=session.run_dir, native_work_directory=session.native_work_directory(),
-                native_path_resource=resource_path('native_run_path.lua'), mirror_turn=phase_origin)
+                collision=collision_mesh, mirror_turn=phase_origin)
             traced = execute_transport_pulse(session, prepared=prepared, trace_plan=plan, geometry=geometry,
                 drive=drive, physical_sha=physical_sha, geometry_identity=geometry_record, source_identity=source_record,
                 limits=stage['limits'], allow_asynchronous_io=asynchronous,
                 borrowed=(author_record, model_record, *clock_records.values(), *native_sources.values()),
+                collision_product=collision_product,
                 **({'contact_detector': contact_detector} if detector_trial else {}))
             try:
                 event, post_prism = read_prism_transport_observations(session.result_dir / 'particle_data',
@@ -1261,7 +1236,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             if (any(recorded.get(name) != value for name, value in trace_payload.items())
                     or not {identity(row) for row in trace_inputs} <= {identity(row) for row in commitments}
                     or any(not same_stage_record(row['manifest_record'], field_parents[phase])
-                           for phase, row in zip(field_phases, frozen_fields, strict=True))):
+                           for phase, row in zip(field_phases, frozen_fields[:len(field_phases)], strict=True))):
                 raise ValueError('Saved prism trial differs from the resolved current transport request')
             trajectory, asset = hold_first_prism_trajectory(
                 held, artifact_store, recorded_trial_reference, drift_run=saved.run_id)
@@ -1281,16 +1256,22 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             return dict(trajectory=recorded_trial_reference, trajectory_asset_id=asset,
                         observation=post_prism, prism_biases_v=[p1, p2])
 
+        from msplatform.applications.simion_tracing_execution import hold_world_collision_carrier
+
+        collision_inputs, collision_mesh = _transport_collision_inputs(fields[0])
         with standalone_native_store(artifact_store, task_key='mr-prism-transport', budget=budget) as owned:
+            collision_product, collision_reference = hold_world_collision_carrier(context, artifact_store, held,
+                inputs=collision_inputs, stage=stage, policy=policy, budget=budget)
             result = run_managed_stage(context,
                 descriptor=dict(project='multi_reflection_tof', mode='mr_prism_transport', software=['SIMION']),
                 run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__mr-prism-' + uuid4().hex[:12],
-                payload=dict(trace_payload, stage_policy=stage),
+                payload=dict(trace_payload, stage_policy=stage, collision_carrier=collision_reference['manifest']),
                 committed_new_bytes=budget, commitment_inputs=[policy, *trace_inputs],
                 retention=stage['artifact_retention'], expected_operation_ids=ids,
                 operation_dependencies={child: [previous] for previous, child in zip(ids, ids[1:], strict=False)},
                 action=execute, action_record=file_record(Path(__file__), 'required_evidence'),
-                source_references=[{'manifest_record': record} for record in field_parents.values()],
+                source_references=[{'manifest_record': record} for record in
+                                   (*field_parents.values(), collision_reference['manifest'])],
                 use_short_execution_path=True, completion_api=lambda: native_completion, artifact_store=artifact_store)
             owned['reported_status'] = result['status']
         reference = dict(manifest=result['manifest'], product_id='trajectory')

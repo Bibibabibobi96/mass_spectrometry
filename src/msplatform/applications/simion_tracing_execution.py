@@ -758,6 +758,177 @@ def _publish_tracing_collection(session, publication, records, *, execution_ids=
     return metadata
 
 
+def _world_collision_resources():
+    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.execution.resources import resource_path
+
+    names = ('build_frontend_geometry.lua', 'gem2pa_geometry.lua', 'raw_collision_pa.lua')
+    return {**{name: native_resource_path(name) for name in names},
+            'native_run_path.lua': resource_path('native_run_path.lua')}
+
+
+def _world_collision_identity(inputs, executable):
+    from msplatform.io.file_identity import canonical_json_sha256
+    from msplatform.io.manifest_records import file_record
+
+    required = {'gem', 'grid', 'physical_samples', 'x_mirror', 'labels'}
+    if (not required <= set(inputs) or set(inputs) - required - {'placement_mm'}
+            or not isinstance(inputs['gem'], str) or not inputs['gem']
+            or type(inputs['x_mirror']) is not bool or not inputs['labels']):
+        raise ValueError('world collision requires explicit geometry, probes and physical labels')
+    paths = dict(_world_collision_resources(), binary=executable)
+    resources = {name: {k: row[k] for k in ('bytes', 'sha256')}
+                 for name, path in paths.items()
+                 for row in (file_record(path, 'solver_native_binary' if name == 'binary' else 'required_evidence'),)}
+    return dict(schema_version=1, role='simion_world_collision_carrier',
+                geometry_sha256=canonical_json_sha256(inputs), implementations=resources)
+
+
+def hold_world_collision_carrier(context, store, held, *, inputs, stage, policy, budget):
+    """Hold the exact stopped collision producer and return records plus its reference."""
+    from datetime import datetime
+    from functools import partial
+    from math import prod
+    from uuid import uuid4
+
+    from msplatform.applications.native_tracing import _native_reference
+    from msplatform.execution.completion import no_particle_batch_completion_api
+    from msplatform.execution.owner import current_managed_native_store, run_managed_stage
+    from msplatform.io.manifest_records import file_record
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.results.artifacts import open_artifact
+
+    inputs = copy.deepcopy(dict(inputs))
+    identity = _world_collision_identity(inputs, context.tools['simion'])
+    from msplatform.io.file_identity import canonical_json_sha256
+
+    key = 'world-collision:' + canonical_json_sha256(identity)
+    limits = stage['limits']
+    parent = current_managed_native_store()
+    if parent is None or parent['store'] is not store:
+        raise ValueError('world collision requires the existing parent Store')
+
+    def produce():
+        nodes = prod(inputs['grid'][name] for name in ('nx', 'ny', 'nz'))
+        if (type(budget) is not int or budget < limits['transient_run_directory_bytes']
+                or limits['transient_run_directory_bytes'] < 16 * nodes
+                or limits['process_tree_working_set_bytes'] < 20 * nodes):
+            raise ValueError('world collision capacity is below its declared limits or native payload floor')
+        action = file_record(Path(__file__), 'required_evidence')
+        ids = ('raster_world_collision', 'build_world_collision')
+        result = run_managed_stage(context,
+            descriptor=dict(project='instrument_assembly', mode='simion_world_collision_carrier', software=['SIMION']),
+            run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__collision-' + uuid4().hex[:12],
+            payload={'identity': identity}, committed_new_bytes=limits['transient_run_directory_bytes'],
+            commitment_inputs=[policy], retention=stage['artifact_retention'], expected_operation_ids=ids,
+            operation_dependencies={ids[1]: [ids[0]]},
+            action=partial(_execute_world_collision_carrier, inputs=inputs, identity=identity, limits=limits,
+                           allow_asynchronous_io=stage.get('runtime', {}).get('simion_allow_asynchronous_io', False)),
+            action_record=action, use_short_execution_path=True, completion_api=no_particle_batch_completion_api)
+        if result['status'] != 'success' or result['writers_confirmed'] is not True:
+            raise ValueError('world collision producer did not finish and stop')
+        return open_artifact({'manifest': result['manifest'], 'product_id': 'world_collision_carrier'},
+                             expected_kind='geometry_artifact')
+
+    artifact, _ = _native_reference(store, held, key, produce, kind='geometry_artifact',
+        raw_root=context.workspace / 'artifacts', claims=[], calls=[], account=parent['account'])
+    if artifact.metadata.get('identity') != identity or artifact.metadata.get('labels') != inputs['labels']:
+        raise ValueError('stopped world collision producer differs from the requested geometry and labels')
+    records = {name: dict(record, path=str(artifact.data_path(name)))
+               for name, record in artifact.data_records.items()}
+    closure = load_json_object(Path(records['state_record']['path']))
+    mode = closure.get('mode')
+    required = {'source_record', 'witness_record', 'state_record', 'definition_record'}
+    surfaces = {'surface_record', 'definition_surface_record'}
+    if mode not in {'empty', 'present'} or set(records) != (required | surfaces if mode == 'present' else required):
+        raise ValueError('world collision publication lacks its physical carrier, definition or paired surfaces')
+    for base, companion in (('source_record', 'surface_record'),
+                            ('definition_record', 'definition_surface_record')):
+        if companion in records and Path(records[base]['path']).with_suffix('.pa-surf') != Path(records[companion]['path']):
+            raise ValueError('world collision surface companion is detached from its native role')
+    return records, artifact.reference
+
+
+def _execute_world_collision_carrier(session, *, inputs, identity, limits, allow_asynchronous_io):
+    from msplatform.adapters.simion.surface_wire import close_surface_capture
+    from msplatform.adapters.simion.tracing_workbench import plan_world_collision_carrier
+    from msplatform.io.manifest_records import file_record, freeze_file
+
+    executable = session.context.tools['simion']
+    if _world_collision_identity(inputs, executable) != identity:
+        raise ValueError('world collision producer inputs changed before execution')
+    native = session.input_dir / 'native_sources'
+    scratch = session.native_work_directory()
+
+    def owned(path, role='required_evidence'):
+        out = session.declare_file(Path(path), role)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        return out
+
+    frozen = []
+    for name, source in _world_collision_resources().items():
+        target = owned(native / name)
+        row = freeze_file(source, target, retention_role='required_evidence')
+        if any(row[key] != identity['implementations'][name][key] for key in ('bytes', 'sha256')):
+            raise ValueError('world collision native resource changed while being frozen')
+        frozen.append(row)
+        session.add_input(name, row)
+    plan = plan_world_collision_carrier(gem=inputs['gem'], grid=inputs['grid'],
+        physical_samples=inputs['physical_samples'], x_mirror=inputs['x_mirror'],
+        run_directory=session.run_dir, native_work_directory=scratch,
+        native_path_resource=native / 'native_run_path.lua', retain_definition=True)
+    raster, translate = plan.operations
+    binary = file_record(executable, 'solver_native_binary')
+    if any(binary[key] != identity['implementations']['binary'][key] for key in ('bytes', 'sha256')):
+        raise ValueError('world collision SIMION binary changed before launch')
+    session.add_input('simion_binary', binary)
+    controls = []
+    for path, content in plan.materializations.items():
+        target = owned(path)
+        with target.open('x', encoding='utf-8', newline='\n') as stream:
+            stream.write(content)
+        controls.append(file_record(target))
+
+    carrier, witness, state = map(Path, plan.declared_outputs)
+    owned(carrier, 'solver_native_binary')
+    owned(witness)
+    owned(state)
+    raw, wire = map(Path, raster['outputs'][:2])
+    raw_surface = Path(raster['optional_surface'])
+    surface = owned(translate['optional_surface'], 'solver_native_binary')
+    definition = owned(raw, 'solver_native_binary')
+    definition_surface = owned(raw_surface, 'solver_native_binary')
+    for index, operation in enumerate(plan.operations, 1):
+        extra = controls if index == 1 else [file_record(definition), file_record(state),
+            *([file_record(definition_surface)] if definition_surface.is_file() else [])]
+        argv = tracing_prepare_arguments(operation, native_source_directory=native,
+            resource_names=tuple(_world_collision_resources()), executable=executable,
+            allow_asynchronous_io=allow_asynchronous_io)
+        session.run_process(operation['operation_id'], executable=executable, arguments=argv[1:],
+            role=operation['role'], stage=operation['stage'], limits=limits, run_in_native_work=True,
+            immutable_input_records=_unique_inputs([binary, *frozen, *extra]))
+        require_tracing_workbench_completion((session.log_dir / f'operation_{index:04d}.stdout.log').read_bytes(),
+                                              operation)
+        if index == 1:
+            close_surface_capture(wire, witness)
+    from msplatform.io.strict_json import load_json_object
+    mode = load_json_object(state).get('mode')
+    if mode not in {'empty', 'present'} or any(path.is_file() != (mode == 'present')
+                                              for path in (definition_surface, surface)):
+        raise ValueError('world collision native surface closure differs')
+    files = dict(source_record=carrier, witness_record=witness, state_record=state, definition_record=definition)
+    if mode == 'present':
+        files.update(surface_record=surface, definition_surface_record=definition_surface)
+    records = {name: file_record(session.canonical_path(path),
+        'solver_native_binary' if name not in {'witness_record', 'state_record'} else 'required_evidence')
+        for name, path in files.items()}
+    return dict(status='success', summary={'refine_calls': 0}, output_paths=list(map(str, files.values())),
+        required_output_paths=list(map(str, files.values())), retention_preserve_paths=[],
+        manifest_extra_fields={'products': {'world_collision_carrier': dict(schema_version=1,
+            kind='geometry_artifact', status='complete', metadata=dict(identity=identity, labels=inputs['labels']),
+            data=records)}})
+
+
 def assembly_collision_carrier_identity(compiled, workpoints, *, executable):
     """Identity of the detached native collision files, not a flight or a voltage waveform."""
     from msplatform.adapters.simion.resources import native_resource_path
