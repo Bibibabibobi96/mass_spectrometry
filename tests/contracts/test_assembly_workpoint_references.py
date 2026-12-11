@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -264,3 +265,98 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                         report['identity'][field_name] = parent
                         report['identity_sha256'] = field[role].metadata['field_identity_sha256'] = canonical_json_sha256(report['identity'])
                         report_path.write_text(json.dumps(report), encoding='utf-8')
+
+
+    @unittest.skipUnless(os.name == "nt", "Windows immutable file sharing is required")
+    def test_assembly_trace_consumes_only_its_live_store_admission(self):
+        import sys
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+
+        from msplatform.applications import simion_operations
+        from msplatform.execution.manifest_publication import build_run_manifest
+        from msplatform.execution.owner import managed_native_store
+        from msplatform.io.manifest_records import file_record
+        from msplatform.storage import ArtifactStore
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            store = ArtifactStore(root / 'store')
+            (root / 'artifacts').mkdir()
+            roles = ('background', 'oa', 'tof')
+            kinds = {**{f'geometry_{role}': 'geometry_artifact' for role in roles},
+                     **{f'fields_{role}': 'field_bundle' for role in roles},
+                     'collision_carriers': 'geometry_artifact', 'pilot': 'trajectory_result'}
+            with store.inplace_asset('native_stage', 'pulse-sources') as (_, asset, _, seal):
+                run = asset / 'runs/20261210_010203__test__python__trace-source'
+                run.mkdir(parents=True)
+                config = run / 'run_config.json'
+                config.write_text(json.dumps(dict(schema_version=1, run_id=run.name, project='fixture',
+                                                  mode='software', inputs={})), encoding='utf-8')
+                members = {key: run / f'{key}.dat' for key in kinds}
+                for path in members.values():
+                    path.write_bytes(b'original')
+                manifest = build_run_manifest(config, 'success', output_paths=list(members.values()))
+                manifest['products'] = {key: dict(schema_version=1, kind=kind, status='complete', metadata={},
+                    data={'data': next(row for row in manifest['outputs'] if Path(row['path']) == members[key])})
+                    for key, kind in kinds.items()}
+                path = run / 'run_manifest.json'
+                path.write_text(json.dumps(manifest), encoding='utf-8')
+                seal()
+            refs = {name: {'manifest': file_record(path), 'product_id': name} for name in kinds}
+            clock = file_record(config)
+            kwargs = dict(geometry_sources={role: refs[f'geometry_{role}'] for role in roles},
+                field_sources={role: refs[f'fields_{role}'] for role in roles},
+                carriers=refs['collision_carriers'], selected_pilot=refs['pilot'], propagation={}, observations={},
+                clock_records=dict(clock_authority=clock, instrument_epoch=clock),
+                context=SimpleNamespace(workspace=root, tools={'simion': Path(sys.executable)}))
+            request = SimpleNamespace(to_dict=lambda: {'physical_input': {'sha256': 'fixture'}})
+            seen = []
+            class ReachedScientificAdmission(Exception):
+                pass
+
+            def inspect_held(_inputs, _compiled, geometry, fields):
+                items = [*geometry.values(), *fields.values()]
+                self.assertEqual([item.product_id for item in items], list(kinds)[:6])
+                for item in items:
+                    payload = item.data_locations['data']
+                    self.assertEqual(payload.read_bytes(), b'original')
+                    with self.assertRaises(PermissionError):
+                        payload.unlink()
+                seen.append(True)
+                raise ReachedScientificAdmission
+
+            open_artifact = simion_operations.artifact_reader.open_artifact
+
+            def guard_open(*args, **kwargs):
+                self.assertEqual(sys._getframe(1).f_code.co_name, 'guard_native_source',
+                                 'eager duplicate artifact open')
+                return open_artifact(*args, **kwargs)
+
+            with (
+                ExitStack() as held,
+                managed_native_store(store, task_key='fixture', lifetime=held, account=lambda path: None),
+                patch('msplatform.applications.assembly_fields._request_assembly',
+                      return_value=SimpleNamespace(composition_plan={})),
+                patch('msplatform.applications.assembly_fields.compile_simion_pulse_assembly', return_value=({}, {})),
+                patch('msplatform.execution.stage_policy.read_stage_policy',
+                      return_value=({'limits': {'transient_run_directory_bytes': 4096}}, {})),
+                patch('msplatform.adapters.simion.model_execution._clock_reference'),
+                patch.object(simion_operations, 'drive_with_frozen_clock', return_value={}),
+                patch.object(simion_operations, 'validate_assembly_workpoint_sources', side_effect=inspect_held),
+                patch.object(simion_operations.artifact_reader, 'open_artifact', guard_open),
+                patch('msplatform.execution.owner.run_managed_stage') as dispatch,
+            ):
+                with self.assertRaises(ReachedScientificAdmission):
+                    simion_operations.trace_assembly_pulse(request, (), **kwargs)
+                bad = dict(kwargs, carriers=refs['fields_tof'])
+                with self.assertRaisesRegex(ValueError, 'wrong kind'):
+                    simion_operations.trace_assembly_pulse(request, (), **bad)
+                with self.assertRaisesRegex(ValueError, 'must use the parent Store'):
+                    simion_operations.trace_assembly_pulse(
+                        request, (), **kwargs, artifact_store=ArtifactStore(root / 'other'))
+                members['fields_tof'].write_bytes(b'modified')  # same length; guards from the prior call have closed
+                with self.assertRaisesRegex(ValueError, 'published asset is incomplete or modified'):
+                    simion_operations.trace_assembly_pulse(request, (), **kwargs)
+                dispatch.assert_not_called()
+            self.assertEqual(seen, [True])

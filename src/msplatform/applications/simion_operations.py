@@ -207,7 +207,8 @@ def _scalar_binding_sources(binding):
 
 
 @contextmanager
-def _native_store_scope(context, artifact_store, *, task_key, budget, sources=(), records=(), recovery=None):
+def _native_store_scope(context, artifact_store, *, task_key, budget, sources=(), records=(), recovery=None, admitted=None):
+    """Hold original sources; return any requested views only for this live scope."""
     from contextlib import ExitStack, nullcontext
     from msplatform.applications.simion_source_admission import guard_simion_native_source
     from msplatform.results.simion_tracing_units import select_tracing_recovery_records
@@ -224,8 +225,10 @@ def _native_store_scope(context, artifact_store, *, task_key, budget, sources=()
     with ExitStack() as stack:
         assets = set()
         for reference, kind in sources:
-            stack.enter_context(guard_simion_native_source(_artifact_reference(reference), expected_kind=kind,
+            protected = stack.enter_context(guard_simion_native_source(_artifact_reference(reference), expected_kind=kind,
                 expected_artifact_root=context.workspace / 'artifacts', artifact_store=store, asset_ids=assets))
+            if admitted is not None:
+                admitted.append(protected)
         for record in records:
             stack.enter_context(guarded_file_identity(Path(record['path']), expected_bytes=record['bytes'],
                 expected_sha256=record['sha256']))
@@ -904,19 +907,12 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
     if set(geometry_sources) != set(roles) or set(field_sources) != set(roles):
         raise ContractError('Assembly pulse trace requires explicit background, OA and TOF geometry and fields')
     compiled, local_names = compile_simion_pulse_assembly(request)
-    geometries = {role: artifact_reader.open_artifact(_artifact_reference(geometry_sources[role]), expected_kind='geometry_artifact')
-                  for role in roles}
-    fields = {role: artifact_reader.open_artifact(_artifact_reference(field_sources[role]), expected_kind='field_bundle')
-              for role in roles}
-    carriers = artifact_reader.open_artifact(_artifact_reference(carriers), expected_kind='geometry_artifact')
-    sources = ([(value, 'geometry_artifact') for value in geometries.values()]
-               + [(value, 'field_bundle') for value in fields.values()])
-    source_manifests = [value.reference['manifest'] for value, _ in sources]
-    sources.append((carriers, 'geometry_artifact'))
+    sources = ([(geometry_sources[role], 'geometry_artifact') for role in roles]
+               + [(field_sources[role], 'field_bundle') for role in roles]
+               + [(carriers, 'geometry_artifact')])
     if selected_pilot is not None:
         if 'assembly_pulse_pilot' in observations:
             raise ValueError('held-OFF and selected Assembly pulse modes are mutually exclusive')
-        selected_pilot = artifact_reader.open_artifact(_artifact_reference(selected_pilot), expected_kind='trajectory_result')
         sources.append((selected_pilot, 'trajectory_result'))
     stage, authority = read_stage_policy(context, 'trace', required_roles=('solver_native_binary',))
     runtime = stage.get('runtime', {})
@@ -928,8 +924,15 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
     clock_files = dict(contract=clock_records['clock_authority'], authority=clock_records['instrument_epoch'],
                        data_root=str(Path(clock_records['clock_authority']['path']).parent))
     budget = stage['limits']['transient_run_directory_bytes']
+    admitted = []
     with _native_store_scope(context, artifact_store, task_key='simion-assembly-pulse-trace', budget=budget,
-                             records=clock_records.values(), sources=sources, recovery=recovery_reference) as store:
+                             records=clock_records.values(), sources=sources, recovery=recovery_reference,
+                             admitted=admitted) as store:
+        geometries = dict(zip(roles, admitted[:3], strict=True))
+        fields = dict(zip(roles, admitted[3:6], strict=True))
+        source_manifests = [value.reference['manifest'] for value in admitted[:6]]
+        carriers = admitted[6]
+        selected_pilot = admitted[7] if selected_pilot is not None else None
         _clock_reference({'drive': drive}, clock_files)
         workpoints = validate_assembly_workpoint_sources(inputs, compiled, geometries, fields)
         expected_members = set(roles) | {role + '_surface' for role in roles
