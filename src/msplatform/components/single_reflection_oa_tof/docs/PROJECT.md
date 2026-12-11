@@ -1778,8 +1778,8 @@ The internal three-zone OA uses canonical OA construction and side-wall opening 
 
 ## 组件几何验证职责
 
-纯几何推导由 `msplatform.components.single_reflection_oa_tof.geometry_derivation.verify_geometry_derivation`
-持有；`verify_geometry_contract.ps1` 直接调用该函数并保持既有公式与工程舍入。旧
+纯几何推导由 `msplatform.assembly.models.oa_tof.accelerator_reflectron.verify_geometry_derivation`
+持有；`verify_oa_geometry.ps1` 直接调用该函数并保持既有公式与工程舍入。旧
 `prepare_formal_promotion` 只是自行授予总等级的transaction，已退役；历史已封存资产及身份不改。
 新正负例与输入不变验证3项通过（0.025秒），属于纯科学软件证据。
 

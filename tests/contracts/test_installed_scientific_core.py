@@ -807,9 +807,10 @@ with section_timing('b_native_preflight', sys.argv[2]):
     from msplatform.io import clock_authority as installed_clock_authority
     assert pathlib.Path(installed_clock_authority.__file__).resolve().is_relative_to(installed_purelib)
     assert installed_clock_authority.SCHEMA_PATH.is_file()
-    from msplatform.components.single_reflection_oa_tof import geometry_derivation
-    assert pathlib.Path(geometry_derivation.__file__).resolve().is_relative_to(installed_purelib)
-    assert callable(geometry_derivation.verify_geometry_derivation)
+    from msplatform.assembly.models.oa_tof import accelerator_reflectron
+    assert pathlib.Path(accelerator_reflectron.__file__).resolve().is_relative_to(installed_purelib)
+    assert callable(accelerator_reflectron.verify_geometry_derivation)
+    assert installed_missing_module('msplatform.components.single_reflection_oa_tof.geometry_derivation')
     assert installed_missing_module('msplatform.components.single_reflection_oa_tof.provider')
     assert installed_missing_module('msplatform.components.single_reflection_oa_tof.registration')
     try:
