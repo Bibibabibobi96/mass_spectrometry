@@ -8,6 +8,7 @@ from typing import Any
 from msplatform.contracts.particle_events import COORDINATES
 from msplatform.contracts.particle_state import binary64_serialization_close
 from msplatform.contracts.particle_physics import CONSTANTS
+from msplatform.results.terminal_facts import LIVE_DEADLINE_DETAIL
 
 
 def _unique(rows: Sequence[Mapping[str, Any]], label: str) -> dict[int, Mapping[str, Any]]:
@@ -35,6 +36,22 @@ def _matches_final_native_step(action, final, *, time_key, step_key):
     final_time = final['instrument_time_us']
     return (final_time <= callback_time and
             (final_time >= callback_time - step or _close(final_time, callback_time - step)))
+
+
+def _live_rf_deadline(outcome, phases, final, collected):
+    request = outcome.get('request_boundary')
+    before = phases.get('other_actions_before')
+    after = phases.get('other_actions_after')
+    # RF emits the endpoint and sets splat=1 only from a live accepted step.
+    # A late/rewound callback can explain a stop, not prove life at the deadline.
+    return (isinstance(request, Mapping) and request.get('reason') == 'absolute_deadline'
+            and outcome.get('deadline_instrument_time_us') == final['instrument_time_us']
+            and before is not None and before.get('splat') == 0
+            and after is not None and after.get('splat') == 1
+            and final['splat'] in (None, 1) and final['instance'] > 0
+            and outcome.get('native_preaction_contact') is None
+            and all(row.get(key) == final[key] for row in (request, before, after, collected)
+                    for key in ('instrument_time_us', 'instance', *COORDINATES)))
 
 
 def _coordinates(row: Mapping[str, Any]) -> tuple[list[float], list[float], float]:
@@ -215,7 +232,10 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
                     and request.get('deadline_instrument_time_us') == request.get('callback_instrument_time_us')
                     == final['instrument_time_us'] and request.get('callback_instance') == final['instance']
                     and all(request.get('callback_' + key) == final[key] for key in COORDINATES)):
-                result['detail'] += '; alive_at_time_limit'
+                result['detail'] += LIVE_DEADLINE_DETAIL
+        elif category == 'programmatic_deadline_stop' and _live_rf_deadline(
+                taxonomy[pid], phases, final, native_terminal):
+            result['detail'] += LIVE_DEADLINE_DETAIL
         contact_step = None
         contact = taxonomy[pid].get('native_preaction_contact')
         if (taxonomy[pid].get('terminal_event') == 'non_detector_splat'

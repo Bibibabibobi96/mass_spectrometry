@@ -7,6 +7,8 @@ from collections.abc import Mapping
 from msplatform.contracts.particle_events import CLOCKS, COORDINATES, UNITS, validate_terminal_snapshot as _validate_terminal_snapshot
 from msplatform.contracts.particle_state import binary64_serialization_close
 
+LIVE_DEADLINE_DETAIL = '; alive_at_time_limit'
+
 
 def reconcile_terminal_evidence(terminal: Mapping, pre_action: Mapping | None = None,
                                 post_action: Mapping | None = None, request: Mapping | None = None,
@@ -204,7 +206,9 @@ def classify_tracing_terminals(ordered, *, births, terminals, focus_stops, cuts,
             plane=next(row for row in observation['rows'] if row['particle_id']==pid and row['observation_id']=='oa_focus_plane')
             outcome['focus_terminal_mode']=focus_stops[pid]['mode']
             outcome['focus_action_endpoint']={key:plane['step_end_'+key] for key in ('instrument_time_us','x_mm','y_mm','z_mm','vx_mm_per_us','vy_mm_per_us','vz_mm_per_us')}
-        if terminal['reason']=='deadline':outcome['request_boundary']=copy.deepcopy(ends[pid])
+        if terminal['reason']=='deadline':
+            outcome['request_boundary']=copy.deepcopy(ends[pid])
+            outcome['deadline_instrument_time_us']=deadlines[pid]
         else:outcome['accepted_endpoint']=copy.deepcopy(cuts.get(pid))
         outcomes.append(outcome)
     return outcomes

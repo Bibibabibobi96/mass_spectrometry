@@ -17,6 +17,7 @@ import numpy as np
 from msplatform.adapters.comsol.detector_facts import contact_members_by_code
 from msplatform.contracts.particle_state import binary64_serialization_close
 from msplatform.results.model import TraceResult
+from msplatform.results.terminal_facts import LIVE_DEADLINE_DETAIL
 
 _COLUMNS = ('particle_id', 'native_particle_index', 'instrument_time_us', 'x_mm', 'y_mm', 'z_mm',
             'vx_m_per_s', 'vy_m_per_s', 'vz_m_per_s', 'state_present', 'solver_raw_status', 'solver_stop_time_us')
@@ -147,7 +148,7 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
         if evidence_rows is not None:
             evidence_rows.append((pid, idx, time, *state, bool(present), status, stop,
                                   *((detector_flag,) if monitored else ()), *((wall_code,) if contact else ())))
-        grouped[pid].append({'time_s': (time - epoch_us) * 1e-6, 'state': state, 'present': bool(present),
+        grouped[pid].append({'time_us': time, 'time_s': (time - epoch_us) * 1e-6, 'state': state, 'present': bool(present),
                              'status': status, 'stop_s': (stop - epoch_us) * 1e-6 if math.isfinite(stop) else None,
                              'detector_flag': detector_flag, 'wall_contact_code': wall_code})
     terminals, samples, missing, detector_missing, events = [], [], [], [], []
@@ -198,6 +199,12 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
         else:
             detected = False
         state = final['state'] if complete else None
+        detail = f"native_stop_time_s={final['stop_s']}"
+        # Distinct native clock readings can round to the same SI seconds.
+        if (active and final['time_us'] == observation_times_us[-1]
+                and all(entry['status'] == 1 and (not contact or entry['wall_contact_code'] == 0.0)
+                        and (not monitored or entry['detector_flag'] == 0.0) for entry in entries)):
+            detail += LIVE_DEADLINE_DETAIL
         terminals.append({'particle_id': pid, 'species_id': initial['species_id'],
                           'position_m': None if state is None else [v * 1e-3 for v in state[:3]],
                           'velocity_m_s': None if state is None else state[3:],
@@ -206,7 +213,7 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
                           'started': bool(final and final['status'] != 0), 'component_id': None, 'electrode_id': None, 'surface_id': None,
                           'attribution_method': 'unavailable', 'attribution_status': 'unavailable',
                           'backend_version': backend_version, 'native_termination_code': None if final is None else str(final['status']),
-                          'native_entity_id': None, 'detail': None if final is None else f"native_stop_time_s={final['stop_s']}"})
+                          'native_entity_id': None, 'detail': detail})
         if detected:
             terminal = terminals[-1]
             terminal.update(physical_outcome='detected', component_id=detector_contract['instance_id'],

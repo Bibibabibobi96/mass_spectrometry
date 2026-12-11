@@ -702,6 +702,10 @@ class ComsolParticleTracingTests(unittest.TestCase):
             self.assertTrue(math.isnan(flags[-1].as_py()))
             self.assertEqual(missing.data_integrity['detector_observation']['status'], 'incomplete')
             self.assertEqual(missing.data_integrity['detector_observation']['missing_particle_ids'], [9])
+            for flag, alive in (('nan', False), (0, True)):
+                write(flag, status=1)
+                detail = read_observations(path, **kwargs).terminal_states[0]['detail']
+                self.assertEqual('alive_at_time_limit' in detail, alive)
             write(1, status=1)
             with self.assertRaisesRegex(ValueError, 'contradicts'):
                 read_observations(path, **kwargs)
@@ -767,16 +771,47 @@ class ComsolParticleTracingTests(unittest.TestCase):
                 'schema_version': 1, 'status': 'unavailable', 'cohort_particle_ids': [9],
                 'missing_particle_ids': [], 'reason': 'detector_observation_unsupported'})
             self.assertEqual(active.terminal_states[0]['stop_reason'], 'time_limit')
+            self.assertIn('alive_at_time_limit', active.terminal_states[0]['detail'])
+            self.assertEqual(active.terminal_states[0]['time_s'], 2e-6)
             self.assertEqual(active.terminal_states[0]['attribution_status'], 'unavailable')
             self.assertAlmostEqual(active.trajectories['position_m'][1, 0], .0012)
+            active_wire = path.read_text().splitlines()
+            members = [{'code': 1, 'instance_id': 'oa', 'member_id': 'grid', 'faces': [17]}]
+            for initial_status, prior, code, alive in [(1, 0, 0, True), (1, 0, 1, False), (1, 1, 0, False),
+                                                       (1, 0, 'nan', False), (2, 0, 0, False)]:
+                with self.subTest(initial_status=initial_status, prior=prior, code=code):
+                    path.write_text('\n'.join([active_wire[0] + ',wall_contact_code',
+                        active_wire[1].replace(',1,nan', f',{initial_status},nan') + f',{prior}',
+                        active_wire[2] + f',{code}']), encoding='utf-8')
+                    observed = read_observations(path, **kwargs, wall_contact_members=members)
+                    terminal = observed.terminal_states[0]
+                    self.assertEqual('alive_at_time_limit' in terminal['detail'], alive)
+                    self.assertEqual((terminal['physical_outcome'], terminal['stop_reason']), ('unknown', 'time_limit'))
+                    self.assertEqual((terminal['component_id'], terminal['electrode_id']), (None, None))
+            deadline = 7.9
+            late = math.nextafter(deadline, math.inf)
+            self.assertNotEqual(late, deadline)
+            self.assertEqual(late * 1e-6, deadline * 1e-6)
+            for time in (deadline, late):
+                with self.subTest(native_final_us=time):
+                    with path.open('w', newline='', encoding='utf8') as stream:
+                        writer = csv.writer(stream)
+                        writer.writerow(COLUMNS)
+                        writer.writerow([9, 1, 0, 1, 2, 3, 1, 2, 3, 1, 1, 'nan'])
+                        writer.writerow([9, 1, time, 1.2, 2, 3, 1, 2, 3, 1, 1, 'nan'])
+                    result = read_observations(path, **{**kwargs, 'epoch_us': 0, 'observation_times_us': [0, deadline]})
+                    terminal = result.terminal_states[0]
+                    self.assertEqual(terminal['time_s'], deadline * 1e-6)
+                    self.assertEqual(terminal['stop_reason'], 'time_limit')
+                    self.assertEqual('alive_at_time_limit' in terminal['detail'], time == deadline)
             write(2)
             frozen = read_observations(path, **kwargs)
             self.assertEqual(frozen.data_integrity['status'], 'complete')
             self.assertEqual(frozen.terminal_states[0]['time_s'], 1e-6)
+            self.assertNotIn('alive_at_time_limit', frozen.terminal_states[0]['detail'])
             self.assertEqual(frozen.terminal_states[0]['velocity_m_s'], [1.0, 2.0, 3.0])
             self.assertEqual(frozen.terminal_states[0]['attribution_status'], 'unavailable')
             wire = path.read_text().splitlines()
-            members = [{'code': 1, 'instance_id': 'oa', 'member_id': 'grid', 'faces': [17]}]
             for prior, code, expected in [('0', '1', 'surface_hit'), ('1', '1', 'unknown'),
                                           ('0', '0', 'unknown'), ('0', 'nan', 'unknown'),
                                           ('0', '2', 'unknown')]:
