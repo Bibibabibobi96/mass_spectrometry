@@ -6,8 +6,6 @@ import unittest
 
 from msplatform.contracts.machine_contracts import validate_schema
 from msplatform.adapters.simion.aperture import resolve_rectangular_aperture_discretization
-
-from msplatform.components.rf_multipole.grounded_shield import require_grounded_potential
 import hashlib
 import json
 from pathlib import Path
@@ -36,13 +34,6 @@ def read_retired_connector(name):
 
 
 class GroundedShieldTests(unittest.TestCase):
-    def test_voltage_contract_rejects_every_nonzero_or_nonfinite_value(self) -> None:
-        self.assertEqual(require_grounded_potential(0.0, "shield"), 0.0)
-        for value in (3.0, -1e-15, float("nan"), float("inf"), True, "0"):
-            with self.subTest(value=value):
-                with self.assertRaisesRegex(ValueError, "exactly 0 V"):
-                    require_grounded_potential(value, "shield")
-
     def test_connection_closes_sleeve_with_grounded_apertured_flange(self) -> None:
         lines, contract = read_retired_connector("regular")
         gem = "\n".join(lines)

@@ -2543,6 +2543,14 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/contracts/electrode_sources.py", "reason": "shared_electrode_voltage_contract_changed"}],
+            "modules": [
+              "tests/contracts/test_electrode_sources.py",
+              "tests/contracts/test_split_tof_simion.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
                 "exact": "src/msplatform/adapters/simion/downstream.py",

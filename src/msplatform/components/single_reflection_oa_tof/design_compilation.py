@@ -4,7 +4,7 @@ import copy
 import math
 from typing import Any
 from msplatform.contracts.machine_contracts import validate_schema
-from msplatform.components.rf_multipole.grounded_shield import require_grounded_potential
+from msplatform.contracts.electrode_sources import require_grounded_potential
 from msplatform.components.orthogonal_accelerator.accelerator_time_focus import accelerator_state, focus_drift_mm
 from msplatform.assembly.models.oa_tof.accelerator_reflectron import solve_coupled_reflectron_fields
 

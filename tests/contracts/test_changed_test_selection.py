@@ -2766,8 +2766,8 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             "components/single_reflection_tof/provider.py",
             "components/single_reflection_tof/geometry.py",
             "components/single_reflection_tof/geometry_members.py",
-            "components/rf_multipole/__init__.py",
-            "components/rf_multipole/grounded_shield.py",
+            "contracts/__init__.py",
+            "contracts/electrode_sources.py",
         ):
             target = root / "src/msplatform" / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -3250,6 +3250,13 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                          'tests/contracts/test_generic_scalar_managed.py',
                          'tests/contracts/test_generic_scalar_tracing_recovery.py'} <= set(selected[0]['Modules']))
         self.assertIn('tests/contracts/test_generic_scalar_tracing_recovery.py', selected[-2]['Modules'])
+        electrode, unrelated = self.selections(REPO_ROOT, [
+            dict(stage='machine_contracts', paths=['src/msplatform/contracts/electrode_sources.py']),
+            dict(stage='machine_contracts', paths=['src/msplatform/analysis/peak_metrics.py']),
+        ])
+        consumers = {'tests/contracts/test_electrode_sources.py', 'tests/contracts/test_split_tof_simion.py'}
+        self.assertTrue(consumers <= set(electrode['Modules']))
+        self.assertFalse(consumers & set(unrelated['Modules']))
 
     def test_neutral_polygon_and_inert_grouping_select_actual_consumers(self) -> None:
         paths = [
