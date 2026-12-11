@@ -62,10 +62,12 @@ def resolve_carrier_rf_pulse_scalar_basis(*, model: Any, geometry: Mapping[str, 
         raise ValueError('three explicit named scalar products required')
     flight = validate_native_flight(flight, requires_rf=True)
     upstream, _, tof = split_frontend_instances(geometry['composition_plan'])
+    from msplatform.applications.prepared_model_admission import rebuild_split_tracing_model
     doc0 = model.document
     document = _bound_tracing_model(model, {k: doc0['components_resolved'][k] for k in upstream},
                                      doc0['components_resolved'][tof], geometry, field_design, flight,
         field_facts=admit_split_field_facts(model, rf_reference_voltage_v=field_design.get("rf_reference_voltage_v")),
+        rebuild_split_model=rebuild_split_tracing_model,
         split_facts=admit_split_geometry_facts(dict(composition_plan=geometry["composition_plan"], components_resolved=doc0["components_resolved"])))
     vectors, rf = _group_vectors(document['drive'])
     producer, geo, geo_manifest = read_metadata_product(geometry_artifact, 'geometry_artifact', ('projection',))

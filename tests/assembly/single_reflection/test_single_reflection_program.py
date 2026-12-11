@@ -2,6 +2,7 @@
 from __future__ import annotations
 from tests.test_support.retirement import module_is_retired
 from msplatform.applications.assembly_fields import admit_split_field_facts
+from msplatform.applications.prepared_model_admission import rebuild_split_tracing_model
 from tests.contracts.test_support.split_rf_fixture import compiled_split_facts, model_split_facts
 
 import copy
@@ -465,9 +466,11 @@ end
             birth_times_us=[.25,2.5],particle_ids=[11,77],initial_velocities_mm_per_us=[[0.,0.,1.],[0.,0.,1.]],
             standalone_dynamic_field_bank=self.dynamic,standalone_dynamic_field_paths=response_paths(self.dynamic,self.root),
             downstream_static_fields=self.static,**self.sources,build_metadata=metadata,
-            native_path_source=resource_path('native_run_path.lua').read_text(encoding='utf-8'),prepared_model=model,split_facts=model_split_facts(model),field_facts=admit_split_field_facts(model,rf_reference_voltage_v=design.get("rf_reference_voltage_v")))
+            native_path_source=resource_path('native_run_path.lua').read_text(encoding='utf-8'),prepared_model=model,rebuild_split_model=rebuild_split_tracing_model,split_facts=model_split_facts(model),field_facts=admit_split_field_facts(model,rf_reference_voltage_v=design.get("rf_reference_voltage_v")))
         before = copy.deepcopy((components,drive,model.document,design))
         self.assertFalse(hasattr(tracing_program, 'derive_simion_geometry'))
+        with self.assertRaisesRegex(ValueError, "explicit application model verification"):
+            canonical_build(providers,design,components[tof],**dict(kwargs,rebuild_split_model=None))
         program = canonical_build(providers,design,components[tof],**kwargs)
         self.assertIn('frequency_hz=1700000',program)
         self.assertIn('phase_rad=0.625',program)
@@ -536,6 +539,7 @@ end
             kwargs['standalone_dynamic_field_paths'] = response_paths(
                 bank if isinstance(bank, dict) else self.dynamic, self.root)
         kwargs.setdefault("prepared_model", self.prepared_model)
+        kwargs["rebuild_split_model"] = rebuild_split_tracing_model
         kwargs["split_facts"] = model_split_facts(self.prepared_model)
         kwargs["field_facts"] = admit_split_field_facts(self.prepared_model,
             rf_reference_voltage_v=self.field_reference_voltage_v)
@@ -629,7 +633,7 @@ end
         dynamic = copy.deepcopy(self.dynamic)
         dynamic['dynamic_roles'][0]['rf_reference_voltage_v'] = design['rf_reference_voltage_v']
         return build_successor_program(
-            providers, design, tof, frontend_geometry=geometry, prepared_model=model, split_facts=model_split_facts(model),field_facts=admit_split_field_facts(model,rf_reference_voltage_v=design.get("rf_reference_voltage_v")),
+            providers, design, tof, frontend_geometry=geometry, prepared_model=model, rebuild_split_model=rebuild_split_tracing_model, split_facts=model_split_facts(model),field_facts=admit_split_field_facts(model,rf_reference_voltage_v=design.get("rf_reference_voltage_v")),
             birth_times_us=[.25, 2.5], particle_ids=[11, 77], flight=self.flight,
             initial_velocities_mm_per_us=[[0., 0., 1.], [0., 0., 1.]],
             standalone_dynamic_field_bank=dynamic, standalone_dynamic_field_paths=response_paths(dynamic, self.root),
@@ -873,7 +877,7 @@ print('INJECTED_PUBLIC_EDGE_CAP=PASS')
         dynamic['dynamic_roles'][0]['rf_differential_pa_basenames'] = [
             'rf_z.pa', 'rf_a.pa', 'rf_m.pa'][:count]
         dynamic['dynamic_roles'][0]['rf_reference_voltage_v'] = design['rf_reference_voltage_v']
-        kwargs = dict(frontend_geometry=geometry, prepared_model=model, split_facts=model_split_facts(model),
+        kwargs = dict(frontend_geometry=geometry, prepared_model=model, rebuild_split_model=rebuild_split_tracing_model, split_facts=model_split_facts(model),
             field_facts=admit_split_field_facts(model, rf_reference_voltage_v=design["rf_reference_voltage_v"]), birth_times_us=[-8.125, 2.5],
             particle_ids=[11, 77], initial_velocities_mm_per_us=[[1., 0., 0.]]*2,
             flight={**self.flight, 'maximum_step_us': .1},

@@ -4,7 +4,9 @@ from __future__ import annotations
 import copy
 
 from msplatform.adapters.simion.model_types import CompiledSimionGeometry
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, project_resolved_drive
+from msplatform.adapters.simion.prepared_model import (
+    compile_prepared_model, model_geometry, project_resolved_drive, require_prepared_model,
+)
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
 
 
@@ -51,3 +53,10 @@ def project_admitted_resolved_drive(compiled, components_resolved, *, clock, pul
     """Project independent RF defaults only from the same admitted geometry."""
     return project_resolved_drive(compiled, components_resolved, clock=clock, pulse=pulse,
                                   canonical_plan=_independent_canonical_plan(compiled))
+
+
+def rebuild_split_tracing_model(model, *, split_facts):
+    """Independently compile the selected split geometry and physical drive before tracing."""
+    document = require_prepared_model(model)
+    return compile_admitted_prepared_model(model_geometry(model), document['components_resolved'],
+        drive=document['drive'], physics=document['physics'], split_facts=split_facts)

@@ -1320,18 +1320,20 @@ def discovery_pilot_pulse(discovery, reference_pulse):
 
 def _bound_tracing_model(prepared_model, multipoles, oatof, geometry, design, flight, pulse_discovery=None,
                           field_manifest_identity=None, field_product_id=None,
-                          discovery_resolver: Callable[..., dict] | None = None, split_facts=None, field_facts=None):
+                          discovery_resolver: Callable[..., dict] | None = None, split_facts=None, field_facts=None,
+                          rebuild_split_model: Callable[..., Any] | None = None):
     """Verify the sole model compiler's complete geometry/mapping/drive snapshot."""
     import hashlib
-    from msplatform.adapters.simion.prepared_model import require_prepared_model, model_geometry, compile_prepared_model
+    from msplatform.adapters.simion.prepared_model import require_prepared_model, model_geometry
     from msplatform.adapters.simion.frontend import frontend_electrode_maps
     from msplatform.adapters.simion.frontend_field_design import prepare_split_field_design
     from copy import deepcopy
 
     document = require_prepared_model(prepared_model)
     compiled = model_geometry(prepared_model)
-    expected = compile_prepared_model(compiled, document['components_resolved'],
-        drive=document['drive'], physics=document['physics'], split_facts=split_facts)
+    if not callable(rebuild_split_model):
+        raise ValueError('split tracing requires explicit application model verification')
+    expected = require_prepared_model(rebuild_split_model(prepared_model, split_facts=split_facts))
     def semantic_projection(value):
         value = deepcopy(value)
         value.pop('model_identity_sha256')
@@ -1344,7 +1346,7 @@ def _bound_tracing_model(prepared_model, multipoles, oatof, geometry, design, fl
         value['native_drive_rows'] = sorted(value['native_drive_rows'],
             key=lambda row:(row['instance_id'],row['electrode_group_id']))
         return value
-    if semantic_projection(expected.document) != semantic_projection(document):
+    if semantic_projection(expected) != semantic_projection(document):
         raise ValueError('tracing model derived drive or mapping is not compiler-bound')
     actual_geometry = model_geometry(prepared_model, downstream_drive=True)
     upstream, _ = frontend_electrode_maps(geometry)
@@ -1425,6 +1427,7 @@ def build_successor_program(
     field_manifest_identity: Mapping[str, Any] | None = None,
     field_product_id: str | None = None,
     discovery_resolver: Callable[..., dict] | None = None,
+    rebuild_split_model: Callable[..., Any] | None = None,
 ) -> str:
     """Assemble native full-flight callbacks from frozen source and field contracts."""
     from msplatform.adapters.simion.frontend import frontend_electrode_maps
@@ -1448,7 +1451,8 @@ def build_successor_program(
     if standalone_dynamic_field_bank is None or downstream_static_fields is None:
         raise ValueError("native full flight requires explicit frontend and downstream standalone field assets")
     model_document = _bound_tracing_model(prepared_model,multipoles_by_instance,oatof,frontend_geometry,native_design,flight,
-                                          pulse_discovery,field_manifest_identity,field_product_id,discovery_resolver,split_facts=split_facts,field_facts=field_facts)
+                                          pulse_discovery,field_manifest_identity,field_product_id,discovery_resolver,split_facts=split_facts,field_facts=field_facts,
+                                          rebuild_split_model=rebuild_split_model)
     frontend, native_analyzer_config = _native_field_analyzer_config(multipoles_by_instance, native_design, frontend_geometry, oatof,
                                                                   model_document=model_document)
     if field_intervention is not None:

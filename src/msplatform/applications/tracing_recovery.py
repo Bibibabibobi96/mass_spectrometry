@@ -52,6 +52,8 @@ def _tracing_native_source_paths(plan):
     resources['tracing_collection.py'] = sources / 'tracing_collection.py'
     if plan['flight'].get('tracing_kind') not in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
         resources['results/flight_census.py'] = package / 'results/flight_census.py'
+        resources['applications/prepared_model_admission.py'] = package / 'applications/prepared_model_admission.py'
+        resources['adapters/simion/prepared_model.py'] = sources / 'prepared_model.py'
     resources['adapters/simion/tracing_observations.py'] = sources / 'tracing_observations.py'
     if plan['observations'].get('native_field_observation') is not None:
         resources['adapters/simion/tracing_field_observation.py'] = sources / 'tracing_field_observation.py'

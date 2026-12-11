@@ -1,6 +1,7 @@
 """Actual public release/model tracing projections; no native process starts."""
 from msplatform.io.component_particle_state_table import read_component_particle_states
 from msplatform.applications.assembly_fields import admit_split_field_facts
+from msplatform.applications.prepared_model_admission import rebuild_split_tracing_model
 from tests.contracts.test_support.split_rf_fixture import model_split_facts
 import copy
 from msplatform.applications.tracing_recovery import tracing_applicability, prepare_tracing_recovery_for_session
@@ -463,7 +464,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                 downstream[role]=dict(carrier_record=family[1] if family else record(role+'.pa'),family_records=family)
             kwargs=dict(field_design=design,stored_bank=field_bank(design,domains),frontend_records=frontend,
                 downstream_assets=downstream,downstream_receipt=record('audit.json'),native_sources=sources)
-            result=_render_tracing_controls(self.model,self.plan(),split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**kwargs)
+            result=_render_tracing_controls(self.model,self.plan(),rebuild_split_model=rebuild_split_tracing_model,split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**kwargs)
             self.assertIn('simion.workbench_program()',result['program'])
             from msplatform.applications.tracing_recovery import tracing_applicability
             baseline = self.plan()
@@ -473,7 +474,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                     ("ideal:stage2.ez", "ideal_reflectron_stage2_axial")):
                 self.observations['field_intervention'] = {'id': 'case', 'selector': selector}
                 plan = self.plan()
-                changed_result = _render_tracing_controls(self.model, plan,split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
+                changed_result = _render_tracing_controls(self.model, plan,rebuild_split_model=rebuild_split_tracing_model,split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
                 self.assertNotEqual(tracing_applicability(plan), tracing_applicability(baseline))
                 self.assertEqual(changed_result['build_metadata']['field_intervention']['selector'], selector)
                 self.assertIn(enabled + '=true', changed_result['program'])
@@ -486,14 +487,14 @@ class TracingExecutionPlanTests(unittest.TestCase):
                 [row['particle_birth_time_us'] for row in self.packet['rows']])
             changed=copy.deepcopy(kwargs);changed['stored_bank']['dynamic_roles'][0]['instance_index']=999
             with self.assertRaisesRegex(ValueError,'actual design'):
-                _render_tracing_controls(self.model,self.plan(),split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**changed)
+                _render_tracing_controls(self.model,self.plan(),rebuild_split_model=rebuild_split_tracing_model,split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**changed)
             changed=copy.deepcopy(kwargs);changed['frontend_records'][domains[0]].pop('carrier_off')
             with self.assertRaisesRegex(ValueError,'cover'):
-                _render_tracing_controls(self.model,self.plan(),split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**changed)
+                _render_tracing_controls(self.model,self.plan(),rebuild_split_model=rebuild_split_tracing_model,split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**changed)
             import json
             persisted=json.loads(json.dumps(design,allow_nan=False))
             self.assertNotEqual(persisted,design)  # native table int -> JSON str
-            actual=_render_tracing_controls(self.model,self.plan(),split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**dict(kwargs,field_design=persisted))
+            actual=_render_tracing_controls(self.model,self.plan(),rebuild_split_model=rebuild_split_tracing_model,split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**dict(kwargs,field_design=persisted))
             self.assertEqual(actual['program'],result['program'])
             for fault in ('missing','extra','value'):
                 bad=copy.deepcopy(persisted)
@@ -503,7 +504,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                 elif fault=='extra':table['999999']=0.
                 else:table[key]+=1.
                 with self.subTest(fault=fault),self.assertRaises(ValueError):
-                    _render_tracing_controls(self.model,self.plan(),split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**dict(kwargs,field_design=bad))
+                    _render_tracing_controls(self.model,self.plan(),rebuild_split_model=rebuild_split_tracing_model,split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**dict(kwargs,field_design=bad))
 
     def test_fly_uses_verified_execution_alias_and_canonical_records(self):
         """Real public alias, inert native protocol; no SIMION process is launched."""
@@ -609,6 +610,8 @@ class TracingExecutionPlanTests(unittest.TestCase):
             for call in session.calls:
                 guarded = {Path(row['path']).name for row in call['inputs']}
                 self.assertIn('simion_tracing_execution.py', guarded)
+                self.assertIn('prepared_model_admission.py', guarded)
+                self.assertIn('prepared_model.py', guarded)
                 self.assertIn('fields.iob', guarded)
                 self.assertIn('fields.fly2', guarded)
                 self.assertIn('4_instance_seed.iob', guarded)
@@ -784,8 +787,8 @@ class PublicObservationTests(unittest.TestCase):
             plan = plan_tracing_execution(self.case.model, particles=self.case.packet,
                 clock_records=self.case.clocks, propagation=self.case.policy, observations=self.observations,
                 numerics=self.case.numerics, unit_size=50)
-            first = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][0]), split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
-            second = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][1]), split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
+            first = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][0]), rebuild_split_model=rebuild_split_tracing_model, split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
+            second = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][1]), rebuild_split_model=rebuild_split_tracing_model, split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
             self.assertIn('applied_field_observation_header', first['program'])
             self.assertEqual(first['build_metadata']['native_field_observation']['specification'], self.spec)
             self.assertNotIn('applied_field_observation_header', second['program'])
@@ -827,8 +830,8 @@ class PublicObservationTests(unittest.TestCase):
             plan = plan_tracing_execution(self.case.model, particles=self.case.packet,
                 clock_records=self.case.clocks, propagation=self.case.policy, observations=self.observations,
                 numerics=self.case.numerics, unit_size=50)
-            first = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][0]), split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
-            second = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][1]), split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
+            first = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][0]), rebuild_split_model=rebuild_split_tracing_model, split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
+            second = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][1]), rebuild_split_model=rebuild_split_tracing_model, split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
             self.assertIn('applied_field_observation_header', first['program'])
             self.assertEqual(first['build_metadata']['native_field_observation']['specification'], self.spec)
             context = first['build_metadata']['native_field_observation']['context']
@@ -844,7 +847,7 @@ class PublicObservationTests(unittest.TestCase):
                 selected = plan_tracing_execution(self.case.model, particles=self.case.packet,
                     clock_records=self.case.clocks, propagation=self.case.policy, observations=self.observations,
                     numerics=self.case.numerics, unit_size=50)
-                value = _render_tracing_controls(self.case.model, slice_tracing_plan(selected, selected['units'][0]), split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
+                value = _render_tracing_controls(self.case.model, slice_tracing_plan(selected, selected['units'][0]), rebuild_split_model=rebuild_split_tracing_model, split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
                 actual = value['build_metadata']['native_field_observation']['context']
                 self.assertEqual(actual['instance_index'], index)
                 self.assertEqual(actual['static_carrier_record'], downstream[role]['carrier_record'])

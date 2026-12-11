@@ -83,7 +83,7 @@ def plan_tracing_workbench(compiled, *, field_design, components_resolved, carri
 def _render_tracing_controls(model, plan: dict, *, field_design: dict, stored_bank: dict,
                               frontend_records: Mapping, downstream_assets: Mapping,
                               downstream_receipt: Mapping, native_sources: Mapping,
-                              discovery_resolver: Callable[..., dict] | None = None, split_facts=None, field_facts=None, hs1_gas=None) -> dict:
+                              discovery_resolver: Callable[..., dict] | None = None, split_facts=None, field_facts=None, hs1_gas=None, rebuild_split_model=None) -> dict:
     """Adapt published field protocols once; never read a cache generation path.
 
     The caller obtains frontend_records from FieldBundle domain/member data keys
@@ -212,7 +212,8 @@ def _render_tracing_controls(model, plan: dict, *, field_design: dict, stored_ba
         field_manifest_identity=plan.get('field_manifest_identity'),
         field_product_id=plan.get('discovery_field_product_id'),
         **({'field_observation':selected_observation} if selected_observation is not None else {}),
-        **({'scalar_field_basis':scalar} if scalar is not None else {}),**native_sources, discovery_resolver=discovery_resolver, split_facts=split_facts,field_facts=field_facts)
+        **({'scalar_field_basis':scalar} if scalar is not None else {}),**native_sources, discovery_resolver=discovery_resolver, split_facts=split_facts,field_facts=field_facts,
+        rebuild_split_model=rebuild_split_model)
     return dict(program=program,build_metadata=metadata,carriers=carriers,response_fields=responses,
                 immutable_input_records=list(guards),flight=plan['flight'])
 
@@ -243,12 +244,12 @@ def prepare_tracing_unit(model, subset, *, field_design, stored_bank, frontend_r
                          terminal_recorder_source, native_run, compiled, field_workbench_record,
                          run_directory, native_path_resource, ip_mr_admission, neutral_admission,
                          world_projection, canonical_run_directory, discovery_resolver=None, split_facts=None, field_facts=None,
-                         canonical_neutral_layout=None, hs1_gas=None):
+                         canonical_neutral_layout=None, hs1_gas=None, rebuild_split_model=None):
     """Project one admitted unit to exact native controls and a workbench plan."""
     from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
     controls = _render_tracing_controls(model,subset,field_design=field_design,stored_bank=stored_bank,
         frontend_records=frontend_records,downstream_assets=downstream_assets,downstream_receipt=downstream_receipt,
-        native_sources=native_sources,discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts, hs1_gas=hs1_gas)
+        native_sources=native_sources,discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts, hs1_gas=hs1_gas, rebuild_split_model=rebuild_split_model)
     controls['program'] = append_terminal_recorder(controls['program'],
         recorder_source=terminal_recorder_source,native_run=native_run)
     controls['build_metadata']['terminal_evidence'] = dict(schema_version=1,native_run=native_run)

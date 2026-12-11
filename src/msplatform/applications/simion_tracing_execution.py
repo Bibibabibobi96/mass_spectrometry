@@ -332,6 +332,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
     from msplatform.adapters.simion.surface_wire import write_private_surface_wire
     from msplatform.adapters.simion.tracing_units import slice_tracing_plan, tracing_index_rows, record_tracing_unit_exit
 
+    from msplatform.applications.prepared_model_admission import rebuild_split_tracing_model
     from msplatform.applications.simion_operations import admit_published_neutral_layout
     runtime_scalar_basis, scalar_code_guards = _lower_typed_scalar_runtime(session, plan, small=small)
     borrowed = [*borrowed, *scalar_code_guards]
@@ -379,7 +380,8 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
             run_directory=root,native_path_resource=session.input_dir/'native_sources/native_run_path.lua',
             ip_mr_admission=ip_mr_admission,neutral_admission=neutral_admission,
             world_projection=plan.get('scalar_field_basis', {}).get('world_projection'),
-            canonical_run_directory=session.canonical_path(root), canonical_neutral_layout=canonical_layout, hs1_gas=hs1_gas)
+            canonical_run_directory=session.canonical_path(root), canonical_neutral_layout=canonical_layout, hs1_gas=hs1_gas,
+            rebuild_split_model=rebuild_split_tracing_model)
         row['build_metadata'] = controls['build_metadata']
         batches.append(dict(source_row_range=unit['source_row_range'],expected_particle_ids=unit['expected_particle_ids'],
                             build_metadata=row['build_metadata']))
@@ -503,7 +505,8 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
             subset=slice_tracing_plan(plan,unit)
             return _render_tracing_controls(model,subset,field_design=design,stored_bank=stored_bank,
                 frontend_records=frontend,downstream_assets=downstream,downstream_receipt=None if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'} else source.data_record('downstream_audit', recheck=True),
-                native_sources=sources, discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts, hs1_gas=hs1_gas)['build_metadata'].get('native_field_observation')
+                native_sources=sources, discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts, hs1_gas=hs1_gas,
+                rebuild_split_model=rebuild_split_tracing_model)['build_metadata'].get('native_field_observation')
         observed=_collect_unit_field_observation(plan,batches,[Path(records[key]['path']) for key in stdout_keys],render_unit)
         collection['native_field_observation']=observed
         collection['native_field_observation_status']=observed['status']
@@ -1646,7 +1649,12 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
 
     from msplatform.adapters.simion import tracing_units, tracing_observations, tracing_collection
     from msplatform.results import simion_tracing_units
-    for module in (tracing_units, simion_tracing_units, tracing_observations, tracing_collection, simion_tracing_plan):
+    unit_code = (tracing_units, simion_tracing_units, tracing_observations, tracing_collection, simion_tracing_plan)
+    if compiled.frontend_geometry.get('role') == 'simion_split_oa_tof_geometry':
+        from msplatform.adapters.simion import prepared_model
+        from msplatform.applications import prepared_model_admission
+        unit_code += (prepared_model, prepared_model_admission)
+    for module in unit_code:
         path = Path(module.__file__).resolve(strict=True)
         original = file_record(path, 'required_evidence')
         copied = small('tracing_unit_code_' + path.stem,
