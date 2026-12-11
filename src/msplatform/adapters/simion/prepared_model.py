@@ -365,12 +365,8 @@ def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved
                                                  'simion_neutral_multi_domain_collision_geometry'}:
         return _compile_static_raw_model(compiled, components_resolved, drive=drive, physics=physics,
             canonical_plan=canonical_plan, admitted_neutral_members=admitted_neutral_members)
-    if compiled.frontend_geometry.get('role') == 'simion_ip_mr_complete_geometry':
-        from .ip_prepared_model import compile_ip_mr_model
-        return compile_ip_mr_model(compiled, components_resolved, drive=drive, physics=physics)
-    if compiled.frontend_geometry.get('role') == 'simion_oa_mr_complete_geometry':
-        from .oa_mr_prepared_model import compile_oa_mr_model
-        return compile_oa_mr_model(compiled, components_resolved, drive=drive, physics=physics)
+    if compiled.frontend_geometry.get('role') in {'simion_ip_mr_complete_geometry', 'simion_oa_mr_complete_geometry'}:
+        raise ValueError('joint MR prepared model requires application admission')
     selected = _authorities(compiled, components_resolved, canonical_plan=canonical_plan)
     independent_oa = compiled.frontend_geometry.get('role') == 'simion_independent_oa_geometry'
     if not isinstance(physics, Mapping) or dict(physics) != RF_PHYSICS:
@@ -392,6 +388,11 @@ def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved
         native_frame_id=compiled.frontend_geometry['composition_plan']['assembly_frame_id'],
         geometry=asdict(compiled), components_resolved=copy.deepcopy(dict(components_resolved)),
         drive=copy.deepcopy(dict(drive)), physics=copy.deepcopy(dict(physics)), native_drive_rows=rows)
+    return _seal_prepared_model(document)
+
+
+def _seal_prepared_model(document: dict) -> CompiledPreparedModel:
+    """Encode an admitted model using the existing canonical SIMION document."""
     document = json.loads(json.dumps(document, sort_keys=True, allow_nan=False))
     document['model_identity_sha256'] = canonical_json_sha256(document).lower()
     return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(',', ':'), allow_nan=False))

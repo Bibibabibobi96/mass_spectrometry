@@ -3,12 +3,11 @@ from __future__ import annotations
 
 import copy
 from dataclasses import asdict
-import json
 from typing import Any, Mapping
 
 from msplatform.adapters.simion.model_types import CompiledPreparedModel, CompiledSimionGeometry
 from msplatform.adapters.simion.prepared_model import (
-    RF_IP_PHYSICS, _exact, _validate_timing, _validated_ip_schedule,
+    RF_IP_PHYSICS, RF_PHYSICS, _exact, _seal_prepared_model, _validate_oa_drive, _validate_timing, _validated_ip_schedule,
     compile_prepared_model, model_geometry, project_resolved_drive, require_prepared_model,
 )
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
@@ -73,17 +72,153 @@ def _compile_rf_ip_model(compiled: CompiledSimionGeometry, components: Mapping[s
                     source_status='not_requested', native_frame_id=plan['assembly_frame_id'],
                     geometry=asdict(compiled), components_resolved=copy.deepcopy(dict(components)),
                     drive=full_drive, physics=copy.deepcopy(dict(physics)), native_drive_rows=rows)
-    document = json.loads(json.dumps(document, sort_keys=True, allow_nan=False))
-    document['model_identity_sha256'] = canonical_json_sha256(document).lower()
-    return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(',', ':'), allow_nan=False))
+    return _seal_prepared_model(document)
+
+
+def _validated_mr_voltages(authority: Mapping[str, Any], resolved: dict, mapping: Mapping) -> dict:
+    """Validate the actual candidate and project every MR scientific voltage."""
+    from msplatform.components.multi_reflection_tof.drive import scientific_group_voltages
+
+    values = scientific_group_voltages(authority, resolved)
+    if set(values) != set(mapping):
+        raise ValueError('MR voltage authority does not cover exact scientific groups')
+    return values
+
+
+def _admit_mr_model_assembly(compiled, components, *, expect_ip):
+    """Reuse the actual physical Assembly authority for new models and cold replay."""
+    from msplatform.assembly.models.oa_mr import resolve_mr_assembly_geometry
+    from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
+    from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+
+    plan = compiled.frontend_geometry['composition_plan']
+    validate_composition_plan_contract(plan)
+    selected = plan['scope']['instance_ids']
+    if set(components) != set(selected) or set(compiled.components_resolved) != set(selected):
+        raise ValueError('MR model selected component scope differs')
+    upstream, mr, rf, is_ip, poses, _ = resolve_mr_assembly_geometry(
+        plan, components, oa_members=iter_geometry_members)
+    if is_ip != expect_ip:
+        raise ValueError('MR model geometry role differs from its selected physical Assembly')
+    return plan, upstream, mr, rf, poses
+
+
+def _compile_oa_mr_model(compiled: CompiledSimionGeometry, components: Mapping[str, dict], *,
+                        drive: Mapping[str, Any], physics: Mapping[str, Any]) -> CompiledPreparedModel:
+    """Bind explicit OA waveform and MR physical voltages to three actual assets."""
+    if not isinstance(compiled, CompiledSimionGeometry):
+        raise TypeError('OA–MR requires compiled SIMION geometry')
+    geo = compiled.frontend_geometry
+    if geo.get('role') != 'simion_oa_mr_complete_geometry' or dict(physics) != RF_PHYSICS:
+        raise ValueError('unsupported OA–MR geometry or physics')
+    plan, oa, mr, _, poses = _admit_mr_model_assembly(compiled, components, expect_ip=False)
+    for name in plan['scope']['instance_ids']:
+        if compiled.provider_content_identities.get(name) != dict(
+            resolved_content_sha256=canonical_json_sha256(components[name]).lower(),
+            component_interface_sha256=canonical_json_sha256(plan['components'][name]).lower()):
+            raise ValueError(f'{name}: stale model provider identity')
+    asset_components = geo['asset_components']
+    if set(compiled.frontend_gems) != {oa, mr+'_analyzer', mr+'_detector'}:
+        raise ValueError('OA–MR requires its three complete geometry assets')
+    if asset_components != {oa: oa, mr+'_analyzer': mr, mr+'_detector': mr}:
+        raise ValueError('OA–MR asset component ownership differs')
+    if geo['asset_poses'] != {name: poses[owner] for name, owner in asset_components.items()}:
+        raise ValueError('OA–MR physical asset poses differ from Assembly')
+    _exact(drive, {'clock', 'oa_groups', 'pulse', 'mr_authority'}, 'OA–MR drive')
+    mappings = geo['electrode_bindings']
+    _validate_oa_drive(dict(groups={oa: drive['oa_groups']}, clock=drive['clock'], pulse=drive['pulse']),
+                       {oa: mappings[oa]})
+    values = _validated_mr_voltages(drive['mr_authority'], components[mr], mappings[mr])
+    oa_group_ids = [row['electrode_group_id'] for row in plan['components'][oa]['component_electrodes']]
+    native_rows = [dict(instance_id=oa, electrode_group_id=group,
+                        native_targets=[dict(domain=oa, electrode_id=mappings[oa][group])],
+                        **copy.deepcopy(drive['oa_groups'][group]))
+                   for group in oa_group_ids]
+    native_rows.extend(dict(instance_id=mr, electrode_group_id=group,
+                            native_targets=[dict(domain=mr+('_detector' if group == 'detector' else '_analyzer'),
+                                                 electrode_id=mappings[mr][group])], kind='static', voltage_v=value)
+                       for group, value in values.items())
+    targets = [(row['native_targets'][0]['domain'], row['native_targets'][0]['electrode_id']) for row in native_rows]
+    if len(set(targets)) != len(targets):
+        raise ValueError('OA–MR native targets alias within an asset')
+    document = dict(schema_version=1, role='compiled_prepared_simion_model', field_status='not_solved',
+                    source_status='not_requested', native_frame_id=plan['assembly_frame_id'],
+                    geometry=asdict(compiled), components_resolved=copy.deepcopy(dict(components)),
+                    drive=copy.deepcopy(dict(drive)), physics=copy.deepcopy(dict(physics)), native_drive_rows=native_rows)
+    return _seal_prepared_model(document)
+
+
+def _compile_ip_mr_model(compiled: CompiledSimionGeometry, components: Mapping[str, dict], *,
+                        drive: Mapping[str, Any], physics: Mapping[str, Any]) -> CompiledPreparedModel:
+    """Bind exact physical authorities and an explicit requested future BVP.
+
+    Grounded PA faces are the caller's requested common-domain policy. The
+    three local geometry assets do not establish or realize a coupled field.
+    """
+    if not isinstance(compiled, CompiledSimionGeometry):
+        raise TypeError('IP–MR requires compiled SIMION geometry')
+    geo=compiled.frontend_geometry
+    if geo.get('role')!='simion_ip_mr_complete_geometry' or not isinstance(physics,Mapping) or dict(physics)!=RF_IP_PHYSICS:
+        raise ValueError('IP–MR requires explicit requested grounded-face linear physics')
+    plan, ip, mr, rf, poses = _admit_mr_model_assembly(compiled, components, expect_ip=True)
+    selected = plan['scope']['instance_ids']
+    if dict(components)!=compiled.components_resolved:
+        raise ValueError('IP–MR resolved components differ from compiled geometry')
+    expected_assets={ip:ip,mr+'_analyzer':mr,mr+'_detector':mr}
+    if rf: expected_assets[rf]=rf
+    if geo['asset_components']!=expected_assets or set(compiled.frontend_gems)!=set(expected_assets) or set(geo['numerical_domains'])!=set(expected_assets):
+        raise ValueError('IP–MR requires its exact component-owned geometry assets')
+    if geo['asset_poses'] != {name: poses[owner] for name, owner in expected_assets.items()}:
+        raise ValueError('IP–MR physical asset poses differ from Assembly')
+    _exact(drive,{'clock','ip_schedule','mr_authority'} | ({'groups'} if rf else set()),'IP–MR drive')
+    _validate_timing(drive,requires_pulse=False)
+    frozen=_validated_ip_schedule(drive['ip_schedule'],drive['clock'],compiled,components,selected,ip)
+    mappings=geo['electrode_bindings']
+    if set(mappings)!=set(selected): raise ValueError('IP–MR scientific component maps differ')
+    if rf:
+        from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
+        from msplatform.components.rf_multipole.drive import validate_multipole_groups
+
+        expected={rf:scientific_multipole_drive(components[rf],mappings[rf])}
+        validate_multipole_groups(drive['groups'],expected)
+    electrodes=components[ip]['projection']['electrodes']
+    if len(electrodes)!=15 or set(mappings[ip])!={row['name'] for row in electrodes}:
+        raise ValueError('IP scientific groups differ from selected metal')
+    values=_validated_mr_voltages(drive['mr_authority'],components[mr],mappings[mr])
+    roles=geo['electrode_group_roles'][mr]
+    expected_roles={row['electrode_group_id']:row['role'] for row in plan['components'][mr]['component_electrodes']}
+    if roles!=expected_roles or set(roles)!=set(values): raise ValueError('MR scientific group roles differ')
+    rows=[]
+    if rf:
+        rows.extend(dict(instance_id=rf,electrode_group_id=group,
+                         native_targets=[dict(domain=rf,electrode_id=mappings[rf][group])],**value)
+                    for group,value in drive['groups'][rf].items())
+    rows.extend(dict(instance_id=ip,electrode_group_id=row['name'],kind='ip_schedule',schedule_index=row['electrode_id'],
+               native_targets=[dict(domain=ip,electrode_id=mappings[ip][row['name']])]) for row in electrodes)
+    rows.extend(dict(instance_id=mr,electrode_group_id=name,kind='static',voltage_v=value,
+                     native_targets=[dict(domain=mr+('_detector' if roles[name]=='detector' else '_analyzer'),
+                                          electrode_id=mappings[mr][name])]) for name,value in values.items())
+    targets=[(row['native_targets'][0]['domain'],row['native_targets'][0]['electrode_id']) for row in rows]
+    if any(type(eid) is not int or eid<=0 for _,eid in targets) or len(targets)!=len(set(targets)):
+        raise ValueError('IP–MR native targets must be positive and distinct within each asset')
+    full_drive=dict(clock=copy.deepcopy(drive['clock']),ip_schedule=frozen,mr_authority=copy.deepcopy(drive['mr_authority']))
+    if rf: full_drive['groups']=copy.deepcopy(drive['groups'])
+    document=dict(schema_version=1,role='compiled_prepared_simion_model',field_status='not_solved',source_status='not_requested',
+        native_frame_id=plan['assembly_frame_id'],geometry=asdict(compiled),components_resolved=copy.deepcopy(dict(components)),
+        drive=full_drive,physics=copy.deepcopy(dict(physics)),native_drive_rows=rows)
+    return _seal_prepared_model(document)
 
 
 def compile_admitted_prepared_model(compiled, components_resolved, *, drive, physics, split_facts=None):
     """Compile the same model with its application-owned mechanical admission."""
     if isinstance(compiled, CompiledSimionGeometry) and compiled.frontend_geometry.get('role') == 'simion_rf_ip_geometry':
         return _compile_rf_ip_model(compiled, components_resolved, drive=drive, physics=physics)
-    if isinstance(compiled, CompiledSimionGeometry) and compiled.frontend_geometry.get('role') in {
-            'simion_neutral_world_collision_geometry', 'simion_neutral_multi_domain_collision_geometry'}:
+    role = compiled.frontend_geometry.get('role') if isinstance(compiled, CompiledSimionGeometry) else None
+    if role == 'simion_oa_mr_complete_geometry':
+        return _compile_oa_mr_model(compiled, components_resolved, drive=drive, physics=physics)
+    if role == 'simion_ip_mr_complete_geometry':
+        return _compile_ip_mr_model(compiled, components_resolved, drive=drive, physics=physics)
+    if role in {'simion_neutral_world_collision_geometry', 'simion_neutral_multi_domain_collision_geometry'}:
         from msplatform.assembly.resolve_assembly import assembly_geometry_members
 
         geometry = compiled.frontend_geometry

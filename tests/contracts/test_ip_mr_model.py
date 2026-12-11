@@ -6,7 +6,8 @@ from pathlib import Path
 
 from msplatform.assembly.factory import assemble
 from msplatform.applications.mr_geometry_admission import compile_admitted_mr_geometry
-from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model, model_geometry, require_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, model_geometry, require_prepared_model
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.components.catalog import resolve_component
 from msplatform.io.file_identity import file_sha256
 from tests.contracts.test_support.ip_mr_requests import current_fixture
@@ -38,8 +39,15 @@ class IpMrModelTests(unittest.TestCase):
 
     def model(self,geometry=None,drive=None,physics=None):
         geometry=self.compiled if geometry is None else geometry
-        return compile_prepared_model(geometry,geometry.components_resolved,drive=self.drive if drive is None else drive,
+        return compile_admitted_prepared_model(geometry,geometry.components_resolved,drive=self.drive if drive is None else drive,
                                       physics=RF_IP_PHYSICS if physics is None else physics)
+
+    def test_retired_technical_compiler_refuses_joint_model(self):
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+
+        with self.assertRaisesRegex(ValueError, "requires application admission"):
+            compile_prepared_model(self.compiled, self.compiled.components_resolved,
+                                   drive=self.drive, physics=RF_IP_PHYSICS)
 
     def test_current_ip_mr_plan_rejects_retired_author_and_projection(self):
         plan = self.compiled.frontend_geometry['composition_plan']
@@ -159,7 +167,7 @@ class RfIpMrModelTests(unittest.TestCase):
 
     def test_full_rf_ip_mr_is_unsolved_and_retains_groups(self):
         before=copy.deepcopy((self.compiled,self.drive))
-        result=require_prepared_model(compile_prepared_model(self.compiled,self.compiled.components_resolved,
+        result=require_prepared_model(compile_admitted_prepared_model(self.compiled,self.compiled.components_resolved,
             drive=self.drive,physics=RF_IP_PHYSICS))
         rows=result['native_drive_rows'];rf=[r for r in rows if r['instance_id']=='multipole']
         self.assertEqual(len(rows),37+len(self.drive['groups']['multipole']))
@@ -180,12 +188,12 @@ class RfIpMrModelTests(unittest.TestCase):
                 elif case=='clock': drive['clock']['authority_sha256']='0'*64
                 else: geometry.provider_content_identities['multipole']['resolved_content_sha256']='0'*64
                 with self.assertRaises((ValueError,TypeError,KeyError)):
-                    compile_prepared_model(geometry,geometry.components_resolved,drive=drive,physics=RF_IP_PHYSICS)
+                    compile_admitted_prepared_model(geometry,geometry.components_resolved,drive=drive,physics=RF_IP_PHYSICS)
 
 
     def test_tracing_refuses_before_source_or_field_inputs(self):
         from msplatform.applications.simion_tracing_plan import plan_tracing_execution
-        model=compile_prepared_model(self.compiled,self.compiled.components_resolved,
+        model=compile_admitted_prepared_model(self.compiled,self.compiled.components_resolved,
             drive=self.drive,physics=RF_IP_PHYSICS)
         with self.assertRaisesRegex(ValueError,'IP–MR tracing requires a published common-field binding'):
             plan_tracing_execution(model,particles=None,clock_records=None,
@@ -194,7 +202,7 @@ class RfIpMrModelTests(unittest.TestCase):
 
     def test_retired_relaunch_is_refused_before_missing_field(self):
         from msplatform.applications.simion_tracing_plan import plan_tracing_execution
-        model=compile_prepared_model(self.compiled,self.compiled.components_resolved,
+        model=compile_admitted_prepared_model(self.compiled,self.compiled.components_resolved,
             drive=self.drive,physics=RF_IP_PHYSICS)
         for particles,propagation in (
             (None,{'scope':'state_relaunch'}),
@@ -208,12 +216,12 @@ class RfIpMrModelTests(unittest.TestCase):
     def test_saved_models_recompile_with_identical_rows_and_identity(self):
         for fixture in (IpMrModelTests, RfIpMrModelTests):
             with self.subTest(components=len(fixture.compiled.components_resolved)):
-                original=compile_prepared_model(fixture.compiled,fixture.compiled.components_resolved,
+                original=compile_admitted_prepared_model(fixture.compiled,fixture.compiled.components_resolved,
                     drive=fixture.drive,physics=RF_IP_PHYSICS)
                 saved=require_prepared_model(original)
                 restored=model_geometry(original)
                 drive=copy.deepcopy(saved['drive'])
                 drive['ip_schedule'].pop('native_timing')
-                rebuilt=compile_prepared_model(restored,restored.components_resolved,
+                rebuilt=compile_admitted_prepared_model(restored,restored.components_resolved,
                     drive=drive,physics=saved['physics'])
                 self.assertEqual(require_prepared_model(rebuilt),saved)

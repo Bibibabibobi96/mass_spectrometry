@@ -493,14 +493,15 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
     else:
         model = compile_admitted_prepared_model(compiled, components, drive=expanded, physics=physics, split_facts=split_geometry_facts_if_selected(dict(composition_plan=compiled.frontend_geometry.get("composition_plan", {}), components_resolved=components)))
     model_admission_sources = []
-    if independent_oa or independent_rf:
+    if independent_oa or independent_rf or joint_oa_mr or joint_ip_mr:
         package = Path(__file__).resolve().parents[1]
-        adapter = 'oa_compiler.py' if independent_oa else 'rf_compiler.py'
-        model_admission_sources = [file_record(path, 'required_evidence') for path in (
-            package/'applications/prepared_model_admission.py',
-            package/'adapters/simion/prepared_model.py',
-            package/'adapters/simion'/adapter,
-        )]
+        model_sources = [package/'applications/prepared_model_admission.py',
+                         package/'adapters/simion/prepared_model.py']
+        if independent_oa or independent_rf:
+            model_sources.append(package/'adapters/simion'/('oa_compiler.py' if independent_oa else 'rf_compiler.py'))
+        if joint_oa_mr or joint_ip_mr:
+            model_sources.append(package/'assembly/models/oa_mr.py')
+        model_admission_sources = [file_record(path, 'required_evidence') for path in model_sources]
     model_provider_sources={}
     if compiled.frontend_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry':
         model_provider_sources={name:file_record(path,'required_evidence') for name,path in multi_domain_source_paths(compiled).items()}

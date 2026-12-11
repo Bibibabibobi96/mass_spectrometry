@@ -8,7 +8,7 @@ from typing import Any
 
 from msplatform.assembly.model import Assembly
 from msplatform.adapters.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis as _project_comsol_basis
-from msplatform.adapters.simion.ip_prepared_model import compile_ip_mr_model
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.applications.scalar_samples import attach_refinement_windows, scalar_basis_schema_version, verify_scalar_sample
@@ -38,7 +38,7 @@ def project_ip_mr_scalar_basis(model: Any, *, assembly: Assembly, projection: Ma
     source_drive=copy.deepcopy(document['drive'])
     # Model compilation derives this field; compare its re-derived value below.
     source_drive['ip_schedule'].pop('native_timing')
-    rebuilt=compile_ip_mr_model(geometry,assembly.components_resolved,drive=source_drive,physics=document['physics'])
+    rebuilt=compile_admitted_prepared_model(geometry,assembly.components_resolved,drive=source_drive,physics=document['physics'])
     if require_prepared_model(rebuilt) != document:
         raise ValueError('prepared model is not the canonical source-derived model')
     return _project_comsol_basis(assembly=assembly, drive_rows=document['native_drive_rows'],

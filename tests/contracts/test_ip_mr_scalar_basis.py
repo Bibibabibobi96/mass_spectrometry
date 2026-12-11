@@ -9,7 +9,8 @@ from msplatform.adapters.comsol.assembly_geometry import project_assembly_geomet
 from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model, require_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, require_prepared_model
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 
 
 class IpMrScalarBasisTests(unittest.TestCase):
@@ -20,7 +21,7 @@ class IpMrScalarBasisTests(unittest.TestCase):
         for cls_model in (fixtures.IpMrModelTests, fixtures.RfIpMrModelTests):
             geometry = cls_model.compiled
             assembly = cls_model.assembly
-            model=compile_prepared_model(geometry,geometry.components_resolved,drive=cls_model.drive,physics=RF_IP_PHYSICS)
+            model=compile_admitted_prepared_model(geometry,geometry.components_resolved,drive=cls_model.drive,physics=RF_IP_PHYSICS)
             snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,
                           components_source=assembly.components_source)
             projection=project_assembly_geometry(snapshot,outer_box_mm={'min':[-10000]*3,'max':[10000]*3})

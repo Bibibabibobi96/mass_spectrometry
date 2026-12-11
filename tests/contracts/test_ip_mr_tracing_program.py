@@ -9,7 +9,8 @@ import tempfile
 import unittest
 
 from tests.contracts import test_ip_mr_model as models
-from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.resources import native_resource_path
 
 from msplatform.adapters.simion import rf_tracing_program as renderer
@@ -40,10 +41,10 @@ class IpMrProgramTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         models.RfIpMrModelTests.setUpClass()
-        cls.model = compile_prepared_model(models.RfIpMrModelTests.compiled,
+        cls.model = compile_admitted_prepared_model(models.RfIpMrModelTests.compiled,
             models.RfIpMrModelTests.compiled.components_resolved,
             drive=models.RfIpMrModelTests.drive,physics=RF_IP_PHYSICS)
-        cls.three_model = compile_prepared_model(models.IpMrModelTests.compiled,
+        cls.three_model = compile_admitted_prepared_model(models.IpMrModelTests.compiled,
             models.IpMrModelTests.compiled.components_resolved,
             drive=models.IpMrModelTests.drive,physics=RF_IP_PHYSICS)
 

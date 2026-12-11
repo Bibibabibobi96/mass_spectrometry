@@ -3007,7 +3007,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
                                   for value in values)
             return result
         cases = (
-            ('src/msplatform/adapters/simion/oa_mr_prepared_model.py', {'test_oa_mr_model'}, False),
+            ('src/msplatform/applications/prepared_model_admission.py', {'test_oa_mr_model', 'test_ip_mr_model', 'test_ip_mr_native_model', 'test_ip_mr_scalar_basis', 'test_joint_ip_model'}, False),
             ('src/msplatform/adapters/simion/rf_oa_compiler.py', set(), True),
             ('src/msplatform/adapters/simion/resources/iob_core.lua', {'test_oa_mr_model', 'test_rf_oa_geometry_iob'}, True),
             ('tests/contracts/test_oa_mr_model.py', {'test_oa_mr_model'}, False),

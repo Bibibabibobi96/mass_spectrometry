@@ -112,6 +112,9 @@ def tracing_applicability(plan):
                 package / 'applications/collision_sources.py',
                 package / 'adapters/simion/collision_conversion.py',
                 package / 'applications/ip_mr_scalar_sources.py',
+                package / 'assembly/models/oa_mr.py',
+                package / 'applications/prepared_model_admission.py',
+                package / 'adapters/simion/prepared_model.py',
                 package / 'adapters/comsol/ip_mr_scalar_basis.py',
             )
         else:

@@ -9,7 +9,8 @@ from tests.contracts import test_ip_mr_model as model_fixture
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as scalar_fixture
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis
-from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.ip_mr_scalar_sources import resolve_ip_mr_scalar_basis
 from msplatform.results.artifacts import open_artifact
 
@@ -21,7 +22,7 @@ class IpMrScalarAdmissionTests(unittest.TestCase):
         model_fixture.IpMrModelTests.setUpClass()
         cls.assembly = model_fixture.IpMrModelTests.assembly
         compiled=model_fixture.IpMrModelTests.compiled
-        cls.model=compile_prepared_model(compiled,compiled.components_resolved,drive=model_fixture.IpMrModelTests.drive,physics=RF_IP_PHYSICS)
+        cls.model=compile_admitted_prepared_model(compiled,compiled.components_resolved,drive=model_fixture.IpMrModelTests.drive,physics=RF_IP_PHYSICS)
         cls.snapshot=dict(composition_plan=cls.assembly.composition_plan,components_resolved=cls.assembly.components_resolved,components_source=cls.assembly.components_source)
         cls.projection=project_assembly_geometry(cls.snapshot,outer_box_mm={'min':[-10000]*3,'max':[10000]*3})
         cls.operator=dict(relative_permittivity=1., exterior={'kind':'potential','voltage_v':0.},
@@ -89,7 +90,7 @@ class IpMrScalarAdmissionTests(unittest.TestCase):
         model_fixture.RfIpMrModelTests.setUpClass()
         assembly = model_fixture.RfIpMrModelTests.assembly
         compiled = model_fixture.RfIpMrModelTests.compiled
-        model=compile_prepared_model(compiled,compiled.components_resolved,drive=model_fixture.RfIpMrModelTests.drive,physics=RF_IP_PHYSICS)
+        model=compile_admitted_prepared_model(compiled,compiled.components_resolved,drive=model_fixture.RfIpMrModelTests.drive,physics=RF_IP_PHYSICS)
         self.fixture.snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,components_source=assembly.components_source)
         self.fixture.projection=project_assembly_geometry(self.fixture.snapshot,outer_box_mm={'min':[-10000]*3,'max':[10000]*3})
         # Distinct owner directories in this same private fixture.

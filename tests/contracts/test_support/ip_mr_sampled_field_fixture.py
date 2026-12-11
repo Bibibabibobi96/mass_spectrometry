@@ -16,7 +16,8 @@ from tests.contracts.test_support import carrier_rf_pulse_scalar_owner_fixture a
 from msplatform.assembly.factory import assemble
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_IP_PHYSICS
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.mr_geometry_admission import compile_admitted_mr_geometry
 from msplatform.adapters.simion.geometry_plan import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path
@@ -205,7 +206,7 @@ def _fixture_geometry():
             candidate=dict(s1=31.,s2=32.,p1=41.,p2=42.),mirror_voltages_v=[11.,12.,13.,14.,15.],
             detector_voltage_v=50.,mirror_shield_voltages_v=dict(positive_mirror_ground_shield=51.,negative_mirror_ground_shield=52.)))
     drive['groups']={'multipole':scientific_multipole_drive(compiled.components_resolved['multipole'],compiled.frontend_geometry['electrode_bindings']['multipole'])}
-    model=compile_prepared_model(compiled,compiled.components_resolved,drive=drive,physics=RF_IP_PHYSICS)
+    model=compile_admitted_prepared_model(compiled,compiled.components_resolved,drive=drive,physics=RF_IP_PHYSICS)
     return assembly,compiled,model
 
 

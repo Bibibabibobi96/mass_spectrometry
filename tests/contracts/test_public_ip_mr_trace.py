@@ -94,11 +94,11 @@ class PublicIpMrTraceTests(unittest.TestCase):
     @patch.dict(os.environ, {'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''})
     def _exercise_public_preflight(self, *, typed):
         # Freeze the actual author drive, excluding the compiler-derived timing projection.
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         _, compiled_check, model_check = fixture._fixture_geometry()
         author_drive = copy.deepcopy(model_check.document['drive'])
         author_drive['ip_schedule'].pop('native_timing')
-        self.assertEqual(compile_prepared_model(compiled_check, compiled_check.components_resolved,
+        self.assertEqual(compile_admitted_prepared_model(compiled_check, compiled_check.components_resolved,
             drive=author_drive, physics=model_check.document['physics']).document, model_check.document)
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
                 'MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH': str(Path(directory)/'host.sqlite3'),

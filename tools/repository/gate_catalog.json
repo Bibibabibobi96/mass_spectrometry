@@ -2569,12 +2569,16 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/adapters/simion/oa_mr_prepared_model.py",
-                "reason": "simion_oa_mr_prepared_model_changed"
+                "exact": "src/msplatform/applications/prepared_model_admission.py",
+                "reason": "simion_application_prepared_model_admission_changed"
               }
             ],
             "modules": [
-              "tests/contracts/test_oa_mr_model.py"
+              "tests/contracts/test_oa_mr_model.py",
+              "tests/contracts/test_ip_mr_model.py",
+              "tests/contracts/test_ip_mr_native_model.py",
+              "tests/contracts/test_ip_mr_scalar_basis.py",
+              "tests/contracts/test_joint_ip_model.py"
             ],
             "dependency_profile": "locked"
           },
