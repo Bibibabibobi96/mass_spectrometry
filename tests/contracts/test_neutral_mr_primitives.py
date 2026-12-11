@@ -9,7 +9,7 @@ from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
 from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.contracts.rigid_transform import RigidTransform
-from msplatform.adapters.simion.mr_geometry import _extrude_polygon_bands
+from msplatform.adapters.simion.gem_primitives import extrude_polygon_bands
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -40,7 +40,7 @@ class NeutralMrPrimitivesTests(unittest.TestCase):
                 # coordinate and still compare the complete generated polygon.
                 world_points = [[0.0 if value == 0 else value for value in point]
                                 for point in shape['polygon_yz_mm']]
-                self.assertEqual(term, ' '.join(_extrude_polygon_bands(shape['x'], world_points)))
+                self.assertEqual(term, ' '.join(extrude_polygon_bands(shape['x'], world_points)))
                 ys = [point[0] for point in shape['polygon_yz_mm']]
                 zs = [point[1] for point in shape['polygon_yz_mm']]
                 self.assertEqual(low, [shape['x'][0], min(ys), min(zs)])
@@ -72,7 +72,7 @@ class NeutralMrPrimitivesTests(unittest.TestCase):
         shape = dict(kind='extruded_yz_polygon', x=[-1, 2], polygon_yz_mm=[[0,0],[2,0],[2,3],[0,3]])
         pose = RigidTransform.from_contract(dict(schema_version=1,role='rigid_transform',from_frame_id='a',to_frame_id='b',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0]))
         term, lo, hi = subject._world_primitive(shape, pose, [])
-        self.assertEqual(term, ' '.join(_extrude_polygon_bands(shape['x'], shape['polygon_yz_mm'])))
+        self.assertEqual(term, ' '.join(extrude_polygon_bands(shape['x'], shape['polygon_yz_mm'])))
         self.assertEqual((lo,hi), ([-1,0,0],[2,2,3]))
         shifted=RigidTransform.from_contract(dict(schema_version=1,role='rigid_transform',from_frame_id='a',to_frame_id='b',rotation=[[1,0,0],[0,0,-1],[0,1,0]],translation_mm=[4,5,6]))
         _, shifted_lo, shifted_hi = subject._world_primitive(shape, shifted, [])

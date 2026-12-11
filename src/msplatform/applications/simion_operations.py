@@ -112,9 +112,9 @@ def multi_domain_source_paths(compiled):
     from msplatform.assembly import resolve_assembly
     from msplatform.adapters.simion import generic_geometry
     from msplatform.adapters.simion import assembly_geometry
-    from msplatform.adapters.simion import mr_geometry
+    from msplatform.adapters.simion import gem_primitives
     from msplatform.applications import simion_operations
-    modules=(cadquery_geometry,cad_geometry,geometry_members,shape_query,registry,resolve_assembly,generic_geometry,assembly_geometry,mr_geometry,simion_operations)
+    modules=(cadquery_geometry,cad_geometry,geometry_members,shape_query,registry,resolve_assembly,generic_geometry,assembly_geometry,gem_primitives,simion_operations)
     paths={module.__name__:Path(module.__file__).resolve(strict=True) for module in modules}
     plan=compiled.frontend_geometry['source_snapshot']['composition_plan']
     for name in plan['scope']['instance_ids']:

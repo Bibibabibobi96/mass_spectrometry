@@ -12,7 +12,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from msplatform.adapters.simion.model_types import CompiledSimionGeometry
-from msplatform.adapters.simion.mr_geometry import _analyzer_geometry_lines, _polygon_bands
+from msplatform.adapters.simion.gem_primitives import polygon_bands
+from msplatform.adapters.simion.mr_geometry import _analyzer_geometry_lines
 from msplatform.contracts.native_grid import validate_generation_grid_pitch
 from msplatform.contracts.polygon_geometry import polygon_contains, strict_polygon_hole
 from msplatform.adapters.simion.physical_samples import box_sample, sample_node
@@ -197,7 +198,7 @@ def _polygon_mirror_witness(solid: Mapping[str, Any], domain: Mapping[str, Any],
     origin, pitch, dims = (domain[key] for key in ('instance_origin_mm','cell_mm_xyz','dimensions'))
     breaks = sorted({solid['x'][0],solid['x'][1],*(x for hole in solid['holes'] for x in hole['x']
                     if solid['x'][0] < x < solid['x'][1])})
-    for band in _polygon_bands(solid['polygon_yz_mm']):
+    for band in polygon_bands(solid['polygon_yz_mm']):
         for x0,x1 in zip(breaks,breaks[1:]):
             point = [(x0+x1)/2,sum(p[0] for p in band)/len(band),sum(p[1] for p in band)/len(band)]
             try:

@@ -46,3 +46,36 @@ def grounded_pa_face_lines(box: dict) -> list[str]:
             low[axis] = high[axis] = box["xyz"[axis] + "_" + side]
             lines.append("    fill { within { " + centered_box3d(*[(a + b) / 2 for a, b in zip(low, high)], *[b - a for a, b in zip(low, high)]) + " } }")
     return lines
+
+
+def _polyline(points: list[list[float]]) -> str:
+    # SIMION's legacy ``polyline`` fill is not implicitly closed for a
+    # three-vertex region.  Closing every region is harmless for the Stripe
+    # quadrilaterals and is essential for the triangular prism faces.
+    closed = points if points and points[0] == points[-1] else [*points, points[0]]
+    return "polyline(" + ",".join(format_number(value) for point in closed for value in point) + ")"
+
+
+def polygon_bands(points: list[list[float]]) -> list[list[list[float]]]:
+    """Split a sampled two-edge polygon into GEM-simple shared-edge strips.
+
+    SIMION 2020 legacy GEM rejects a single expression with hundreds of
+    polyline vertices.  Resolved Stripe/Ion-Foil shapes are ordered as one
+    lower edge followed by the reversed upper edge, so adjacent quadrilaterals
+    are an exactly equivalent union at the frozen sampling nodes.
+    """
+    if len(points) < 4 or len(points) % 2:
+        return [points]
+    half = len(points) // 2
+    lower, upper = points[:half], list(reversed(points[half:]))
+    if any(lower[index][0] >= lower[index + 1][0] or upper[index][0] >= upper[index + 1][0] for index in range(half - 1)):
+        return [points]
+    return [[lower[index], lower[index + 1], upper[index + 1], upper[index]] for index in range(half - 1)]
+
+
+def extrude_polygon_bands(x: list[float], polygon: list[list[float]]) -> list[str]:
+    """Return one native ``extrude_yz`` term per simple polygon band."""
+    return [
+        f"extrude_yz({format_number(x[0])},{format_number(x[1])}) {{ {_polyline(band)} }}"
+        for band in polygon_bands(polygon)
+    ]

@@ -10,7 +10,9 @@ from fractions import Fraction
 from typing import Any
 
 from msplatform.contracts.rigid_transform import RigidTransform
-from msplatform.adapters.simion.gem_primitives import centered_box3d, cylinder_z, format_number, grounded_pa_face_lines
+from msplatform.adapters.simion.gem_primitives import (
+    centered_box3d, cylinder_z, extrude_polygon_bands, format_number, grounded_pa_face_lines, polygon_bands,
+)
 
 
 def _vector(value: Any, name: str) -> list[float]:
@@ -43,7 +45,6 @@ def _world_primitive(shape: Mapping[str, Any], transform: RigidTransform, roundi
         raise ValueError('GEM pose requires a signed axis-permutation rotation')
     if kind == 'extruded_yz_polygon':
         from msplatform.components.shape_query import _canonical_polygon
-        from msplatform.adapters.simion.mr_geometry import _extrude_polygon_bands, _polygon_bands
         if set(shape) != {'kind', 'x', 'polygon_yz_mm'}:
             raise ValueError('GEM extruded polygon requires the canonical fields')
         bounds, vertices = _canonical_polygon(shape)
@@ -62,12 +63,12 @@ def _world_primitive(shape: Mapping[str, Any], transform: RigidTransform, roundi
                      rotation[i][j] * local_hi[j] + transform.translation_mm[i])
                  for i in range(3) for j in range(3) if rotation[i][j]]
         _record_rounding(x + [value for point in polygon for value in point], rounding)
-        bands = _polygon_bands(shape['polygon_yz_mm'])
+        bands = polygon_bands(shape['polygon_yz_mm'])
         transformed_bands = [[[sum(rotation[i][j] * point[j-1] for j in (1, 2))
                                + transform.translation_mm[i] for i in (1, 2)]
                               for point in band] for band in bands]
         return ' '.join(term for band in transformed_bands
-                        for term in _extrude_polygon_bands(x, band)), lower, upper
+                        for term in extrude_polygon_bands(x, band)), lower, upper
     if kind in {'ip_box', 'ip_cylinder_x'}:
         from msplatform.components.shape_query import shape_bounds
         from msplatform.adapters.simion.ip_geometry import _primitive
@@ -279,7 +280,6 @@ def _serialized_primitive_bounds(primitive, *, exact=False):
 
 def _serialized_polygon_member(member):
     """Reconstruct only the existing serialized polygon-band CSG in world coordinates."""
-    from msplatform.adapters.simion.mr_geometry import _polygon_bands
     transform=RigidTransform.from_contract(member['transform']);rotation=transform.rotation
     def number(value): return float(format_number(value))
     def convert(shape):
@@ -304,8 +304,8 @@ def _serialized_polygon_member(member):
         x=sorted(number(rotation[0][0]*v+transform.translation_mm[0]) for v in shape['x'])
         def world(q):return [sum(rotation[i][j]*q[j-1] for j in (1,2))+transform.translation_mm[i] for i in (1,2)]
         bands=[dict(kind='extruded_yz_polygon',x=x,polygon_yz_mm=[[number(v) for v in q] for q in second])
-               for band in _polygon_bands(shape['polygon_yz_mm'])
-               for second in _polygon_bands([world(q) for q in band])]
+               for band in polygon_bands(shape['polygon_yz_mm'])
+               for second in polygon_bands([world(q) for q in band])]
         return bands[0] if len(bands)==1 else dict(kind='union',parts=bands)
     identity=dict(schema_version=1,role='rigid_transform',from_frame_id='world',to_frame_id='world',
                   rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0])
@@ -346,7 +346,6 @@ def _serialized_member_solid(member):
 
 def _polygon_contact_proof(first, second):
     """Prove a shared uncut polygon edge remains separating after GEM serialization."""
-    from msplatform.adapters.simion.mr_geometry import _polygon_bands
     from msplatform.components.shape_query import shape_relation
     if first['transform'] != second['transform']:
         return False
@@ -400,7 +399,7 @@ def _polygon_contact_proof(first, second):
         if not opposite(first_side,second_side):
             continue
         edge=(rational(world(a),True),rational(world(b),True))
-        band_points=[[rational(world(q),True) for band in _polygon_bands(poly) for q in band] for poly in (p1,p2)]
+        band_points=[[rational(world(q),True) for band in polygon_bands(poly) for q in band] for poly in (p1,p2)]
         if opposite(sides(edge,band_points[0]),sides(edge,band_points[1])):
             return True
     return False

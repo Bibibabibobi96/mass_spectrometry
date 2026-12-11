@@ -6,6 +6,7 @@ import math
 import struct
 from typing import Any, Iterable, Mapping
 
+from msplatform.adapters.simion.gem_primitives import extrude_polygon_bands
 from msplatform.components.multi_reflection_tof import physical_model
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.contracts.native_grid import _grid_shape
@@ -21,39 +22,6 @@ def _number(value: float) -> str:
 
 def _box(values: Iterable[float]) -> str:
     return "box3D(" + ",".join(_number(value) for value in values) + ")"
-
-
-def _polyline(points: list[list[float]]) -> str:
-    # SIMION's legacy ``polyline`` fill is not implicitly closed for a
-    # three-vertex region.  Closing every region is harmless for the Stripe
-    # quadrilaterals and is essential for the triangular prism faces.
-    closed = points if points and points[0] == points[-1] else [*points, points[0]]
-    return "polyline(" + ",".join(_number(value) for point in closed for value in point) + ")"
-
-
-def _polygon_bands(points: list[list[float]]) -> list[list[list[float]]]:
-    """Split a sampled two-edge polygon into GEM-simple shared-edge strips.
-
-    SIMION 2020 legacy GEM rejects a single expression with hundreds of
-    polyline vertices.  Resolved Stripe/Ion-Foil shapes are ordered as one
-    lower edge followed by the reversed upper edge, so adjacent quadrilaterals
-    are an exactly equivalent union at the frozen sampling nodes.
-    """
-    if len(points) < 4 or len(points) % 2:
-        return [points]
-    half = len(points) // 2
-    lower, upper = points[:half], list(reversed(points[half:]))
-    if any(lower[index][0] >= lower[index + 1][0] or upper[index][0] >= upper[index + 1][0] for index in range(half - 1)):
-        return [points]
-    return [[lower[index], lower[index + 1], upper[index + 1], upper[index]] for index in range(half - 1)]
-
-
-def _extrude_polygon_bands(x: list[float], polygon: list[list[float]]) -> list[str]:
-    """Return one native ``extrude_yz`` term per simple polygon band."""
-    return [
-        f"extrude_yz({_number(x[0])},{_number(x[1])}) {{ {_polyline(band)} }}"
-        for band in _polygon_bands(polygon)
-    ]
 
 
 def _mirror_lines(resolved: dict[str, object], id_map: Mapping[int, int] | None = None) -> list[str]:
@@ -82,10 +50,10 @@ def _mirror_polygon_lines(solid: dict, electrode_id: int) -> list[str]:
     examples/geometry/disc_segmented.gem; no AABB is emitted as a tilted solid.
     """
     lines = [f"  e({electrode_id}) {{",
-             *(f"    {term}" for term in _extrude_polygon_bands(solid["x"], solid["polygon_yz_mm"]))]
+             *(f"    {term}" for term in extrude_polygon_bands(solid["x"], solid["polygon_yz_mm"]))]
     for hole in solid["holes"]:
         lines.extend(f"    notin_inside {{ {term} }}" for term in
-                     _extrude_polygon_bands(hole["x"], hole["polygon_yz_mm"]))
+                     extrude_polygon_bands(hole["x"], hole["polygon_yz_mm"]))
     return [*lines, "  }"]
 
 
@@ -131,8 +99,8 @@ def _stripe_lines(resolved: dict[str, object], id_map: Mapping[int, int] | None 
         lower, upper = electrode["x"]
         lines.extend((
             f"  e({native_id}) {{",
-            *(f"    {term}" for term in _extrude_polygon_bands([lower, upper], electrode["polygon_yz_mm"])),
-            *(f"    {term}" for term in _extrude_polygon_bands([lower, upper], electrode["terminal_polygon_yz_mm"])),
+            *(f"    {term}" for term in extrude_polygon_bands([lower, upper], electrode["polygon_yz_mm"])),
+            *(f"    {term}" for term in extrude_polygon_bands([lower, upper], electrode["terminal_polygon_yz_mm"])),
             # SIMION's official ``notin_inside`` preserves CAD-face nodes.
             # Thus a 4-mm channel retains metal at x=±2 mm, not ±3 mm.
             f"    notin_inside {{ {slot} }}",
@@ -147,7 +115,7 @@ def _central_ground_lines(resolved: dict[str, object], id_map: Mapping[int, int]
     lines = ["  ; Whole Ion-Foil-2 with native short cubic and planar end features; no added bridges.",
              f"  e({native_id}) {{"]
     for body in resolved["central_ground_electrodes"]:
-        lines.extend(f"    {term}" for term in _extrude_polygon_bands(body["x"], body["polygon_yz_mm"]))
+        lines.extend(f"    {term}" for term in extrude_polygon_bands(body["x"], body["polygon_yz_mm"]))
     lines.extend(f"    notin_inside {{ {_box(slot)} }}" for slot in resolved["central_ground_slots"])
     lines.append("  }")
     return lines
@@ -160,8 +128,8 @@ def _prism_ground_shield_lines(resolved: dict[str, object], id_map: Mapping[int,
     ]
     for shield in resolved["prism_ground_shields"]:
         outer = [term for section in shield["body_sections"]
-                 for term in _extrude_polygon_bands(section["x"], section["polygon_yz_mm"])]
-        aperture = _extrude_polygon_bands(shield["x"], shield["prism_clearance_polygon_yz_mm"])
+                 for term in extrude_polygon_bands(section["x"], section["polygon_yz_mm"])]
+        aperture = extrude_polygon_bands(shield["x"], shield["prism_clearance_polygon_yz_mm"])
         native_id = shield["id"] if id_map is None else id_map[shield["id"]]
         lines.append(f"  e({native_id}) {{")
         lines.extend(f"    {term}" for term in outer)
@@ -213,7 +181,7 @@ def _analyzer_geometry_lines(resolved: dict[str, object], *, native_group_ids: M
     lines.extend(_central_ground_lines(resolved, id_map))
     lines.append("  ; CAD-constrained triangular prism electrodes, emitted after ground bodies.")
     for prism in resolved["prism_electrodes"]:
-        terms = " ".join(term for part in prism["parts"] for term in _extrude_polygon_bands(part["x"], part["polygon_yz_mm"]))
+        terms = " ".join(term for part in prism["parts"] for term in extrude_polygon_bands(part["x"], part["polygon_yz_mm"]))
         native_id = prism['id'] if id_map is None else id_map[prism['id']]
         lines.append(f"  e({native_id}) {{ {terms} }}")
     lines.extend(_prism_ground_shield_lines(resolved, id_map))
