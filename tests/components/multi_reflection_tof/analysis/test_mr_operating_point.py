@@ -923,8 +923,8 @@ class OperatingPointTests(unittest.TestCase):
                     self.assertEqual(point, Workpoint(run, design, Step.FIRST_PRISM, drift.run_id))
                 opened.assert_called_once_with(reference, expected_kind="trajectory_result")
                 second = publish_second_prism_workpoint(cold, point, trajectory_reference=fitted_reference,
-                    targets=dict(positive_mirror_turn_y_mm=3.2, tangent_ratio_vy_over_vz=.3),
-                    tolerances=dict(positive_mirror_turn_y_mm=.1, tangent_ratio_vy_over_vz=.01))
+                    targets=dict(positive_mirror_turn_y_mm=3.2, signed_low_field_angle_degrees=16.69924423399362),
+                    tolerances=dict(positive_mirror_turn_y_mm=.1, signed_low_field_angle_degrees=.01))
                 with hold_published_workpoint(cold, second) as resumed:
                     self.assertEqual(resumed, Workpoint(second, design, Step.SECOND_PRISM, run))
                 with self.assertRaisesRegex(ValueError, "lacks its original Stripe"):

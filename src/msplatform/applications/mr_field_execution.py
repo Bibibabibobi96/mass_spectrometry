@@ -1288,28 +1288,29 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
 
 def fit_prism_transport(
     context, *, artifact_store, first_prism,
-    turn_y_tolerance_mm, tangent_ratio_tolerance,
-    voltage_relative_step, maximum_trials, approved_native=False, initial_trial_reference=None, **trace_inputs,
+    turn_y_tolerance_mm, angle_tolerance_degrees,
+    maximum_trials, approved_native=False, initial_trial_reference=None, **trace_inputs,
 ):
     """Fit and publish the measured P1/P2 result for the next stage."""
     import numpy as np
-    from scipy.optimize import least_squares
+    from scipy.optimize import lsq_linear
 
     from msplatform.applications.mr_operating_point import (
         Step, hold_published_workpoint, prism_target_tangent_ratio, publish_second_prism_workpoint,
-        second_prism_seed,
+        second_prism_seed, _prism_fit_angle_degrees,
     )
     from msplatform.components.multi_reflection_tof.prism_handoff import audit_two_prism_voltage_definition
     from msplatform.components.multi_reflection_tof.two_prism_transport import two_prism_initial_search_bounds
+    from msplatform.components.multi_reflection_tof.workpoint_controller_state import relative_voltage_step
     from msplatform.inputs.mr_physical_model import read_current_physical_model
     from msplatform.io.strict_json import load_json_object
 
     if approved_native is not True:
         raise ValueError('MR prism fitting requires an explicitly approved native run')
-    if (type(maximum_trials) is not int or maximum_trials < 3
+    if (type(maximum_trials) is not int or maximum_trials < 1
             or any(type(value) not in (float, int) or not math.isfinite(value) or value <= 0
-                   for value in (turn_y_tolerance_mm, tangent_ratio_tolerance, voltage_relative_step))):
-        raise ValueError('MR prism fitting requires positive finite controls and at least three trials')
+                   for value in (turn_y_tolerance_mm, angle_tolerance_degrees))):
+        raise ValueError('MR prism fitting requires positive finite controls and at least one measured voltage group')
 
     with hold_published_workpoint(artifact_store, first_prism.run_id) as parent:
         if parent != first_prism or parent.step is not Step.FIRST_PRISM:
@@ -1330,39 +1331,78 @@ def fit_prism_transport(
                for value, lo, hi in zip(seed, lower, upper, strict=True)):
             raise ValueError('P1/P2 seed voltages exceed the declared initial search window')
 
-        targets = np.array([definition['target_project_y_mm'], tangent_ratio])
-        tolerances = np.array([turn_y_tolerance_mm, tangent_ratio_tolerance])
+        targets = np.array([definition['target_project_y_mm'], _prism_fit_angle_degrees(tangent_ratio)])
+        tolerances = np.array([turn_y_tolerance_mm, angle_tolerance_degrees])
+        profile = model['downstream_fixed_grid_workpoint_profile']
+        scales = np.array([profile['position_residual_scale_mm'], profile['angle_residual_scale_degrees']])
+        rank_tolerance = model['dual_stripe_l0']['determination_numerics']['relative_singular_value_rank_tolerance']
         trials = {}
         replay = ({'recorded_trial_reference': initial_trial_reference} if initial_trial_reference is not None else {})
 
-        def residual(voltages):
-            pair = tuple(float(value) for value in voltages)
+        def measure(voltages):
+            pair = tuple(map(float, voltages))
             if pair not in trials:
                 if len(trials) >= maximum_trials:
                     raise ValueError('MR prism fitting exhausted the native trial budget without convergence')
                 trial = trace_prism_transport(context, artifact_store=artifact_store, drift=saved,
                     trial_prism_biases_v=pair, approved_native=True,
                     **(replay if pair == seed else {}), **trace_inputs)
-                measured = trial['observation']
                 if trial['prism_biases_v'] != list(pair):
                     raise ValueError('MR prism trial observation belongs to a different voltage pair')
-                observed = np.array([measured['positive_mirror_turn_y_mm'], measured['tangent_ratio_vy_over_vz']])
-                if not np.isfinite(observed).all() or observed[1] <= 0.0:
+                measured = trial['observation']
+                observed = np.array([measured['positive_mirror_turn_y_mm'],
+                                     _prism_fit_angle_degrees(measured['tangent_ratio_vy_over_vz'])])
+                if not np.isfinite(observed).all():
                     raise ValueError('MR prism fitting requires a finite turn and positive signed direction')
-                trials[pair] = trial, (observed - targets) / tolerances
+                trials[pair] = trial, observed
             return trials[pair][1]
 
-        if replay:
-            residual(seed)
-        result = least_squares(residual, seed, bounds=(lower, upper), diff_step=voltage_relative_step,
-                               max_nfev=maximum_trials)
-        selected = tuple(float(value) for value in result.x)
-        error = residual(selected)
-        if np.linalg.matrix_rank(result.jac) != 2:
-            raise ValueError('MR prism voltages do not independently control both observations')
-        if np.max(np.abs(error)) > 1.0:
-            raise ValueError('MR prism fit did not satisfy both declared observables')
-        axes = ('positive_mirror_turn_y_mm', 'tangent_ratio_vy_over_vz')
+        def passes(observed):
+            return ((targets - tolerances <= observed) & (observed <= targets + tolerances)).all()
+
+        center = np.array(seed, dtype=float)
+        observed = measure(center)
+        while not passes(observed):
+            # Two one-axis measurements plus one candidate; never spend the
+            # last one or two groups on a stencil that cannot be used.
+            if maximum_trials - len(trials) < len(center) + 1:
+                raise ValueError('MR prism fitting has no budget for a complete measured proposal')
+            error = (observed - targets) / scales
+            scale = np.maximum(np.abs(center), 1.0)
+            radius = relative_voltage_step(profile, float(np.max(np.abs(error)))) * scale
+            local_lo = np.maximum(lower, center - radius)
+            local_hi = np.minimum(upper, center + radius)
+            if not np.all(local_lo < local_hi):
+                raise ValueError('MR prism fitting lacks a representable local voltage interval')
+            columns = []
+            for axis, value in enumerate(center):
+                probe = center.copy()
+                probe[axis] = local_hi[axis] if value >= 0 else local_lo[axis]
+                if probe[axis] == value:
+                    probe[axis] = local_lo[axis] if value >= 0 else local_hi[axis]
+                measured = measure(probe)
+                if passes(measured):
+                    center, observed = probe, measured
+                    break
+                columns.append((measured - observed) / scales / (probe[axis] - value))
+            else:
+                jacobian = np.column_stack(columns)
+                singular = np.linalg.svd(jacobian * scale, compute_uv=False)
+                if singular[-1] <= singular[0] * rank_tolerance:
+                    raise ValueError('MR prism voltages do not independently control both observations')
+                proposal = lsq_linear(jacobian, -error, bounds=(local_lo - center, local_hi - center))
+                if not proposal.success or not np.isfinite(proposal.x).all():
+                    raise ValueError('MR prism fitting has no bounded voltage proposal')
+                candidate = np.clip(center + proposal.x, local_lo, local_hi)
+                if tuple(candidate) in trials:
+                    raise ValueError('MR prism fitting has no distinct bounded voltage proposal')
+                measured = measure(candidate)
+                if not passes(measured) and np.linalg.norm((measured - targets) / scales) >= np.linalg.norm(error):
+                    raise ValueError('MR prism bounded proposal did not improve the measured residual')
+                center, observed = candidate, measured
+
+        selected = tuple(center)
+        axes = ('positive_mirror_turn_y_mm', 'signed_low_field_angle_degrees')
         return publish_second_prism_workpoint(artifact_store, parent,
             trajectory_reference=trials[selected][0]['trajectory'],
             targets=dict(zip(axes, map(float, targets), strict=True)),

@@ -1150,11 +1150,19 @@ def _require_detector_focus(slope, limit):
         raise ValueError("measured detector slope exceeds the declared focus limit")
 
 
+def _prism_fit_angle_degrees(tangent_ratio):
+    if (type(tangent_ratio) not in (int, float) or not math.isfinite(tangent_ratio)
+            or tangent_ratio <= 0):
+        raise ValueError("fitted prism trajectory requires a positive signed direction")
+    return math.degrees(math.atan(tangent_ratio))
+
+
 def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances, *, data=None):
     """Validate the selected native observation against the two declared fit limits."""
     metadata = trajectory.metadata
     observation = metadata.get("post_prism_observation", {})
-    axes = ("positive_mirror_turn_y_mm", "tangent_ratio_vy_over_vz")
+    angle_axis = "signed_low_field_angle_degrees"
+    axes = ("positive_mirror_turn_y_mm", angle_axis)
     entry = metadata["second_prism_entry"]
     first = first_trajectory.metadata
     frame = metadata.get("frame_id")
@@ -1162,12 +1170,13 @@ def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances, *
     if (not isinstance(frame, str) or not frame or frame != first.get("frame_id")
             or type(particle_id) is not int or particle_id != first["second_prism_entry"].get("particle_id")):
         raise ValueError("fitted prism trajectory differs from the saved reference ion or frame")
-    for axis in axes:
-        value, target, tolerance = (row.get(axis) for row in (observation, targets, tolerances))
+    observed = (observation.get(axes[0]), _prism_fit_angle_degrees(observation.get("tangent_ratio_vy_over_vz")))
+    for axis, value in zip(axes, observed, strict=True):
+        target, tolerance = targets.get(axis), tolerances.get(axis)
         if (any(type(item) not in (int, float) or not math.isfinite(item) for item in (value, target, tolerance))
-                or tolerance <= 0 or abs(value - target) > tolerance):
+                or tolerance <= 0 or not target - tolerance <= value <= target + tolerance):
             raise ValueError(f"fitted prism trajectory does not meet {axis}")
-    if min(observation[axes[1]], targets[axes[1]]) <= 0:
+    if not 0 < targets[angle_axis] < 90:
         raise ValueError("fitted prism trajectory requires a positive signed direction")
     _applied_prism_biases(trajectory)
     data = _read_prism_particle_data(trajectory) if data is None else data

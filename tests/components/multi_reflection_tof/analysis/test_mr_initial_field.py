@@ -521,8 +521,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         store.inspect_run.return_value = self.root
         store.claim_verified.return_value = nullcontext(self.root)
         options = dict(artifact_store=store, first_prism=first_prism,
-            turn_y_tolerance_mm=.005, tangent_ratio_tolerance=.0001,
-            voltage_relative_step=.001, maximum_trials=24, approved_native=True)
+            turn_y_tolerance_mm=.10, angle_tolerance_degrees=.01,
+            maximum_trials=6, approved_native=True)
         origin_y = model["dual_stripe_l0"]["theory_function_coordinate_registration"]["function_y_zero_project_y_mm"]
         requested = []
 
@@ -535,8 +535,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             requested.append((p1, p2))
             return {"trajectory": len(requested), "trajectory_asset_id": "sealed", "prism_biases_v": [p1, p2],
                     "observation": {
-                "positive_mirror_turn_y_mm": origin_y + .4*(p1-131.) + .15*(p2+132.),
-                "tangent_ratio_vy_over_vz": .27 + .001*(p1-131.) - .003*(p2+132.),
+                "positive_mirror_turn_y_mm": origin_y + 2.4*(p1-139.) + .15*(p2+139.25),
+                "tangent_ratio_vy_over_vz": .27 + .001*(p1-139.) - .003*(p2+139.25),
             }}
 
         with (patch.object(operating, "hold_published_workpoint",
@@ -556,19 +556,35 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             seed.assert_called_once_with(store, first_prism)
             self.assertEqual(requested[0], (140., -140.))
             self.assertEqual(publish.call_args.args, (store, first_prism))
-            self.assertEqual(publish.call_args.kwargs["targets"]["tangent_ratio_vy_over_vz"], .27)
+            self.assertAlmostEqual(publish.call_args.kwargs["targets"]["signed_low_field_angle_degrees"], 15.109575122340466)
             pair = requested[publish.call_args.kwargs["trajectory_reference"] - 1]
-            self.assertAlmostEqual(pair[0], 131., places=2)
-            self.assertAlmostEqual(pair[1], -132., places=2)
+            self.assertAlmostEqual(pair[0], 139., places=2)
+            self.assertAlmostEqual(pair[1], -139.25, places=2)
             self.assertEqual(len(requested), len(set(requested)))
             measured.reset_mock()
-            with self.assertRaisesRegex(ValueError, "exhausted the native trial budget"):
+            with self.assertRaisesRegex(ValueError, "no budget for a complete measured proposal"):
                 fields.fit_prism_transport(SimpleNamespace(), **dict(options, maximum_trials=3))
-            self.assertEqual(measured.call_count, 3)
+            self.assertEqual(measured.call_count, 1)
+            requested.clear()
+            measured.reset_mock()
+
+            def farther_target(context, *, trial_prism_biases_v, **inputs):
+                trial = trace(context, trial_prism_biases_v=trial_prism_biases_v, **inputs)
+                trial["observation"]["positive_mirror_turn_y_mm"] += 20.
+                return trial
+
+            measured.side_effect = farther_target
+            with self.assertRaisesRegex(ValueError, "no budget for a complete measured proposal"):
+                fields.fit_prism_transport(SimpleNamespace(), **options)
+            self.assertEqual(len(requested), 4)
+            self.assertEqual(requested[:3], [(140., -140.), (141.4, -140.), (140.,-141.4)])
+            for delta in (abs(value - 140.) for value in (requested[3][0], -requested[3][1])):
+                self.assertLessEqual(delta, 1.40000000000001)
+            self.assertEqual(len(set(requested)), len(requested))
             measured.side_effect = lambda context, *, trial_prism_biases_v, **inputs: {
                 "prism_biases_v": list(trial_prism_biases_v),
                 "observation": {
-                "positive_mirror_turn_y_mm": origin_y + trial_prism_biases_v[0] - 140.,
+                "positive_mirror_turn_y_mm": origin_y + trial_prism_biases_v[0] - 130.,
                 "tangent_ratio_vy_over_vz": .27,
             }}
             with self.assertRaisesRegex(ValueError, "do not independently control"):
@@ -579,6 +595,24 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "different voltage pair"):
                 fields.fit_prism_transport(SimpleNamespace(), **options)
             publish.assert_called_once()
+
+            # Use two-sided angle, not a symmetric window on the tangent ratio.
+            import math
+            angle = math.degrees(math.atan(.27))
+            measured.side_effect = None
+            for sign in (-1, 1):
+                for margin in (-1.e-9, 1.e-9):
+                    trial_ratio = math.tan(math.radians(angle + sign * (.01 + margin)))
+                    measured.reset_mock()
+                    measured.return_value = {"trajectory": "seed", "prism_biases_v": [140., -140.],
+                        "observation": {"positive_mirror_turn_y_mm": origin_y, "tangent_ratio_vy_over_vz": trial_ratio}}
+                    if margin < 0:
+                        self.assertEqual(fields.fit_prism_transport(SimpleNamespace(),
+                            **dict(options, maximum_trials=1)), "sealed-fit")
+                    else:
+                        with self.assertRaisesRegex(ValueError, "no budget for a complete measured proposal"):
+                            fields.fit_prism_transport(SimpleNamespace(), **dict(options, maximum_trials=1))
+                    self.assertEqual(measured.call_count, 1)
 
     def test_prism_triangles_slots_and_shield_clearance_use_the_current_design(self):
         model = read_current_physical_model(self.request["physical_model"]["path"]).document
