@@ -4,6 +4,8 @@
 
 ## 公共机制与执行资源
 
+- [2026-12-11 MR 电压调整路线同机对照](history/20261211__mr-voltage-path-comparison.md)
+
 - [2026-11-05 Phase 3 installed pipeline, functional comparison and bounded delivery](history/20261105__phase03-installed-pipeline.md)
 
 - [2026-11-04 P2提供者／后端解耦、命名语义与有限边界验收](history/20261104__phase02-provider-backend-migration.md)
