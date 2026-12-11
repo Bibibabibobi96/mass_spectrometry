@@ -35,6 +35,9 @@ CLOCKS = ('raw_birth_us', 'raw_tof_us', 'raw_step_us', 'source_origin_us',
           'pipeline_clock_us', 'instrument_time_us')
 UNITS = {'time': 'us', 'position': 'mm', 'velocity': 'mm/us'}
 
+# Shared terminal detail marker; adapters establish evidence from their native clocks.
+LIVE_DEADLINE_DETAIL = '; alive_at_time_limit'
+
 
 def validate_terminal_snapshot(value):
     if not isinstance(value, Mapping):

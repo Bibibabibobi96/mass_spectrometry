@@ -15,9 +15,9 @@ from typing import Any
 
 import numpy as np
 from msplatform.adapters.comsol.detector_facts import contact_members_by_code
+from msplatform.contracts.particle_events import LIVE_DEADLINE_DETAIL
 from msplatform.contracts.particle_state import binary64_serialization_close
 from msplatform.results.model import TraceResult
-from msplatform.results.terminal_facts import LIVE_DEADLINE_DETAIL
 
 _COLUMNS = ('particle_id', 'native_particle_index', 'instrument_time_us', 'x_mm', 'y_mm', 'z_mm',
             'vx_m_per_s', 'vy_m_per_s', 'vz_m_per_s', 'state_present', 'solver_raw_status', 'solver_stop_time_us')

@@ -7,8 +7,6 @@ from collections.abc import Mapping
 from msplatform.contracts.particle_events import CLOCKS, COORDINATES, UNITS, validate_terminal_snapshot as _validate_terminal_snapshot
 from msplatform.contracts.particle_state import binary64_serialization_close
 
-LIVE_DEADLINE_DETAIL = '; alive_at_time_limit'
-
 
 def reconcile_terminal_evidence(terminal: Mapping, pre_action: Mapping | None = None,
                                 post_action: Mapping | None = None, request: Mapping | None = None,

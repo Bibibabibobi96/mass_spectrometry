@@ -5,10 +5,9 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from msplatform.contracts.particle_events import COORDINATES
+from msplatform.contracts.particle_events import COORDINATES, LIVE_DEADLINE_DETAIL
 from msplatform.contracts.particle_state import binary64_serialization_close
 from msplatform.contracts.particle_physics import CONSTANTS
-from msplatform.results.terminal_facts import LIVE_DEADLINE_DETAIL
 
 
 def _unique(rows: Sequence[Mapping[str, Any]], label: str) -> dict[int, Mapping[str, Any]]:
