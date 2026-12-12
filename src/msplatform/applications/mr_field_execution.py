@@ -1459,9 +1459,9 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
 def fit_prism_transport(
     context, *, artifact_store, first_prism,
     turn_y_tolerance_mm, angle_tolerance_degrees,
-    maximum_trials, approved_native=False, initial_trial_reference=None, **trace_inputs,
+    maximum_trials, approved_native=False, recorded_trials=(), **trace_inputs,
 ):
-    """Fit and publish the measured P1/P2 result for the next stage."""
+    """Replay the saved trial prefix, then fit and publish the measured P1/P2 result."""
     import numpy as np
     from scipy.optimize import lsq_linear
 
@@ -1483,6 +1483,10 @@ def fit_prism_transport(
             or any(type(value) not in (float, int) or not math.isfinite(value) or value <= 0
                    for value in (turn_y_tolerance_mm, angle_tolerance_degrees))):
         raise ValueError('MR prism fitting requires positive finite controls and at least one measured voltage group')
+    if (not isinstance(recorded_trials, (list, tuple)) or len(recorded_trials) > maximum_trials
+            or any(not isinstance(reference, Mapping) for reference in recorded_trials)):
+        raise ValueError('Saved prism trials must be an ordered trajectory prefix within the total trial budget')
+    recorded_trials = tuple(recorded_trials)
 
     with hold_published_workpoint(artifact_store, first_prism.run_id) as parent:
         if parent != first_prism or parent.step is not Step.FIRST_PRISM:
@@ -1509,7 +1513,6 @@ def fit_prism_transport(
         scales = np.array([profile['position_residual_scale_mm'], profile['angle_residual_scale_degrees']])
         rank_tolerance = model['dual_stripe_l0']['determination_numerics']['relative_singular_value_rank_tolerance']
         trials = {}
-        replay = ({'recorded_trial_reference': initial_trial_reference} if initial_trial_reference is not None else {})
         retained_bank = None
         def steady_bank(candidate, oa, *, required_generation):
             nonlocal retained_bank
@@ -1531,9 +1534,10 @@ def fit_prism_transport(
             if pair not in trials:
                 if len(trials) >= maximum_trials:
                     raise ValueError('MR prism fitting exhausted the native trial budget without convergence')
+                replay = ({'recorded_trial_reference': recorded_trials[len(trials)]}
+                          if len(trials) < len(recorded_trials) else {})
                 trial = trace_prism_transport(context, artifact_store=artifact_store, drift=saved,
-                    trial_prism_biases_v=pair, approved_native=True,
-                    **(replay if pair == seed else {}), **bank_options, **trace_inputs)
+                    trial_prism_biases_v=pair, approved_native=True, **replay, **bank_options, **trace_inputs)
                 if trial['prism_biases_v'] != list(pair):
                     raise ValueError('MR prism trial observation belongs to a different voltage pair')
                 measured = trial['observation']
@@ -1592,6 +1596,8 @@ def fit_prism_transport(
                 jacobian = accepted_secant_update(jacobian, candidate - center, (measured - observed) / scales)
             center, observed = candidate, measured
 
+        if len(trials) < len(recorded_trials):
+            raise ValueError('Saved prism trial prefix extends beyond the accepted solution')
         selected = tuple(center)
         axes = ('positive_mirror_turn_y_mm', 'signed_low_field_angle_degrees')
         return publish_second_prism_workpoint(artifact_store, parent,

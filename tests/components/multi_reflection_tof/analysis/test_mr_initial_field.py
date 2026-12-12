@@ -642,8 +642,9 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             p1, p2 = trial_prism_biases_v
             self.assertIs(inputs["drift"], drift)
             self.assertTrue(inputs["approved_native"])
-            self.assertEqual(inputs.get("recorded_trial_reference"),
-                             options.get("initial_trial_reference") if (p1, p2) == (140., -140.) else None)
+            prefix = options.get("recorded_trials", ())
+            index = len(requested)
+            self.assertEqual(inputs.get("recorded_trial_reference"), prefix[index] if index < len(prefix) else None)
             requested.append((p1, p2))
             return {"trajectory": len(requested), "trajectory_asset_id": "sealed", "prism_biases_v": [p1, p2],
                     "observation": {
@@ -663,10 +664,15 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 fields.fit_prism_transport(SimpleNamespace(), **options)
             measured.assert_not_called()
             drift_result.write_text(json.dumps(drift_record), encoding="utf-8")
-            options["initial_trial_reference"] = {"manifest": {"sha256": "a" * 64}, "product_id": "trajectory"}
+            options["recorded_trials"] = [{"manifest": {"sha256": marker * 64}, "product_id": "trajectory"}
+                                          for marker in ("a", "b")]
+            with self.assertRaisesRegex(ValueError, "within the total trial budget"):
+                fields.fit_prism_transport(SimpleNamespace(), **dict(options, maximum_trials=1))
+            measured.assert_not_called()
             self.assertEqual(fields.fit_prism_transport(SimpleNamespace(), **options), "sealed-fit")
             seed.assert_called_once_with(store, first_prism)
-            self.assertEqual(requested[0], (140., -140.))
+            self.assertEqual(requested[:2], [(140., -140.), (141.4, -140.)])
+            self.assertNotIn("recorded_trial_reference", measured.call_args_list[2].kwargs)
             self.assertEqual(publish.call_args.args, (store, first_prism))
             self.assertAlmostEqual(publish.call_args.kwargs["targets"]["signed_low_field_angle_degrees"], 15.109575122340466)
             pair = requested[publish.call_args.kwargs["trajectory_reference"] - 1]
@@ -695,6 +701,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                                  "sealed-fit")
                 bank.assert_called_once()
                 self.assertFalse(any("steady_prism_bank" in call.kwargs for call in measured.call_args_list[-len(requested):]))
+            requested.clear()
             measured.reset_mock()
             with self.assertRaisesRegex(ValueError, "no budget for a complete measured proposal"):
                 fields.fit_prism_transport(SimpleNamespace(), **dict(options, maximum_trials=3))
@@ -732,6 +739,13 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "different voltage pair"):
                 fields.fit_prism_transport(SimpleNamespace(), **options)
             self.assertEqual(publish.call_count, 3)
+
+            measured.return_value = {"trajectory": "seed", "prism_biases_v": [140., -140.],
+                "observation": {"positive_mirror_turn_y_mm": origin_y, "tangent_ratio_vy_over_vz": .27}}
+            with self.assertRaisesRegex(ValueError, "prefix extends beyond the accepted solution"):
+                fields.fit_prism_transport(SimpleNamespace(), **options)
+            self.assertEqual(publish.call_count, 3)
+            options["recorded_trials"] = options["recorded_trials"][:1]
 
             # Use two-sided angle, not a symmetric window on the tangent ratio.
             import math
