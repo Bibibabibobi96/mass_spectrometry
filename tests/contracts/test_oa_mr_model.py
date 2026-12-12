@@ -9,7 +9,8 @@ from pathlib import Path
 
 from msplatform.assembly.factory import assemble
 from msplatform.applications import simion_operations as operations
-from msplatform.adapters.simion.prepared_model import RF_PHYSICS, compile_prepared_model, model_geometry, require_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS, model_geometry, require_prepared_model
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.components.catalog import resolve_component
@@ -63,12 +64,19 @@ class OaMrModelTests(unittest.TestCase):
 
     def compiled_model(self, drive=None, geometry=None):
         geometry = geometry or self.compiled
-        return compile_prepared_model(geometry, geometry.components_resolved, drive=self.drive if drive is None else drive, physics=RF_PHYSICS)
+        return compile_admitted_prepared_model(geometry, geometry.components_resolved, drive=self.drive if drive is None else drive, physics=RF_PHYSICS)
+
+    def test_retired_technical_compiler_refuses_joint_model(self):
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+
+        with self.assertRaisesRegex(ValueError, "requires application admission"):
+            compile_prepared_model(self.compiled, self.compiled.components_resolved,
+                                   drive=self.drive, physics=RF_PHYSICS)
 
     def test_saved_model_recompiles_with_identical_rows_and_identity(self):
         saved=require_prepared_model(self.compiled_model())
         geometry=model_geometry(self.compiled_model())
-        rebuilt=compile_prepared_model(geometry,geometry.components_resolved,
+        rebuilt=compile_admitted_prepared_model(geometry,geometry.components_resolved,
             drive=saved['drive'],physics=saved['physics'])
         self.assertEqual(require_prepared_model(rebuilt),saved)
 
@@ -88,7 +96,7 @@ class OaMrModelTests(unittest.TestCase):
 
     def test_component_group_voltages_and_native_binding_remain_independent(self):
         from msplatform.components.multi_reflection_tof.drive import scientific_group_voltages
-        from msplatform.adapters.simion.oa_mr_prepared_model import _validated_mr_voltages
+        from msplatform.applications.prepared_model_admission import _validated_mr_voltages
         authority = copy.deepcopy(self.drive['mr_authority'])
         authority['candidate']['s1'] = -31.
         authority['mirror_voltages_v'][0] = -11.
@@ -112,7 +120,7 @@ class OaMrModelTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'detector voltage must be finite'):
                 scientific_group_voltages(changed, resolved)
     def test_missing_and_changed_authorities_refuse(self):
-        for change in ('detector','shield','clock','oa_group','mapping','source'):
+        for change in ('detector','shield','clock','oa_group','mapping','pose','connection','source'):
             with self.subTest(change=change):
                 drive=copy.deepcopy(self.drive); geometry=copy.deepcopy(self.compiled)
                 if change=='detector': del drive['mr_authority']['detector_voltage_v']
@@ -120,6 +128,8 @@ class OaMrModelTests(unittest.TestCase):
                 elif change=='clock': drive['clock']['phase_reference_instrument_time_us']=1.
                 elif change=='oa_group': del drive['oa_groups']['repeller']
                 elif change=='mapping': del geometry.frontend_geometry['electrode_bindings'][self.mr]['detector']
+                elif change=='pose': geometry.frontend_geometry['asset_poses'][self.oa]['translation_mm'][0] += 1.
+                elif change=='connection': geometry.frontend_geometry['composition_plan']['composition']['connections'].clear()
                 else: geometry.components_resolved[self.mr]['detector']['box'][0] += 1.
                 with self.assertRaises(ValueError): self.compiled_model(drive,geometry)
 

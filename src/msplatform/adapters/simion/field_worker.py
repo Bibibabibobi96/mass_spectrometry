@@ -470,7 +470,7 @@ def plan_assembly_background_workpoints(*, raw_geometry_record: Mapping[str, Any
         parent_workpoints: Mapping[str, Mapping[str, Any]] | None = None,
         parent_origin_mm: list[float] | tuple[float, ...] | None = None,
         parent_source_identity: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Plan OFF/ON operating solves from one frozen raw geometry.
+    """Plan named operating solves from one frozen raw geometry.
 
     Without parents these are field-only full-domain Neumann solves. Explicit
     same-condition parents instead supply artificial Dirichlet boundaries for
@@ -480,10 +480,16 @@ def plan_assembly_background_workpoints(*, raw_geometry_record: Mapping[str, Any
     import math
     from msplatform.io.file_identity import canonical_json_sha256
 
-    if set(workpoint_voltages_v) != {'off', 'on'}:
-        raise ValueError('Background requires explicit off and on workpoints')
+    names = set(workpoint_voltages_v)
+    if names == {'off', 'on'}:
+        ordered = ('off', 'on')
+    elif ('bias' in names and len(names) > 1
+          and names == {'bias', *(f'response-{index:03d}' for index in range(1, len(names)))}):
+        ordered = ('bias', *(f'response-{index:03d}' for index in range(1, len(names))))
+    else:
+        raise ValueError('Assembly requires off/on or bias with contiguous response workpoints')
     vectors = {}
-    for name in ('off', 'on'):
+    for name in ordered:
         values = workpoint_voltages_v[name]
         if (not values or any(type(key) is not int for key in values)
                 or set(values) != set(range(1, len(values) + 1))):
@@ -491,8 +497,8 @@ def plan_assembly_background_workpoints(*, raw_geometry_record: Mapping[str, Any
         if any(type(value) not in (int, float) or not math.isfinite(value) for value in values.values()):
             raise ValueError('Background workpoint voltages must be finite')
         vectors[name] = [values[key] for key in range(1, len(values) + 1)]
-    if len(vectors['off']) != len(vectors['on']):
-        raise ValueError('Background off/on native ID coverage differs')
+    if len({len(vector) for vector in vectors.values()}) != 1:
+        raise ValueError('Assembly workpoint native ID coverage differs')
     if (len(origin_mm) != 3 or any(type(value) not in (int, float) or not math.isfinite(value)
                                  for value in origin_mm)):
         raise ValueError('Background origin must contain three finite mm values')
@@ -515,8 +521,8 @@ def plan_assembly_background_workpoints(*, raw_geometry_record: Mapping[str, Any
         if (parent_workpoints is None or parent_origin_mm is None
                 or parent_source_identity != source_identity):
             raise ValueError('Local operating PA requires the same frozen parent source identity')
-        if set(parent_workpoints) != {'off', 'on'}:
-            raise ValueError('Local operating PA requires explicit off and on parents')
+        if set(parent_workpoints) != names:
+            raise ValueError('Local operating PA requires the same named parent workpoints')
         if (len(parent_origin_mm) != 3 or any(type(value) not in (int, float)
                 or not math.isfinite(value) for value in parent_origin_mm)):
             raise ValueError('Parent origin must contain three finite mm values')
@@ -543,7 +549,7 @@ def plan_assembly_background_workpoints(*, raw_geometry_record: Mapping[str, Any
     prefix = 'local_operating' if parents else 'background_field_only'
     operation_prefix = 'solve_local_' if parents else 'solve_background_'
     operations = []
-    for name in ('off', 'on'):
+    for name in ordered:
         output = root / (prefix + '_' + name + '.pa0')
         parent_path = str(parents[name]['record']['path']) if parents else 'zero_neumann'
         arguments = [str(raw), str(output), parent_path, parent_origin, origin,
@@ -569,7 +575,7 @@ def plan_assembly_background_workpoints(*, raw_geometry_record: Mapping[str, Any
 
 def run_assembly_background_workpoints(session: Any, *, plan: Mapping[str, Any],
         limits: Mapping[str, Any], allow_asynchronous_io: bool | None) -> dict[str, Any]:
-    """Run the two admitted background or parent-bound local Refines.
+    """Run the admitted background or parent-bound local Refines.
 
     Parent PAs and fractional surfaces are guarded read-only child inputs;
     the Lua builder only samples parents and never saves them. A successful

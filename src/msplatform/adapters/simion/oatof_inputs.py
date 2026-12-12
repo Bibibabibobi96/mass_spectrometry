@@ -6,7 +6,6 @@ import json
 import re
 
 from msplatform.adapters.simion.tof_geometry import resolve_physical_geometry
-from msplatform.components.single_reflection_oa_tof.geometry_contract import validate_resolved_contract
 
 
 BEGIN = "-- BEGIN GENERATED BASELINE ADJUSTABLES"
@@ -196,7 +195,6 @@ particles {{
 
 def render_static_input_package(contract: dict, *, particle_source_seed: int, program_template: str) -> dict[str, str]:
     """Render the three existing native wire inputs without files or a process."""
-    validate_resolved_contract(contract)
     return {"resolved_lua": render_resolved_lua(contract),
             "program": render_program(contract, program_template),
             "fly2": render_fly2(contract, particle_source_seed=particle_source_seed)}

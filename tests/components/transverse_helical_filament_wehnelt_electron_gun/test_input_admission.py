@@ -46,7 +46,7 @@ class BuildInputAdmissionTests(unittest.TestCase):
         baseline, modes = author_inputs()
         request = WehneltBuildRequest(baseline, modes, "build_only_smoke", 3)
         context, store, product = object(), object(), object()
-        with patch("msplatform.adapters.comsol.wehnelt_model.build_wehnelt_model", return_value=product) as build:
+        with patch("msplatform.applications.electron_source_models.build_wehnelt_model", return_value=product) as build:
             self.assertIs(calculate_wehnelt_model(request, context=context, artifact_store=store), product)
         build.assert_called_once_with(baseline, modes, mode_id="build_only_smoke", evidence_particle_count=3,
                                       context=context, artifact_store=store)

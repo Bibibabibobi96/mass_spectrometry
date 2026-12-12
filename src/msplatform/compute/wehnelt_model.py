@@ -43,7 +43,7 @@ class WehneltBuildRequest:
 
 def calculate_wehnelt_model(request: WehneltBuildRequest, *, context, artifact_store=None):
     """Retain the technical builder's canonical validation and protected Store."""
-    from msplatform.adapters.comsol.wehnelt_model import build_wehnelt_model
+    from msplatform.applications.electron_source_models import build_wehnelt_model
 
     return build_wehnelt_model(request.baseline, request.modes, mode_id=request.mode_id,
         evidence_particle_count=request.evidence_particle_count, context=context, artifact_store=artifact_store)

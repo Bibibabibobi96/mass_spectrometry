@@ -25,6 +25,7 @@ from msplatform.contracts.particle_physics import AMU_KG, BOLTZMANN_CONSTANT_J_K
 ROLE = "repository_particle_release"
 SCHEMA_VERSION = 2
 HALTON_STRATEGY = "center_first_halton_cylinder_v1"
+CONTROLLED_AXIS_PAIR_STRATEGY = "center_axis_pair_halton_cylinder_v1"
 THERMAL_TRANSVERSE_STRATEGY = "center_first_halton_cylinder_thermal_transverse_v1"
 GAUSSIAN_STRATEGY = "seeded_independent_gaussian_cylinder_v1"
 
@@ -154,10 +155,19 @@ def validate_cylinder_release_spec(spec: Mapping[str, Any]) -> None:
     if not isinstance(sampling, dict) or not isinstance(sampling.get("strategy"), str):
         raise ValueError("sampling.strategy is required")
     strategy = sampling["strategy"]
-    if strategy == HALTON_STRATEGY:
+    if strategy in (HALTON_STRATEGY, CONTROLLED_AXIS_PAIR_STRATEGY):
         required_sampling = {"strategy", "kinetic_energy", "nominal_direction", "angular_full_width_deg"}
+        if strategy == CONTROLLED_AXIS_PAIR_STRATEGY:
+            required_sampling |= {"controlled_axis", "controlled_axis_half_span_mm"}
         if set(sampling) != required_sampling:
             raise ValueError("Halton sampling fields are invalid")
+        if strategy == CONTROLLED_AXIS_PAIR_STRATEGY:
+            if count != 3:
+                raise ValueError("controlled axis-pair release requires exactly three particles")
+            _controlled_axis_extent(_axis_index(sampling["controlled_axis"]), _axis_index(geometry["axis"]),
+                                    geometry["radius_mm"], geometry["height_mm"],
+                                    _number(sampling["controlled_axis_half_span_mm"],
+                                            "controlled_axis_half_span_mm", positive=True))
         _halton_energy_parameters(sampling["kinetic_energy"])
         _unit(_vector3(sampling["nominal_direction"], "sampling.nominal_direction"), "sampling.nominal_direction")
         angle = _number(sampling["angular_full_width_deg"], "sampling.angular_full_width_deg")
@@ -354,6 +364,15 @@ def generate_halton_cylinder_phase_space(
     return samples
 
 
+def _controlled_axis_extent(controlled_axis, axis, radius_mm, height_mm, half_span_mm):
+    envelope = height_mm / 2.0 if controlled_axis == axis else radius_mm
+    extent = envelope if half_span_mm is None else _number(
+        half_span_mm, "controlled_axis_half_span_mm", positive=True)
+    if extent > envelope:
+        raise ValueError("controlled_axis_half_span_mm exceeds the cylinder envelope")
+    return extent
+
+
 def generate_center_axis_pair_halton_cylinder_phase_space(
     *,
     particle_count: int,
@@ -395,12 +414,7 @@ def generate_center_axis_pair_halton_cylinder_phase_space(
         raise ValueError("controlled axis-pair sampling requires at least three particles")
     center = list(_vector3(list(center_mm), "center_mm"))
     nominal = list(_unit(_vector3(list(nominal_direction), "nominal_direction"), "nominal_direction"))
-    envelope_extent = height_mm / 2.0 if controlled_axis == axis else radius_mm
-    extent = envelope_extent if controlled_axis_half_span_mm is None else _number(
-        controlled_axis_half_span_mm, "controlled_axis_half_span_mm", positive=True
-    )
-    if extent > envelope_extent:
-        raise ValueError("controlled_axis_half_span_mm exceeds the cylinder envelope")
+    extent = _controlled_axis_extent(controlled_axis, axis, radius_mm, height_mm, controlled_axis_half_span_mm)
     for particle_id, sign in ((2, -1.0), (3, 1.0)):
         position = list(center)
         position[controlled_axis] += sign * extent
@@ -517,7 +531,7 @@ def generate_cylinder_release_states(spec: Mapping[str, Any]) -> list[dict[str, 
     birth = _number(spec["common_time_of_birth_s"], "common_time_of_birth_s")
     count = int(spec["particle_count"])
     states: list[dict[str, Any]] = []
-    if sampling["strategy"] in (HALTON_STRATEGY, THERMAL_TRANSVERSE_STRATEGY):
+    if sampling["strategy"] in (HALTON_STRATEGY, CONTROLLED_AXIS_PAIR_STRATEGY, THERMAL_TRANSVERSE_STRATEGY):
         thermal = sampling["strategy"] == THERMAL_TRANSVERSE_STRATEGY
         energy = sampling["axial_kinetic_energy"] if thermal else sampling["kinetic_energy"]
         direction = [float(index == axis) for index in range(3)] if thermal else _vector3(sampling["nominal_direction"], "sampling.nominal_direction")
@@ -528,7 +542,13 @@ def generate_cylinder_release_states(spec: Mapping[str, Any]) -> list[dict[str, 
                 raise ValueError("thermal transverse velocity scale must be finite and positive")
             transverse = [index for index in range(3) if index != axis]
             normal = NormalDist()
-        samples = generate_center_first_halton_cylinder_phase_space(
+        generate = generate_center_first_halton_cylinder_phase_space
+        options = {}
+        if sampling["strategy"] == CONTROLLED_AXIS_PAIR_STRATEGY:
+            generate = generate_center_axis_pair_halton_cylinder_phase_space
+            options = dict(controlled_axis=_axis_index(sampling["controlled_axis"]),
+                           controlled_axis_half_span_mm=sampling["controlled_axis_half_span_mm"])
+        samples = generate(
             particle_count=count,
             center_mm=center,
             transverse_axes=[index for index in range(3) if index != axis],
@@ -538,6 +558,7 @@ def generate_cylinder_release_states(spec: Mapping[str, Any]) -> list[dict[str, 
             **_halton_energy_parameters(energy),
             nominal_direction=direction,
             angular_full_width_deg=angle,
+            **options,
         )
         for sample in samples:
             speed = speed_m_s_from_kinetic_energy_ev(mass, float(sample["kinetic_energy_ev"]))

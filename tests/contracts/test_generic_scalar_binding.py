@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from tests.contracts import test_static_world_model as toy_fixture
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as fixtures
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.applications.linear_scalar_fields import (
     compile_linear_terms,

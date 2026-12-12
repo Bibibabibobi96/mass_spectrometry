@@ -7,7 +7,7 @@ from tests.contracts import test_neutral_ip_primitives as primitive_fixture
 from msplatform.adapters.simion.prepared_model import RF_PHYSICS, require_prepared_model
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.linear_scalar_fields import compile_linear_terms
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.io.file_identity import file_sha256
 
@@ -23,6 +23,16 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         electrodes=assembly.components_resolved['ion_processor']['projection']['electrodes'];drive={'clock':dict(identity,phase_reference_instrument_time_us=0.),'ip_schedule':{'baseline':assembly.components_source['ion_processor']['baseline'],'native_operating_point':point,'clock':identity},'groups':{'ion_processor':{e['name']:{'kind':'ip_schedule','schedule_index':e['electrode_id']} for e in electrodes}}}
         model=compile_admitted_prepared_model(geometry,assembly.components_resolved,drive=drive,physics=RF_PHYSICS);doc=require_prepared_model(model);assert len(doc['native_drive_rows'])==len(electrodes);print('REAL_MODEL',len(electrodes),flush=True)
         recompiled=compile_admitted_prepared_model(geometry,assembly.components_resolved,drive=doc['drive'],physics=RF_PHYSICS);assert require_prepared_model(recompiled)==doc
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
+        snap=geometry.frontend_geometry['source_snapshot']
+        try:
+            compile_prepared_model(geometry,assembly.components_resolved,drive=drive,physics=RF_PHYSICS,
+                canonical_plan=snap['composition_plan'],admitted_neutral_members=assembly_geometry_members(snap))
+        except ValueError as error:
+            assert 'application schedule admission' in str(error),str(error)
+        else:
+            raise AssertionError('neutral adapter accepted an unadmitted IP schedule')
         for change in ('missing','misbound','clock'):
          bad=copy.deepcopy(drive)
          if change=='missing':bad['groups']['ion_processor'].pop(electrodes[0]['name'])
@@ -64,10 +74,9 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
          groups={}
          for row in candidate.frontend_geometry['electrode_mapping']:
           groups.setdefault(row['instance_id'],{})[row['electrode_group_id']]=({'kind':'ip_schedule','schedule_index':next(e['electrode_id'] for e in electrodes if e['name']==row['electrode_group_id'])} if row['instance_id']==name else {'kind':'static','voltage_v':0.})
-         from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
+         from msplatform.components.rf_multipole.drive import scientific_multipole_drive
          rf_id=next(instance for instance in groups if instance!=name)
-         rf_map={row['electrode_group_id']:row['native_id'] for row in candidate.frontend_geometry['electrode_mapping'] if row['instance_id']==rf_id}
-         groups[rf_id]=scientific_multipole_drive(candidate.components_resolved[rf_id],rf_map)
+         groups[rf_id]=scientific_multipole_drive(candidate.components_resolved[rf_id])
          candidate_drive=copy.deepcopy(drive);candidate_drive['groups']=groups
          candidate_model=compile_admitted_prepared_model(candidate,candidate.components_resolved,drive=candidate_drive,physics=RF_PHYSICS)
          if name=='ion_processor':joined_model=candidate_model

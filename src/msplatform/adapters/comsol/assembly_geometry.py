@@ -7,10 +7,7 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Mapping
-
-from msplatform.assembly.geometry_primitives import world_bounds
-from msplatform.assembly.resolve_assembly import assembly_geometry_members
+from collections.abc import Mapping, Sequence
 
 
 def _supported(shape: Mapping, *, ideal: bool) -> None:
@@ -78,12 +75,12 @@ def _native_shape(shape: Mapping, transform: Mapping) -> tuple[dict, bool]:
     return copy.deepcopy(dict(shape)), kind.startswith("ip_")
 
 
-def project_assembly_geometry(assembly: Mapping, *, outer_box_mm: Mapping) -> dict:
+def project_geometry_members(members: Sequence[Mapping], *, assembly_frame_id: str, outer_box_mm: Mapping) -> dict:
     """Bind exact canonical members and an explicit assembly-frame outer box.
 
     Only signed-permutation poses and world-xy ideal sheets are admitted in the
-    initial adapter. Bounding boxes are checked before native execution; the
-    caller must establish boundary conditions and native selection semantics.
+    initial adapter. The caller must enforce domain containment and establish
+    boundary conditions and native selection semantics.
     """
     if not isinstance(outer_box_mm, Mapping) or set(outer_box_mm) != {"min", "max"}:
         raise ValueError("explicit outer box requires min and max")
@@ -92,7 +89,6 @@ def project_assembly_geometry(assembly: Mapping, *, outer_box_mm: Mapping) -> di
         raise ValueError("outer box coordinates must have three axes")
     if any(type(x) not in (int, float) or not math.isfinite(x) for x in (*lo, *hi)) or any(a >= b for a,b in zip(lo,hi,strict=True)):
         raise ValueError("outer box must have finite positive extents")
-    members = assembly_geometry_members(assembly)
     if not members:
         raise ValueError("complete assembly has no physical members")
     groups: dict[tuple[str, str], list[str]] = {}
@@ -107,14 +103,11 @@ def project_assembly_geometry(assembly: Mapping, *, outer_box_mm: Mapping) -> di
         if ideal and (rotation[2] != [0,0,1] or rotation[0][2] != 0 or rotation[1][2] != 0):
             raise ValueError("COMSOL reference supports only world-xy ideal sheets")
         _supported(member["shape"], ideal=ideal)
-        member_lo,member_hi = world_bounds(member)
-        if any(member_lo[i] <= lo[i] or member_hi[i] >= hi[i] for i in range(3)):
-            raise ValueError("explicit outer box clips or touches canonical member: " + member["member_id"])
         key = (member["instance_id"], member["electrode_group_id"])
         groups.setdefault(key, []).append(member["member_id"])
     native_shapes = [_native_shape(member["shape"], member["transform"]) for member in members]
     result = {"role": "comsol_canonical_assembly_geometry_projection", "schema_version": 1,
-            "assembly_frame_id": assembly["composition_plan"]["assembly_frame_id"],
+            "assembly_frame_id": assembly_frame_id,
             "outer_box_mm": {"min": list(lo), "max": list(hi)},
             "members": copy.deepcopy(list(members)),
             "electrode_groups": [{"instance_id": k[0], "electrode_group_id": k[1], "member_ids": v}

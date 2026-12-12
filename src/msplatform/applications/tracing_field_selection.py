@@ -93,9 +93,9 @@ def admit_simion_field_reference(inputs: Mapping[str, Any], *, reference: Mappin
         from msplatform.applications.simion_operations import (
             _seal_neutral_geometry_for_publication, admit_published_neutral_layout,
         )
-        from msplatform.adapters.simion.prepared_model import _compile_static_world_published_model
+        from msplatform.applications.prepared_model_admission import compile_admitted_published_neutral_model
         projected = _seal_neutral_geometry_for_publication(compiled)
-        current = _compile_static_world_published_model(
+        current = compile_admitted_published_neutral_model(
             projected, instrument.components_resolved, drive=drive, physics=inputs['physics'],
             canonical_neutral_layout=admit_published_neutral_layout(projected),
         )

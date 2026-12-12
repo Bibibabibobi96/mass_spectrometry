@@ -5,18 +5,16 @@ from msplatform.contracts.stage_wire import stage_wire_version
 import json
 import base64
 import hashlib
-import sys
 from pathlib import Path
 from typing import Any, Mapping
 from msplatform.io.manifest_records import freeze_file
 from msplatform.contracts.native_process_receipt import validate_writer_completion
 from msplatform.io.manifest_records import file_record, require_completed_terminal_publication, verify_record
 from .native_execution import (
-    declare_runtime_files,
     freeze_native_sources,
     matlab_text,
-    observe_private_comsol_writer,
     require_launcher_completion,
+    run_private_comsol_process,
 )
 
 PROJECT = "dual_cone_tandem_quadrupole"
@@ -56,7 +54,8 @@ def _execute(session, *, request, limits, parent):
         session.add_input("resume_completion", parent["completion"])
     else:
         session.declare_file(model, "solver_native_binary")
-    csv_path = session.native_work_directory() / request["artifact_names"]["field_csv"]
+    scratch = session.native_work_directory()
+    csv_path = scratch / request["artifact_names"]["field_csv"]
     metadata_path = session.declare_file(native / request["artifact_names"]["field_metadata"], "required_evidence")
     report = session.declare_file(native / "comsol_run_report.txt", "required_evidence")
     bootstrap = session.declare_file(session.log_dir / "gas_flow.bootstrap.log", "required_evidence")
@@ -80,7 +79,7 @@ def _execute(session, *, request, limits, parent):
             for name in ("workspace", "python_executable", "host_state_path", "policy_path")
         }
     )
-    runtime = session.run_dir / "comsol_runtime"
+    runtime = scratch / "gas_flow"
     runtime.mkdir()
     argv = [
         "-NoProfile",
@@ -111,32 +110,18 @@ def _execute(session, *, request, limits, parent):
     if parent is not None:
         guards.append(parent["model"])
     try:
-        try:
-            session.run_process(
-                "solve_gas_flow",
-                executable=session.context.powershell_executable,
-                arguments=argv,
-                role="COMSOL",
-                stage="solver",
-                limits=limits,
-                immutable_input_records=guards,
-                run_in_native_work=True,
-            )
-        except BaseException:
-            with observe_private_comsol_writer(session, completion):
-                raise
-        else:
-            # The metered owner returned; authenticate its nested launcher before reading the wire.
-            with observe_private_comsol_writer(session, completion):
-                pass
-        finally:
-            primary = sys.exception()
-            try:
-                declare_runtime_files(session, runtime, bootstrap=bootstrap)
-            except BaseException as secondary:
-                if primary is None:
-                    raise
-                primary.add_note(f"COMSOL runtime diagnostic preservation failed: {secondary!r}")
+        run_private_comsol_process(
+            session,
+            "solve_gas_flow",
+            completion=completion,
+            bootstrap=bootstrap,
+            executable=session.context.powershell_executable,
+            arguments=argv,
+            role="COMSOL",
+            stage="solver",
+            limits=limits,
+            immutable_input_records=guards,
+        )
         for record in guards:
             verify_record("gas-flow immutable input", record)
         require_launcher_completion(completion, session.run_id)

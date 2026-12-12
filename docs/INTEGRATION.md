@@ -1825,7 +1825,7 @@ not a full 42-parent acceptance on the final version. Their records are retained
 in workspace `.tools/phase04-codex-takeover-20261109/v87-ip-mr-model-focused-agent7-r1`
 and `v87-ip-mr-model-reconstruction-agent8-r1` / `v87-ip-mr-model-reconstruction-agent8-r2`.
 
-`adapters.comsol.ip_mr_scalar_basis.project_ip_mr_scalar_basis` checks the native request and uses
+`applications.ip_mr_scalar_sources.project_ip_mr_scalar_basis` checks the native request and uses
 `assembly.ip_mr_scalar_basis` to project explicit
 stationary requests from the same model and full canonical Assembly: one carrier,
 15 unit-voltage IP responses and one optional full-amplitude RF response. IP

@@ -65,7 +65,7 @@ def publish_focus_handoff(request, *, context, artifact_store, run_id):
         result=_read(result_path)
         generation=Path(result['generation_directory']).resolve(strict=True)
         asset_id=result.get('store_asset_id')
-        if (not isinstance(asset_id,str) or not asset_id or generation.name!=asset_id
+        if (not isinstance(asset_id,str) or not asset_id
                 or Path(str(result.get('store_root',''))).resolve()!=artifact_store.root.resolve()
                 or not isinstance(result.get('store_response_bank_manifest'),dict)):
             raise FocusHandoffError('OA-MR handoff requires the exact current Store response-bank source')

@@ -133,8 +133,9 @@ class CurrentRoundRodScreenTests(unittest.TestCase):
 
         for mode in ("success", "stopped_failure", "unknown"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
-                root = Path(temporary)
-                work = root / "native-work"
+                root = Path(temporary) / "run"
+                root.mkdir()
+                work = root.parent / "native-work"
                 work.mkdir()
                 wire = work / "round_rod_samples.csv"
                 completion = root / "round_rod.launcher.json"
@@ -143,10 +144,23 @@ class CurrentRoundRodScreenTests(unittest.TestCase):
                 contract = root / "contract.json"
                 for path in (design, contract):
                     path.write_text("{}", encoding="utf-8")
-                markers = []
+                markers, declared = [], {}
+                def declare(path, role):
+                    declared[path] = role
+                    return path
 
                 def process(*args, **kwargs):
-                    self.assertEqual(markers, [True])
+                    self.assertEqual(markers, [])
+                    self.assertTrue(kwargs["run_in_native_work"])
+                    arguments = kwargs["arguments"]
+                    runtime = Path(arguments[arguments.index("-RunDir") + 1])
+                    self.assertEqual(runtime, work / "round_rod")
+                    self.assertEqual(arguments[arguments.index("-StartupAttempts") + 1], "1")
+                    for dirname in ("comsol_tmp", "comsol_recovery", "comsol_configuration"):
+                        scratch = runtime / dirname
+                        scratch.mkdir()
+                        (scratch / "sentinel").write_text("private", encoding="utf-8")
+                    Path(str(report) + ".launcher.attempt1.stdout.log").write_text("diagnostic", encoding="utf-8")
                     self.assertEqual(kwargs["environment"]["MULTIPOLE_ROUND_ROD_SAMPLES"], str(wire))
                     wire.write_text("sample\n1\n", encoding="utf-8")
                     report.write_text("STATUS=PASS\n", encoding="utf-8")
@@ -161,7 +175,7 @@ class CurrentRoundRodScreenTests(unittest.TestCase):
                     if mode == "stopped_failure":
                         raise RuntimeError("inert primary failure")
 
-                session = SimpleNamespace(declare_file=lambda path, role: path, input_dir=root, log_dir=root,
+                session = SimpleNamespace(declare_file=declare, native_work_directory=lambda: work, input_dir=root, log_dir=root,
                     run_dir=root, run_id="probe", environment={"MASS_SPECTROMETRY_HOST_CONTEXT_JSON": "inert"},
                     context=SimpleNamespace(powershell_executable=root / "pwsh", tools={
                         "comsol_launcher": root / "comsol", "matlab_root": root / "matlab"}),
@@ -177,6 +191,10 @@ class CurrentRoundRodScreenTests(unittest.TestCase):
                 self.assertEqual(markers, [True] if mode == "unknown" else [True, False])
                 self.assertTrue(wire.is_file())
                 self.assertEqual(list(root.glob("*.csv")), [])
+                self.assertFalse(list(root.rglob("sentinel")))
+                self.assertEqual(len(list(work.rglob("sentinel"))), 3)
+                self.assertFalse(any(path.is_relative_to(work) for path in declared))
+                self.assertEqual(declared[Path(str(report) + ".launcher.attempt1.stdout.log")], "required_evidence")
 
     def test_inert_field_action_full_grid_and_transport_source_contract(self):
         from msplatform.applications import rf_round_rod_field as app

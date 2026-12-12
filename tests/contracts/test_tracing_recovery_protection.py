@@ -73,6 +73,17 @@ class TracingRecoveryProtectionTests(unittest.TestCase):
                                            recovery_reader=select_tracing_recovery_records):
                         admitted = inspect_tracing_recovery(plan, manifest)
                         self.assertEqual(admitted["reused_unit_keys"], ["unit_0001"])
+                        implementation = Path(inspect_tracing_recovery.__code__.co_filename)
+                        read_bytes = Path.read_bytes
+
+                        def changed_implementation(path):
+                            return read_bytes(path) + (b"# changed implementation" if path == implementation else b"")
+
+                        with (
+                            patch.object(Path, "read_bytes", changed_implementation),
+                            self.assertRaisesRegex(ValueError, "scientific applicability or partition differs"),
+                        ):
+                            inspect_tracing_recovery(plan, manifest)
                         index = Path(admitted["index_path"])
                         with self.assertRaises(PermissionError):
                             index.unlink()
@@ -81,6 +92,77 @@ class TracingRecoveryProtectionTests(unittest.TestCase):
                         with guard_tracing_recovery(store, manifest, raw_root=context.workspace / "artifacts", asset_ids=set(),
                                            recovery_reader=select_tracing_recovery_records):
                             pass
+
+    def test_no_size_recovery_admits_only_direct_complete_heterogeneous_partition(self):
+        from tests.contracts import test_simion_tracing_execution as fixture
+
+        case = fixture.TracingExecutionPlanTests()
+        case.setUp()
+        original = case.plan(batch_counts=(17, 42, 41))
+        current = case.plan()
+        with tempfile.TemporaryDirectory() as directory:
+            store, manifest, context = create_stopped_tracing(Path(directory), original)
+            with guard_tracing_recovery(store, manifest, raw_root=context.workspace / "artifacts",
+                                        recovery_reader=select_tracing_recovery_records):
+                recovered = inspect_tracing_recovery(current, manifest, restore_partition=True)
+                self.assertEqual(recovered["batch_counts"], (17, 42, 41))
+                self.assertEqual(recovered["reused_unit_keys"], ["unit_0001"])
+                self.assertEqual([row["source_row_range"] for row in recovered["index"]["units"]],
+                                 [[1, 17], [18, 59], [60, 100]])
+                self.assertEqual([row["expected_particle_ids"] for row in recovered["index"]["units"]],
+                                 [row["expected_particle_ids"] for row in original["units"]])
+                with self.assertRaisesRegex(ValueError, "applicability or partition differs"):
+                    inspect_tracing_recovery(case.plan(unit_size=42), manifest)
+
+            # Shape checks do not rely on rejecting a changed manifest SHA.
+            # Bind each malformed index to a same-directory synthetic manifest
+            # used only by the inspector, not as a Store admission surrogate.
+            source = Path(manifest["path"])
+            sealed = json.loads(source.read_text(encoding="utf-8"))
+            for defect in ("prefix_only", "gap", "overlap", "bool", "crossed_ids"):
+                with self.subTest(defect=defect), tempfile.TemporaryDirectory() as bad_dir:
+                    root = Path(bad_dir)
+                    (root / "logs").mkdir()
+                    index = root / "logs/tracing_units.json"
+                    document = copy.deepcopy(recovered["index"])
+                    if defect == "prefix_only":
+                        document["units"] = document["units"][:1]
+                    elif defect == "crossed_ids":
+                        document["units"][1]["expected_particle_ids"][0] = original["units"][2]["expected_particle_ids"][0]
+                    else:
+                        document["units"][1]["source_row_range"][0] = {"gap": 19, "overlap": 17, "bool": True}[defect]
+                    index.write_text(json.dumps(document), encoding="utf-8")
+                    config = root / "run_config.json"
+                    config.write_bytes((source.parent / config.name).read_bytes())
+                    path = root / "run_manifest.json"
+                    path.write_text(json.dumps(dict(sealed, outputs=[file_record(index)],
+                                                    run_config=file_record(config))), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "original ordinals|complete original cohort|ordinal/ID"):
+                        inspect_tracing_recovery(current, file_record(path), restore_partition=True)
+
+    def test_assembly_recovery_reuses_ranges_but_refuses_a_different_pulse_or_pilot(self):
+        from tests.contracts import test_simion_tracing_execution as fixture
+
+        case = fixture.TracingExecutionPlanTests()
+        case.setUp()
+        original = case.plan(batch_counts=(17, 42, 41))
+        current = case.plan()
+        for plan in (original, current):
+            plan["assembly_recovery_identity"] = dict(physical="same model", inputs=["same selected pilot manifest"])
+            plan["flight"]["pulse"] = dict(mode="timed", start_us=10)
+        with tempfile.TemporaryDirectory() as directory:
+            store, manifest, context = create_stopped_tracing(Path(directory), original)
+            with guard_tracing_recovery(store, manifest, raw_root=context.workspace / "artifacts",
+                                        recovery_reader=select_tracing_recovery_records):
+                self.assertEqual(inspect_tracing_recovery(current, manifest, restore_partition=True)["batch_counts"],
+                                 (17, 42, 41))
+                for changed in (
+                    dict(current, flight=dict(current["flight"], pulse=dict(mode="timed", start_us=11))),
+                    dict(current, assembly_recovery_identity=dict(current["assembly_recovery_identity"],
+                         inputs=["another selected pilot manifest"])),
+                ):
+                    with self.assertRaisesRegex(ValueError, "applicability or partition differs"):
+                        inspect_tracing_recovery(changed, manifest, restore_partition=True)
 
     def test_shared_input_output_identity_is_consistent_and_existing(self):
         ledger = self.ledger

@@ -160,10 +160,10 @@ def read_native_evidence(log: Path, source: dict, flight: dict) -> tuple[dict, d
 
 def read_native_events(
     log_paths: Sequence[Path], mass_amu: float | Mapping[int, float], ordered_particle_ids: Sequence[int],
-    batch_particle_counts: Sequence[int] | None = None, *, detector_instance: int = 4,
+    batch_particle_counts: Sequence[int] | None = None, *, detector_instance: int | None = 4,
 ) -> dict:
     """Read native TRACE rows, terminal records and observed pulse times."""
-    if type(detector_instance) is not int or detector_instance < 1:
+    if detector_instance is not None and (type(detector_instance) is not int or detector_instance < 1):
         raise ValueError('detector instance must be an explicitly bound positive native instance')
     launched = len(ordered_particle_ids)
     if isinstance(mass_amu, Mapping):
@@ -267,6 +267,8 @@ def read_native_events(
             continue
         match = DETECTOR_PATTERN.search(line)
         if match:
+            if detector_instance is None:
+                raise ValueError('native detector event has no bound detector instance')
             local_id = int(match["ion"])
             if not 1 <= local_id <= batch_count:
                 raise ValueError("logged particle identity is outside its batch")
@@ -319,6 +321,8 @@ def read_native_events(
         if 'NATIVE_PREACTION_CONTACT_V1:' in line:
             pairs=re.findall(r"(\w+)=([^\s]+)",line.split('NATIVE_PREACTION_CONTACT_V1:',1)[1]);fields=dict(pairs)
             numeric={'callback_instrument_time_us'}|{a+'_mm' for a in 'xyz'}|{'v'+a+'_mm_per_us' for a in 'xyz'}
+            if 'callback_step_us' in fields:
+                numeric.add('callback_step_us')
             if len(pairs)!=len(fields) or set(fields)!=numeric|{'ion','particle_id','splat','instance'}:
                 raise ValueError('native preaction contact fields differ')
             local_id=int(fields['ion']);pid=int(fields['particle_id']);instance=int(fields['instance'])
@@ -326,7 +330,8 @@ def read_native_events(
                     str(pid)!=fields['particle_id'] or fields['splat']!='-1' or instance<0 or str(instance)!=fields['instance'] or pid in preaction_contacts):
                 raise ValueError('native preaction contact identity or splat differs')
             values={key:float(fields[key]) for key in numeric}
-            if not all(math.isfinite(v) for v in values.values()):raise ValueError('nonfinite native preaction contact')
+            if not all(math.isfinite(v) for v in values.values()) or values.get('callback_step_us', 0.0) < 0:
+                raise ValueError('invalid native preaction contact time or phase-space state')
             preaction_contacts[pid]=dict(splat=-1,instance=instance,**values)
             continue
         if 'UNKNOWN_TERMINATION_V1:' in line:

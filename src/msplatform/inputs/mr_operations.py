@@ -6,6 +6,55 @@ from collections.abc import Mapping
 
 
 @dataclass(frozen=True)
+class MrOperatingPointRequest:
+    """Run an MR author or continue its sealed calculation in the same Store.
+
+    Submit the same author again to resume at its last qualified workpoint.
+    A changed author identifies a separate calculation. A saved workpoint ID
+    can also select its original author and engineering limits.
+
+    Mirror, P2, Stripe and TE1 each default to one trial and no acceptance criterion.
+    Request a larger trial budget or a qualification criterion explicitly.
+    Detector observation without qualification uses detector_fit with
+    te1_coordinate, half_span_mm and an explicit incident_plane_offset_mm
+    within the verified vacuum gap, but no slope limit.
+    """
+
+    assembly_asset_id: str | None = None
+    conditions_asset_id: str | None = None
+    resume: str | None = None
+    oa: Mapping | None = None
+    mirror_field: Mapping | None = None
+    mirror_fit: Mapping | None = None
+    transport: Mapping | None = None
+    prism_fit: Mapping | None = None
+    stripe_maximum_trials: int | None = None
+    detector_fit: Mapping | None = None
+    stripe_maximum_corrections: int | None = None
+    stripe_acceptance_tolerances: Mapping | None = None
+
+    def __post_init__(self):
+        if (self.assembly_asset_id is None) != (self.conditions_asset_id is None):
+            raise ValueError("MR design requires both assembly and conditions assets")
+        if self.resume is None and self.assembly_asset_id is None:
+            raise ValueError("a new MR operating point requires a design")
+        trials = self.stripe_maximum_trials
+        if trials is not None and (type(trials) is not int or trials < 1):
+            raise ValueError("Stripe trial budget must be a positive integer")
+        cap = self.stripe_maximum_corrections
+        if cap is not None and (type(cap) is not int or cap < 0):
+            raise ValueError("Stripe maximum corrections must be a nonnegative integer")
+        if self.stripe_acceptance_tolerances is not None:
+            import math
+            limits = self.stripe_acceptance_tolerances
+            names = {"Stripe_slow_turn_y_minus_L_mm", "Stripe_target_phase_y_minus_origin_mm"}
+            if (not isinstance(limits, Mapping) or set(limits) != names
+                    or any(type(limit) not in (int, float) or not math.isfinite(limit) or limit <= 0
+                           for limit in limits.values())):
+                raise ValueError("Stripe acceptance requires two positive finite tolerances in mm")
+
+
+@dataclass(frozen=True)
 class MirrorFamilyRequest:
     contract: Path
 

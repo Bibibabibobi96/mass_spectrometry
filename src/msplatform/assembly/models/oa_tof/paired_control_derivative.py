@@ -4,18 +4,6 @@ import math
 import numpy as np
 
 C3_SCALES=(-2.0,-1.0,0.0,1.0,2.0)
-C3_EVENTS = (
-    "pre_pulse_state",
-    "accelerator_grid1_forward",
-    "accelerator_intermediate2_forward",
-    "local_accelerator_exit",
-    "accelerator_focus_forward",
-    "reflectron_entrance_forward",
-    "reflectron_midgrid_forward",
-    "reflectron_turning_point",
-    "reflectron_exit_return",
-    "detector_crossing",
-)
 
 def _scale_key(value: float) -> str:
     return f"{value:+.0f}h"

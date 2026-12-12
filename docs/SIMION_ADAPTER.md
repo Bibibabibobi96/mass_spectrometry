@@ -7,6 +7,12 @@
 本页维护仓库 API、调用约束与验证范围；软件表示和兼容边界见[SIMION 参考](tools/SIMION_REFERENCE.md)，
 主机许可与门禁接线见[公共机制](../README.md)。项目操作和科学资格由项目 README／PROJECT 路由。
 
+## 公共执行与项目职责
+
+组件和装配只提交本次求解需要的物理数据：已选几何及放置、边界、驱动、粒子与时钟，以及适用的物理参数。项目负责解释这些数据，公共层不反向导入具体组件或装配来推断其私有规则。项目专用适配器可以理解自己的领域模型，但公共启动器不依赖它。
+
+基础响应的查找或准备、文件保护、调压方式、进程启动、分批、恢复和归档由公共执行层负责。项目不用指定 PA 路径、缓存键或调压实现；输入合同不变时，替换这些机制不要求修改项目。
+
 ## Dirichlet 微型原生回归
 
 [`test_dirichlet_patch_basis.py`](../tests/simion/test_dirichlet_patch_basis.py)的原六项测试由统一门禁的
@@ -47,6 +53,7 @@ Python／PowerShell合成夹具及外层default-vs-false诊断不被自动改写
 | 将已冻结的粒子状态投影和序列化为 FLY2 | [粒子序列化](../src/msplatform/adapters/simion/particle_source_wire.py)：`project_direct_velocity`共用6D、时间及直接速度投影；坐标变换、原ID映射和科学能量仍由消费者拥有 |
 | 序列化几何、检查孔拓扑 | [几何与 Workbench](#几何与-workbench) |
 | 冻结工作台seed小配套、定义独立Laplace成员 | [共用工作台种子与独立场成员](#共用工作台种子与独立场成员) |
+| 启动模拟前哪些准备可省 | [公共启动与最小准备](#公共启动与最小准备) |
 | 缓存 PA family、导出 standalone 工作点 | [PA 缓存与工作点](#pa-缓存与工作点) |
 | 长 PA 输入与缓存写隔离 | 先读[跨项目边界](tools/SIMION_REFERENCE.md#长pa输入路径)，再读 [API 与证据](#长路径输入-api与证据) |
 | 科学事件／轨迹CSV与流式读取 | [科学事件CSV](#科学事件-csv)；帧、时钟和科学分类仍由实际项目拥有 |
@@ -247,6 +254,45 @@ IP距离研究同时绑定并核对源驱动及波形身份。run、worker及保
 
 [`terminal_recording.collect_terminal_evidence`](../src/msplatform/adapters/simion/terminal_recording.py)区分保留的 `other_actions` 前后状态和实际 `terminate` 状态。若原分类为 `unknown_native_terminal`，且前后均记录同一非零 `ion_splat`、本程序未改变停止标志，则发布为 `native_splat_observed`，同时给出 `native_splat_code`、终止时刻、位置和速度。`native_splat_code_source=retained_other_actions_pair` 表示原因码来自回调前观测。`terminate` 时不可读的 splat 保持空值。具体物理原因需要独立证据，电极归属需要 PA#。官方依据于 2026-11-25 核对。[SIMION 粒子终止、原因码与位置记录说明](https://simion.com/info/particle_trajectory_calculation.html)
 
+## 公共启动与最小准备
+
+组件和组装声明几何、放置、电极、场与飞行参数，不自行启动 SIMION，也不自建缓存或另写分批器。
+正式运行沿现有公共执行入口及受管 Store；按[公共复用和恢复规则](DEVELOPMENT_STANDARDS.md#昂贵阶段复用与中断恢复)，
+只准备下一步实际使用、且没有可用封存产物的输入。不要为了复用再加一层启动器。
+
+| 本次变化 | 最小准备 |
+|---|---|
+| 仅改粒子、飞行时间或记录要求 | 沿用匹配的场和碰撞载体；只更新受影响的飞行输入。已有事件够用时只重做分析，不重飞。 |
+| 仅改电压或波形 | 几何专用碰撞载体可复用，前提是几何、放置、网格、电极标签及实现身份相同；若碰撞文件仍绑定场值，不能沿用。场由匹配的已封存响应或原生求解生成，不重新栅格化未变的物理几何。 |
+| 改几何、网格、边界或实例优先级 | 只重建输入身份受影响的资产；仍须满足背景／局部 PA 顺序及配对表面合同。 |
+| 独立粒子分批或恢复 | 一次准备批间相同的只读输入；分批专属控制和输出各自独立。只有工作台、Program、PA 和源绑定可共同使用时才共用工作台；恢复沿已记录分批，只执行未完成单元。详见[调度与恢复](#调度与恢复)。 |
+
+只读大 PA 优先按[长路径输入](#长路径输入-api与证据)直接受保护地加载；仅在路径或写入要求真的需要时才做独立短副本，
+不在每批或每个候选中重复复制、全读或散列已受保护的同一份输入。STEP、GUI 工作台交付和完整轨迹按需生成；
+已经证实阶段完成时，不因后处理失败而重算求解器。
+
+当前跨电压 world 碰撞载体的[公共实现](../src/msplatform/applications/simion_tracing_execution.py)已由 MR 实际调用；
+OA–SRTOF 的场值绑定载体不能只删掉电压缓存键就当作几何专用。
+
+### 候选电压在内存中求值
+
+静电响应满足线性叠加、且几何、边界、网格、局部场优先级与表面表示一致时，采用**候选 PA 不落盘**：
+公共 SIMION 适配层直接消费已封存的只读基础响应。优先每组电压只在内存中合成一次，随后追踪只查一份场；不为每个候选另存 PA。逐点叠加已用于等价性对照，不作为批量追踪的默认实现。
+组件和装配只提供几何、驱动及候选条件，不维护各自的调压、启动或恢复实现。几何、边界或网格改变时须匹配或重新准备相应基础响应；
+未证明线性等价的条件仍按其原生物理模型求场。
+
+基础响应和碰撞载体复用同一受管资产；可直接引用时不复制，不以可写链接代替隔离。
+保存候选电压、源场与输入身份、分批计划和正式结果。恢复时重新绑定已确认的响应，仅执行未完成批次；
+内存场不充当必需归档文件。容量预检分开计进程内存与本次新增暂存，不把已入库的只读响应计成新增写盘。
+确需暂存时由现有运行目录管理，核对停止写入后按生命周期规则回收。
+
+**公共标准：** 满足上述静电响应条件的 SIMION 候选调压默认不写 PA；落盘不是供各项目选择的等价路径。
+MR 是首个接入范围。直接读基础响应已经过 MR 原生同工况对照，临时空间低于 1 MB；正式入口切换以公共执行、
+结果冷读、断点恢复和临时空间实测通过为准，不以单次耗时差为门槛。切换完成后退役 MR 的逐候选 PA 生产入口，
+保留历史结果读取和下游确实要求的显式文件出口，不保留同一流程的双实现。
+过渡期间，旧物化场只有确认可重建且不再被使用时才通过受管 Store 定向回收，不得拆除现役清单的必需文件。
+对照数据与未选路线见[MR 调压路线历史](history/20261211__mr-voltage-path-comparison.md)。
+
 ## PA 缓存与工作点
 
 [`applications.pa_family_store`](../src/msplatform/applications/pa_family_store.py)提供完整静电 PA family 的内容寻址复用。调用方必须给出完整的
@@ -296,7 +342,7 @@ PA transaction advance/accounting、capacity lease请求和无transport CLI已�
 以下公共入口仅负责 PA 表示、工作点导出与缓存，不选择项目电压，也不授予物理工作点资格。
 普通mode -2 `.pa`的头部读取、有界分块校验和仿射组合由安装实现
 [`standalone_pa_composition.py`](../src/msplatform/adapters/simion/standalone_pa_composition.py)提供；
-它只接受调用方已保护的独立PA，不读取原生family、不执行Refine或Fly，source与发布仍归工作流owner。
+它只接受调用方已保护的独立PA，不读取原生family、不执行Refine或Fly，source与发布仍归工作流owner。若首个非零响应就是同一基准 PA，则直接复用已解码的块，不重复读文件，也不改变乘加顺序。
 
 [`export_fast_adjusted_standalone_pa.lua`](../src/msplatform/adapters/simion/resources/export_fast_adjusted_standalone_pa.lua)只在可写、一次性的 build staging
 中使用。输入必须是原生 family controller `.pa0`、全量 `ID=V` 工作点表和一个尚不存在的 `.pa` 输出路径。
@@ -748,6 +794,12 @@ the original collision files remain at their original paths and are protected by
 the field and tracing owners. This path performs no native operations and does
 not copy the PA family. It does not reuse the previous scalar field or relax the
 declared stage budget. Other field paths retain their existing reuse rules.
+
+The managed SIMION world-collision producer reuses one Store asset for identical
+physical geometry, placement, grid, labels, and producer resources, independently
+of electrode voltages. It keeps the labelled raw PA#, detached carrier, and
+fractional-surface evidence together. MR transport uses this producer; a bound
+operating-PA exporter is not interchangeable with a geometry-only producer.
 
 The sampled IP–MR tracing consumer retains each collision asset's actual
 fractional surface companion and/or verified surface-state record. An empty

@@ -18,8 +18,6 @@ from pathlib import Path
 from collections.abc import Mapping
 from typing import Any
 
-from msplatform.assembly.model import Assembly
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.contracts.clock import ClockIdentity
 from msplatform.contracts.particle_state import validate_component_particle_state_rows
 from msplatform.physics import CONSTANTS
@@ -99,15 +97,9 @@ def _native_store_scope(context: Any, artifact_store: Any, *, budget: int, sourc
             yield store
 
 
-def _authored_detector_face(assembly: Assembly, projection: Mapping[str, Any], geometry_validation: Any) -> dict | None:
-    """Freeze the detector face from the same validated Assembly as the field geometry.
-
-    This identifies the authored surface; native boundary membership remains
-    unqualified until the complete geometry/mesh verification has succeeded.
-    """
-    from msplatform.assembly.detector_surface import resolve_detector_surface
-
-    face = resolve_detector_surface(assembly, projection['members'])
+def _bind_detector_geometry(face: Mapping[str, Any] | None, projection: Mapping[str, Any],
+                            geometry_validation: Any) -> dict | None:
+    """Bind the admitted authored face to the held native geometry's validation."""
     if face is None:
         return None
     if (not isinstance(geometry_validation, Mapping) or set(geometry_validation) != {'position_mm', 'normal_abs'}
@@ -119,7 +111,8 @@ def _authored_detector_face(assembly: Assembly, projection: Mapping[str, Any], g
             'qualification': 'authored_surface_native_boundary_unverified'}
 
 
-def prepare_assembly_pulse(assembly: Assembly, background: OpenedArtifact, on: OpenedArtifact, *,
+def prepare_assembly_pulse(projection: Mapping, background: OpenedArtifact, on: OpenedArtifact, *,
+                           detector_face: Mapping[str, Any] | None,
                            pulse_groups: list[dict], drive: Mapping[str, Any],
                            source: Mapping[str, Any], numerics: Mapping[str, Any],
                            observation_times_us: list[float]) -> dict:
@@ -130,8 +123,6 @@ def prepare_assembly_pulse(assembly: Assembly, background: OpenedArtifact, on: O
     manifests and hold source claims for the entire native process lifetime.
     The two workpoints must be stored in one manifest-backed native model.
     """
-    if not isinstance(assembly, Assembly):
-        raise ValueError('a validated Assembly is required')
     off, active = _workpoint(background), _workpoint(on)
     if (off['model']['sha256'], off['model']['bytes']) != (active['model']['sha256'], active['model']['bytes']):
         raise ValueError('withsol requires off and on sequences in one sealed model; independent MPH unsupported')
@@ -139,6 +130,17 @@ def prepare_assembly_pulse(assembly: Assembly, background: OpenedArtifact, on: O
         raise ValueError('off and on must identify distinct stored solution sequences')
     if off['projection'] != active['projection'] or off['descriptor'] != active['descriptor']:
         raise ValueError('field bases have different assembly geometry or frame')
+    if off.get('geometry_validation') != active.get('geometry_validation'):
+        raise ValueError('field bases have different geometry validation')
+    plan = _prepare_particle_inputs(projection, off, active['request'], detector_face=detector_face,
+        pulse_groups=pulse_groups,
+        drive=drive, source=source, numerics=numerics, observation_times_us=observation_times_us)
+    return dict(plan, schema_version=1, background=off, on=active,
+        native=dict(plan['native'], background_solution_tag=off['solution_tag'], on_solution_tag=active['solution_tag']))
+
+
+def _prepare_particle_inputs(projection, off, on_request, *, detector_face, pulse_groups, drive, source, numerics,
+                             observation_times_us, native_electrode_voltages=None):
     members = off['descriptor'].get('members')
     projected = off['projection'].get('members')
     if not isinstance(members, list) or not isinstance(projected, list) or len(members) != len(projected):
@@ -148,29 +150,48 @@ def prepare_assembly_pulse(assembly: Assembly, background: OpenedArtifact, on: O
                 or not isinstance(member.get('feature_tag'), str)
                 or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', member['feature_tag'])):
             raise ValueError('geometry descriptor member identity differs from the frozen projection')
-    snapshot = {'composition_plan': assembly.composition_plan, 'components_resolved': assembly.components_resolved,
-                'components_source': assembly.components_source}
-    if project_assembly_geometry(snapshot, outer_box_mm=off['projection']['outer_box_mm']) != off['projection']:
+    if projection != off['projection']:
         raise ValueError('field basis does not match the selected Assembly')
-    if off.get('geometry_validation') != active.get('geometry_validation'):
-        raise ValueError('field bases have different geometry validation')
-    r0, r1 = off['request'], active['request']
+    r0, r1 = off['request'], on_request
     if any(r0[key] != r1[key] for key in ('relative_permittivity', 'exterior', 'mesh', 'study')):
         raise ValueError('field workpoints differ beyond electrode voltages')
     a, b = _rows(r0), _rows(r1)
-    if set(a) != set(b) or not isinstance(pulse_groups, list) or not pulse_groups:
+    stationary = native_electrode_voltages is not None and drive == {}
+    if set(a) != set(b) or not isinstance(pulse_groups, list) or bool(pulse_groups) == stationary:
         raise ValueError('explicit pulse electrode groups and complete voltage coverage required')
     keys = [(item['instance_id'], item['electrode_group_id']) for item in pulse_groups]
     if len(set(keys)) != len(keys) or not set(keys) <= a.keys():
         raise ValueError('pulse electrode groups must be unique existing groups')
-    if any(a[key] != b[key] for key in a.keys() - set(keys)) or any(a[key] != 0 for key in keys):
-        raise ValueError('only pulse groups may change and their OFF voltages must be zero')
-    if all(a[key] == b[key] for key in keys):
-        raise ValueError('pulse field must have an actual nonzero voltage change')
-    if not isinstance(drive, Mapping) or set(drive) != {'on_us', 'off_us'}:
-        raise ValueError('pulse requires explicit on_us/off_us')
-    if any(type(drive[k]) not in (int, float) or not math.isfinite(drive[k]) for k in drive) or drive['on_us'] >= drive['off_us']:
-        raise ValueError('pulse times must be finite and ordered')
+    if any(a[key] != b[key] for key in a.keys() - set(keys)):
+        raise ValueError('only pulse groups may change voltage')
+    if native_electrode_voltages is None and any(a[key] != 0 for key in keys):
+        raise ValueError('stationary pulse basis requires zero OFF voltage for pulse groups')
+    from msplatform.contracts.pulse import project_pulsed_voltage_groups, voltage_drive_study
+    if stationary:
+        pulse = {'mode': 'held_off'}
+    else:
+        if not isinstance(drive, Mapping) or set(drive) != {'on_us', 'off_us'}:
+            raise ValueError('pulse requires explicit on_us/off_us')
+        if any(type(drive[k]) not in (int, float) or not math.isfinite(drive[k]) for k in drive) or drive['on_us'] >= drive['off_us']:
+            raise ValueError('pulse times must be finite and ordered')
+        width = drive['off_us'] - drive['on_us']
+        if native_electrode_voltages is not None:
+            # Retain the authored width; subtracting rounded endpoints can change it by an ULP.
+            first_pulse = next((row['waveform'] for row in native_electrode_voltages
+                                if row['waveform']['kind'] == 'pulse'), None)
+            if first_pulse is None:
+                raise ValueError('direct COMSOL trace lacks an actual pulse waveform')
+            width = first_pulse['width_us']
+            if drive['on_us'] + width != drive['off_us']:
+                raise ValueError('direct COMSOL waveform does not end at its frozen pulse edge')
+        pulse = {'mode': 'timed', 'time_us': drive['on_us'], 'width_us': width}
+    waves = project_pulsed_voltage_groups(pulse, groups=off['projection']['electrode_groups'],
+        off_rows=r0['group_voltages'], on_rows=r1['group_voltages'])
+    if native_electrode_voltages is not None and native_electrode_voltages != waves:
+        raise ValueError('direct COMSOL waveforms differ from the frozen groups or pulse')
+    field_study = voltage_drive_study(row['waveform'] for row in waves)
+    if (field_study == 'stationary') != stationary:
+        raise ValueError('COMSOL field study differs from the declared drive')
     required = {'maximum_step_us', 'relative_tolerance', 'absolute_tolerance'}
     if not isinstance(numerics, Mapping) or set(numerics) != required or any(
             type(value) not in (int, float) or not math.isfinite(value) or value <= 0 for value in numerics.values()):
@@ -209,17 +230,78 @@ def prepare_assembly_pulse(assembly: Assembly, background: OpenedArtifact, on: O
     if any((row['instrument_time_us'], row['mass_amu'], row['charge_state'], row['species_id']) !=
            (first['instrument_time_us'], first['mass_amu'], first['charge_state'], first['species_id']) for row in rows):
         raise ValueError('one species and one common birth time are required per native batch')
-    if times[0] != first['instrument_time_us'] or times[-1] <= drive['off_us'] or drive['on_us'] < times[0]:
+    if times[0] != first['instrument_time_us'] or (not stationary and
+            (times[-1] <= drive['off_us'] or drive['on_us'] < times[0])):
         raise ValueError('observations must start at birth and span the declared pulse')
     source_plan = dict(source, rows=rows, source_time_us=first['instrument_time_us'],
                        mass_kg=float(first['mass_amu']) * CONSTANTS['atomic_mass_constant_kg'],
                        charge_state=first['charge_state'], particle_ids=[row['particle_id'] for row in rows])
-    return {'schema_version': 1, 'role': 'comsol_assembly_pulse_plan', 'field_status': 'prepared_not_executed',
-            'background': off, 'on': active, 'pulse_groups': pulse_groups, 'drive': dict(drive),
+    return {'role': 'comsol_assembly_pulse_plan', 'field_status': 'prepared_not_executed',
+            'pulse_groups': pulse_groups, 'drive': dict(drive),
+            'field_study': field_study, 'native_electrode_voltages': waves,
             'source': source_plan, 'numerics': dict(numerics), 'observation_times_us': list(times),
-            'detector_active_face': _authored_detector_face(assembly, off['projection'], off.get('geometry_validation')),
-            'native': {'background_solution_tag': off['solution_tag'], 'on_solution_tag': active['solution_tag'],
-                       'vacuum_selection': 'assembly_reference_vacuum', 'members': members}}
+            'detector_active_face': _bind_detector_geometry(detector_face, off['projection'], off.get('geometry_validation')),
+            'native': {'vacuum_selection': 'assembly_reference_vacuum', 'members': members}}
+
+
+def _prepare_direct_particle_plan(prepared_model, *, detector_face, projection, off_request, on_request,
+                                  maximum_mesh_elements, pulse_groups, drive, source, numerics,
+                                  observation_times_us, native_electrode_voltages):
+    from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
+
+    meta = prepared_model.metadata
+    if (prepared_model.reference['product_id'] != 'model' or meta.get('backend') != 'comsol'
+            or meta.get('scope') != 'assembly_electrostatic_unsolved'
+            or meta.get('field_status') != 'not_solved' or meta.get('native_reopen_verified') is not True
+            or type(meta.get('compute_calls_requested')) is not int or meta['compute_calls_requested'] != 0):
+        raise ValueError('direct COMSOL tracing requires the verified unsolved Assembly model')
+    admitted = {key: json.loads(prepared_model.data_path(key).read_text(encoding='utf-8-sig'))
+                for key in ('projection', 'descriptor', 'request', 'geometry_validation')}
+    if admitted['projection'] != projection or admitted['request'] != validate_request(projection, off_request):
+        raise ValueError('COMSOL prepared model differs from the frozen trace projection or OFF request')
+    plan = _prepare_particle_inputs(projection, admitted, validate_request(projection, on_request),
+        detector_face=detector_face,
+        pulse_groups=pulse_groups, drive=drive, source=source, numerics=numerics,
+        observation_times_us=observation_times_us, native_electrode_voltages=native_electrode_voltages)
+    if plan['field_study'] == 'transient' and plan['source']['source_time_us'] >= plan['drive']['on_us']:
+        raise ValueError('direct COMSOL tracing requires birth before the first ideal pulse edge')
+    return dict(plan, schema_version=2, prepared=admitted, maximum_mesh_elements=maximum_mesh_elements)
+
+
+def _require_direct_field_facts(facts, plan):
+    """Require the stopped solver's dual-sided ES edges and matched CPT times."""
+    if plan['field_study'] == 'stationary':
+        stationary = facts.get('stationary_field')
+        if (not isinstance(stationary, Mapping) or set(stationary) != {'mesh_elements', 'solution_tag'}
+                or type(stationary['mesh_elements']) is not int
+                or not 0 < stationary['mesh_elements'] <= plan['maximum_mesh_elements']
+                or stationary['solution_tag'] != 'sol_assembly_field' or 'transient_field' in facts):
+            raise ValueError('direct COMSOL trace lacks valid native stationary field evidence')
+        return
+    transient = facts.get('transient_field')
+    if not isinstance(transient, Mapping):
+        raise ValueError('direct COMSOL trace lacks native transient field evidence')
+    count = _native_exact_count(transient.get('mesh_elements'))
+    if count > plan['maximum_mesh_elements']:
+        raise ValueError('direct COMSOL trace mesh exceeds its frozen element limit')
+    ordinals = transient.get('edge_ordinals')
+    times = transient.get('edge_times_s')
+    cpt = transient.get('cpt_edge_times_s')
+    if (not isinstance(ordinals, list) or len(ordinals) != 2
+            or any(not isinstance(row, list) or len(row) != 2
+                   or any(type(n) is not int or n <= 0 for n in row) or row[1] != row[0] + 1 for row in ordinals)
+            or ordinals[0][1] >= ordinals[1][0]
+            or transient.get('edge_states') != [[0, 1], [1, 0]]
+            or not isinstance(times, list) or len(times) != 2
+            or any(not isinstance(row, list) or len(row) != 2 for row in times)
+            or not isinstance(cpt, list) or len(cpt) != 2):
+        raise ValueError('direct COMSOL trace has incomplete native pulse edge evidence')
+    for boundary, pair, particle_time in zip(('on_us', 'off_us'), times, cpt, strict=True):
+        expected = plan['drive'][boundary] * 1e-6
+        if any(type(value) not in (int, float) or not math.isfinite(value)
+               or abs(value - expected) > 64 * math.ulp(expected)
+               for value in (*pair, particle_time)):
+            raise ValueError('direct COMSOL field and particle pulse edge times differ from the frozen clock')
 
 
 def _native_exact_count(value: Any) -> int:
@@ -236,60 +318,13 @@ def _basis_mesh_limit(stage: Mapping[str, Any]) -> int:
     return runtime['maximum_mesh_elements']
 
 
-def prepare_basis_model(model: Mapping[str, Any] | OpenedArtifact, *, on_request: Mapping[str, Any],
-                        context: Any, artifact_store=None) -> tuple[OpenedArtifact, OpenedArtifact]:
-    """Compute and cold-reopen two workpoints in one managed COMSOL model.
-
-    Requires the existing unsolved Assembly model and an explicit stage policy;
-    this path is implemented but has not yet been validated in native COMSOL.
-    """
-    from datetime import datetime
-    from functools import partial
-    from uuid import uuid4
-    from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-    from msplatform.execution.completion import no_particle_batch_completion_api
-    from msplatform.execution.owner import run_managed_stage
-    from msplatform.execution.stage_policy import read_stage_policy
-    from msplatform.io.manifest_records import file_record
-    from msplatform.results.artifacts import open_artifact
-
-    source = open_artifact(model, expected_kind='prepared_model')
-    from msplatform.adapters.comsol.assembly_native_scope import require_supported_artifact
-    require_supported_artifact(source)
-    if (source.metadata.get('backend') != 'comsol' or source.metadata.get('scope') != 'assembly_electrostatic_unsolved'
-            or source.metadata.get('native_reopen_verified') is not True):
-        raise ValueError('verified unsolved Assembly electrostatic model required')
-    projection = json.loads(source.data_path('projection').read_text(encoding='utf-8-sig'))
-    old = json.loads(source.data_path('request').read_text(encoding='utf-8-sig'))
-    off, on = validate_request(projection, old), validate_request(projection, on_request)
-    if off != old or any(off[key] != on[key] for key in ('relative_permittivity', 'exterior', 'mesh', 'study')):
-        raise ValueError('two basis workpoints may differ only in group voltages')
-    stage, authority = read_stage_policy(context, 'solve_assembly_pulse_basis', required_roles=('solver_native_binary',))
-    _require_tools(context)
-    maximum_mesh_elements = _basis_mesh_limit(stage)
-    manifest = dict(source.reference['manifest'], path=str(source.manifest_location))
-    with _native_store_scope(context, artifact_store, budget=stage['limits']['transient_run_directory_bytes'],
-                             sources=(source,)) as store:
-        result = run_managed_stage(context,
-            descriptor={'project': 'instrument_assembly', 'mode': 'pulse_basis', 'software': ['COMSOL', 'MATLAB']},
-            run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__comsol__pulse-basis-' + uuid4().hex[:12],
-            payload={'action': 'solve_assembly_pulse_basis', 'on_request': on, 'maximum_mesh_elements': maximum_mesh_elements, 'stage_policy': stage},
-            committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[authority],
-            retention=stage['artifact_retention'], source_references=[{'manifest_record': manifest}],
-            expected_operation_ids=('solve_pulse_basis', 'reopen_pulse_basis'),
-            operation_dependencies={'reopen_pulse_basis': ['solve_pulse_basis']},
-            action=partial(_execute_basis, source=source, off=off, on=on, projection=projection, maximum_mesh_elements=maximum_mesh_elements, limits=stage['limits']),
-            action_record=file_record(Path(__file__), 'required_evidence'), use_short_execution_path=True,
-            completion_api=no_particle_batch_completion_api, artifact_store=store)
-    return tuple(open_artifact({'manifest': result['manifest'], 'product_id': name}, expected_kind='field_solution')
-                 for name in ('background', 'on'))
-
-
 def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
                    projection: dict, maximum_mesh_elements: int, limits: dict) -> dict:
-    from msplatform.adapters.comsol.native_execution import (declare_runtime_files, freeze_native_sources, matlab_text,
-                                                               private_comsol_runtime, run_private_comsol_process,
-                                                               require_launcher_completion)
+    from contextlib import ExitStack
+    from msplatform.adapters.comsol.native_execution import (
+        declare_launcher_diagnostics, freeze_native_sources, matlab_text,
+        observe_private_comsol_writer, require_launcher_completion,
+    )
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.manifest_records import file_record, verify_record
 
@@ -316,12 +351,14 @@ def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
     host = json.dumps({name: str(getattr(session.context, name)) for name in
                        ('workspace', 'python_executable', 'host_state_path', 'policy_path')})
     reports, saved, first = {}, [], None
+    scratch = session.native_work_directory()
     for operation, mode in (('solve_pulse_basis', 'compute'), ('reopen_pulse_basis', 'reopen')):
         report = session.declare_file(session.result_dir / (operation + '.json'), 'required_evidence')
         bootstrap = session.declare_file(session.log_dir / (operation + '.bootstrap.log'), 'required_evidence')
         completion = session.declare_file(session.log_dir / (operation + '.launcher.json'), 'required_evidence')
         task = session.declare_file(session.input_dir / (operation + '.m'), 'required_evidence')
-        runtime = private_comsol_runtime(session, operation)
+        runtime = scratch / operation
+        runtime.mkdir()
         call = 'solve_assembly_pulse_basis(' + ','.join(map(matlab_text, (paths['projection'], paths['off_request'],
             paths['on_request'], model['path'], output, mode))) + ',' + str(maximum_mesh_elements) + ',' + matlab_text(mesh_facts) + ')'
         task.write_text('addpath(' + matlab_text(launcher.parent.parent / 'matlab') + ');\nresult=' + call +
@@ -336,8 +373,13 @@ def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
                 '-StartupAttempts', '1', '-RunId', session.run_id, '-RunDir', str(runtime), '-CompletionPath', str(completion)]
         primary = None
         try:
-            run_private_comsol_process(session, operation, completion, executable=session.context.powershell_executable, arguments=args,
-                                       role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
+            with ExitStack() as nested:
+                try:
+                    session.run_process(operation, executable=session.context.powershell_executable, arguments=args,
+                        role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards,
+                        run_in_native_work=True)
+                finally:
+                    nested.enter_context(observe_private_comsol_writer(session, completion))
         except BaseException as error:
             primary = error
             if mesh_facts.is_file():
@@ -345,7 +387,7 @@ def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
             raise
         finally:
             try:
-                declare_runtime_files(session, None, bootstrap=bootstrap)
+                declare_launcher_diagnostics(session, bootstrap=bootstrap)
             except BaseException as error:
                 if primary is None:
                     raise
@@ -389,34 +431,28 @@ def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
             'manifest_extra_fields': {'products': products}}
 
 
-def trace_assembly_pulse(assembly: Assembly, background: Mapping[str, Any], on: Mapping[str, Any], *,
-                         pulse_groups: list[dict], drive: Mapping[str, Any], source: Mapping[str, Any],
-                         numerics: Mapping[str, Any], observation_times_us: list[float],
-                         epoch_record: Mapping[str, Any], position_atol_m: float, velocity_atol_m_s: float,
-                         context: Any, artifact_store=None) -> OpenedArtifact:
-    """Run a managed COMSOL CPT batch; numerical/native qualification is separate."""
+def direct_assembly_mesh_policy(context):
+    """Use the same explicit COMSOL mesh ceiling as the existing basis owner."""
+    from msplatform.execution.stage_policy import read_stage_policy
+
+    stage, authority = read_stage_policy(context, 'solve_assembly_pulse_basis',
+                                          required_roles=('solver_native_binary',))
+    return _basis_mesh_limit(stage), authority
+
+
+def _run_particle_trace(context, plan, model_sources, *, epoch_record, position_atol_m, velocity_atol_m_s,
+                        artifact_store, extra_authorities=()):
     from datetime import datetime
     from functools import partial
-    from pathlib import Path
     from uuid import uuid4
     from msplatform.execution.owner import run_managed_stage
     from msplatform.execution.stage_policy import read_stage_policy
     from msplatform.io.manifest_records import file_record, verify_record
     from msplatform.results.artifacts import open_artifact
 
-    # The public boundary authenticates the incoming artifacts. Their owners'
-    # references are then held by run_managed_stage while native children run.
-    from msplatform.adapters.comsol.assembly_native_scope import require_supported_artifact, require_supported_assembly
-    require_supported_assembly(assembly)
-    background = open_artifact(background, expected_kind='field_solution')
-    on = open_artifact(on, expected_kind='field_solution')
-    require_supported_artifact(background)
-    require_supported_artifact(on)
-    plan = prepare_assembly_pulse(assembly, background, on, pulse_groups=pulse_groups,
-        drive=drive, source=source, numerics=numerics, observation_times_us=observation_times_us)
     epoch = dict(epoch_record, retention_role='required_evidence')
     verify_record('instrument epoch', epoch)
-    if epoch['sha256'].upper() != source['clock']['authority_sha256'].upper():
+    if epoch['sha256'].upper() != plan['source']['clock']['authority_sha256'].upper():
         raise ValueError('epoch bytes differ from the original source clock authority')
     epoch_us = json.loads(Path(epoch['path']).read_text(encoding='utf-8-sig'))['instrument_time_us']
     if type(epoch_us) not in (int, float) or not math.isfinite(epoch_us):
@@ -433,17 +469,17 @@ def trace_assembly_pulse(assembly: Assembly, background: Mapping[str, Any], on: 
     if stage.get('runtime'):
         raise ValueError('particle stage does not accept implicit runtime overrides')
     refs = [{'manifest_record': dict(item.reference['manifest'], path=str(item.manifest_location))}
-            for item in (background, on)]
+            for item in model_sources]
     with _native_store_scope(context, artifact_store, budget=stage['limits']['transient_run_directory_bytes'],
-                             sources=(background, on), records=(epoch,)) as store:
+                             sources=model_sources, records=(epoch,)) as store:
         result = run_managed_stage(context,
             descriptor={'project': 'instrument_assembly', 'mode': 'comsol_assembly_pulse', 'software': ['COMSOL', 'MATLAB']},
             run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__comsol__pulse-' + uuid4().hex[:12],
             payload={'action': 'trace_assembly_particles', 'plan': plan, 'stage_policy': stage},
-            committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[authority],
+            committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[authority, *(record for record in extra_authorities if record != authority)],
             retention=stage['artifact_retention'], source_references=refs,
             expected_operation_ids=('trace_assembly_particles',), operation_dependencies={},
-            action=partial(_execute_particle_trace, background=background, plan=plan, epoch_record=epoch,
+            action=partial(_execute_particle_trace, background=model_sources[0], plan=plan, epoch_record=epoch,
                            epoch_us=float(epoch_us), position_atol_m=position_atol_m,
                            velocity_atol_m_s=velocity_atol_m_s, limits=stage['limits']),
             action_record=file_record(Path(__file__), 'required_evidence'), use_short_execution_path=True,
@@ -513,18 +549,22 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
                             epoch_us: float, position_atol_m: float, velocity_atol_m_s: float,
                             limits: dict) -> dict:
     import csv
-    from msplatform.adapters.comsol.native_execution import (declare_runtime_files, freeze_native_sources, matlab_text,
-                                                               private_comsol_runtime, run_private_comsol_process,
-                                                               require_launcher_completion)
+    from contextlib import ExitStack
+    from msplatform.adapters.comsol.native_execution import (declare_launcher_diagnostics, freeze_native_sources, matlab_text,
+                                                               observe_private_comsol_writer, require_launcher_completion)
     from msplatform.adapters.comsol.particle_data import read_observations
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.manifest_records import file_record, guarded_input_records, verify_record
     from msplatform.physics import CONSTANTS
     from msplatform.results.particle_data import write_particle_data, read_particle_data
 
-    launcher, code = freeze_native_sources(session, ('comsolstartup.m', 'trace_assembly_particles.m', 'oatof_cpt_solver_policy.m'))
+    resources = ('comsolstartup.m', 'trace_assembly_particles.m', 'oatof_cpt_solver_policy.m')
+    if plan['schema_version'] == 2:
+        resources += ('verify_assembly_electrostatic_bindings.m', 'read_comsol_mesh_size_controls.m')
+    launcher, code = freeze_native_sources(session, resources)
     model = dict(background.data_records['model'], path=str(background.data_locations['model']))
     session.add_input('field_model', model)
+    frame = plan['prepared' if plan['schema_version'] == 2 else 'background']['projection']['assembly_frame_id']
     frozen_epoch = _freeze_particle_epoch(session, epoch_record)
     plan_path = session.declare_file(session.input_dir / 'particle_plan.json', 'required_evidence')
     write_json_atomic(plan_path, plan)
@@ -549,7 +589,8 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
             'mass_kg': plan['source']['mass_kg'], 'charge_state': row['charge_state'],
             'charge_c': row['charge_state'] * CONSTANTS['elementary_charge_c'], 'weight': row['particle_weight'],
             'parent_particle_id': None, 'lineage_status': 'primary_birth'})
-    runtime = private_comsol_runtime(session, 'trace_assembly_particles')
+    runtime = scratch / 'trace_assembly_particles'
+    runtime.mkdir()
     report = session.declare_file(session.log_dir / 'particle.bootstrap.log', 'required_evidence')
     completion = session.declare_file(session.log_dir / 'particle.launcher.json', 'required_evidence')
     task = session.declare_file(session.input_dir / 'particle_task.m', 'required_evidence')
@@ -577,10 +618,15 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
         with release.open('x', newline='', encoding='utf-8') as stream:
             csv.writer(stream).writerows(birth_rows)
         release_wire_record = file_record(release, 'required_evidence')
-        with guarded_input_records((release_wire_record,), output_paths=(native_release, wire_output)):
-            run_private_comsol_process(session, 'trace_assembly_particles', completion,
-                executable=session.context.powershell_executable, arguments=args, role='COMSOL', stage='solver',
-                limits=limits, immutable_input_records=guards, environment={private_root: str(scratch)})
+        with guarded_input_records((release_wire_record,), output_paths=(native_release, wire_output)), ExitStack() as nested:
+            try:
+                session.run_process('trace_assembly_particles', executable=session.context.powershell_executable,
+                    arguments=args, role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards,
+                    environment={private_root: str(scratch)}, run_in_native_work=True)
+            finally:
+                # The outer owner meters while active. Independently validate the
+                # nested launcher on unwind, with the original error still intact.
+                nested.enter_context(observe_private_comsol_writer(session, completion))
     except BaseException as error:
         primary = error
         error.failure_output_paths = [*getattr(error, 'failure_output_paths', ()),
@@ -588,7 +634,7 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
         raise
     finally:
         try:
-            declare_runtime_files(session, None, bootstrap=report)
+            declare_launcher_diagnostics(session, bootstrap=report)
         except BaseException as error:
             if primary is None:
                 raise
@@ -602,15 +648,19 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
         native_facts = json.loads(facts.read_text(encoding='utf-8-sig'))
         from msplatform.adapters.comsol.detector_facts import validate_comsol_particle_facts
         version = validate_comsol_particle_facts(native_facts, plan, particle_count=len(initial))
+        if plan['schema_version'] == 2:
+            _require_direct_field_facts(native_facts, plan)
         detector = plan.get('detector_active_face')
         result = read_observations(wire_output, initial_states=initial, epoch_us=epoch_us,
             backend_version=_comsol_version_label(version), observation_times_us=plan['observation_times_us'],
             position_atol_m=position_atol_m, velocity_atol_m_s=velocity_atol_m_s,
             boundary_policy=native_facts['boundary_policy'], detector_contract=detector,
-            evidence_path=output, frame_id=plan['background']['projection']['assembly_frame_id'])
+            wall_contact_members=native_facts.get('wall_contact_members'),
+            detector_contact_code=native_facts.get('detector_contact_code', 0),
+            evidence_path=output, frame_id=frame)
         particle_paths = _declare_particle_outputs(session)
         write_particle_data(session.result_dir, result, metadata={'schema_version': 2,
-            'initial_state_basis': 'native_birth_verified', 'frame_id': plan['background']['projection']['assembly_frame_id'],
+            'initial_state_basis': 'native_birth_verified', 'frame_id': frame,
             'clock': {'basis': 'experiment_relative', 'unit': 's', **plan['source']['clock']},
             'species': plan['source']['species']})
         read_particle_data(session.result_dir)
@@ -760,9 +810,9 @@ def recover_basis_model(failed_manifest: Mapping[str, Any], *, context: Any,
 def _execute_basis_recovery(session: Any, *, source: OpenedArtifact, inputs: dict, model: dict,
                             report: dict, computed: dict, limits: dict, failed_manifest: Mapping[str, Any],
                             captured_at: str) -> dict:
-    from msplatform.adapters.comsol.native_execution import (declare_runtime_files, freeze_native_sources, matlab_text,
-                                                               private_comsol_runtime, run_private_comsol_process,
-                                                               require_launcher_completion)
+    from msplatform.adapters.comsol.native_execution import (
+        freeze_native_sources, matlab_text, require_launcher_completion, run_private_comsol_process,
+    )
     from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
     from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
     from msplatform.io.manifest_records import freeze_file
@@ -813,7 +863,7 @@ def _execute_basis_recovery(session: Any, *, source: OpenedArtifact, inputs: dic
     completion = session.declare_file(session.log_dir / 'reopen_pulse_basis.launcher.json', 'required_evidence')
     task = session.declare_file(session.input_dir / 'reopen_pulse_basis.m', 'required_evidence')
     unused_mesh_facts = session.declare_file(session.result_dir / 'unused_mesh_facts.json', 'required_evidence')
-    runtime = private_comsol_runtime(session, 'reopen_pulse_basis')
+    runtime = session.native_work_directory() / 'reopen_pulse_basis'; runtime.mkdir()
     call = 'solve_assembly_pulse_basis(' + ','.join(map(matlab_text, (paths['projection'], paths['off_request'],
         paths['on_request'], source.data_locations['model'], model['path'], 'reopen'))) + ',' + str(_native_exact_count(computed['maximum_mesh_elements'])) + ',' + matlab_text(unused_mesh_facts) + ')'
     task.write_text('addpath(' + matlab_text(launcher.parent.parent / 'matlab') + ');\nresult=' + call +
@@ -824,18 +874,9 @@ def _execute_basis_recovery(session: Any, *, source: OpenedArtifact, inputs: dic
             '-ComsolLauncherPath', str(session.context.tools['comsol_launcher']), '-MatlabRootPath', str(session.context.tools['matlab_root']),
             '-TaskScript', str(task), '-ReportPath', str(bootstrap), '-StartupAttempts', '1', '-RunId', session.run_id,
             '-RunDir', str(runtime), '-CompletionPath', str(completion)]
-    primary = None
-    try:
-        run_private_comsol_process(session, 'reopen_pulse_basis', completion, executable=session.context.powershell_executable, arguments=args,
-                                   role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
-    except BaseException as error:
-        primary = error; raise
-    finally:
-        try:
-            declare_runtime_files(session, None, bootstrap=bootstrap)
-        except BaseException as error:
-            if primary is None: raise
-            primary.add_note('Recovery diagnostic preservation failed: ' + repr(error))
+    run_private_comsol_process(session, 'reopen_pulse_basis', completion=completion, bootstrap=bootstrap,
+                               executable=session.context.powershell_executable, arguments=args,
+                               role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
     for item in guards:
         verify_record('basis recovery immutable input', item)
     require_launcher_completion(completion, session.run_id)

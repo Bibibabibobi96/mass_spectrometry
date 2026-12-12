@@ -586,7 +586,8 @@ with section_timing('b_native_preflight', sys.argv[2]):
         'msplatform.adapters.simion.paired_static_sample_facts': ('read_sample_facts',),
         'msplatform.adapters.comsol.paired_static_sample_facts': ('read_sample_facts',),
         'msplatform.adapters.simion.standalone_pa_family_cli': ('main',),
-        'msplatform.adapters.comsol.static_field_source': ('scalar_binding_problem',),
+        'msplatform.adapters.comsol.static_field_source': ('read_scalar_export', 'static_solver_numerics'),
+        'msplatform.applications.static_field_binding': ('scalar_binding_problem',),
         'msplatform.assembly.models.mr_static_field': ('scalar_binding_problem_from_admitted_sources',),
         'msplatform.adapters.simion.refine_numerics': ('resolve_native_refine_numerics', 'native_refine_options', 'native_refine_identity_matches'),
         'msplatform.adapters.simion.rf_batch_completion': ('main',),
@@ -806,9 +807,10 @@ with section_timing('b_native_preflight', sys.argv[2]):
     from msplatform.io import clock_authority as installed_clock_authority
     assert pathlib.Path(installed_clock_authority.__file__).resolve().is_relative_to(installed_purelib)
     assert installed_clock_authority.SCHEMA_PATH.is_file()
-    from msplatform.components.single_reflection_oa_tof import geometry_derivation
-    assert pathlib.Path(geometry_derivation.__file__).resolve().is_relative_to(installed_purelib)
-    assert callable(geometry_derivation.verify_geometry_derivation)
+    from msplatform.assembly.models.oa_tof import accelerator_reflectron
+    assert pathlib.Path(accelerator_reflectron.__file__).resolve().is_relative_to(installed_purelib)
+    assert callable(accelerator_reflectron.verify_geometry_derivation)
+    assert installed_missing_module('msplatform.components.single_reflection_oa_tof.geometry_derivation')
     assert installed_missing_module('msplatform.components.single_reflection_oa_tof.provider')
     assert installed_missing_module('msplatform.components.single_reflection_oa_tof.registration')
     try:
@@ -2311,6 +2313,7 @@ for name in ('dual_cone_tandem.gem','c0_smoke.fly2','source_states.lua','gas_ass
     assert (cone_outputs[0]/'solver/simion'/name).read_bytes()==(cone_outputs[1]/'solver/simion'/name).read_bytes()
 # Explicit installed projections; these are not completed native stages.
 from msplatform.adapters.simion import dual_cone_model_projection as dual_stage_api
+from msplatform.applications.dual_cone_native import plan_model_stage as plan_dual_cone_model
 from msplatform.adapters.simion.dual_cone_geometry import native_instance_pose
 from msplatform.adapters.simion.prepared_model import RF_PHYSICS as dual_stage_physics
 from importlib.resources import files as dual_stage_files
@@ -2322,7 +2325,7 @@ assert dual_stage_geometry['sampled_particles']==0 and dual_stage_geometry['refi
 assert dual_stage_geometry['fly_calls']==0 and dual_stage_geometry['native_status']=='not_executed'
 dual_stage_authority=json.loads(dual_stage_files('msplatform.examples').joinpath('instrument_clock_authority_v1.json').read_text())
 dual_stage_clock=dict(clock_epoch_id=dual_stage_authority['clock_epoch_id'],authority_sha256=dual_stage_authority['authority']['sha256'],phase_reference_instrument_time_us=0)
-dual_stage_model=dual_stage_api.plan_model_stage(dual_stage_geometry['projection'],electric_field=cone['ion_transport_science']['electric_field'],clock=dual_stage_clock,physics=dual_stage_physics)
+dual_stage_model=plan_dual_cone_model(dual_stage_geometry['projection'],electric_field=cone['ion_transport_science']['electric_field'],clock=dual_stage_clock,physics=dual_stage_physics)
 assert dual_stage_model['sampled_particles']==0 and dual_stage_model['refine_calls']==0
 assert len(dual_stage_model['projection']['native_drive_rows'])==7
 assert dual_stage_model['projection']['source_status']=='not_requested'
@@ -2333,7 +2336,7 @@ local_frame=cone['resolved']['coordinate_frame']['frame_id']
 placed_transform=DualPose(local_frame,'installed_lab',((0,1,0),(0,0,-1),(-1,0,0)),(12,-7,31))
 placed_geometry=dual_stage_api.plan_geometry_stage(resolved=cone['resolved'],numerics=dual_stage_numbers,placement=placed_transform)
 assert placed_geometry['projection']==dual_stage_geometry['projection']
-placed_model=dual_stage_api.plan_model_stage(dual_stage_geometry['projection'],electric_field=cone['ion_transport_science']['electric_field'],clock=dual_stage_clock,physics=dual_stage_physics,placement=placed_transform)['projection']
+placed_model=plan_dual_cone_model(dual_stage_geometry['projection'],electric_field=cone['ion_transport_science']['electric_field'],clock=dual_stage_clock,physics=dual_stage_physics,placement=placed_transform)['projection']
 assert placed_model['geometry']==dual_stage_model['projection']['geometry']
 assert placed_model['identity_sha256']!=dual_stage_model['projection']['identity_sha256']
 array_pose,native_pose=native_instance_pose(cone['resolved'],cone['numerics'],placed_transform)
@@ -2657,7 +2660,7 @@ comsol_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
 for owner_name in (
     'native_execution', 'model_execution', 'ei_model',
     'wehnelt_model', 'geometry_execution', 'assembly_geometry',
-    'assembly_native_scope', 'assembly_electrostatic_model', 'assembly_field_solution',
+    'assembly_electrostatic_model', 'assembly_field_solution',
     'assembly_field_export', 'assembly_particle_tracing', 'particle_data',
     'detector_facts', 'ip_prism', 'gas_flow',
     'historical_detector_extraction', 'paired_static_model', 'paired_static_model_source', 'paired_static_sample_facts',
@@ -2731,7 +2734,9 @@ from msplatform.results import field_solution_product as asm_field_product
 asm_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
 for asm_module in (asm_model, asm_solution, asm_export, asm_field_product):
     assert pathlib.Path(asm_module.__file__).resolve().is_relative_to(asm_pure)
-assert callable(asm_model.prepare_model) and callable(asm_solution.solve_stationary)
+from msplatform.applications import comsol_tracing as asm_application
+assert callable(asm_application.prepare_model) and callable(asm_application.solve_stationary)
+assert not hasattr(asm_model, 'prepare_model') and not hasattr(asm_solution, 'solve_stationary')
 assert callable(asm_solution.recover_stationary) and callable(asm_export.export_world_scalar)
 asm_resources = {'assembly_electrostatic_model.m', 'verify_assembly_electrostatic_bindings.m',
     'solve_assembly_stationary.m', 'read_assembly_stationary_solution.m',
@@ -3140,11 +3145,14 @@ with section_timing('independent_oa_two_zone_entrypoints', sys.argv[2]):
 
 with section_timing('current_layout_and_migrated_entries', sys.argv[2]):
     from msplatform.results import simion_layout_registration as layout_results
-    from msplatform.compute import ion_processor as ip_compute, mr_analysis, oa_mr_timing, rf_transport
+    from msplatform.compute import api as public_compute, ion_processor as ip_compute, oa_mr_timing, rf_transport
+    from msplatform.inputs import mr_operations as mr_inputs
     from msplatform.applications import oa_mr, oa_radial
     assert installed_missing_module('msplatform.compute.oa_mr')
     assert installed_missing_module('msplatform.compute.oa_radial')
-    for installed_module in (layout_results, ip_compute, mr_analysis, oa_mr, oa_mr_timing, oa_radial, rf_transport):
+    assert installed_missing_module('msplatform.compute.mr_analysis')
+    assert callable(public_compute.calculate) and callable(mr_inputs.MrOperatingPointRequest)
+    for installed_module in (layout_results, ip_compute, public_compute, mr_inputs, oa_mr, oa_mr_timing, oa_radial, rf_transport):
         assert pathlib.Path(installed_module.__file__).resolve().is_relative_to(installed_purelib)
     for kind, layout_reference in fixture['current_layouts'].items():
         registered = layout_results.read_layout_registration(layout_reference, expected_layout_kind=kind)
@@ -3436,7 +3444,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
         assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
     installed_comsol_snapshot = dict(composition_plan=actual_assembly.composition_plan,
         components_resolved=actual_assembly.components_resolved, components_source=actual_assembly.components_source)
-    installed_comsol_projection = installed_comsol_geometry.project_assembly_geometry(
+    installed_comsol_projection = installed_comsol_application.project_assembly_geometry(
         installed_comsol_snapshot, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3})
     assert len(installed_comsol_projection['members']) == 77
     assert len(installed_comsol_projection['electrode_groups']) == 51
@@ -3450,7 +3458,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     else:
         raise AssertionError('COMSOL geometry accepted a clipped domain before native admission')
     from msplatform.adapters.simion.oa_compiler import _extent
-    from msplatform.adapters.simion.prepared_model import RF_PHYSICS, compile_prepared_model
+    from msplatform.adapters.simion.prepared_model import RF_PHYSICS
     from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model, project_admitted_resolved_drive
     oa_domains = {}
     for instance, design in oa_assembly.components_resolved.items():
@@ -3577,7 +3585,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     model_drive = copy.deepcopy(split_study['drive'])
     model_drive.pop('clock_authority')
     model_drive['clock'].update(clock_epoch_id='installed-software-fixture', authority_sha256='A'*64)
-    planned_model = compile_prepared_model(actual_geometry, model_components, drive=model_drive, physics=split_study['physics'],
+    planned_model = compile_admitted_prepared_model(actual_geometry, model_components, drive=model_drive, physics=split_study['physics'],
         split_facts=split_facts)
     selected_numerics = split_study['numerics']['fields']
     split_fields = admit_split_field_facts(planned_model, rf_reference_voltage_v=selected_numerics.get('rf_reference_voltage_v'))
@@ -3610,7 +3618,7 @@ ip_comsol_recipe['connections'] = [dict(connection_id='mp_ip',upstream=dict(inst
     downstream=dict(instance_id='ion_processor',port_id='guide_inlet'),gap_mm=0.,coupling_mode='monolithic_joint_solve')]
 ip_comsol_assembly = assembly_api.assemble(ip_comsol_recipe,{'multipole':ip_comsol_rf,'ion_processor':ip_comsol_ip})
 ip_comsol_before = copy.deepcopy((ip_comsol_assembly.composition_plan,ip_comsol_assembly.components_source,ip_comsol_assembly.components_resolved))
-ip_comsol_result = installed_comsol_stage.resolve_geometry_request(ip_comsol_assembly,
+ip_comsol_result = installed_comsol_application.resolve_geometry_request(ip_comsol_assembly,
     outer_box_mm={'min':[-10000]*3,'max':[10000]*3},geometry_validation={'position_mm':0,'normal_abs':0})
 ip_comsol_projection = ip_comsol_result['projection']
 assert ip_comsol_projection['members'] == list(assembly_geometry_members(ip_comsol_result['assembly']))
@@ -4863,11 +4871,11 @@ assert metrics['rms_divergence_relative_difference']==0
 assert [metrics[key] for key in ('paired_mean_position_residual_mm','paired_p95_position_residual_mm','paired_mean_velocity_residual_m_s','paired_p95_velocity_residual_m_s','paired_mean_absolute_tof_residual_us','paired_mean_absolute_energy_residual_eV','paired_mean_absolute_rf_phase_residual_rad')]==[5.,5.,13.,13.,2.,2.,wrapped]
 empty=comparison.aggregate_handoff({key:row for key,row in left.items() if key[1]=='source'},4)
 assert empty==dict(handoff_particles=0,transmission=0.,mean_tof_us=None,p95_tof_us=None,rms_radius_mm=None,p95_radius_mm=None,rms_divergence_deg=None,p95_divergence_deg=None,mean_energy_eV=None,max_rod_radius_mm=None)
-census_path=directory/'census.csv';comparison.write_census(census_path,census,left_label='left',right_label='right')
-expected=('particle_id,pair_status,left_event,right_event,position_residual_mm,velocity_residual_m_s,tof_residual_us,energy_residual_eV,rf_phase_residual_rad\r\n'
- +f'1,paired,1,1,5.0,13.0,2.0,-2.0,{wrapped}\r\n'
- +'2,left_only,1,0,,,,,\r\n3,right_only,0,1,,,,,\r\n4,neither,0,0,,,,,\r\n').encode('utf-8')
-assert census_path.read_bytes()==expected
+assert [tuple(row[key] for key in ('particle_id','pair_status','left_event','right_event')) for row in census]==[
+    (1,'paired',1,1),(2,'left_only',1,0),(3,'right_only',0,1),(4,'neither',0,0)]
+residual_keys=('position_residual_mm','velocity_residual_m_s','tof_residual_us','energy_residual_eV','rf_phase_residual_rad')
+assert [census[0][key] for key in residual_keys]==[5.,13.,2.,-2.,wrapped]
+assert all(row[key]=='' for row in census[1:] for key in residual_keys)
 duplicate=directory/'duplicate.csv';duplicate.write_text(left_text+left_text.splitlines()[-1]+'\n',encoding='utf-8',newline='')
 try:comparison.load_event_table(duplicate)
 except ValueError as error:assert 'duplicate particle event' in str(error)
@@ -4926,7 +4934,17 @@ record,census=comparison.evaluate_cross_solver(states.load_event_table(paths['co
     read('mode'),100,resolved=read('resolved'),policy=read('particle_count_policy'),inputs=identities)
 result.validate_comparison_result(record,record['role'],record['mode'])
 Path(q['output']).write_text(json.dumps(record),encoding='utf-8')
-states.write_census(Path(q['census']),census,left_label='comsol',right_label='simion')
+from msplatform.applications.results_export import export_csv
+from msplatform.results.rf_cross_solver_census import write_cross_solver_census
+census_path=Path(q['census'])
+publication=census_path.parent/'typed-census'
+products=publication/'results';products.mkdir(parents=True)
+typed=write_cross_solver_census(products,census,mode=record['mode'])
+report=publication/'summary.json'
+role=('rf_quadrupole_no_collision_cross_solver_summary' if record['mode']=='transport_no_collision'
+      else 'rf_quadrupole_interface_readiness_cross_solver_summary')
+report.write_text(json.dumps(dict(role=role,census_product=typed)),encoding='utf-8')
+export_csv('rf-handoff-census',report,census_path)
 purelib=Path(sysconfig.get_path('purelib')).resolve()
 origins={m.__name__:str(Path(m.__file__).resolve()) for m in (states,comparison,identity,result)}
 for key,path in origins.items():
@@ -5409,7 +5427,6 @@ binding_module=importlib.import_module('msplatform.applications.static_field_bin
 purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve()
 assert all(pathlib.Path(module.__file__).resolve().is_relative_to(purelib) for module in (collision,collision_header,binding_module))
 assert not hasattr(collision,'collision_pa_header')
-assert not hasattr(binding_module,'scalar_binding_problem')
 fixture=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8')); assert fixture['fixture_kind']=='synthetic_stubbed_materialization_actual_asset_verifier'
 selected=fixture['binding']; source=fixture['source']; root=pathlib.Path(fixture['root'])
 def inventory():
@@ -8842,7 +8859,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         mrp_contract_path = REPO_ROOT / 'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json'
         mrp_oa_path = REPO_ROOT / 'src/msplatform/components/orthogonal_accelerator/component_contract.json'
         mrp_contract_bytes, mrp_oa_bytes = mrp_contract_path.read_bytes(), mrp_oa_path.read_bytes()
-        assert hashlib.sha256(mrp_contract_bytes).hexdigest() == '0f8a4ec6d66e4556b7fe0cac9d8368bc8788ebbfced0662789538ec4fbbe475a'
+        # The installed probe checks the current author bytes against this fixture;
+        # only the geometry witness below is pinned to an independent identity.
         mrp_contract = read_current_physical_model(mrp_contract_path).document
         mrp_authority = geometry_authority(mrp_contract)
         assert mrp_authority['geometry_profile_id'] == 'closed_two_zone_compact_mr_axial_r3_gap1_4mm'

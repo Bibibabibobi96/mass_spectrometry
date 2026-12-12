@@ -39,17 +39,63 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     from msplatform.contracts.gas import BoxDomain
     from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
     root=Path(tmp)/'public_tracing_fixture';root.mkdir()
-    ref=fields.reference;admit_ip_mr_tracing_fields(ref)
+    ref=fields.reference;admitted=admit_ip_mr_tracing_fields(ref)
     box=lambda lo,hi:BoxDomain(lo,hi,(True,True,True),(True,True,True))
-    packet=particle_release_api.sample_release(example_api.load_example_document('rf_split_oatof_native_small_v1')['release']).to_dict()
+    study=example_api.load_example_document('rf_split_oatof_native_small_v1')
+    release=study['release']
+    from msplatform.io.release_state_table import write_release_state_table
+    from msplatform.particle_release.realization import RECORDED_BIRTH_RESOURCE, realize_particle_release
+    sampled=particle_release_api.sample_release(release).to_dict()
+    ids=[row['particle_id'] for row in sampled['rows']]
+    source_rows=[dict(row,particle_id=particle_id)
+                 for row,particle_id in zip(sampled['realization']['generator_rows'],ids,strict=True)]
+    source_file=root/RECORDED_BIRTH_RESOURCE
+    write_release_state_table(source_file,source_rows)
     vendor=root/'vendor.lua';vendor.write_text(HS1_SOURCE_FIXTURE,encoding='utf8')
     environment_source=Path(__file__).resolve().parents[2]/'src/msplatform/components/ion_processor/config/gas_environment.json'
     author=json.loads(environment_source.read_text(encoding='utf8'));author['outer_state']=dict(pressure_pa=4,temperature_k=300,bulk_velocity_m_s=[1,2,3])
     environment=root/'environment.json';environment.write_text(json.dumps(author),encoding='utf8')
     request=dict(bath_domain=box((0,-10,-10),(211,10,10)),outer_domain=box((-10000,-10000,-10000),(10000,10000,10000)),vendor_record=file_record(vendor),
                  environment_record=file_record(environment),environment_instance_id='ion_processor',numerics=dict(seed=40,hs1_steps_per_mfp=20))
-    propagation=dict(schema_version=1,scope='continuous_assembly',dynamics=dict(kinematics='nonrelativistic',collisions='hs1',space_charge='none'),end_policy=dict(maximum_particle_age_us=200.),consumed_plane_events=[],stop=None)
+    propagation=dict(schema_version=1,scope='continuous_assembly',dynamics=dict(kinematics='nonrelativistic',collisions='hs1',space_charge='none'),end_policy=dict(maximum_particle_age_us=200.),consumed_plane_events=[],stop=None,publication_contract='original_birth_si_v1')
     numerics=dict(maximum_step_us=.001,trajectory_quality=17,rf_steps_per_period=80,grouped=0)
+    from dataclasses import asdict
+    from msplatform.compute.trace_input import calculate_trace_input
+    from msplatform.inputs.tracing_author import read_trace_author
+
+    def author_record(path):
+        record=file_record(path)
+        return dict(path=path.name,bytes=record['bytes'],sha256=record['sha256'])
+
+    gas_request=root/'hs1.json'
+    gas_request.write_text(json.dumps({**request,'bath_domain':asdict(request['bath_domain']),
+        'outer_domain':asdict(request['outer_domain']),'environment_record':author_record(environment),
+        'vendor_record':author_record(vendor)}),encoding='utf8')
+    instrument,_,_=fixture._fixture_geometry()
+    model=admitted['model'].document
+    manifest=ref['manifest']
+    study.update(component_requests={**fixture.mf.current_fixture()['component_requests'],
+        'multipole':study['component_requests']['multipole']},composition=instrument.composition_plan['composition'],
+        drive={**model['drive'],'clock_authority':study['drive']['clock_authority'],
+            'ip_schedule':{key:model['drive']['ip_schedule'][key]
+                           for key in ('baseline','native_operating_point','clock')}},physics=model['physics'],
+        field_assembly_strategy='sampled_joint_field',
+        field_source=dict(kind='simion_native',reference=dict(path=os.path.relpath(manifest['path'],root),
+            sha256=manifest['sha256'],product_id=ref['product_id'])),
+        gas_environment=dict(status='hs1',path=gas_request.name,sha256=file_record(gas_request)['sha256']),
+        model_input_sources=dict(fixture='managed RF-IP-MR original-birth admission'),
+        release={**{key:value for key,value in release.items() if key not in {'role','release_spec'}},
+            'role':'canonical_recorded_birth_request','source_record':author_record(source_file),
+            'frame_id':release['release_spec']['frame_id'],'species':release['release_spec']['species'],
+            'particle_ids':ids},recording=dict(mode='observation_times',observation_times_us=[1.],plane_observations=[]),
+        numerics=dict(geometry=fixture.fixture_geometry_numerics(instrument),fields=dict(mode='frozen_sampled_field'),
+            tracing=dict(end_policy=propagation['end_policy'],simion=numerics)))
+    trace_author=root/'trace.json'
+    trace_author.write_text(json.dumps(study),encoding='utf8')
+    resolved=read_trace_author(trace_author).to_dict()
+    test.assertEqual(resolved['field_source']['reference']['reference']['manifest']['sha256'],manifest['sha256'])
+    packet,=realize_particle_release(resolved['resolved_release'],resource_root=root)
+    test.assertEqual([row['particle_id'] for row in packet['rows']],ids)
     from msplatform.execution.run_session import RunSession
     original=RunSession.run_process;observed=[]
     provider=os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1')
@@ -100,8 +146,15 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     with test.assertRaisesRegex(ValueError,'absolute predecessor'):
         operations.trace_particles(ref,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context,hs1_request=request,recovery_reference={'path':'relative'},artifact_store=store)
     with patch.object(RunSession,'run_process',new=inert):
-        result=operations.trace_particles(ref,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context,hs1_request=request,artifact_store=store)
-    test.assertEqual((result.kind,result.product_id),('trajectory_result','trajectory'))
+        submitted=calculate_trace_input(trace_author,artifact_root=store.root,context=context,reserve_bytes=100_000_000)
+    public_root=store.inspect_run(submitted['run_id'])
+    preflight=json.loads((public_root/'preflight.json').read_bytes())
+    test.assertEqual(preflight['verification_scope'],'scientific_compilation_only')
+    test.assertIs(preflight['native_verified'],False)
+    receipts=json.loads((public_root/'native_stages.json').read_bytes())
+    test.assertEqual(receipts['field']['reference']['manifest']['sha256'],manifest['sha256'])
+    result=open_artifact(dict(manifest=receipts['trace_0']['producer_owner']['manifest'],product_id='trajectory'),expected_kind='trajectory_result')
+    test.assertEqual(result.product_id,'trajectory')
     test.assertEqual(observed,['build_tracing_iob','verify_tracing_iob','tracing_fly'])
     collection=json.loads(result.data_path('collection').read_text(encoding='utf8'))
     provenance=json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
@@ -110,11 +163,44 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     test.assertEqual(len(collection['native_terminals']),len(packet['rows']))
     test.assertNotIn('original_mother', collection)
     test.assertEqual(len(provenance['mother_records']),len(packet['rows']))
+    from msplatform.results.particle_data import read_particle_data
+    typed=read_particle_data(public_root)
+    inner=read_particle_data(result.data_path('particle_data_execution_json').parent)
+    for role in ('initial_states','terminal_states','events'):
+        test.assertEqual(typed[role],inner[role])
+    test.assertEqual(typed['data_integrity']['detector_observation']['status'],'not_requested')
+    test.assertEqual([row['particle_id'] for row in typed['initial_states']],
+                     [row['particle_id'] for row in packet['rows']])
+    test.assertEqual(typed['metadata']['clock'],dict(basis='experiment_relative',unit='s',**packet['clock']))
+    test.assertEqual(typed['metadata']['frame_id'],result.metadata['frame_id'])
+    test.assertEqual(typed['metadata']['initial_state_basis'],'native_birth_verified')
+    test.assertEqual(provenance['recorded_birth_source']['record']['sha256'],file_record(source_file)['sha256'])
     test.assertEqual(collection['mr_observations']['status'],'not_recorded')
     test.assertTrue(all(row['category']=='unknown_native_terminal' for row in collection['census']['terminal_taxonomy']['particle_outcomes']))
 
 
 class SampledTracingProducerTests(unittest.TestCase):
+    def test_public_recorded_birth_route_preserves_explicit_plane_contract(self):
+        from types import SimpleNamespace
+        from msplatform.applications.native_tracing import _flight_request
+
+        inputs=dict(recording=dict(plane_observations=[],observation_times_us=[1.]),
+            numerics=dict(tracing=dict(end_policy=dict(maximum_particle_age_us=200.))),
+            gas_environment=dict(status='hs1'),resolved_release=dict(role='canonical_recorded_birth_request'))
+        for providers in (('ion_processor','multi_reflection_tof'),
+                          ('rf_multipole','ion_processor','multi_reflection_tof')):
+            components={provider:SimpleNamespace(provider_id=provider) for provider in providers}
+            instrument=SimpleNamespace(components=components,composition_plan=dict(scope=dict(instance_ids=list(components))))
+            propagation,observations=_flight_request(inputs,instrument,{})
+            self.assertEqual(propagation['publication_contract'],'original_birth_si_v1')
+            self.assertEqual(propagation['dynamics']['collisions'],'hs1')
+            self.assertEqual(observations,inputs['recording'])
+            with_planes=copy.deepcopy(inputs)
+            with_planes['recording']['plane_observations']=[dict(observation_id='explicit_port')]
+            propagation,observations=_flight_request(with_planes,instrument,{})
+            self.assertNotIn('publication_contract',propagation)
+            self.assertEqual(observations,with_planes['recording'])
+
     @patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''})
     def test_owner_publication_failure_and_source_guards(self):
         limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=16777216,process_tree_working_set_bytes=536870912,minimum_system_available_memory_bytes=1,compact_final_retained_bytes=16777216,automatic_retry_count=0)
@@ -210,7 +296,7 @@ class SampledTracingProducerTests(unittest.TestCase):
                 for item in admission['basis']['bases'].values():
                     for level in [item, *item.get('refinement_windows', [])]:
                         manifest_path = Path(level['field_solution_reference']['manifest']['path']).resolve()
-                        asset_id = manifest_path.relative_to(store.root).parts[3]
+                        asset_id = store.asset_id_at_path(manifest_path.relative_to(store.root).parents[2])
                         with store._db() as db:
                             self.assertIsNotNone(db.execute('SELECT 1 FROM claims WHERE asset_id=?', (asset_id,)).fetchone())
                 protected['checked']=len(admission['immutable_input_records'])

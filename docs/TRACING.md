@@ -185,6 +185,10 @@ frame 为显式实验坐标（参考 laboratory，x/y/z右手轴、原点由作�
 attribution_status/method 显式不可用；原生码、实体ID和诊断不丢弃。取消未启动粒子没有捏造的物理终点。
 0 命中和时间截断可执行成功，统计分母保持完整母群；缺记录标记 incomplete，不补 lost。
 
+装配用部件的有效面、孔径和局部法向解析观测面。入射观测面是被动面，不改变求场和碰撞几何；偏移必须由请求或装配显式声明并核实前方真空间隙。
+SIMION 用同一粒子的有效跨面步记录定向穿面；孔径内的入射穿面可用于测量观测面 TOF，不等于探测器碰撞或实体表面 TOF。
+COMSOL 已有探测器边界事件不代表该被动面的穿越证据。旧轨迹没有记录该观测面时，不得补造新 TOF。
+
 检测观测覆盖另由 `data_integrity.detector_observation` 的版本1合同记录：
 `complete`、`unavailable`、`not_requested` 或 `incomplete`，绑定完整原始粒子ID集合。
 只有执行成功、数据完整且检测观测完整时才计算检测效率；观测不可用时效率为 null、到达及谱峰分析为 unavailable，
@@ -218,16 +222,20 @@ COMSOL `gas_field` 及 SDS 输入身份；运行准入时在来源保护下重�
 
 ## 原生追踪的工程执行控制
 
-Python `calculate(request, tracing_execution={...})` 可显式提供 `unit_size`、
-`recovery_reference` 和 `dispatch_profiles`；CLI 对应 `--tracing-execution <json>`。
-旧 `--tracking-execution`、`tracking_execution=` 和 SIMION `track()` 公开名已退出，不能启动新运行。
-这些字段随执行和恢复记录保存。
-`recovery_reference` 是明确的历史轨迹 manifest 文件记录，运行时会在来源保护下验证；
-失败或中断 predecessor 的单位索引与所需记录须由封存停止证据保护；短进程 guard 和 RF→IP 公共 Store 惰性部分重放已验证；
-跨资产且缺独立来源保护的输入明确拒绝，商业原生重放未验证；
-单位划分保留原始粒子 ID 和完整母群，不把分批结果当作新出生。调度 profile 不改变科学缓存键；
-单位划分与恢复来源身份纳入追踪复用判断。当前仅支持单母群、非 discovery 的 SIMION 原生场链；
-参考、SDS、标量桥和多 case 等未接该控制的路径会提前拒绝。多单位碰撞的商业求解结果尚未验证。
+新运行默认单发。对可独立追踪的 SIMION 母群，使用 `tracing_execution={"parallel": true}`
+（CLI 传入 `--tracing-execution <json>`）显式开启并发。不需要填写批大小、批数或并发数；
+没有匹配的资源记录时，先跑首批，实测后只重划尚未启动的粒子。可传入 `dispatch_profiles` 提供已记录的资源资料。
+
+普通 SIMION 原生场追踪中途失败时，用相同的科学输入和原 Store，提交
+`{"recovery_reference":{"path":"<停止的原生 run_manifest.json 的绝对路径>","bytes":123,"sha256":"<文件 SHA-256>"}}`。
+不要同时填 `parallel` 或 `unit_size`。恢复按直接前序运行封存的粒子范围和 ID 重建原批次；
+只重跑没有完整退出证据的批次，已完成的批次不再启动。前序仍在写、最终分批未封存、
+记录被修改或科学输入不相同均拒绝。已有显式 `unit_size` 仍可用于固定分批，但恢复时必须与原范围一致。
+
+普通追踪与 OA–SRTOF 三域脉冲入口共用同一恢复规则。装配恢复还须指定原先完全相同的
+OFF/ON 场、碰撞 PA 和脉冲来源；若最初使用了已发布的 held-OFF 选时结果，应保留同一个选择引用。
+不从轨迹反猜脉冲，不为恢复重算已归档的场。没有完成记录的旧运行不能凭目录或日志名称补认。
+旧 `--tracking-execution`、`tracking_execution=` 和 SIMION `track()` 公开名已退出。
 
 ## 独立 OA 焦点研究
 

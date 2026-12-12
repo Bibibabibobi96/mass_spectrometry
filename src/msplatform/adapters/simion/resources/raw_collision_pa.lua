@@ -1,12 +1,15 @@
 -- Raw geometry occupancy -> non-refinable collision-only ordinary PA.
 -- One admitted owner invokes build then verify in separate native processes.
 -- No fields, Refine, Fast Adjust or particle flight are performed here.
--- Usage: MODE SOURCE.pa# NEW.pa NATIVE_PATH_RESOURCE
+-- Usage: MODE SOURCE.pa# NEW.pa NATIVE_PATH_RESOURCE [SURFACE_STATE|-] [GROUND_AUTHORITY|-] [x]
 local mode=assert(arg[1],'mode required')
 assert(mode=='build' or mode=='verify','collision mode must be build or verify')
 local native_path=assert(loadfile(assert(arg[4],'native path resource required')))()
 local authority_path=arg[6]
-local ground=authority_path~=nil
+local ground=authority_path~=nil and authority_path~='-'
+local mirror=arg[7]
+assert(mirror==nil or (mirror=='x' and not ground),'unsupported explicit collision axis symmetry')
+local expected_symmetry=mirror=='x' and '3dplanar[x]' or '3dplanar'
 if ground then
  local authority=assert(loadfile(native_path(authority_path),'ground authority required'))()
  assert(type(authority)=='table' and authority.schema_version==1 and authority.role=='analytic_zero_ground' and authority.electrode_id==1 and authority.voltage_v==0 and authority.boundary_condition=='ground_dirichlet_zero_outer_homogeneous_neumann', 'invalid frozen ground authority')
@@ -55,7 +58,7 @@ else
 end
 simion.pas:close()
 local src=assert(simion.pas:open(source),'cannot open raw geometry PA')
-assert((src.symmetry=='3dplanar' or (ground and src.symmetry=='2dcylindrical')) and src.potential_type=='electric','unsupported raw electric geometry')
+assert((src.symmetry==expected_symmetry or (ground and src.symmetry=='2dcylindrical')) and src.potential_type=='electric','unsupported raw electric geometry')
 local dimensions={src.nx,src.ny,src.nz};local pitch={src.dx_mm,src.dy_mm,src.dz_mm}
 if state_grid then for i=1,3 do assert(dimensions[i]==state_grid[i] and pitch[i]==state_grid[i+3],'surface state/grid differs') end end
 for i=1,3 do assert(type(dimensions[i])=='number' and dimensions[i]>=((ground and src.symmetry=='2dcylindrical' and i==3) and 1 or 3) and dimensions[i]==math.floor(dimensions[i]),'invalid dimensions');assert(type(pitch[i])=='number' and pitch[i]>0 and pitch[i]<math.huge,'invalid pitch') end

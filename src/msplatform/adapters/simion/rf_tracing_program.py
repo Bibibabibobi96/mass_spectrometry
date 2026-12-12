@@ -174,43 +174,78 @@ def _native_birth_program_prefix(plan, domains):
         + 'local rf_step_cap_us='+lua_value(plan['flight']['maximum_step_us'])+'\n')
 
 
-def render_assembly_pulse_controls(plan, *, binding, drive, geometry, native_sources):
-    """Use the shared native birth/terminal Program with explicit Assembly PA selection."""
-    from msplatform.adapters.simion.tracing_program import render_assembly_pulse_selection
+def render_assembly_pulse_controls(plan, *, binding=None, drive, geometry, native_sources,
+                                   scalar_fields=None, collision_slots=None, mirror_turn=None):
+    """Use one birth/terminal Program for both spatial field-selection modes."""
+    from msplatform.adapters.simion.tracing_program import render_assembly_pulse_selection, render_native_pulse_scalar
     from msplatform.contracts.pulse import validate_pulse_timing
 
-    pulse = drive['pulse']
+    steady = 'pulse' not in drive
+    pulse = plan['flight'].get('pulse', drive.get('pulse'))
     validate_pulse_timing(pulse)
-    if pulse['mode'] != 'timed':
-        raise ValueError('this Assembly representative requires its original timed pulse')
-    slots = [row['name'] for row in binding['roles']]
+    if (steady and scalar_fields is None) or (scalar_fields is not None and len(scalar_fields) != (1 if steady else 2)):
+        raise ValueError('Assembly scalar hierarchy count must match the steady or timed drive')
+    held_off = plan['observations'].get('assembly_pulse_pilot') is not None
+    selected = plan.get('pulse_selection_use')
+    if (held_off and selected is not None) or (steady and (held_off or selected is not None)):
+        raise ValueError('Assembly pulse controls must match the authored drive')
+    expected_pulse = {'mode': 'held_off'} if steady or held_off else (selected['effective_pulse'] if selected else drive['pulse'])
+    if pulse != expected_pulse:
+        raise ValueError('Assembly effective pulse differs from its authored run or held-OFF pilot')
+    sources = dict(scalar_adapter_source=native_sources['scalar_field_adapter.lua'],
+                   scalar_composer_source=native_sources['split_scalar_field.lua'])
+    if scalar_fields is None:
+        if binding is None or collision_slots is not None:
+            raise ValueError('field-selected Assembly requires its single coupled binding')
+        slots = [row['name'] for row in binding['roles']]
+        module = render_assembly_pulse_selection(binding, clock_epoch_id=drive['clock']['clock_epoch_id'], **sources)
+    else:
+        if (binding is not None or not isinstance(collision_slots, list) or not collision_slots
+                or any(not isinstance(name, str) or not name for name in collision_slots)
+                or len(set(collision_slots)) != len(collision_slots)):
+            raise ValueError('independent scalar selection requires only explicit physical collision slots')
+        slots = collision_slots
+        module = render_native_pulse_scalar(*scalar_fields, **sources)
     program = 'simion.workbench_program()\n' + _native_birth_program_prefix(plan, slots)
     program += 'local rf_trajectory_quality='+lua_value(plan['flight']['trajectory_quality'])+'\n'
     program += 'local rf_grouped=nil\nlocal rf_static_operating=true\nlocal rf_committed_observations=true\n'
+    program += 'local rf_request_actual_endpoints='+lua_value(held_off)+'\n'
     program += native_sources['rf_tracing.lua']
-    program += '\nlocal assembly_pulse_hook=(function()\n'+native_sources['pulse_timing_hook.lua']+'\nend)()\n'
-    program += 'local assembly_waveforms=(function()\n'+native_sources['voltage_waveforms.lua']+'\nend)()\n'
-    program += ('local assembly_pulse=assembly_pulse_hook.compile_physical{voltage_waveforms=assembly_waveforms,'
-        'pulse_mode=function() return 1 end,pulse_time_us='+lua_value(pulse['time_us'])
-        + ',pulse_width_us='+lua_value(pulse['width_us'])+'}\n')
-    program += 'assembly_pulse.instrument_time_us=single_flight_instrument_time_us\n'
-    module = render_assembly_pulse_selection(binding, clock_epoch_id=drive['clock']['clock_epoch_id'],
-        scalar_adapter_source=native_sources['scalar_field_adapter.lua'],
-        scalar_composer_source=native_sources['split_scalar_field.lua'])
-    program += '\nlocal assembly_field=(function()\n'+module+'\nend)().new(assembly_pulse)\n'
-    program += '''function segment.instance_adjust()
+    if not steady:
+        program += '\nlocal assembly_pulse_hook=(function()\n'+native_sources['pulse_timing_hook.lua']+'\nend)()\n'
+        program += 'local assembly_waveforms=(function()\n'+native_sources['voltage_waveforms.lua']+'\nend)()\n'
+        timing = ('pulse_mode=function() return 2 end' if held_off else
+                  'pulse_mode=function() return 1 end,pulse_time_us='+lua_value(pulse['time_us'])
+                  + ',pulse_width_us='+lua_value(pulse['width_us']))
+        program += ('local assembly_pulse=assembly_pulse_hook.compile_physical{voltage_waveforms=assembly_waveforms,'
+                    + timing + '}\n')
+        program += 'assembly_pulse.instrument_time_us=single_flight_instrument_time_us\n'
+    if scalar_fields is None:
+        program += '\nlocal assembly_field=(function()\n'+module+'\nend)().new(assembly_pulse)\n'
+        program += '''function segment.instance_adjust()
   if ion_instance~=0 and ion_instance~=assembly_field.instance_adjust(ion_px_mm,ion_py_mm,ion_pz_mm) then
     ion_instance=0
   end
 end
-function segment.efield_adjust()
+'''
+        field_call = 'assembly_field.efield_adjust(instance,ion_px_mm,ion_py_mm,ion_pz_mm)'
+    elif steady:
+        program += '\nlocal assembly_field=(function()\n'+module+'\nend)()\n'
+        field_call = 'assembly_field(instance,ion_px_mm,ion_py_mm,ion_pz_mm,{})'
+    else:
+        program += '\nlocal assembly_field=(function()\n'+module+'\nend)()(assembly_pulse)\n'
+        field_call = 'assembly_field(instance,ion_px_mm,ion_py_mm,ion_pz_mm,single_flight_instrument_time_us())'
+    program += '''function segment.efield_adjust()
   if ion_instance==0 then return end
   local instance=assert(simion.wb.instances[ion_instance],'selected Assembly PA instance missing')
-  ion_dvoltsx_gu,ion_dvoltsy_gu,ion_dvoltsz_gu=assembly_field.efield_adjust(instance,ion_px_mm,ion_py_mm,ion_pz_mm)
+  ion_dvoltsx_gu,ion_dvoltsy_gu,ion_dvoltsz_gu=''' + field_call + '''
 end
-local assembly_previous_tstep=segment.tstep_adjust
+'''
+    if not steady:
+        program += '''local assembly_previous_tstep=segment.tstep_adjust
 function segment.tstep_adjust()
-  assembly_previous_tstep(); ion_time_step=assembly_field.cap_timestep(ion_time_step)
+  assembly_previous_tstep()
+  ion_time_step=assembly_pulse.cap_timestep_at(single_flight_instrument_time_us(),ion_time_step)
 end
 '''
     definitions = plan['observations']['plane_observations']
@@ -255,8 +290,124 @@ end
     declaration = 'local function rf_observe_extra(p,e)'
     if program.count(declaration) != 1:
         raise ValueError('Assembly accepted observation hook differs')
-    program = program.replace(declaration, 'local function assembly_observe_planes(p,e)', 1)
+    plane_declaration = 'local function assembly_observe_planes(p,e'
+    program = program.replace(declaration, plane_declaration+')', 1)
     observer = 'local assembly_observed_surfaces='+lua_value(surfaces)+'\n'
+    if mirror_turn is not None:
+        if (not isinstance(mirror_turn, Mapping)
+                or set(mirror_turn) - {'observe_stripe_phase'} != {
+                    'particle_id', 'arm_observation_id', 'frame_id', 'mirror_regions',
+                    'arm_aperture_mm', 'entry_path', 'target_half_oscillation_count'}
+                or ('observe_stripe_phase' in mirror_turn and mirror_turn['observe_stripe_phase'] is not True)
+                or type(mirror_turn['particle_id']) is not int or mirror_turn['particle_id'] not in ids
+                or not isinstance(mirror_turn['frame_id'], str) or not mirror_turn['frame_id']
+                or mirror_turn['frame_id'] != geometry.get('native_frame_id')
+                or sum(item['observation_id'] == mirror_turn['arm_observation_id']
+                       and item['schema_version'] == 3 and item.get('particle_id') == mirror_turn['particle_id']
+                       for item in definitions or ()) != 1):
+            raise ValueError('MR mirror turn requires an exact native-frame particle and arm-plane binding')
+        entry_path = mirror_turn['entry_path']
+        bound_planes = {item['observation_id'] for item in definitions or ()
+                        if item['schema_version'] == 3 and item.get('particle_id') == mirror_turn['particle_id']}
+        if not isinstance(entry_path, list) or not entry_path:
+            raise ValueError('MR mirror turn requires a preceding plane sequence')
+        for step in entry_path:
+            if (not isinstance(step, Mapping) or set(step) - {'y_bounds_mm'} != {'observation_id', 'direction'}
+                    or not isinstance(step['observation_id'], str)
+                    or step['observation_id'] not in bound_planes
+                    or step['observation_id'] == mirror_turn['arm_observation_id']
+                    or step['direction'] not in ('inward', 'outward')):
+                raise ValueError('MR mirror turn entry plane is not bound to the reference particle')
+            bounds = step.get('y_bounds_mm')
+            if 'y_bounds_mm' in step and (not isinstance(bounds, list) or len(bounds) != 2
+                    or any(type(value) not in (int, float) or not math.isfinite(value) for value in bounds)
+                    or bounds[0] >= bounds[1]):
+                raise ValueError('MR mirror turn entry requires finite ordered limits')
+        aperture = mirror_turn['arm_aperture_mm']
+        if (not isinstance(aperture, Mapping) or set(aperture) != {'x_mm', 'y_mm'}
+                or any(not isinstance(bounds, list) or len(bounds) != 2
+                       or any(type(value) not in (int, float) or not math.isfinite(value) for value in bounds)
+                       or bounds[0] >= bounds[1] for bounds in aperture.values())):
+            raise ValueError('MR arm plane requires a finite open shield aperture')
+        plane_emit = "          single_flight_write_trace(string.format('PLANE_OBSERVATION_V1:"
+        if program.count(plane_emit) != 1:
+            raise ValueError('MR turn arm-plane observation insertion point differs')
+        program = program.replace(plane_declaration+')', plane_declaration+',arm_mirror)', 1)
+        projected_axes = """            p.t+f*(time-p.t),p.x+f*(ion_px_mm-p.x),p.y+f*(ion_py_mm-p.y),p.z+f*(ion_pz_mm-p.z),
+            p.vx+f*(ion_vx_mm-p.vx),p.vy+f*(ion_vy_mm-p.vy),p.vz+f*(ion_vz_mm-p.vz),"""
+        if program.count(projected_axes) != 1:
+            raise ValueError('MR accepted plane projection differs')
+        program = program.replace(plane_emit, r"""          local t,x,y,z,vx,vy,vz=
+"""+projected_axes.strip().removesuffix(',')+r"""
+          if arm_mirror then
+            arm_mirror(plane.observation_id,direction,
+              {t_us=t,x_mm=x,y_mm=y,z_mm=z,vx_mm_us=vx,vy_mm_us=vy,vz_mm_us=vz})
+          end
+"""+plane_emit, 1)
+        program = program.replace(projected_axes, '            t,x,y,z,vx,vy,vz,', 1)
+        observer += ('local mr_counter_factory=(function()\n'+native_sources['mirror_cycle_counter.lua']
+                     +'\nend)()\nlocal mr_turn_config='+lua_value(mirror_turn)+'\n')
+        observer += r"""local mr_counter,mr_turn_emitted,mr_slow_emitted,mr_target_emitted=nil,false,false,false
+local mr_entry_step,mr_entry_time=1,-math.huge
+local mr_plane_hits
+local function queue_mr_crossing(id,direction,hit)
+  if single_flight_canonical_particle_id()~=mr_turn_config.particle_id then return end
+  mr_plane_hits=mr_plane_hits or {}
+  mr_plane_hits[#mr_plane_hits+1]={id=id,direction=direction,hit=hit}
+end
+local function arm_mirror(id,direction,hit)
+  if mr_counter or hit.t_us<=mr_entry_time then return end
+  local step=mr_turn_config.entry_path[mr_entry_step]
+  if step then
+    local y=step.y_bounds_mm
+    if id==step.observation_id and direction==step.direction
+        and (not y or (y[1]<=hit.y_mm and hit.y_mm<=y[2])) then
+      mr_entry_step,mr_entry_time=mr_entry_step+1,hit.t_us
+    end
+    return
+  end
+  local aperture=mr_turn_config.arm_aperture_mm
+  if id==mr_turn_config.arm_observation_id and direction=='outward'
+      and hit.vy_mm_us>0 and hit.vz_mm_us>0
+      and aperture.x_mm[1]<hit.x_mm and hit.x_mm<aperture.x_mm[2]
+      and aperture.y_mm[1]<hit.y_mm and hit.y_mm<aperture.y_mm[2] then
+    mr_counter=mr_counter_factory.new(mr_turn_config.mirror_regions,1,-1,mr_turn_config.target_half_oscillation_count,
+      mr_turn_config.observe_stripe_phase)
+    mr_counter:arm_main_drift(hit)
+  end
+end
+local function observe_mr_turn(e)
+  if not mr_counter or mr_target_emitted or (mr_turn_emitted and not mr_turn_config.observe_stripe_phase)
+      or single_flight_canonical_particle_id()~=mr_turn_config.particle_id then return end
+  for _,event in ipairs(mr_counter:sample({t_us=e.t,x_mm=e.x,y_mm=e.y,z_mm=e.z,
+      vx_mm_us=e.vx,vy_mm_us=e.vy,vz_mm_us=e.vz})) do
+    if event.kind=='mirror_turn' and event.accepted and event.is_phase_origin_turn and event.side==1 then
+      single_flight_write_trace(string.format('MR_MIRROR_TURN_V1: {"ion":%d,"particle_id":%.0f,"instrument_time_us":%.17g,"position_mm":[%.17g,%.17g,%.17g],"velocity_mm_per_us":[%.17g,%.17g,%.17g],"bracket_start_us":%.17g,"bracket_end_us":%.17g,"localization":%q}',
+        ion_number,single_flight_canonical_particle_id(),event.t_us,event.x_mm,event.y_mm,event.z_mm,
+        event.vx_mm_us,event.vy_mm_us,event.vz_mm_us,event.bracket_start_us,event.bracket_end_us,event.localization))
+      mr_turn_emitted=true
+      if not mr_turn_config.observe_stripe_phase then return end
+    elseif mr_turn_emitted and not mr_target_emitted then
+      local kind,direction=nil,0
+      if event.kind=='central_plane' and event.accepted then
+        kind,direction='mr_central_plane',event.direction
+      elseif event.kind=='mirror_turn' and event.accepted then
+        kind=event.half_cycles==mr_turn_config.target_half_oscillation_count and 'mr_target_k' or 'mr_fast_turn'
+      elseif event.kind=='slow_turn' and not mr_slow_emitted then
+        kind='mr_first_slow_turn'
+      end
+      if kind then
+        single_flight_write_trace(string.format('MR_STRIPE_PHASE_V1: {"kind":%q,"direction":%d,"half_cycles":%d,"ion":%d,"particle_id":%.0f,"instrument_time_us":%.17g,"position_mm":[%.17g,%.17g,%.17g],"velocity_mm_per_us":[%.17g,%.17g,%.17g],"bracket_start_us":%.17g,"bracket_end_us":%.17g,"localization":%q}',
+          kind,direction,event.half_cycles,ion_number,single_flight_canonical_particle_id(),
+          event.t_us,event.x_mm,event.y_mm,event.z_mm,event.vx_mm_us,event.vy_mm_us,event.vz_mm_us,
+          event.bracket_start_us,event.bracket_end_us,event.localization))
+        if kind=='mr_first_slow_turn' then mr_slow_emitted=true end
+        if kind=='mr_target_k' then mr_target_emitted=true end
+      end
+    end
+  end
+end
+"""
     observer += r"""local assembly_sheet_pending,assembly_sheet_counts={},{}
 local assembly_observation_initialize_run=segment.initialize_run
 function segment.initialize_run()
@@ -319,6 +470,19 @@ end
     anchor = 'local function rf_observe_interval(p,e)'
     if program.count(anchor) != 1:
         raise ValueError('Assembly accepted interval hook differs')
+    if mirror_turn is not None:
+        observer = observer.replace('  assembly_observe_planes(p,e)\n', r"""  assembly_observe_planes(p,e,not mr_counter and queue_mr_crossing)
+  if mr_plane_hits then
+    table.sort(mr_plane_hits,function(a,b) return a.hit.t_us<b.hit.t_us end)
+    for _,event in ipairs(mr_plane_hits) do arm_mirror(event.id,event.direction,event.hit) end
+    mr_plane_hits=nil
+  end
+  observe_mr_turn(e)
+""", 1)
+        observer = observer.replace('  return assembly_observation_initialize_run()\n',
+            '  mr_counter,mr_turn_emitted,mr_slow_emitted,mr_target_emitted=nil,false,false,false\n'
+            '  mr_entry_step,mr_entry_time=1,-math.huge\n'
+            '  return assembly_observation_initialize_run()\n', 1)
     program = program.replace(anchor, observer+anchor, 1)
     metadata = dict(tracing_kind='assembly_pulse', plane_observations=definitions or None,
         native_instance_observations=dict(marker='ASSEMBLY_NATIVE_INSTANCE_TRANSITION_V1',
@@ -328,16 +492,25 @@ end
         consumed_plane_events=[], propagation_stop=None,
         source_clock=dict(original_birth_times_us=[row['particle_birth_time_us'] for row in plan['rows']],
                           absolute_deadlines_us=[plan['absolute_deadlines_us_by_particle_id'][pid] for pid in ids]))
-    detector_ids = [row['observation_id'] for row in definitions or () if row['schema_version'] == 2]
-    if detector_ids:
+    if mirror_turn is not None:
+        metadata['mirror_turn'] = dict(mirror_turn)
+    verified_ids = [row['observation_id'] for row in definitions or () if row['schema_version'] in (2, 3)]
+    if verified_ids:
         metadata['plane_observation_authority'] = {
-            key: plane_metadata['plane_observation_authority'][key] for key in detector_ids}
+            key: plane_metadata['plane_observation_authority'][key] for key in verified_ids}
+    if scalar_fields is not None and any(
+        'fast_adjust_voltages_v' in field
+        for hierarchy in scalar_fields
+        for field in (hierarchy, *hierarchy['refinement_windows'])
+    ):
+        metadata['native_fast_adjust'] = True
     return program, metadata
 
 
 def render_rf_controls(model: Any, plan: Mapping[str, Any], *, assets: Mapping[str, Any],
                        native_sources: Mapping[str, str], scalar_bindings: dict[str, Any] | None = None,
-                       slot_domains: list[str | None] | None = None) -> dict[str, Any]:
+                       slot_domains: list[str | None] | None = None,
+                       hs1_gas: Mapping[str, float] | None = None) -> dict[str, Any]:
     """Render the existing Program with explicit scalar and native-slot bindings."""
     document=require_prepared_model(model)
     geometry=dict(model_geometry(model).frontend_geometry,native_frame_id=document['native_frame_id'])
@@ -483,30 +656,9 @@ end\n'''
         for key in ('vendor_path','bath_path','outer_path'):
             if not isinstance(options[key],str) or not Path(options[key]).is_absolute() or not options[key].isascii():
                 raise ValueError('RF-IP HS1 frozen input paths must be absolute')
-        from msplatform.contracts.rigid_transform import RigidTransform
-        source_geometry = document['geometry']['frontend_geometry']
-        composition = source_geometry['source_snapshot']['composition_plan'] if neutral_sampled else source_geometry['composition_plan']
-        ip_ids = sorted({row['instance_id'] for row in document['native_drive_rows'] if row['kind'] == 'ip_schedule'}) if neutral_sampled else [name for name, component in composition['components'].items()
-                  if component['component_id'] == 'ion_processor']
-        if len(ip_ids) != 1:
-            raise ValueError('RF-IP gas requires the selected IP component')
-        poses = [row['transform'] for row in composition['composition']['instances']
-                 if row['instance_id'] == ip_ids[0]]
-        if len(poses) != 1:
-            raise ValueError('RF-IP gas requires the selected IP placement')
-        pose = RigidTransform.from_contract(poses[0])
-        if pose.to_frame_id != options['query_frame_id'] or pose.to_frame_id != document['native_frame_id']:
-            raise ValueError('RF-IP gas frame differs from the selected IP placement')
-        if plan['flight'].get('grouped') != 0:
-            raise ValueError('RF-IP HS1 requires sequential particle processing')
-        identity = plan.get('hs1_identity')
-        if (not isinstance(identity, dict) or identity.get('environment_instance_id') != ip_ids[0]
-                or identity.get('numerics') != numerics or 'gas' in baseline):
-            raise ValueError('HS1 requires the frozen environment identity and current gas-free baseline')
-        from msplatform.components.ion_processor.gas_regions import project_ip_resolved_gas_view
-        gas_view = project_ip_resolved_gas_view(identity.get('gas_environment'))
-        if identity.get('native_gas_view') != gas_view:
-            raise ValueError('HS1 native gas view differs from the frozen environment')
+        if hs1_gas is None or 'gas' in baseline:
+            raise ValueError('HS1 requires an admitted gas view and current gas-free baseline')
+        gas_view = dict(hs1_gas)
         config=dict(baseline={**baseline, 'gas': gas_view},numerics=numerics,
                     query_frame_id=options['query_frame_id'],schedule_edges_us=edges)
         # SIMION imports can overwrite existing segment callbacks. Preserve the

@@ -3,7 +3,8 @@ import copy
 import unittest
 from unittest.mock import patch
 
-from msplatform.adapters.simion import assembly_geometry, prepared_model
+from msplatform.adapters.simion import prepared_model
+from msplatform.assembly import resolve_assembly
 from msplatform.applications.capability_planning import compile_admitted_simion_geometry
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.simion_operations import (
@@ -39,8 +40,8 @@ class NeutralPreparedAdmissionTests(unittest.TestCase):
                     return capabilities(dict(schema_version=1, operation='prepare_model',
                                              arguments=dict(args, **overrides)))
 
-                with patch.object(assembly_geometry, 'assembly_geometry_members',
-                                  side_effect=AssertionError('raw adapter must not resolve an Assembly')):
+                with patch.object(resolve_assembly, 'assembly_geometry_members',
+                                  wraps=assembly_geometry_members) as member_projection:
                     public = capability()
                     self.assertEqual(public['contract_status'], 'accepted')
                     self.assertEqual(public['native_qualification'], 'not_granted')
@@ -54,6 +55,8 @@ class NeutralPreparedAdmissionTests(unittest.TestCase):
                     self.assertEqual(admitted['physics'], args['physics'])
                     self.assertEqual(len(admitted['native_drive_rows']), 16)
                     self.assertTrue(all(row['voltage_v'] == -2 for row in admitted['native_drive_rows']))
+                    calls_after_admission = member_projection.call_count
+                    self.assertGreater(calls_after_admission, 0)
                     with self.assertRaisesRegex(ValueError, 'requires admitted canonical plan and members'):
                         prepared_model.compile_prepared_model(**args)
                     with self.assertRaisesRegex(ValueError, 'requires admitted canonical plan and members'):
@@ -61,6 +64,7 @@ class NeutralPreparedAdmissionTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         prepared_model.compile_prepared_model(**args, canonical_plan=layout,
                                                               admitted_neutral_members=members[:-1])
+                    self.assertEqual(member_projection.call_count, calls_after_admission)
                     self.assertEqual(capability(canonical_plan=layout)['contract_status'], 'rejected')
                     self.assertEqual(capability(admitted_neutral_members=members)['contract_status'], 'rejected')
 

@@ -47,12 +47,20 @@ if((Get-Content $original.path -Raw).Trim()-cne'original field'){throw 'original
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 function Set-RfSimionExecutionPhase {param($Context,$Name)}
 function ConvertTo-RfSimionLuaConfig {param($CoreConfig,$SharedProgramPath) 'return {}'}
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 function Write-RunJson {param($Path,$Value,$Depth)}
+$RunId='fixture';$inputDir=$env:RF_TEST_TEMP
+function New-RfPreparedFlyFieldBinding {
+ param($FieldContext,$RunId,$BindingPath)
+ if($RunId-cne'fixture'-or$FieldContext.iob_path-cne'original.iob'){throw 'prepared Fly field identity not forwarded'}
+ [pscustomobject]@{path=$BindingPath}
+}
 $script:calls=0
 $ownerCapacity=@{protected_paths=@()};$ownerContext=@{request_path=(Join-Path $env:RF_TEST_TEMP 'owner_request.json')}
 '{"capacity":{"protected_paths":[]}}'|Set-Content $ownerContext.request_path
 function Initialize-RfStoreSimionPreparedField {
- param($SourceRunPath,$ExistingProtectedRuns,$Preparation)
+ param($SourceRunPath,$ExistingProtectedRuns,$Preparation,$ExpectedReusedPaInventory)
+ if($script:expected-ne''-and $ExpectedReusedPaInventory -cne 'authorized-pa'){throw 'frozen PA inventory not forwarded'}
  if($SourceRunPath-cne$script:expected){throw 'CLI field source not forwarded'}
  if($Preparation.RfDriveKernelPath-cne'kernel'-or$Preparation.ProgramSourcePath-cne'program'){throw 'frozen native inputs absent'}
  $script:calls++;[pscustomobject]@{iob_path='original.iob';source_reused=$true;checkpoint_path='small.json';producer_manifest='producer/run_manifest.json'}
@@ -68,11 +76,13 @@ foreach($workflow in @('interface_readiness','mass_filter_reference')){
  foreach($kind in @('normal','partial','explicit','all')){
   $coreConfig=@{iob='planned.iob'};$runConfig=@{inputs=@{simion_field_identity='identity'};project='rf'}
   $NativeFieldRunPath=if($kind-eq'explicit'){'independent-source'}else{''}
-  $continuation=if($kind-eq'normal'){$null}else{[pscustomobject]@{all_reused=($kind-eq'all');predecessor='parent';chain=@('parent');capacity=@{}}}
+  $continuation=if($kind-eq'normal'){$null}else{[pscustomobject]@{all_reused=($kind-eq'all');predecessor='parent';chain=@('parent');capacity=@{};reused_pa_inventory=@('authorized-pa')}}
   $script:expected=if($kind-eq'normal'){''}elseif($kind-eq'explicit'){'independent-source'}else{'parent'}
   $before=$script:calls;. ([scriptblock]::Create($branch[0].Extent.Text))
   if(($script:calls-$before)-ne[int]($kind-ne'all')){throw 'full reuse loaded field or missing Fly omitted owner'}
-  if($kind-ne'all'-and$coreConfig.iob-cne'original.iob'){throw 'actual IOB not propagated'}
+  if($kind-ne'all'-and($coreConfig.iob-cne'original.iob'-or
+    $runConfig.inputs.simion_fly_pa_binding-cne(Join-Path $inputDir 'simion_fly_pa_binding.json'))){throw 'actual IOB or Fly field binding not propagated'}
+  if($kind-eq'all'-and$runConfig.inputs.ContainsKey('simion_fly_pa_binding')){throw 'fully reused Fly wrote a new field binding'}
  }
 }
 '''

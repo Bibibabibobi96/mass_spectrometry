@@ -204,6 +204,19 @@ class ChangedGateContractTests(unittest.TestCase):
                   for value in row['command']['arguments'][2:]}
         self.assertIn('tests.contracts.test_installed_scientific_core', common)
 
+    def test_mr_operating_point_dependencies_select_actual_consumers(self) -> None:
+        for path in ("applications/mr_initial_field.py", "inputs/mr_operations.py", "applications/oa_mr_timing.py"):
+            with self.subTest(path=path):
+                request, _ = self.plan("-ChangedPath", f"src/msplatform/{path}")
+                mr = next(row for row in request["stages"]
+                          if row["selected"] and row["name"] == "multi_reflection_tof_static")
+                modules = mr["command"]["parameters"]["ChangedTestModules"]
+                self.assertCountEqual([module.rsplit(".", 1)[-1] for module in modules],
+                                      ["test_mr_operating_point", "test_mr_initial_field"])
+        unrelated, _ = self.plan("-ChangedPath", "src/msplatform/applications/oa_peak_analysis.py")
+        self.assertFalse(any(row["selected"] and row["name"] == "multi_reflection_tof_static"
+                             for row in unrelated["stages"]))
+
     def test_mr_comsol_voltage_authority_routes_actual_consumers(self) -> None:
         required = {
             "test_corridor_field_provider", "test_downstream_fixed_grid_workpoint",
@@ -2994,7 +3007,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
                                   for value in values)
             return result
         cases = (
-            ('src/msplatform/adapters/simion/oa_mr_prepared_model.py', {'test_oa_mr_model'}, False),
+            ('src/msplatform/applications/prepared_model_admission.py', {'test_simion_rf_prepared_model', 'test_oa_mr_model', 'test_ip_mr_model', 'test_ip_mr_native_model', 'test_ip_mr_scalar_basis', 'test_joint_ip_model'}, False),
             ('src/msplatform/adapters/simion/rf_oa_compiler.py', set(), True),
             ('src/msplatform/adapters/simion/resources/iob_core.lua', {'test_oa_mr_model', 'test_rf_oa_geometry_iob'}, True),
             ('tests/contracts/test_oa_mr_model.py', {'test_oa_mr_model'}, False),

@@ -13,7 +13,7 @@ import math
 from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256 as _sha256
 from msplatform.inputs.oa_design import read_proposal_request,validate_design_change,select_oa_design_sources,OA_DESIGN_PROJECT_ID
-from msplatform.components.single_reflection_oa_tof.design_compilation import compile_design_proposal,compile_design_overrides
+from msplatform.assembly.models.oa_tof.design_compilation import compile_design_proposal,compile_design_overrides
 from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
 from msplatform.particle_release.dotnet_gaussian_box_ion11 import write_particle_source
 from msplatform.inputs.design_request import validate_request
@@ -67,6 +67,21 @@ def prepare_oa_ion11_source(
         result = _materialize_oa_ion11_source(parameters, validate_existing=True)
         write_json_atomic(validation_report, dict(sorted(result.items())), allow_nan=False)
     return result
+
+
+def compile_oa_design_documents(baseline, catalog, overrides, mode, numerics, *, input_identity=None):
+    """Compile and resolve one explicit design without touching the filesystem."""
+    baseline, changes = compile_design_overrides(baseline, overrides, catalog=catalog)
+    identity = {
+        "baseline": "compute_input:oa_design_baseline",
+        "mode": "compute_input:oa_design_mode",
+        "solver_numerics": "compute_input:oa_design_solver_numerics",
+        "mode_sha256": hashlib.sha256(serialized(mode).encode("utf-8")).hexdigest().upper(),
+        "solver_numerics_sha256": hashlib.sha256(serialized(numerics).encode("utf-8")).hexdigest().upper(),
+        **(input_identity or {}),
+        "baseline_sha256": hashlib.sha256(serialized(baseline).encode("utf-8")).hexdigest().upper(),
+    }
+    return baseline, resolve_oatof_contract_documents(baseline, mode, numerics, input_identity=identity), changes
 
 
 def resolve_oatof_contract_documents(baseline, mode, numerics, *, input_identity):

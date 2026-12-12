@@ -10,6 +10,35 @@ from msplatform.results.artifacts import open_artifact
 from msplatform.results import dual_cone_stage_source as stage_source
 from msplatform.adapters.simion import dual_cone_model_projection as model_projection
 from msplatform.adapters.simion.dual_cone_geometry import device_placement
+from msplatform.components.dual_cone_tandem_quadrupole.drive import validate_dual_cone_drive
+
+
+def _admit_drive(electric_field):
+    try:
+        drive = validate_dual_cone_drive(electric_field)
+        for name in ("stage_1", "stage_2"):
+            ids = electric_field[name]["electrode_group_ids"]
+            if not isinstance(ids, Mapping):
+                raise ValueError(f"dual-cone {name} electrode_group_ids must be an object")
+            drive[name]["electrode_group_ids"] = dict(ids)
+    except (KeyError, TypeError) as error:
+        raise ValueError("dual-cone physical drive requires explicit stage and electrode fields") from error
+    return drive
+
+
+def plan_model_stage(geometry, *, electric_field, clock, physics, placement=None):
+    """Prepare physical drive once, leaving the SIMION electrode mapping to its adapter."""
+    return model_projection.plan_model_stage(geometry, electric_field=_admit_drive(electric_field),
+        clock=clock, physics=physics, placement=placement)
+
+
+def require_model_projection(value):
+    """Re-admit a recorded model's physical inputs before execution."""
+    if not isinstance(value, Mapping) or "electric_field" not in value:
+        raise ValueError("dual-cone recorded model requires its physical drive")
+    if _admit_drive(value["electric_field"]) != value["electric_field"]:
+        raise ValueError("dual-cone recorded drive differs from its physical projection")
+    return model_projection.require_model_projection(value)
 
 
 def admit_sds_gas_field(reference, *, environment_bytes: bytes, resolved: dict, interface: dict):
@@ -161,6 +190,9 @@ def _compact_dual_cone_terminal_metrics(metrics):
         for row in evidence["particle_evidence"]
     ]
     return dict(metrics, terminal_evidence=dict(evidence, schema_version=2, particle_evidence=rows))
+
+
+
 
 
 def adapt_dual_cone_results(source_rows, final_rows, sample_rows, evidence, *, species, backend_version):
@@ -558,7 +590,7 @@ def prepare_model(
     source = stage_source.require_geometry_product(geometry_reference, validate_projection=model_projection.require_geometry_projection)
     geometry = json.loads(source.data_path("compiled_geometry").read_text(encoding="utf-8-sig"))
     placement = source.metadata.get("placement") if placement is None else placement
-    plan = model_projection.plan_model_stage(geometry, electric_field=electric_field, clock=clock, physics=physics, placement=placement)
+    plan = plan_model_stage(geometry, electric_field=electric_field, clock=clock, physics=physics, placement=placement)
     from msplatform.adapters.simion.model_execution import _clock_reference
 
     _clock_reference(dict(drive=dict(clock=plan["projection"]["clock"])), clock_authority_reference)
@@ -576,7 +608,7 @@ def prepare_model(
         prepared_inputs={"prepare_seed": _prepare_structural_seed},
         clock_inputs=(plan["projection"], clock_authority_reference),
     )
-    return stage_source.require_model_product(result, validate_projection=model_projection.require_model_projection)
+    return stage_source.require_model_product(result, validate_projection=require_model_projection)
 
 
 
@@ -584,12 +616,12 @@ def solve_fields(model_reference, *, numerics, context, reuse_fields_reference=N
     """Copy only unsolved raw geometry, then Refine/audit an independent family."""
     from msplatform.adapters.simion.dual_cone_stage_operations import execute_fields
 
-    source = stage_source.require_model_product(model_reference, validate_projection=model_projection.require_model_projection)
+    source = stage_source.require_model_product(model_reference, validate_projection=require_model_projection)
     model = json.loads(source.data_path("compiled_model").read_text(encoding="utf-8-sig"))
     # Validate the selected refinement before owner admission or native I/O.
     model_projection.require_field_numerics(model, numerics)
     reuse_source, reuse_producer = (
-        (None, None) if reuse_fields_reference is None else stage_source.require_fields_product(reuse_fields_reference, validate_projection=model_projection.require_model_projection,
+        (None, None) if reuse_fields_reference is None else stage_source.require_fields_product(reuse_fields_reference, validate_projection=require_model_projection,
         validate_spatial_identity=model_projection.require_spatial_identity)
     )
     if (
@@ -612,7 +644,7 @@ def solve_fields(model_reference, *, numerics, context, reuse_fields_reference=N
         clock_inputs=(model, _published_clock_reference(source)),
         native_source_names=("refine_rf_field_family.lua", "audit_rf_field_family.lua"),
     )
-    return stage_source.require_fields_product(result, validate_projection=model_projection.require_model_projection,
+    return stage_source.require_fields_product(result, validate_projection=require_model_projection,
         validate_spatial_identity=model_projection.require_spatial_identity)[0]
 
 
@@ -641,7 +673,7 @@ def _trace_from_saved_fields(
     from msplatform.io.manifest_records import file_record
     from msplatform.results.gas_field import read_gas_field
 
-    fields, producer = stage_source.require_fields_product(fields_reference, validate_projection=model_projection.require_model_projection,
+    fields, producer = stage_source.require_fields_product(fields_reference, validate_projection=require_model_projection,
         validate_spatial_identity=model_projection.require_spatial_identity)
     model = json.loads(fields.data_path("compiled_model").read_text(encoding="utf-8-sig"))
     source = json.loads(Path(source_spec_path).read_text(encoding="utf-8-sig"))
@@ -737,7 +769,7 @@ def plan_saved_fly_inputs(
     from msplatform.results.gas_field import read_gas_field
     from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
 
-    model = model_projection.require_model_projection(model)
+    model = require_model_projection(model)
     from msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation import validate_gas_field_data
     opened_gas = read_gas_field(gas_field_reference)
     validate_gas_field_data(opened_gas.data)
@@ -814,7 +846,7 @@ def plan_saved_field_fly(
     source_to_device=None,
 ) -> dict:
     """Saved-field tracing graph has no materialize/build-geometry/Refine path."""
-    fields, producer = stage_source.require_fields_product(fields_reference, validate_projection=model_projection.require_model_projection,
+    fields, producer = stage_source.require_fields_product(fields_reference, validate_projection=require_model_projection,
         validate_spatial_identity=model_projection.require_spatial_identity)
     model = json.loads(fields.data_path("compiled_model").read_text(encoding="utf-8-sig"))
     return dict(
@@ -828,7 +860,6 @@ def plan_saved_field_fly(
 
 def _prepare_execution_inputs(session, *, request, selected_plan, model_projection, admitted_gas, gas_field, gas_metadata):
     """Freeze the pure preparation and exact implementation resource closure."""
-    from msplatform.adapters.simion.dual_cone_model_projection import require_model_projection
     if selected_plan is None:
         raise ValueError("SDS execution requires its explicit SavedFly plan")
     model_projection = require_model_projection(model_projection)
@@ -942,8 +973,8 @@ def _prepare_execution_inputs(session, *, request, selected_plan, model_projecti
     plan = dict(plan)
     plan["terminal_evidence"] = dict(schema_version=1, native_run=native_run)
     frozen = session.input_dir / "native_sources"
-    from msplatform.adapters.simion import dual_cone_input_files, sds_runtime_source, dual_cone_grid
-    from msplatform.applications import sds_preparation
+    from msplatform.adapters.simion import dual_cone_input_files, dual_cone_grid
+    from msplatform.applications import sds_preparation, sds_runtime_source
     for source_path in (Path(source_placement_module_path).resolve(strict=True),
                         Path(dual_cone_input_files.__file__).resolve(strict=True),
                         Path(dual_cone_grid.__file__).resolve(strict=True),

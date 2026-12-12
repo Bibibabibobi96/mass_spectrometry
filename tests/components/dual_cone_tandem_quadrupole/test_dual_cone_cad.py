@@ -85,7 +85,8 @@ class DualConeCadTests(unittest.TestCase):
 
     def test_cad_groups_match_existing_prepared_model_scientific_identity(self):
         from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import CLOCK
-        from msplatform.adapters.simion.dual_cone_model_projection import plan_geometry_stage, plan_model_stage
+        from msplatform.adapters.simion.dual_cone_model_projection import plan_geometry_stage
+        from msplatform.applications.dual_cone_native import plan_model_stage
         from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 
         part = instrument().components['interface']

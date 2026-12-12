@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from msplatform.components.rf_multipole.grounded_shield import require_grounded_potential
+from msplatform.contracts.electrode_sources import require_grounded_potential
 
 DOWNSTREAM_GEOMETRY_KEYS = frozenset({
     "flight_tube_r", "flight_tube_wall", "shield_endcap_thickness", "L_reflectron",

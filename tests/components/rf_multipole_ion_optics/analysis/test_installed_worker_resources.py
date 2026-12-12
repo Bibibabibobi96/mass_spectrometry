@@ -7,7 +7,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import sysconfig
 import tempfile
 import unittest
 
@@ -17,6 +16,8 @@ from tests.components.rf_multipole_ion_optics.analysis.test_comsol_analysis_reco
     parent_fixture,
     private_host_environment,
 )
+
+from tests.components.rf_multipole_ion_optics.test_support.capacity_fixture import install_rf_fixture_package
 
 REPO = Path(__file__).resolve().parents[4]
 
@@ -30,21 +31,13 @@ class InstalledWorkerResourceTests(unittest.TestCase):
         subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", str(self.venv)],
                        cwd=self.root, check=True, capture_output=True, timeout=120)
         self.package = self.venv / "Lib/site-packages/msplatform"
-        shutil.copytree(REPO / "src/msplatform", self.package)
-        for dependency in ("referencing", "rpds", "attr", "attrs", "jsonschema", "jsonschema_specifications"):
-            source = Path(sysconfig.get_path("purelib")) / dependency
-            if source.is_dir():
-                shutil.copytree(source, self.package.parent / dependency)
+        install_rf_fixture_package(REPO, self.venv)
         self.python = self.venv / "Scripts/python.exe"
         self.environment = private_host_environment()
         self.environment.pop("PYTHONPATH", None)
         self.environment.pop("PYTHONHOME", None)
         self.environment["PYTHONIOENCODING"] = "utf-8"
         self.assertFalse((self.venv / "src").exists())
-        resolved = subprocess.run([self.python, "-I", "-B", "-c",
-            "from importlib.resources import files;print(files('msplatform'))"],
-            cwd=self.root, capture_output=True, text=True, encoding="utf-8", check=True, timeout=30, env=self.environment)
-        self.assertEqual(Path(resolved.stdout.strip()), self.package)
         stages = self.root / "stages.json"
         stages.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages={})), encoding="utf-8")
         self.deployment = self.root / "environment.json"
@@ -97,20 +90,35 @@ class InstalledWorkerResourceTests(unittest.TestCase):
         generator.write_text(r'''import csv,json,os,sys
 from pathlib import Path
 scan=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
+from msplatform.io.comsol_deterministic_release_mapping import FORMAT
+from msplatform.io.rf_transport_observations import STATE_SCHEMA
+
 transmissions=[0.0,0.2,0.92,1.0,0.72,0.24,0.04]
-for index,case in enumerate(scan["cases"]):
+native_work=Path(os.environ["RFQUAD_MASS_FILTER_NATIVE_WORK"])
+header=STATE_SCHEMA.names[:-2]
+for index,case in enumerate(scan["cases"],1):
     config=json.loads(Path(case["run_config"]).read_text(encoding="utf-8-sig"))
     count=config["particles"]
-    hits=round(count*transmissions[index])
-    raw={"role":"rf_quadrupole_comsol_raw_solver_metadata","mode":"mass_filter_reference","mass_Th":case["mass_Th"]}
+    ids=list(range(1,count+1))
+    hits=round(count*transmissions[index-1])
+    raw={"role":"rf_quadrupole_comsol_raw_solver_metadata","mode":"mass_filter_reference",
+         "mass_Th":case["mass_Th"],"release_mapping_format":FORMAT}
     Path(case["raw_metadata"]).write_text(json.dumps(raw),encoding="utf-8")
-    with Path(case["particle_state"]).open("w",newline="",encoding="utf-8") as stream:
-        writer=csv.DictWriter(stream,fieldnames=("particle_id","event","status","radial_position_mm","kinetic_energy_eV"))
+    with (native_work/f"particle_state_wire_{index:04d}.csv").open("w",newline="",encoding="utf-8") as stream:
+        writer=csv.DictWriter(stream,fieldnames=header)
         writer.writeheader()
-        for particle in range(1,count+1):
-            writer.writerow(dict(particle_id=particle,event="source",status="alive",radial_position_mm=.1,kinetic_energy_eV=2.))
-            writer.writerow(dict(particle_id=particle,event="terminal",status="transmitted" if particle<=hits else "lost",radial_position_mm=.1,kinetic_energy_eV=2.))
-    Path(case["release_source_mapping"]).write_text(json.dumps({"source_particle_ids":list(range(1,count+1))}),encoding="utf-8")
+        for particle in ids:
+            row=dict.fromkeys(header,0.)
+            row.update(particle_id=particle,event="source",status="alive",
+                       terminal_reason="none",radial_position_mm=.1,kinetic_energy_eV=2.)
+            writer.writerow(row)
+            writer.writerow(dict(row,event="terminal",status="transmitted" if particle<=hits else "lost"))
+    mapping=dict(native_scope="complete_cohort",source_ids=ids,native_order=ids,release_group_count=1,
+                 release_files=[dict(relative_path="runtime/particle_001.txt",source_rows=ids,birth_s=0.)],
+                 source_birth_s=[0.]*count,source_weights=[1.]*count,source_color=[0.]*count,
+                 source_initial_position_mm=[[.1,0.,0.]]*count,
+                 source_initial_velocity_m_s=[[0.,0.,0.]]*count)
+    (native_work/f"release_mapping_wire_{index:04d}.json").write_text(json.dumps(mapping),encoding="utf-8")
 if os.environ.get("RF_INERT_MASS_FILTER_FAIL")=="1":
     raise SystemExit(7)
 ''', encoding="utf-8")
@@ -121,19 +129,34 @@ if os.environ.get("RF_INERT_MASS_FILTER_FAIL")=="1":
  [int]$StartupAttempts=1,[int]$StartupRetryDelaySeconds=5,[int]$StartupReportTimeoutSeconds=1200,
  [string]$StartupReportTimeoutAction='warn',[int]$ProcessorCount=0,[string]$Allocator='auto',
  [string]$AssemblyScalabilityMode='auto',[hashtable]$ResourceBudgets=@{},
- [pscustomobject]$Limits=$null,[string]$RunDir='',[string]$UsagePath='',[string]$CompletionPath='')
+ [pscustomobject]$Limits=$null,[string]$RunDir='',[string]$UsagePath='',[string]$CompletionPath='',
+ [string]$TrackedScratch='',[string]$MeterRunDir='',[switch]$UseManagedJob)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $hostContext=ConvertFrom-Json $HostContextJson -AsHashtable
 . (Join-Path $PSScriptRoot '../../../execution/resources/host_execution_lease.ps1') -HostContext $hostContext
 $lease=Enter-HostResourceStage -Role COMSOL -Stage solver -RunId $RunId -Budget (Get-HostResourceBudget -Role COMSOL -Stage solver)
-$process=Start-Process -FilePath $hostContext.python_executable -ArgumentList @($env:RF_INERT_MASS_GENERATOR,$env:RFQUAD_SCAN_CONFIG) `
- -WorkingDirectory $WorkingDirectory -NoNewWindow -Wait -PassThru
-$release=Exit-HostResourceStage -Lease $lease -PassThru
+if(-not$UseManagedJob){throw 'Inert mass-filter fixture requires the real managed Job.'}
+. (Join-Path $PSScriptRoot '../../../execution/resources/windows_job_support.ps1')
+try {
+  $process=Start-RepositoryJobProcess -FilePath $hostContext.python_executable `
+    -Arguments @('-I','-B',$env:RF_INERT_MASS_GENERATOR,$env:RFQUAD_SCAN_CONFIG) `
+    -WorkingDirectory $WorkingDirectory -Lease $lease -RunDirectory $RunDir
+  $out=$process.StandardOutput.ReadToEndAsync();$err=$process.StandardError.ReadToEndAsync()
+  $process.WaitForExit()
+  $stdout=$out.GetAwaiter().GetResult();$stderr=$err.GetAwaiter().GetResult()
+  if($stdout){[Console]::Out.Write($stdout)}
+  if($stderr){[Console]::Error.Write($stderr)}
+}finally{
+  $release=Exit-HostResourceStage -Lease $lease -PassThru
+}
+$hostRelease=@{inherited=[bool]$lease.inherited;token=[string]$lease.token;result=$release;error=$null}
+Write-RepositoryJobCompletion -HostRelease $hostRelease
+$job=(Get-Content -LiteralPath (Join-Path $script:RepositoryJobState.directory 'stopped.json') -Raw|ConvertFrom-Json -AsHashtable).job
 Set-Content -LiteralPath $ReportPath -Value 'INERT_MASS_FILTER_LAUNCHER=COMPLETED'
 $receipt=@{schema_version=1;role='comsol_launcher_completion';run_id=$RunId;operations=@(@{operation_id='inert-mass-scan';observation=@{
  exit_confirmed=$true;returncode=$process.ExitCode;process_id=$process.Id;process_started_at_utc_ticks=$process.StartTime.ToUniversalTime().Ticks}});
- host_release=@{inherited=[bool]$lease.inherited;token=[string]$lease.token;result=$release;error=$null}}
+ host_release=$hostRelease;job=$job}
 [IO.File]::WriteAllText($CompletionPath,($receipt|ConvertTo-Json -Depth 20),[Text.UTF8Encoding]::new($false))
 if($process.ExitCode-ne0){exit $process.ExitCode}
 ''', encoding="utf-8")

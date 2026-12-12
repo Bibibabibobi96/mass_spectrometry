@@ -10,7 +10,8 @@ from pathlib import Path
 from tests.contracts import test_ip_mr_model as model_fixture
 from tests.contracts.test_simion_native_plans import LUA
 from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
-from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.ip_hs1_admission import prepare_ip_mr_hs1, prepare_rf_ip_hs1
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.lua_serialization import lua_value
@@ -46,7 +47,7 @@ class IpMrHs1BindingTests(unittest.TestCase):
             mr_authority=dict(source=dict(analyzer_electrode_voltages_v=list(range(1, 21))),
                 candidate=dict(s1=31., s2=32., p1=41., p2=42.), mirror_voltages_v=[11., 12., 13., 14., 15.],
                 detector_voltage_v=50., mirror_shield_voltages_v=dict(positive_mirror_ground_shield=51., negative_mirror_ground_shield=52.)))
-        cls.model = compile_prepared_model(compiled, compiled.components_resolved, drive=drive, physics=RF_IP_PHYSICS)
+        cls.model = compile_admitted_prepared_model(compiled, compiled.components_resolved, drive=drive, physics=RF_IP_PHYSICS)
 
     def test_selected_lp60_pose_coverage_and_identity(self):
         baseline = self.model.document['drive']['ip_schedule']['baseline']

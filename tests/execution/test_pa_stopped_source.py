@@ -15,7 +15,7 @@ from msplatform.io.manifest_records import file_record
 from tests.contracts import test_execution_runtime as owner_fixture
 
 
-def _failed_pa_action(session, *, transaction):
+def _failed_pa_action(session, *, transaction, asset_id):
     snapshot = session.declare_file(session.result_dir / 'pa_transaction_snapshot.json', 'required_evidence')
     program = """import hashlib,json,pathlib,sys
 config=pathlib.Path(sys.argv[1]); snapshot=pathlib.Path(sys.argv[2]); transaction=pathlib.Path(sys.argv[3])
@@ -24,7 +24,7 @@ document={'cache_key':'fixture-key','status':'building','owner':sys.argv[4],
 data=json.dumps(document,sort_keys=True); transaction.write_text(data); snapshot.write_text(data)
 """
     session.run_process('unit', executable=Path(sys.executable), arguments=['-c', program,
-        str(session.run_config), str(snapshot), str(transaction), transaction.parent.name],
+        str(session.run_config), str(snapshot), str(transaction), asset_id],
         role='GATE', stage='software_tests', limits=None)
     failure = RuntimeError('inert PA producer failed')
     failure.failure_output_paths = [str(snapshot)]
@@ -47,7 +47,7 @@ class StoppedPaSourceTests(unittest.TestCase):
             store = args['artifact_store']
             with store.inplace_asset('simion_pa_family', 'fixture-store-key') as (asset, pa_dir, _, _):
                 transaction = pa_dir / 'transaction.json'
-            args.update(action=partial(_failed_pa_action, transaction=transaction),
+            args.update(action=partial(_failed_pa_action, transaction=transaction, asset_id=asset),
                 run_id='20261127_150003__test__python__pa', expected_operation_ids=('unit',),
                 operation_dependencies={}, action_record=file_record(Path(__file__), 'required_evidence'),
                 completion_api=no_particle_batch_completion_api)

@@ -60,7 +60,7 @@ class ScalarMultiGridManagedTests(unittest.TestCase):
     mode['fail']=True
     with self.assertRaises(ProcessExecutionError):subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
     mode['fail']=False
-    with patch.object(subject,'declare_runtime_files',side_effect=ValueError('injected diagnostic cleanup failure')):
+    with patch('msplatform.adapters.comsol.native_execution.declare_launcher_diagnostics',side_effect=ValueError('injected diagnostic cleanup failure')):
      with self.assertRaisesRegex(ValueError,'injected diagnostic cleanup failure'):
       subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
     calls=[];actual_finalize=subject._stage_raw_scalar_hdf5

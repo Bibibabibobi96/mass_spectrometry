@@ -1,20 +1,15 @@
-"""COMSOL geometry projection and build/reopen native operation transport."""
+"""COMSOL build/reopen native operation transport for a resolved projection."""
 from __future__ import annotations
 
-import copy
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 import json
-import math
 from pathlib import Path
 from typing import Any
 
-from msplatform.assembly.model import Assembly
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.native_execution import (
-    declare_runtime_files, freeze_native_sources, matlab_text, run_private_comsol_process,
-    private_comsol_runtime, require_launcher_completion,
+    freeze_native_sources, matlab_text, run_private_comsol_process,
+    require_launcher_completion,
 )
-from msplatform.contracts.machine_contracts import ContractError
 from msplatform.execution.run_session import RunSession
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.manifest_records import file_record, verify_record
@@ -23,31 +18,6 @@ _NATIVE_SOURCES = (
     'comsolstartup.m', 'assembly_geometry_stage.m', 'build_assembly_reference_geometry.m',
     'validate_assembly_reference_selections.m', 'classify_assembly_reference_faces.m',
 )
-
-
-def _validation(value: Mapping[str, float], box: Mapping[str, Sequence[float]]) -> dict[str, float]:
-    if not isinstance(value, Mapping) or set(value) != {'position_mm', 'normal_abs'}:
-        raise ValueError('geometry validation requires explicit position_mm and normal_abs')
-    result = dict(value)
-    if any(type(x) not in (int, float) or not math.isfinite(x) for x in result.values()):
-        raise ValueError('geometry validation values must be finite numbers')
-    width = min(b - a for a, b in zip(box['min'], box['max'], strict=True))
-    if result['position_mm'] < 0 or 2 * result['position_mm'] >= width or not 0 <= result['normal_abs'] < 1:
-        raise ValueError('invalid geometry sanity validation values')
-    return result
-
-
-def resolve_geometry_request(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[float]],
-                             geometry_validation: Mapping[str, float]) -> dict[str, Any]:
-    """Resolve canonical assembly and explicit geometry sanity without execution."""
-    if not isinstance(assembly, Assembly):
-        raise ContractError('COMSOL build_geometry requires a complete Assembly')
-    selected = Assembly(assembly.composition_plan, assembly.components)
-    snapshot = dict(composition_plan=selected.composition_plan,
-                    components_resolved=selected.components_resolved, components_source=selected.components_source)
-    projection = project_assembly_geometry(snapshot, outer_box_mm=copy.deepcopy(outer_box_mm))
-    validation = _validation(geometry_validation, projection['outer_box_mm'])
-    return dict(assembly=snapshot, projection=projection, validation=validation)
 
 
 def _check_report(row: Mapping[str, Any], operation: str, projection: Mapping[str, Any], model: Path) -> None:
@@ -90,12 +60,14 @@ def execute_geometry(session: RunSession, *, projection: Mapping[str, Any],
     host = json.dumps({name: str(getattr(session.context, name)) for name in
                        ('workspace', 'python_executable', 'host_state_path', 'policy_path')})
     reports, first, persisted = {}, None, []
+    scratch = session.native_work_directory()
     for operation, mode in (('build_geometry', 'build'), ('reopen_geometry', 'reopen')):
         report = session.declare_file(session.result_dir / (operation + '.json'), 'required_evidence')
         bootstrap = session.declare_file(session.log_dir / (operation + '.bootstrap.log'), 'required_evidence')
         completion = session.declare_file(session.log_dir / (operation + '.launcher.json'), 'required_evidence')
         task = session.declare_file(session.input_dir / (operation + '.m'), 'required_evidence')
-        runtime = private_comsol_runtime(session, operation)
+        runtime = scratch / operation
+        runtime.mkdir()
         call = 'assembly_geometry_stage(' + ','.join(map(matlab_text, (scene, model, descriptor, sanity, mode))) + ')'
         task.write_text('addpath(' + matlab_text(matlab) + ');\nresult=' + call + ';\n'
                         'fid=fopen(' + matlab_text(report) + ",'w','n','UTF-8');\n"
@@ -106,20 +78,9 @@ def execute_geometry(session: RunSession, *, projection: Mapping[str, Any],
                 '-ComsolLauncherPath', str(session.context.tools['comsol_launcher']), '-MatlabRootPath',
                 str(session.context.tools['matlab_root']), '-TaskScript', str(task), '-ReportPath', str(bootstrap),
                 '-StartupAttempts', '1', '-RunId', session.run_id, '-RunDir', str(runtime), '-CompletionPath', str(completion)]
-        primary = None
-        try:
-            run_private_comsol_process(session, operation, completion, executable=session.context.powershell_executable, arguments=args,
-                                       role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
-        except BaseException as error:
-            primary = error
-            raise
-        finally:
-            try:
-                declare_runtime_files(session, None, bootstrap=bootstrap)
-            except BaseException as error:
-                if primary is None:
-                    raise
-                primary.add_note('COMSOL runtime diagnostic preservation failed: ' + repr(error))
+        run_private_comsol_process(session, operation, completion=completion, bootstrap=bootstrap,
+                                   executable=session.context.powershell_executable, arguments=args,
+                                   role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
         for record in guards:
             verify_record('COMSOL geometry immutable input', record)
         require_launcher_completion(completion, session.run_id)

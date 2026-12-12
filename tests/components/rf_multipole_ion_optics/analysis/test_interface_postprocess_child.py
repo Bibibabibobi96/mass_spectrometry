@@ -204,6 +204,13 @@ sys.addaudithook(dependency_boundary)
             self.assertEqual(current.returncode, 0, current.stdout + current.stderr)
             self.assertEqual((root / "metrics.json").read_bytes(), expected_summary)
             self.assertEqual(json.loads(gui_ids.read_text()), [1])
+            from tests.components.rf_multipole_ion_optics.analysis.test_interface_gui_parity_report import (
+                assert_saved_gui_analysis,
+            )
+
+            saved_gui = root / "saved_gui"
+            saved_gui.mkdir()
+            assert_saved_gui_analysis(self, saved_gui, gui_ids)
             gui_ids.unlink()
             changed = json.loads(command[-2])
             changed["sha256"] = "0" * 64
@@ -333,6 +340,12 @@ function Get-StoreRun([string]$Id){
  $run=Get-ChildItem -LiteralPath $store -Recurse -Directory -Filter $Id|Where-Object{$_.Parent.Name-eq'runs'}
  if(@($run).Count-ne1){throw 'Store run identity is not unique'};return $run[0].FullName
 }
+function Get-StoreAssetId([string]$Id){
+ $lookup="import sys;from msplatform.storage import ArtifactStore;print(ArtifactStore(sys.argv[1]).native_run_status(sys.argv[2])['asset_id'])"
+ $assetId=& $python -B -c $lookup $store $Id
+ if($LASTEXITCODE-or-not$assetId){throw 'Store run has no registered asset identity'}
+ return $assetId
+}
 function Invoke-StoreAnalysis([string]$Id,[string]$Parent,[string]$Stopped){
  $script:storeOutput=@(& $python -m msplatform.cli rf-reanalyze-interface --workspace (Join-Path ROOT 'workspace') `
   --execution-environment $deployment --environment-profile test --artifact-root $store `
@@ -407,7 +420,7 @@ if($summary.gui_verified-or$summary.parent_request_completed-or$summary.new_solv
 $completion=Get-Content (Join-Path $outRun 'results/store_worker_completion.json') -Raw|ConvertFrom-Json
 if($completion.writer_completion.operations.Count-ne1-or$completion.writer_completion.operations[0].observation.process_id-le0){throw 'actual analysis process fact missing'}
 $manifest=Join-Path $outRun 'run_manifest.json';$manifestBefore=[Convert]::ToBase64String([IO.File]::ReadAllBytes($manifest))
-$asset=(Get-Item $outRun).Parent.Parent.Name
+$asset=Get-StoreAssetId $childId
 & $python -m msplatform.cli recover-store-stage --stage-asset-id $asset --host-context $recoveryHost --artifact-root $store --project rf_multipole_ion_optics --mode transport_interface_postprocess
 if($LASTEXITCODE){throw 'Store resume failed'}
 if([Convert]::ToBase64String([IO.File]::ReadAllBytes($manifest))-cne$manifestBefore){throw 'resume rewrote sealed child manifest'}
@@ -426,7 +439,7 @@ if($failedSummary.failure_stage-cne'postprocess'-or$failedSummary.scientific_res
 $stderr=Get-Content (Join-Path $failedRun 'logs/postprocess.stderr.log') -Raw
 if($stderr-notlike'*injected isolated analysis failure*'){throw 'actual Python primary error absent'}
 $failedManifest=Join-Path $failedRun 'run_manifest.json';$failedBytes=[Convert]::ToBase64String([IO.File]::ReadAllBytes($failedManifest))
-$failedAsset=(Get-Item $failedRun).Parent.Parent.Name
+$failedAsset=Get-StoreAssetId $failedId
 $failedRecoveryText = & $python -m msplatform.cli recover-store-stage --stage-asset-id $failedAsset --host-context $recoveryHost --artifact-root $store --project rf_multipole_ion_optics --mode transport_interface_postprocess
 $recoveryExit = $LASTEXITCODE
 $failedRecovery = ($failedRecoveryText -join "`n") | ConvertFrom-Json

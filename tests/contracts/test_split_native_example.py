@@ -15,7 +15,7 @@ from msplatform.particle_release.release import generate_release_states, materia
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
 from msplatform.adapters.simion.geometry_compiler import compile_geometry
-from msplatform.adapters.simion.prepared_model import compile_prepared_model
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.assembly_fields import plan_fields_execution
 from msplatform.particle_release.dotnet_gaussian_box_ion11 import generate_particle_source
 
@@ -52,7 +52,7 @@ class SplitNativeExampleTests(unittest.TestCase):
                 inputs, assembly = result, result["assembly"]
                 compiled = compile_geometry(admit_split_geometry_facts({"composition_plan": assembly["composition_plan"],
                     "components_resolved": assembly["components_resolved"]}), numerics=inputs["numerics"]["geometry"])
-                model = compile_prepared_model(compiled, assembly["components_resolved"],
+                model = compile_admitted_prepared_model(compiled, assembly["components_resolved"],
                     drive={"groups": inputs["drive"]["groups"], "pulse": inputs["drive"]["pulse"],
                            "clock": {**inputs["drive"]["clock"], **inputs["release"]["clock"]}},
                     physics=inputs["physics"], split_facts=compiled_split_facts(compiled))

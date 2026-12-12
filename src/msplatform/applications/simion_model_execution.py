@@ -78,7 +78,10 @@ def _protected_source(session: RunSession, manifest: Mapping[str, Any], *, requi
         parts = manifest_path.relative_to(store.root).parts
         if len(parts) < 6 or parts[:2] != ('assets', 'native_stage') or parts[4] != 'runs':
             raise ValueError('managed Store source identity differs')
-        asset_root = store_scope['lifetime'].enter_context(store.claim_verified(parts[3]))
+        asset_id = store.asset_id_at_path(Path(*parts[:4]))
+        if asset_id is None:
+            raise ValueError('managed source has no registered Store asset')
+        asset_root = store_scope['lifetime'].enter_context(store.claim_verified(asset_id))
         if asset_root != store.root.joinpath(*parts[:4]):
             raise ValueError('managed Store source owner differs')
     elif manifest_path.name != 'run_manifest.json':

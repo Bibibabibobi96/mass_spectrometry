@@ -7,15 +7,17 @@ from functools import partial
 import json
 from pathlib import Path
 import time
+from typing import Any, Mapping
 
-from msplatform.adapters.simion.field_intervention import analyze_field_intervention, build_field_intervention_argv
+from msplatform.adapters.simion.field_intervention import build_field_intervention_argv
 from msplatform.adapters.simion.oa_field_diagnostics import (
     matrix_flight_arguments, rebind_runtime_arguments, runtime_resources, verify_runtime_arguments,
 )
 from msplatform.adapters.simion.detector_census import read_detector_census
 from msplatform.applications.pa_family_store import validate_ready_pa_publication
 from msplatform.analysis.detector_census import analyze_detector_census
-from msplatform.contracts.field_intervention import IDEAL_MATRIX_CASES as CASES, IDEAL_MATRIX_DISTRIBUTIONS as DISTRIBUTIONS
+from msplatform.components.single_reflection_oa_tof.field_diagnostics import analyze_intervention_census
+from msplatform.contracts.field_intervention import IDEAL_MATRIX_CASES as CASES, IDEAL_MATRIX_DISTRIBUTIONS as DISTRIBUTIONS, _case
 from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_native_source
@@ -34,6 +36,18 @@ SWEEP_MODE = "simion_field_idealization_sweep"
 MATRIX_MODE = "simion_ideal_field_matrix"
 PURPOSE = "simion_field_idealization_feasibility"
 CAPABILITY = "composable Ez by region; Ex/Ey unsupported in current SIMION PA representation"
+
+
+def analyze_field_intervention(*, case: Mapping[str, Any], log: Path, particle_table: Path,
+                               particle_count: int, detector_radius_mm: float):
+    """Read a complete detector census and preserve unavailable metrics as null."""
+    _case(case)
+    if type(particle_count) is not int or particle_count < 1:
+        raise ValueError('particle_count must be a positive integer')
+    log, particle_table = Path(log), Path(particle_table)
+    initial, crossings = read_detector_census(log, particle_table, allow_incomplete_census=False)
+    return analyze_intervention_census(initial,crossings,case=case,log_path=log,particle_table=particle_table,
+        particle_count=particle_count,detector_radius_mm=detector_radius_mm)
 
 
 def _resource_records():

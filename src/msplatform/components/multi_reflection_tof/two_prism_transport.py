@@ -44,6 +44,7 @@ from msplatform.contracts.source_phase_space import ProjectPhaseSpaceState
 from msplatform.components.multi_reflection_tof.prism_handoff import (
     TwoPrismTransportObservation,
     prism_handoff_residuals,
+    second_prism_reference_geometry,
 )
 
 
@@ -643,33 +644,12 @@ def _p2_handoff_authority(contract: dict[str, Any]) -> tuple[int, float, StopTar
             ["function_y_zero_project_y_mm"],
             "Stripe function-origin y",
         )
-        electrodes = contract["prisms"]["electrodes"]
-        shields = contract["prisms"]["ground_shields"]
     except (KeyError, TypeError, ValueError) as error:
         raise ModelContractError("P2 handoff geometry or function origin is incomplete") from error
-    p2 = [item for item in electrodes if isinstance(item, dict) and item.get("id") == p2_id]
-    if len(p2) != 1:
-        raise ModelContractError("P2 handoff needs exactly one P2 electrode")
-    shield = [
-        item for item in shields
-        if isinstance(item, dict) and item.get("station") == p2[0].get("station")
-    ]
-    if len(shield) != 1 or not isinstance(shield[0].get("cross_aperture"), dict):
-        raise ModelContractError("P2 handoff needs one cross-aperture grounded shield")
-    clearance = shield[0].get("prism_clearance_polygon_yz_mm")
-    cross = shield[0]["cross_aperture"]
-    try:
-        lower = max(_finite_value(point[1], "P2 clearance z") for point in clearance)
-        cross_z = tuple(_finite_value(value, "P2 cross-aperture z") for value in cross["z_mm"])
-        outer_y = tuple(
-            _finite_value(point[0], "P2 shield outer y")
-            for point in shield[0]["outer_polygon_yz_mm"]
-        )
-    except (KeyError, TypeError) as error:
-        raise ModelContractError("P2 low-field reference geometry is incomplete") from error
-    upper = cross_z[1]
-    if len(cross_z) != 2 or not cross_z[0] < lower < upper or not min(outer_y) < max(outer_y):
-        raise ModelContractError("P2 geometry has no positive-z low-field reference section")
+    shield, _, (lower, upper) = second_prism_reference_geometry(contract)
+    outer_y = tuple(_finite_value(point[0], "P2 shield outer y") for point in shield["outer_polygon_yz_mm"])
+    if not min(outer_y) < max(outer_y):
+        raise ModelContractError("P2 shield has no bounded low-field reference section")
     plane_z = 0.5 * (lower + upper)
     reference = plane_stop_target(
         "p2_low_field_reference",

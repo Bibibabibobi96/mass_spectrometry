@@ -3,7 +3,8 @@
 from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
 from msplatform import assembly, components, examples
 from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+from msplatform.adapters.simion.prepared_model import PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 
 
 def split_case(clock, pulse):
@@ -15,7 +16,7 @@ def split_case(clock, pulse):
     facts = admit_split_geometry_facts(joined)
     compiled = compile_assembly_geometry(joined, split_facts=facts, numerics=case['numerics']['geometry'])
     drive = dict(groups=case['drive']['groups'], clock=clock, pulse=pulse)
-    model = compile_prepared_model(compiled, joined.components_resolved, drive=drive, physics=PHYSICS, split_facts=facts)
+    model = compile_admitted_prepared_model(compiled, joined.components_resolved, drive=drive, physics=PHYSICS, split_facts=facts)
     return case, recipe, compiled, model
 
 

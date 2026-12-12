@@ -117,8 +117,8 @@ def _provider_from_summary(held, store, point, summary):
     record = registered_native_manifest_record(store, summary.get('provider_run_manifest'))
     # The receipt is selected from the provider's sealed output, never freshly
     # hashed from the condition summary's string path.
-    path, _, row = registered_store_stage(store, record)
-    sealed = json.loads(row[3]);asset = path.parents[2]
+    _, _, row = registered_store_stage(store, record)
+    sealed = json.loads(row[3]);asset = (store.root / row[0]).resolve(strict=True)
     receipt_path = Path(str(summary.get('provider_runtime_receipt', ''))).resolve(strict=True)
     if not receipt_path.is_relative_to(asset):
         raise ValueError('Condition provider receipt escapes its selected producer')

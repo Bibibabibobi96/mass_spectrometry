@@ -255,7 +255,8 @@ class StaticFieldIdentityTest(unittest.TestCase):
     def test_native_projection_unchanged(self):
         self.assertIsNone(workpoint_field_problem({}))
 
-    def test_sealed_small_provider_trial_identity_without_asset_rehash(self):
+    def test_sealed_provider_trial_checks_export_without_rehashing_source_mesh(self):
+        from msplatform.io import file_identity, manifest_records
         from tests.components.multi_reflection_tof.analysis.test_corridor_field_provider import RefinementWindowProviderTest
         fixture = RefinementWindowProviderTest()
         fixture.setUp()
@@ -270,8 +271,17 @@ class StaticFieldIdentityTest(unittest.TestCase):
             field_binding={"mode":"comsol_static_scalar_v", "path":str(run / "inputs/field_binding.json")},
             stripe_biases_v=[-27,54], prism_voltages_v=[191,-190],
             analyzer_electrode_voltages_v=json.loads((run / "inputs/frozen_input.json").read_text())["analyzer_electrode_voltages_v"])
-        with patch("msplatform.io.file_identity.file_sha256", side_effect=AssertionError("No asset rehash")):
+        with (
+            patch.object(file_identity, "file_sha256", wraps=file_identity.file_sha256) as guarded_hash,
+            patch.object(manifest_records, "file_sha256", wraps=manifest_records.file_sha256) as record_hash,
+            patch.object(manifest_records, "file_sha256_unbuffered",
+                         wraps=manifest_records.file_sha256_unbuffered) as unbuffered_hash,
+        ):
             identity = workpoint_field_problem(materialization)
+        hashed = {Path(call.args[0]).resolve() for spy in (guarded_hash, record_hash, unbuffered_hash)
+                  for call in spy.call_args_list}
+        self.assertIn((run / "inputs" / "field_samples.h5").resolve(), hashed)
+        self.assertNotIn(Path(plan["source_mph"]).resolve(), hashed)
         self.assertEqual(identity["solver_numerics"]["iterative_solver"], "cg")
         self.assertEqual(identity["export_grid"]["pitch_mm"], [.5]*3)
         self.assertGreater(identity["source_mesh_record"]["bytes"], 0)

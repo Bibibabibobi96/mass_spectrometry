@@ -639,12 +639,6 @@ def _add_mr_request_parsers(commands):
         action.add_argument("--reserve-bytes", type=int)
         action.add_argument("--output", type=Path, help="optionally save the calculation receipt")
         action.set_defaults(handler=_run_mr_request)
-    target = commands.add_parser("mr-target-operating-point", help="calculate exact K and then its Stripe seed")
-    target.add_argument("--request", type=Path, required=True)
-    target.add_argument("--host-context", type=Path, required=True)
-    target.add_argument("--artifact-root", type=Path, required=True)
-    target.add_argument("--output", type=Path)
-    target.set_defaults(handler=_run_mr_target)
     grid = commands.add_parser("mr-condition-grid", help="calculate explicitly selected ordered MR conditions")
     for field in ("conditions", "condition-context", "composition-plan", "host-context", "artifact-root"):
         grid.add_argument("--" + field, type=Path, required=True)
@@ -660,31 +654,6 @@ def _add_mr_request_parsers(commands):
     events.add_argument("--recorded-source-key", required=True, help="exact source member of the recorded manifest")
     events.add_argument("--output", type=Path, required=True)
     events.set_defaults(handler=_run_mr_event_report)
-
-
-def _run_mr_target(args) -> int:
-    from msplatform.execution.context import execution_context_from_record
-    from msplatform.execution.recorded_file_removal import write_json_atomic
-    from msplatform.io.strict_json import load_json_object
-    from msplatform.storage import ArtifactStore
-    from msplatform.compute.mr_analysis import compose_target_operating_point
-
-    document = load_json_object(args.request)
-    expected = {"mirror_manifest", "accelerator_contract", "accelerator_geometry_profile_id"}
-    if not expected <= document.keys() or document.keys() - (expected | {"contract", "chain_stamp"}):
-        raise ValueError("target operating point requires mirror and accelerator sources and their profile")
-    for key in ("mirror_manifest", "accelerator_contract", "contract"):
-        if document.get(key) is not None:
-            if not isinstance(document[key], str):
-                raise ValueError(f"target operating point requires a path for {key}")
-            document[key] = Path(document[key])
-    result = compose_target_operating_point(**document,
-        context=execution_context_from_record(args.host_context),
-        artifact_store=ArtifactStore(args.artifact_root.absolute()))
-    if args.output is not None:
-        write_json_atomic(args.output, result)
-    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
-    return 0
 
 
 def _run_simion_layout_registration(args) -> int:
@@ -2056,6 +2025,11 @@ def _build_parser() -> argparse.ArgumentParser:
     inspect = results.add_parser("inspect", help="verify and recompute statistics from published data")
     inspect.add_argument("run_id")
     inspect.add_argument("--artifact-root", required=True)
+    result_list = results.add_parser("list", help="list managed runs by component, assembly or operation")
+    result_list.add_argument("--artifact-root", required=True)
+    result_list.add_argument("--scope")
+    result_list.add_argument("--operation")
+    result_list.add_argument("--asset-kind", help="list assets of this kind")
     export_csv = results.add_parser("export-csv", help="export a verified typed product as an external CSV")
     from msplatform.results.export import CSV_KINDS
 
@@ -2293,6 +2267,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             from msplatform.compute.inputs import load_reference_requests
             requests = load_reference_requests(args.parameters)
             output = calculate_many(requests, artifact_root=args.artifact_root, source_revision=args.source_revision)
+        elif args.command == "results" and args.results_command == "list":
+            from msplatform.storage import ArtifactStore
+            if not (Path(args.artifact_root) / ".msplatform-store").is_file():
+                raise ValueError("results list requires an existing ArtifactStore")
+            if args.asset_kind and args.operation:
+                raise ValueError("choose either an asset kind or a run operation")
+            store = ArtifactStore(args.artifact_root)
+            output = ({"assets": store.list_assets(scope=args.scope, kind=args.asset_kind)}
+                      if args.asset_kind else {"runs": store.list_runs(scope=args.scope, operation=args.operation)})
         elif args.command == "results":
             from msplatform.applications.tracing import inspect_results
             output = inspect_results(args.run_id, artifact_root=args.artifact_root)

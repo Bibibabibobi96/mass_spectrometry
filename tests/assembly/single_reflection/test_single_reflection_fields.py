@@ -13,7 +13,8 @@ import unittest
 from msplatform.applications.assembly_fields import admit_split_field_facts
 from msplatform.adapters.simion.frontend_field_design import prepare_split_field_design
 from msplatform.adapters.simion.geometry_compiler import compile_geometry
-from msplatform.adapters.simion.prepared_model import PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 from msplatform.components.rf_multipole.drive import scientific_multipole_drive
 from tests.contracts.test_simion_prepared_model import model_inputs
@@ -37,7 +38,7 @@ class SingleReflectionFieldsTests(unittest.TestCase):
                     drive['groups'][name] = scientific_multipole_drive(component)
         if pulse is not None:
             drive['pulse'] = pulse
-        model = compile_prepared_model(compiled, assembly['components_resolved'],
+        model = compile_admitted_prepared_model(compiled, assembly['components_resolved'],
             drive=drive, physics=PHYSICS, split_facts=admit_split_geometry_facts(assembly))
         facts = admit_split_field_facts(model, rf_reference_voltage_v=reference)
         domains = copy.deepcopy(numerics['frontend_domains'])
@@ -149,7 +150,7 @@ class SingleReflectionFieldsTests(unittest.TestCase):
         group = next(group for group,label in compiled.frontend_geometry['electrode_bindings'][oa].items()
                      if label == ids['accelerator_grid2_id'])
         document['drive']['groups'][oa][group] = dict(kind='pulse',off_voltage_v=0.,on_voltage_v=1.)
-        invalid = compile_prepared_model(compiled,assembly['components_resolved'],
+        invalid = compile_admitted_prepared_model(compiled,assembly['components_resolved'],
             drive=document['drive'],physics=PHYSICS,split_facts=admit_split_geometry_facts(assembly))
         original = invalid.document
         with self.assertRaisesRegex(ValueError,'actual ON'):

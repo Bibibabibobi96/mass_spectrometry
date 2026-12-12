@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import math
 from typing import Any
-from msplatform.components.rf_multipole.grounded_shield import require_grounded_potential
+from msplatform.contracts.electrode_sources import require_grounded_potential
 from msplatform.components.single_reflection_tof.geometry import DOWNSTREAM_GEOMETRY_KEYS
 
 def _close(label: str, actual: float, expected: float, tolerance: float = 1e-10) -> None:

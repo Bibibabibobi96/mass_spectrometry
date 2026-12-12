@@ -367,7 +367,8 @@ def evaluate_recorded_radial_mode(source_manifest, mode, *, run_id, context, art
         if executable['sha256']!=source['runtime']['simion_executable_sha256']:
             raise ValueError('radial diagnostic cannot change the original executable')
         required=[store_manifest_asset(artifact_store,Path(source_manifest['path']))]
-        required.extend(Path(row['asset']['generation_directory']).relative_to(artifact_store.root).parts[3]
+        required.extend(artifact_store.asset_id_at_path(
+            Path(row['asset']['generation_directory']).resolve(strict=True).parent.relative_to(artifact_store.root))
             for row in source['runtime']['components'] if row.get('source')=='published_standalone_responses')
         if any(value is None for value in required):raise ValueError('radial diagnostic source has no current Store owner')
         budget=load_json(resource_path('artifact_capacity_policy.json'))['light_evidence_budget_bytes']

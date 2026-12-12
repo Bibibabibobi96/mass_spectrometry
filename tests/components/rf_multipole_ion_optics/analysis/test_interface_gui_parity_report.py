@@ -14,15 +14,15 @@ def literal(value):
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def observation_fixture(root, *, accepted=True):
+def observation_fixture(root, *, accepted=True, particle_ids=(41, 9)):
     value = dict(role="rf_interface_gui_parity", status="PASS" if accepted else "FAIL",
                  scientific_result="NOT_EVALUATED", numerical_equivalence_status="NOT_EVALUATED",
                  gui_operation_completed=True, original_acceptance_verified=accepted,
                  source_binding_verified=True, observed_state_parity_verified=False,
-                 native_birth_echo_unavailable_saved_observation=True, particle_ids=[41, 9], particles=2,
-                 original_acceptance=dict(particles=2, expected_particles=2, hits=1 if accepted else 0,
+                 native_birth_echo_unavailable_saved_observation=True, particle_ids=list(particle_ids), particles=len(particle_ids),
+                 original_acceptance=dict(particles=len(particle_ids), expected_particles=len(particle_ids), hits=1 if accepted else 0,
                                           expected_hits=1),
-                 terminal_outcomes=[dict(status="unknown"), dict(status="transmitted")],
+                 terminal_outcomes=[dict(status="unknown")] * (len(particle_ids) - 1) + [dict(status="transmitted")],
                  common_stored_time_count=4, compared_finite_state_count=5,
                  maximum_position_error_mm=3e-4, maximum_velocity_error_m_s=0.03,
                  rms_position_component_error_mm=1e-4, rms_velocity_component_error_m_s=0.01,
@@ -165,18 +165,18 @@ if(-not$caught){throw 'missing actual observation accepted'}
             result = run_command(command)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_existing_analyze_consumer_preserves_failed_acceptance_without_compute(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            observation_fixture(root / 'results', accepted=False)
-            (root / 'logs').mkdir()
-            (root / 'results/solver_summary.json').write_text(json.dumps(dict(hits=1)), encoding='utf-8')
-            receipt = dict(role='comsol_launcher_completion', run_id='fixture',
-                           operations=[dict(operation_id='TEST_ONLY_stopped_native_fixture', observation=dict(
-                               exit_confirmed=True, returncode=2))],
-                           host_release=dict(inherited=False, token='TEST_ONLY_fixture', result={}, error=None))
-            (root / 'logs/gui_completion.json').write_text(json.dumps(receipt), encoding='utf-8')
-            command = READER + r"""
+
+def assert_saved_gui_analysis(test, root, gui_ids):
+    test.assertTrue(gui_ids.is_file())
+    observation_fixture(root / 'results', accepted=False, particle_ids=(1,))
+    (root / 'logs').mkdir()
+    (root / 'results/solver_summary.json').write_text(json.dumps(dict(hits=1)), encoding='utf-8')
+    receipt = dict(role='comsol_launcher_completion', run_id='fixture',
+                   operations=[dict(operation_id='TEST_ONLY_stopped_native_fixture', observation=dict(
+                       exit_confirmed=True, returncode=2))],
+                   host_release=dict(inherited=False, token='TEST_ONLY_fixture', result={}, error=None))
+    (root / 'logs/gui_completion.json').write_text(json.dumps(receipt), encoding='utf-8')
+    command = READER + r"""
 . (Join-Path REPO 'src/msplatform/execution/resources/rf_store_worker.ps1')
 # Select the actual saved-GUI consumer without executing a finalizer or native task.
 function Invoke-InterfaceComsolTask {throw 'AnalyzeOnly must not invoke native'}
@@ -184,7 +184,7 @@ $block=$ast.Find({param($node)$node-is[Management.Automation.Language.IfStatemen
 if(-not$block){throw 'actual AnalyzeOnly GUI re-read block is missing'}
 $parentRoot=PARENT;$config=@{run_id='fixture'};$result=@{gui_verified=$false;new_solve_calls=0}
 $pathContext=@{artifact_root=(Join-Path PARENT 'unrelated-store')}
-$guiIds=Join-Path $parentRoot 'protected_gui_ids.json';Set-Content -LiteralPath $guiIds -Value '[9,41]'
+$guiIds=GUI_IDS
 $parent=Join-Path $parentRoot 'run_manifest.json'
 . ([scriptblock]::Create($block.Extent.Text))
 if(-not$result.gui_verification.Contains('terminal_outcomes')-or$result.Contains('parent_gui_report')){
@@ -213,10 +213,10 @@ if(-not$caught){throw 'changed parent GUI report was accepted'}
 if($guiWriter.operations.Count-ne1-or$guiWriter.operations[0].observation.returncode-ne2-or-not$guiWriter.operations[0].observation.exit_confirmed){throw 'GUI failed native completion was erased'}
 if($guiWriter.resource_releases.Count-ne1-or$guiWriter.resource_releases[0].release_id-cne'saved-gui'-or$guiWriter.resource_releases[0].completion_receipt.host_release.token-cne'TEST_ONLY_fixture'){throw 'GUI release binding differs'}
 if($result.gui_verified-or$result.gui_verification.status-cne'FAIL'-or$result.gui_verification.numerical_equivalence_status-cne'NOT_EVALUATED'-or$result.new_solve_calls-ne0){throw 'AnalyzeOnly changed old failed acceptance or invoked Compute'}
-$caught=$false;try{$null=Read-InterfaceGuiParityReport -ExpectedParticleIds @(9,41) -ObservationRoot (Join-Path $parentRoot 'results') -ExpectedHits 1}catch{if($_.Exception.Message-notlike'*original count/hit acceptance failed*'){throw};$caught=$true}
+$caught=$false;try{$null=Read-InterfaceGuiParityReport -ExpectedParticleIds @(1) -ObservationRoot (Join-Path $parentRoot 'results') -ExpectedHits 1}catch{if($_.Exception.Message-notlike'*original count/hit acceptance failed*'){throw};$caught=$true}
 if(-not$caught){throw 'normal acceptance failure was hidden'}
 """
-            command = command.replace('ENTRY', literal(CLI)).replace('PARENT', literal(root))
-            command = command.replace('REPO', literal(PROJECT.parents[3]))
-            result = run_command(command)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+    command = command.replace('ENTRY', literal(CLI)).replace('PARENT', literal(root)).replace('GUI_IDS', literal(gui_ids))
+    command = command.replace('REPO', literal(PROJECT.parents[3]))
+    result = run_command(command)
+    test.assertEqual(result.returncode, 0, result.stdout + result.stderr)

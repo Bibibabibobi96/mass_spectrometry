@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from msplatform.applications.cad_projection import resolve_step_projection
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.inputs.assembly import capture_assembly_sources, capture_recorded_assembly_sources
 from msplatform.inputs.tracing_author import read_trace_author
@@ -54,7 +54,8 @@ class AssemblyGeometryCurrentTests(unittest.TestCase):
 
     def test_comsol_detector_face_binds_current_assembly_and_rejects_drift(self):
         from msplatform import assembly, components
-        from msplatform.adapters.comsol.assembly_particle_tracing import _authored_detector_face
+        from msplatform.adapters.comsol.assembly_particle_tracing import _bind_detector_geometry
+        from msplatform.assembly.detector_surface import resolve_detector_surface
         path = Path(__file__).resolve().parents[2] / 'src/msplatform/examples/oa_split_tof_native_small_v1.json'
         inputs = read_trace_author(path).to_dict()
         instrument = assembly.assemble(inputs['composition'],
@@ -62,7 +63,8 @@ class AssemblyGeometryCurrentTests(unittest.TestCase):
         snapshot = {name: getattr(instrument, name) for name in ('composition_plan', 'components_resolved', 'components_source')}
         projection = project_assembly_geometry(snapshot, outer_box_mm={'min': [-400, -400, -100], 'max': [400, 400, 920]})
         validation = {'position_mm': 1e-6, 'normal_abs': 1e-6}
-        face = _authored_detector_face(instrument, projection, validation)
+        authored = resolve_detector_surface(instrument, projection['members'])
+        face = _bind_detector_geometry(authored, projection, validation)
         self.assertEqual(face['surface_id'], 'detector_active_face')
         self.assertEqual(face['center_mm'], [69.01362184380704, 0, 0])
         self.assertEqual(face['normal'], [0, 0, 1])
@@ -72,9 +74,56 @@ class AssemblyGeometryCurrentTests(unittest.TestCase):
         detector = next(member for member in changed['members'] if member['instance_id'] == 'tof' and member['member_id'] == 'detector')
         detector['transform']['translation_mm'][0] += 1
         with self.assertRaisesRegex(ValueError, 'transform'):
-            _authored_detector_face(instrument, changed, validation)
+            resolve_detector_surface(instrument, changed['members'])
         with self.assertRaisesRegex(ValueError, 'geometry validation'):
-            _authored_detector_face(instrument, projection, {'position_mm': 1e-5, 'normal_abs': 1e-6})
+            _bind_detector_geometry(authored, projection, {'position_mm': 1e-5, 'normal_abs': 1e-6})
+
+    def test_mr_detector_rectangle_uses_actual_mounted_positive_face_and_strict_aperture(self):
+        from types import SimpleNamespace
+
+        from msplatform.assembly.detector_surface import detector_surface_contains, resolve_detector_surface
+        from msplatform.components.multi_reflection_tof.geometry_members import iter_geometry_members
+        from msplatform.components.multi_reflection_tof.resolved_geometry import resolve_geometry
+        from msplatform.contracts.rigid_transform import RigidTransform
+        from msplatform.inputs.mr_physical_model import read_current_physical_model
+        from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import pure_geometry_inputs
+
+        path = Path(__file__).resolve().parents[2] / 'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json'
+        model = read_current_physical_model(path).document
+        resolved = resolve_geometry(model, **pure_geometry_inputs(model))
+        frame = resolved['frame_id']
+        transform = RigidTransform(frame, 'assembly', ((0, 0, 1), (0, 1, 0), (-1, 0, 0)),
+                                   (11., 13., 17.)).to_contract()
+        instrument = SimpleNamespace(components_resolved={'mr': resolved}, composition_plan={
+            'scope': {'instance_ids': ['mr']}, 'assembly_frame_id': 'assembly',
+            'components': {'mr': {'component_id': 'multi_reflection_tof', 'local_frame_id': frame}},
+            'composition': {'instances': [{'instance_id': 'mr', 'transform': transform}]},
+        })
+        members = [dict(member, instance_id='mr', transform=transform)
+                   for member in iter_geometry_members(resolved)]
+        def probe(face, point):
+            return detector_surface_contains(face, point, plane_tolerance_mm=1e-9)
+
+        self.assertIsNone(resolve_detector_surface(instrument, members))
+        face = resolve_detector_surface(instrument, members, instance_id='mr')
+        self.assertNotIn('radius_mm', face)
+        x0, y0, z0, x1, y1, z1 = resolved['detector']['box']
+        self.assertEqual(face['center_mm'], [z1 + 11, (y0 + y1) / 2 + 13, 17 - (x0 + x1) / 2])
+        self.assertEqual(face['normal'], [1, 0, 0])
+        self.assertEqual(face['rectangle']['axes'], [[0, 0, -1], [0, 1, 0]])
+        self.assertEqual(face['electrode_id'], resolved['detector']['id'])
+        self.assertEqual(face['rectangle']['half_widths_mm'], [(x1 - x0) / 2, (y1 - y0) / 2])
+        center = face['center_mm']
+        self.assertTrue(probe(face, center))
+        self.assertTrue(probe(face, [center[0], y1 + 13 - .01, 17 - x0 - .01]))
+        self.assertFalse(probe(face, [z0 + 11, *center[1:]]))  # Rear face.
+        self.assertFalse(probe(face, [center[0], y1 + 13, center[2]]))  # Physical edge.
+        self.assertFalse(probe(face, [center[0], center[1], 17 - x0 + .01]))
+        changed = copy.deepcopy(members)
+        detector = next(row for row in changed if row['member_id'] == 'detector')
+        detector['shape']['size_mm'][0] += 1.
+        with self.assertRaisesRegex(ValueError, 'resolved detector bounds'):
+            resolve_detector_surface(instrument, changed, instance_id='mr')
 
     def test_source_capture_rechecks_bytes_and_rejects_traversal(self):
         with tempfile.TemporaryDirectory() as directory:

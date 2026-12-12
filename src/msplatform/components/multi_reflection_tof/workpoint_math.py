@@ -9,6 +9,7 @@ import numpy as np
 from scipy.optimize import linprog
 
 from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.contracts.source_phase_space import finite_source_value
 from msplatform.components.multi_reflection_tof.constraint_classification import classify_constraint_system
 
 
@@ -334,4 +335,36 @@ def workpoint_transport_invariants(trial: Mapping[str, Any]) -> dict[str, Any]:
         "drift_phase_contract": frozen["drift_phase_contract"],
         "trajectory_profile": frozen["trajectory_profile"],
         "nonaccelerator_mesh_mm_per_gu": frozen["nonaccelerator_mesh_mm_per_gu"],
+    }
+
+
+def first_slow_turn_signature(
+    events: list[dict[str, Any]], slow: dict[str, Any],
+) -> dict[str, Any]:
+    """Locate a measured local zero within its observed fast half-cycle."""
+    time = finite_source_value(slow.get("t_us"), "first slow-turn time")
+    turns = [event for event in events if event.get("ion") == slow.get("ion")
+             and event.get("kind") == "fast_turn"]
+    before = [event for event in turns if finite_source_value(event.get("t_us"), "fast-turn time") < time]
+    after = [event for event in turns if finite_source_value(event.get("t_us"), "fast-turn time") > time]
+    if not before or not after:
+        return {"status": "unknown", "reason": "first slow turn lacks adjacent fast-turn states"}
+    left, right = before[-1], after[0]
+    numbers = [finite_source_value(event.get("n"), "fast-turn number") for event in (left, right)]
+    central = [event for event in events if event.get("ion") == slow.get("ion")
+               and event.get("kind") == "central_plane_directional"
+               and left["t_us"] < finite_source_value(event.get("t_us"), "central-plane time") < right["t_us"]]
+    if numbers[1] != numbers[0] + 1 or len(central) != 1:
+        return {"status": "unknown", "reason": "first slow-turn half-cycle is not uniquely observed"}
+    direction = finite_source_value(central[0].get("direction_z"), "central-plane direction")
+    velocities = [finite_source_value(event.get("vy_mm_us"), "adjacent fast-turn vy") for event in (left, right)]
+    if direction not in (-1, 1) or any(value == 0 for value in velocities):
+        return {"status": "unknown", "reason": "first slow-turn adjacent direction is unavailable"}
+    return {
+        "status": "observed",
+        "phase_key": {"fast_turn_numbers": numbers, "direction_z": direction,
+                      "sampled_vy_signs": [1 if value > 0 else -1 for value in velocities]},
+        "first_slow_turn": dict(slow),
+        "adjacent_fast_turns": [dict(left), dict(right)],
+        "central_plane": dict(central[0]),
     }

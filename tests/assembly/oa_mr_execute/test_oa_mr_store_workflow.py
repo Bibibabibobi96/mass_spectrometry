@@ -50,7 +50,19 @@ class OaMrControllerExecutableTests(unittest.TestCase):
                     session.input_dir = directory
                     session.run_id = RUN_ID
                     session.capacity_session = {}
-                    session.run_process.return_value = {"observation": {"exit_code": 1}}
+                    native_work = directory / "native-work"
+                    native_work.mkdir()
+                    session.native_work_directory.return_value = native_work
+                    session.writers_stopped = True
+
+                    def stopped_controller(*args, **kwargs):
+                        (native_work / "writers_stopped.json").write_text(json.dumps({
+                            "schema_version": 1, "role": "oa_mr_private_writers_stopped",
+                            "run_id": RUN_ID, "transport_sha256": "",
+                        }), encoding="utf-8")
+                        return {"observation": {"exit_code": 1}}
+
+                    session.run_process.side_effect = stopped_controller
                     with (patch.object(transport, "_controller_arguments", return_value=["-DataPath", "science"]),
                           patch.object(application, "declare_stage_payload", return_value=[]),
                           self.assertRaisesRegex(RuntimeError, "scientific controller failed")):
@@ -65,6 +77,23 @@ class OaMrControllerExecutableTests(unittest.TestCase):
                         str(context.python_executable), "-RepoRoot", str(root), "-DataPath", "science", *expected])
                     self.assertEqual(context.tools, tools)
                     self.assertEqual(request, {"repository_root": str(root)})
+                    session.mark_native_work_writer_uncertain.assert_not_called()
+
+    def test_private_stop_rejects_missing_or_foreign_receipt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            session = Mock(spec=RunSession)
+            session.run_id = RUN_ID
+            session.writers_stopped = True
+            for receipt in (None, {"schema_version": 1, "role": "oa_mr_private_writers_stopped",
+                                   "run_id": "other", "transport_sha256": ""}):
+                with self.subTest(receipt=receipt):
+                    if receipt is not None:
+                        (work / "writers_stopped.json").write_text(json.dumps(receipt), encoding="utf-8")
+                    with self.assertRaises((FileNotFoundError, ValueError)):
+                        application._confirm_private_stop(session, work, None)
+                    session.mark_native_work_writer_uncertain.assert_called_once_with(True)
+                    session.mark_native_work_writer_uncertain.reset_mock()
 
 
 @unittest.skipUnless(os.name == "nt" and PWSH, "Windows PowerShell 7 required")
@@ -82,7 +111,7 @@ class OaMrStoreExecutionTests(unittest.TestCase):
             policy_path=resource_path("host_resource_policy.json"),
             execution_root=self.root / "aliases")
         self.script = self.root / "inert_oa_mr_controller.ps1"
-        self.script.write_text(r"""param($RunId,$PythonExe,$RepoRoot)
+        self.script.write_text(r"""param($RunId,$PythonExe,$RepoRoot,[string]$PrivateScalarTransportSha256='')
 $ErrorActionPreference='Stop'
 $run=$env:MASS_SPECTROMETRY_RUN_DIRECTORY
 if((Split-Path -Leaf $run)-cne$RunId){throw 'run identity differs'}
@@ -92,6 +121,10 @@ $result=Join-Path $run 'results/science.json'
 $role=if($env:INERT_FAILURE){'mrtof_finite_3d_two_prism_voltage_trial'}else{'mrtof_finite_3d_two_prism_voltage_trial'}
 $summary=@{schema_version=1;role=$role;status=$(if($env:INERT_FAILURE){'failed'}else{'success'});execution_status=$(if($env:INERT_FAILURE){'failed'}else{'completed'});scientific_result='not_evaluated'}
 [IO.File]::WriteAllText((Join-Path $run 'summary.json'),($summary|ConvertTo-Json -Depth 20 -Compress))
+$work=(Get-Location).ProviderPath
+if($work -ne $env:MASS_SPECTROMETRY_OA_MR_PRIVATE_WORK){throw 'private work directory differs'}
+$stopped=@{schema_version=1;role='oa_mr_private_writers_stopped';run_id=$RunId;transport_sha256=$PrivateScalarTransportSha256}
+[IO.File]::WriteAllText((Join-Path $work 'writers_stopped.json'),($stopped|ConvertTo-Json -Compress))
 if($env:INERT_FAILURE){exit 7}
 """, encoding="utf-8")
         contract = self.root / "contract.json"

@@ -3,6 +3,10 @@
 local function single_flight_write_trace(text) print(text);io.stdout:flush() end
 local single_flight_reported={}
 local rf_previous,rf_births,rf_deadline_stopped,rf_pending,rf_contacts,rf_incomplete={},{},{},{},{},{}
+local function rf_actual_time_matches(actual,target)
+  local _,exponent=math.frexp(math.max(1,math.abs(actual),math.abs(target)))
+  return math.abs(actual-target)<=32*2^(exponent-53)
+end
 local function rf_emit(event,reason,t,x,y,z,vx,vy,vz,slot)
   single_flight_write_trace(string.format('RF_NATIVE_STATE_V1: {"event":%q,"reason":%q,"particle_id":%.0f,"ion":%d,"instrument_time_us":%.17g,"x_mm":%.17g,"y_mm":%.17g,"z_mm":%.17g,"vx_mm_per_us":%.17g,"vy_mm_per_us":%.17g,"vz_mm_per_us":%.17g,"mass_amu":%.17g,"charge_state":%.17g,"instance":%d}',
     event,reason,single_flight_canonical_particle_id(),ion_number,t,x,y,z,vx,vy,vz,ion_mass,ion_charge,slot or ion_instance))
@@ -53,6 +57,14 @@ end
 function segment.tstep_adjust()
   local time=single_flight_instrument_time_us()
   ion_time_step=math.min(ion_time_step,rf_step_cap_us)
+  if rf_request_actual_endpoints then
+    for _,target in ipairs(rf_observation_times) do
+      if target>time and not rf_actual_time_matches(time,target) then
+        ion_time_step=math.min(ion_time_step,target-time)
+        break
+      end
+    end
+  end
   local deadline=single_flight_absolute_deadline_us[single_flight_source_row_index()]
   if deadline>time then ion_time_step=math.min(ion_time_step,deadline-time) end
 end
@@ -64,7 +76,12 @@ local function rf_observe_interval(p,e)
   local rf_reported=single_flight_reported[ion_number] or {}
   single_flight_reported[ion_number]=rf_reported
   for _,requested in ipairs(rf_observation_times) do
-    if p.t<requested and e.t>=requested and not rf_reported[requested] then
+    if rf_request_actual_endpoints then
+      if not rf_reported[requested] and rf_actual_time_matches(e.t,requested) then
+        rf_emit('shared','accepted_native_endpoint',e.t,e.x,e.y,e.z,e.vx,e.vy,e.vz,e.instance)
+        rf_reported[requested]=true
+      end
+    elseif p.t<requested and e.t>=requested and not rf_reported[requested] then
       local f=(requested-p.t)/(e.t-p.t)
       rf_emit('shared','accepted_step_linear_interpolation',requested,
         p.x+f*(e.x-p.x),p.y+f*(e.y-p.y),p.z+f*(e.z-p.z),

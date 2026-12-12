@@ -68,14 +68,13 @@ class StationarySolutionReadbackTests(unittest.TestCase):
     def test_reuse_rejects_nonvoltage_and_incomplete_before_owner(self):
         import tempfile
         from pathlib import Path
-        from unittest.mock import patch
-        from msplatform.adapters.comsol.assembly_field_solution import solve_stationary
-        from msplatform.results import artifacts
+        from msplatform.adapters.comsol.assembly_field_solution import _solve_stationary_guarded
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary); source,original=_supported_field_source(root)
             for new in (dict(original,group_voltages=[]),dict(original,relative_permittivity=2.0),dict(original,mesh={'global_automatic_level':8,'electrode_hmax_mm':5.0})):
-                with self.subTest(new=new),patch.object(artifacts,'open_artifact',return_value=source),self.assertRaises(ValueError):
-                    solve_stationary({},solver_numerics={'kind':'comsol_stationary_default'},request=new,context=None)
+                with self.subTest(new=new),self.assertRaises(ValueError):
+                    _solve_stationary_guarded(source,solver_numerics={'kind':'comsol_stationary_default'},
+                                              request=new,context=None,stage={},authority={})
 
     def test_explicit_changed_voltage_dispatches_existing_owner(self):
         import tempfile
@@ -226,11 +225,19 @@ class StationarySolutionReadbackTests(unittest.TestCase):
             context = SimpleNamespace(workspace=root, python_executable=root / 'python.exe',
                 host_state_path=root / 'host.sqlite', policy_path=root / 'policy.json',
                 tools={'comsol_launcher': comsol, 'matlab_root': root}, powershell_executable=root / 'pwsh.exe')
+            scratch = root / 'private'
+            scratch.mkdir()
             added, operations = {}, []
+            def private_work():
+                directory = scratch / session.run_dir.name
+                directory.mkdir(exist_ok=True)
+                return directory
             session = SimpleNamespace(expected_operation_ids=('solve_stationary', 'reopen_solution'),
                 input_dir=root / 'inputs', result_dir=root / 'results', log_dir=root / 'logs', run_dir=root,
                 context=context, run_id='fixture', declare_file=lambda path, role: path,
-                add_input=lambda name, record: added.update({name: record}))
+                add_input=lambda name, record: added.update({name: record}),
+                native_work_directory=private_work,
+                mark_native_work_writer_uncertain=lambda _: None)
             output = root / 'assembly-stationary-field.mph'
             solution = {'study_tag': 'std1', 'solution_tag': 'sol1', 'dataset_tag': 'assembly_field_solution',
                 'dataset_solution': 'sol1', 'solution_empty': False, 'solution_dofs': 12, 'solution_count': 1,
@@ -239,6 +246,11 @@ class StationarySolutionReadbackTests(unittest.TestCase):
                 'comsol_version': '6.4'}
             def simulate(operation, **kwargs):
                 operations.append((operation, kwargs['immutable_input_records']))
+                self.assertIs(kwargs['run_in_native_work'], True)
+                args = kwargs['arguments']
+                runtime = Path(args[args.index('-RunDir') + 1])
+                self.assertEqual(runtime.parent, private_work())
+                (runtime / 'vendor.tmp').write_bytes(b'private fixture')
                 if operation == 'solve_stationary':
                     (root / 'assembly-stationary-computed-raw.mph').write_bytes(b'inert raw result')
                     output.write_bytes(b'inert result')
@@ -249,13 +261,18 @@ class StationarySolutionReadbackTests(unittest.TestCase):
                 (root / 'results' / (operation + '.json')).write_text(json.dumps(report), encoding='utf-8')
             session.run_process = simulate
             projection = {'electrode_groups': [{'instance_id': 'one', 'electrode_group_id': 'g'}]}
-            with patch.object(native_execution, 'freeze_native_sources', return_value=(launcher, [])), \
-                 patch.object(native_execution, 'declare_runtime_files'), \
+            with patch.object(native_execution, 'validate_stopped_cold_launcher'), \
+                 patch.object(native_execution, 'freeze_native_sources', return_value=(launcher, [])), \
+                 patch.object(native_execution, 'declare_launcher_diagnostics'), \
                  patch.object(native_execution, 'require_launcher_completion'), \
                  patch.object(manifest_records, 'freeze_file', wraps=manifest_records.freeze_file) as freeze:
                 result = execute_stationary(session, source=source, manifest_record=manifest_record,
                     names=names, projection=projection, request={},
                     solver_numerics={'kind': 'comsol_stationary_default'}, limits={})
+            self.assertFalse((root / 'comsol_runtime').exists())
+            self.assertFalse((root / 'assembly-stationary-computed-raw.mph').exists())
+            self.assertEqual((private_work() / 'assembly-stationary-computed-raw.mph').read_bytes(), b'inert raw result')
+            self.assertTrue(all('vendor.tmp' not in path and 'computed-raw' not in path for path in result['output_paths']))
             self.assertNotIn(Path(originals['model']['path']), [call.args[0] for call in freeze.call_args_list])
             self.assertEqual(len(freeze.call_args_list), len(names))
             self.assertIn(originals['model'], operations[0][1])
@@ -330,7 +347,7 @@ class StationarySolutionReadbackTests(unittest.TestCase):
                     report=dict(baseline,operation='compute' if operation=='solve_stationary' else 'reopen',scope='single_stationary_workpoint',model_path=str(target_output),compute_calls=1 if operation=='solve_stationary' else 0,solution=solution,mph_save_optimization='speed',mesh_before=actual_mesh,mesh_identity=actual_mesh,prior_group_voltages_v=[0.0],group_voltages_v=[1.0])
                     (target/'results'/(operation+'.json')).write_text(json.dumps(report),encoding='utf-8')
                 session.run_process=reuse_simulate
-                with patch.object(native_execution,'freeze_native_sources',return_value=(launcher,[])),patch.object(native_execution,'declare_runtime_files'),patch.object(native_execution,'require_launcher_completion'):
+                with patch.object(native_execution,'validate_stopped_cold_launcher'),patch.object(native_execution,'freeze_native_sources',return_value=(launcher,[])),patch.object(native_execution,'declare_launcher_diagnostics'),patch.object(native_execution,'require_launcher_completion'):
                     if bad_mesh:
                         with self.assertRaisesRegex(ValueError,'mesh identity changed') as failure:
                             execute_stationary(session,source=source,manifest_record=manifest_record,names=names[:6],projection=projection,request=changed_request,solver_numerics={'kind':'comsol_stationary_default'},limits={},reuse=True,upstream_record=resolved_upstream)
@@ -361,8 +378,9 @@ class StationarySolutionReadbackTests(unittest.TestCase):
             def fail(operation, **kwargs):
                 raise marker
             session.run_process = fail
-            with patch.object(native_execution, 'freeze_native_sources', return_value=(launcher, [])), \
-                 patch.object(native_execution, 'declare_runtime_files', side_effect=ValueError('cleanup failure')), \
+            with patch.object(native_execution, 'validate_stopped_cold_launcher'), \
+                 patch.object(native_execution, 'freeze_native_sources', return_value=(launcher, [])), \
+                 patch.object(native_execution, 'declare_launcher_diagnostics', side_effect=ValueError('cleanup failure')), \
                  self.assertRaises(RuntimeError) as caught:
                 result = execute_stationary(session, source=source, manifest_record=manifest_record,
                     names=names, projection=projection, request={},
@@ -382,8 +400,9 @@ class StationarySolutionReadbackTests(unittest.TestCase):
                 (recovery_root / 'assembly-stationary-computed-raw.mph').write_bytes(b'inert partial or raw checkpoint')
                 raise saved_failure
             session.run_process = fail_after_save
-            with patch.object(native_execution, 'freeze_native_sources', return_value=(launcher, [])), \
-                 patch.object(native_execution, 'declare_runtime_files'), \
+            with patch.object(native_execution, 'validate_stopped_cold_launcher'), \
+                 patch.object(native_execution, 'freeze_native_sources', return_value=(launcher, [])), \
+                 patch.object(native_execution, 'declare_launcher_diagnostics'), \
                  self.assertRaises(RuntimeError) as saved_caught:
                 execute_stationary(session, source=source, manifest_record=manifest_record,
                     names=names, projection=projection, request={},
@@ -410,8 +429,9 @@ class StationarySolutionReadbackTests(unittest.TestCase):
                     model_path=str(cold_root / 'assembly-stationary-field.mph'), compute_calls=1, solution=solution, mph_save_optimization='speed')
                 (cold_root / 'results/solve_stationary.json').write_text(json.dumps(report), encoding='utf-8')
             session.run_process = fail_on_reopen
-            with patch.object(native_execution, 'freeze_native_sources', return_value=(launcher, [])), \
-                 patch.object(native_execution, 'declare_runtime_files'), \
+            with patch.object(native_execution, 'validate_stopped_cold_launcher'), \
+                 patch.object(native_execution, 'freeze_native_sources', return_value=(launcher, [])), \
+                 patch.object(native_execution, 'declare_launcher_diagnostics'), \
                  patch.object(native_execution, 'require_launcher_completion'), \
                  self.assertRaises(RuntimeError) as cold_caught:
                 execute_stationary(session, source=source, manifest_record=manifest_record,
@@ -432,8 +452,9 @@ class StationarySolutionReadbackTests(unittest.TestCase):
                 (post_root / 'assembly-stationary-computed-raw.mph').write_bytes(b'raw checkpoint')
                 (post_root / 'assembly-stationary-field.mph').write_bytes(b'inert final')
             session.run_process = complete_then_fail
-            with patch.object(native_execution, 'freeze_native_sources', return_value=(launcher, [])), \
-                 patch.object(native_execution, 'declare_runtime_files'), \
+            with patch.object(native_execution, 'validate_stopped_cold_launcher'), \
+                 patch.object(native_execution, 'freeze_native_sources', return_value=(launcher, [])), \
+                 patch.object(native_execution, 'declare_launcher_diagnostics'), \
                  patch.object(native_execution, 'require_launcher_completion', side_effect=post_failure), \
                  self.assertRaises(ValueError) as post_caught:
                 execute_stationary(session, source=source, manifest_record=manifest_record,

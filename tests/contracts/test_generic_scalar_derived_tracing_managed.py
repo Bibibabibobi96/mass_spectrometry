@@ -113,7 +113,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                     self.assertTrue(ready.exists(), 'inert child did not reach pause')
                     claim_store=ArtifactStore(Path(directory)/'store')
                     refs = tracing_refs if observe_tracing else live_refs
-                    expected_claims={Path(ref['manifest']['path']).resolve().relative_to(claim_store.root).parts[3] for ref in refs}
+                    expected_claims={claim_store.asset_id_at_path(Path(ref['manifest']['path']).resolve().relative_to(claim_store.root).parents[2]) for ref in refs}
                     with claim_store._db() as db:
                         actual_claims={row[0] for row in db.execute('SELECT asset_id FROM claims')}
                     self.assertTrue(expected_claims <= actual_claims)

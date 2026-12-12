@@ -43,7 +43,7 @@ class ScalarMultiGridTests(unittest.TestCase):
             (f.root/'results/export_world_scalar_batch.json').write_text(json.dumps({'status':'success','scope':'assembly_world_scalar_grid_batch','grid_count':len(spec['entries']),'compute_calls':0}),encoding='utf8')
         f.session.run_process=native
         cleanup_error=ValueError('diagnostic preservation failed') if mode=='cleanup_failure' else None
-        with patch.object(subject,'freeze_native_sources',return_value=(f.root/'native/launcher.ps1',[])),patch.object(subject,'declare_runtime_files',side_effect=cleanup_error),patch.object(subject,'require_launcher_completion'),patch.object(subject,'observe_private_comsol_writer',return_value=nullcontext()):
+        with patch.object(subject,'freeze_native_sources',return_value=(f.root/'native/launcher.ps1',[])),patch('msplatform.adapters.comsol.native_execution.declare_launcher_diagnostics',side_effect=cleanup_error),patch.object(subject,'require_launcher_completion'),patch('msplatform.adapters.comsol.native_execution.observe_private_comsol_writer',return_value=nullcontext()):
             return subject.execute_export(f.session,source=f.source,manifest_record={'path':'synthetic'},grid=f.grid,baseline={'vacuum_domains':[1]},solution_identity=f.solution,limits={},grids=grids if grids is not None else {name:dict(f.grid,origin_mm=[-2+index,-1,-1]) for index,name in enumerate(('one','two','three'))},scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
     def test_one_process_three_products_match_single(self):
         references=[]

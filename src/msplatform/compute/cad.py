@@ -97,6 +97,12 @@ def _validate_step_export_options(target: Assembly | ResolvedComponent, format: 
 
 def plan_step_export(assembly: Assembly | ResolvedComponent, *, format: str, options: Mapping[str, Any]) -> dict[str, Any]:
     """Validate complete STEP projection before admission without CAD or I/O."""
+    snapshot, options, projection = _step_export_plan(assembly, format=format, options=options)
+    return dict(snapshot=snapshot, options=options, **{key: projection[key]
+        for key in ('filename', 'members', 'names', 'root_name')})
+
+
+def _step_export_plan(assembly, *, format, options):
     from msplatform.applications.cad_projection import resolve_step_projection
     options = _validate_step_export_options(assembly, format, options)
     if isinstance(assembly, ResolvedComponent):
@@ -113,8 +119,7 @@ def plan_step_export(assembly: Assembly | ResolvedComponent, *, format: str, opt
                         components_source=assembly.components_source)
     projection = resolve_step_projection(snapshot, representation=options['representation'],
         options={key: value for key, value in options.items() if key != 'representation'})
-    return dict(snapshot=snapshot, options=options, **{key: projection[key]
-        for key in ('filename', 'members', 'names', 'root_name')})
+    return snapshot, options, projection
 
 
 def run_cad_export(request: CadExportRequest, *, context: ExecutionContext,
@@ -151,16 +156,15 @@ def _run_cad_export(request: CadExportRequest, *, context: ExecutionContext,
     if isinstance(options, Mapping):
         options = copy.deepcopy(dict(options))
     if frozen_snapshot is None:
-        projection = plan_step_export(request.assembly, format=request.format, options=options)
-        options = projection['options']
-        filename, snapshot = projection['filename'], projection['snapshot']
+        snapshot, options, projection = _step_export_plan(request.assembly, format=request.format, options=options)
     else:
         from msplatform.applications.cad_projection import resolve_step_projection
         if request.format != 'step' or not isinstance(options, dict):
             raise ContractError('Frozen engineering CAD requires explicit STEP options')
-        planned = resolve_step_projection(frozen_snapshot, representation=options.get('representation'),
+        projection = resolve_step_projection(frozen_snapshot, representation=options.get('representation'),
             options={key: value for key, value in options.items() if key != 'representation'})
-        filename, snapshot = planned['filename'], frozen_snapshot
+        snapshot = frozen_snapshot
+    filename = projection['filename']
     stage, authority = read_stage_policy(context, "export_cad", required_roles=("solver_native_binary",))
     if stage.get("runtime"):
         raise ContractError("The STEP exporter has no additional runtime mode")
@@ -176,7 +180,7 @@ def _run_cad_export(request: CadExportRequest, *, context: ExecutionContext,
         committed_new_bytes=stage["limits"]["transient_run_directory_bytes"], commitment_inputs=[authority],
         retention=stage["artifact_retention"], expected_operation_ids=("export_step",),
         operation_dependencies={"export_step": ()},
-        action=partial(execute_cad_export, snapshot=snapshot, representation=options["representation"],
+        action=partial(execute_cad_export, snapshot=snapshot, representation=options["representation"], projection=projection,
             options={name: options[name] for name in ("write_pcurves", "precision_mode", "name") if name in options}, limits=stage["limits"],
             **({'neutral_sources': neutral_sources} if neutral_sources else {})),
         action_record=source, completion_api=no_particle_batch_completion_api,

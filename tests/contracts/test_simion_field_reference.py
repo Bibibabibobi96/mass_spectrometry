@@ -15,7 +15,8 @@ import unittest
 from msplatform import assembly, components
 from msplatform.adapters.simion.field_bank import field_bank
 from msplatform.adapters.simion.field_identity import working_point_member_id
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, model_geometry
+from msplatform.adapters.simion.prepared_model import model_geometry
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.native_plans import plan_solve_fields
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.io.manifest_records import file_record
@@ -38,7 +39,7 @@ def fixture(root, mutation=None):
     drive=copy.deepcopy(raw_recipe['drive']);drive.pop('clock_authority')
     authority=json.loads(base64.b64decode(raw_recipe['resource_snapshots']['instrument_clock_authority_v1.json']['bytes_base64']))
     drive['clock'].update(clock_epoch_id=authority['clock_epoch_id'],authority_sha256=authority['authority']['sha256'])
-    model=compile_prepared_model(compiled,instrument.components_resolved,drive=drive,physics=raw_recipe['physics'],split_facts=facts)
+    model=compile_admitted_prepared_model(compiled,instrument.components_resolved,drive=drive,physics=raw_recipe['physics'],split_facts=facts)
     field_numerics=raw_recipe['numerics']['fields']
     field_plan=plan_solve_fields(model,numerics={k:v for k,v in field_numerics.items() if k!='downstream_convergence_v'}, field_facts=admit_split_field_facts(model, rf_reference_voltage_v=({k:v for k,v in field_numerics.items() if k!='downstream_convergence_v'}).get("rf_reference_voltage_v")))
     design=field_plan['field_design'];domains=[d['domain_id'] for d in design['domains']]

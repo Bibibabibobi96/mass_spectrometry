@@ -218,7 +218,9 @@ class PrivatePaOwnerTests(unittest.TestCase):
             self.assertEqual(result['status'],'success')
             self.assertEqual(manifest_path.read_bytes(),original_manifest)
             self.assertEqual(Path(snapshot['path']).read_bytes(),original_snapshot)
-            self.assertEqual(store.asset_status(transaction.parent.name)['state'],'ready')
+            asset_id = store.asset_id_at_path(transaction.parent.relative_to(store.root))
+            self.assertIsNotNone(asset_id)
+            self.assertEqual(store.asset_status(asset_id)['state'],'ready')
             prior=transaction.parent/'prior-unsealed'/manifest['run_id']/'payload'
             for name in ('a.pa#','b.pa0','c.pa1'):
                 self.assertEqual((prior/name).read_bytes(),('INERT '+name).encode())

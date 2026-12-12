@@ -23,15 +23,18 @@ def build_static_c0_gem(
     numerical_grid: dict,
     *,
     boundary_mode: str,
+    collision_electrode_group_ids: tuple[str, ...] | None = None,
 ) -> tuple[str, dict]:
     """Emit ordinary static GEM from frozen millimetre bodies and voltages.
 
     Grounded enclosure writes five zero-volt faces, never the x mirror plane.
     The local x-mirror/five-face mode writes no exterior electrodes: the public
     local builder supplies parent-field Dirichlet values on those five faces.
-    Ideal OA sheets affect this electrostatic field; collision stays separate.
+    Collision mode reuses the solid CSG, excludes ideal sheets and artificial
+    boundaries, and uses disjoint electrode IDs instead of physical voltages.
     Official GEM reference: https://simion.com/info/gem_geometry_file.html
     """
+    collision_only = collision_electrode_group_ids is not None
     geometry, authority, plan = resolved_geometry, voltage_authority, numerical_grid
     bounds, pitch = plan["box_mm"], plan["pitch_mm"]
     boundary = authority["boundary_contract"]
@@ -70,7 +73,33 @@ def build_static_c0_gem(
         raise ValueError("Duplicate component voltage identity.")
     if not all(math.isfinite(v) for v in components.values()):
         raise ValueError("Complete finite component voltage authority required.")
+    if collision_only and boundary_mode != "grounded_enclosure":
+        raise ValueError("Collision carrier must cover the full frozen enclosure.")
+    analyzer_collision_ids = {}
+    collision_ids = {}
+    if collision_only:
+        # A Fly collision needs two marked rows. Subdivide only the axial
+        # spacing of this carrier so movable thin rings cannot drop to one row.
+        accelerator = authority["assembly"]["accelerator_resolved_electrodes"]
+        frames = [row[key] for rows, key in ((accelerator["rings"], "outer_box_mm"),
+                                             (accelerator["grid_supports"], "frame_outer_box_mm"))
+                  for row in rows]
+        if frames:
+            thickness = min(row["z_max_mm"] - row["z_min_mm"] for row in frames)
+            if not math.isfinite(thickness) or thickness <= 0:
+                raise ValueError("Collision frames require finite positive axial thickness.")
+            subdivisions = max(1, math.ceil(2 * pitch[2] / thickness))
+            pitch = [*pitch[:2], pitch[2] / subdivisions]
+            dimensions = _grid_shape(bounds, pitch)
+        groups = collision_electrode_group_ids
+        if (not isinstance(groups, tuple) or not groups
+                or any(not isinstance(group, str) or not group for group in groups)
+                or len(groups) != len(set(groups))):
+            raise ValueError("Collision geometry needs unique ordered physical electrode groups.")
+        analyzer_collision_ids = {group: i for i, group in enumerate(groups, 1)}
+        collision_ids = {key: i for i, key in enumerate(sorted(components), len(groups) + 1)}
     lines = [
+        "; Frozen collision occupancy, no field solution." if collision_only else
         "; Frozen C0 ordinary static geometry; no field or trajectory qualification.",
         "pa_define("
         + ",".join(map(str, dimensions))
@@ -79,12 +108,13 @@ def build_static_c0_gem(
         + ",surface=fractional)",
         "locate(" + ",".join(_number(-v) for v in bounds[:3]) + ") {",
     ]
-    analyzer = _analyzer_geometry_lines(geometry)
+    analyzer = _analyzer_geometry_lines(geometry, native_group_ids=analyzer_collision_ids or None)
     ids = [int(v) for v in re.findall(r"\be\((\d+)\)", "\n".join(analyzer))]
-    if any(not 1 <= v <= 20 for v in ids):
+    if not collision_only and any(not 1 <= v <= 20 for v in ids):
         raise ValueError("Analyzer geometry ID outside its own 20-slot namespace.")
     for line in analyzer:
-        lines.append(re.sub(r"\be\((\d+)\)", lambda m: "e(" + format(voltages[int(m[1]) - 1], ".17g") + ")", line))
+        lines.append(line if collision_only else
+                     re.sub(r"\be\((\d+)\)", lambda m: "e(" + format(voltages[int(m[1]) - 1], ".17g") + ")", line))
     assembly = authority["assembly"]
     oa = assembly["accelerator_resolved_electrodes"]
     # Frozen coordinates are centred component coordinates. Map through provider PA then MR IOB.
@@ -92,13 +122,14 @@ def build_static_c0_gem(
     if offset[0] != 0 or oa["acceleration_direction"] != "-z":
         raise ValueError("OA x mirror/axis mapping differs.")
     records = []
+    physical_samples = []
 
     def component_box(box: dict) -> list[float]:
         return [float(box[f"{axis}_{side}_mm"]) + offset[i] for side in ("min", "max") for i, axis in enumerate("xyz")]
 
     def emit(name: str, item: dict, outer_key: str, holes: tuple[str, ...] = ()) -> None:
         key = ("accelerator", item["component_electrode_id"])
-        voltage = components[key]
+        voltage = collision_ids[key] if collision_only else components[key]
         if not math.isfinite(voltage):
             raise ValueError("Nonfinite component voltage.")
         body = component_box(item[outer_key])
@@ -112,6 +143,24 @@ def build_static_c0_gem(
             cut = component_box(item[hole])
             if hole == "aperture_box_mm":
                 # Existing OA emitter extends cuts through both frame ends; never enlarge x/y.
+                if collision_only:
+                    def interior_index(axis, lo, hi):
+                        i = round(((lo + hi) / 2 - bounds[axis]) / pitch[axis])
+                        return i if lo < bounds[axis] + i * pitch[axis] < hi else None
+
+                    x_metal = interior_index(0, cut[3], body[3])
+                    x_void = interior_index(0, max(bounds[0], cut[0]), cut[3])
+                    y = interior_index(1, cut[1], cut[4])
+                    first_z = math.ceil((body[2] - bounds[2]) / pitch[2])
+                    last_z = math.floor((body[5] - bounds[2]) / pitch[2])
+                    if None in (x_metal, x_void, y) or last_z <= first_z:
+                        raise ValueError(f"Collision grid cannot witness both metal rows and aperture of {name}.")
+                    z = (first_z + last_z - 1) // 2
+                    for label, x, z, eid in (("metal-low", x_metal, z, voltage),
+                                              ("metal-high", x_metal, z + 1, voltage),
+                                              ("aperture", x_void, z, 0)):
+                        physical_samples.append(dict(label=name + "-" + label, gu=[x, y, z],
+                            electrode_id=eid, potential_v=eid, metal=eid != 0))
                 padding = body[5] - body[2]
                 cut[2] -= padding
                 cut[5] += padding
@@ -125,7 +174,8 @@ def build_static_c0_gem(
                     cut[5] += padding
             lines.append("    " + operator + " { " + _box(cut) + " }")
         lines.append("  }")
-        records.append({"name": name, "component_electrode_id": key[1], "voltage_v": voltage, "box_mm": body})
+        records.append({"name": name, "component_electrode_id": key[1],
+                        ("native_electrode_id" if collision_only else "voltage_v"): voltage, "box_mm": body})
 
     emit("oa_enclosure", oa["grounded_enclosure"], "outer_box_mm", ("cavity_box_mm", "exit_opening_box_mm"))
     emit("oa_repeller", oa["repeller"], "solid_box_mm")
@@ -133,6 +183,8 @@ def build_static_c0_gem(
         if item["transmission"] != "ideal_transparent":
             raise ValueError("C0 requires frozen ideal-transparent sheet semantics.")
         emit("oa_grid_frame_" + str(i), item, "frame_outer_box_mm", ("aperture_box_mm",))
+        if collision_only:
+            continue
         sheet = item["ideal_sheet_mm"]
         z = float(sheet["z_mm"]) + offset[2]
         body = [
@@ -164,7 +216,8 @@ def build_static_c0_gem(
     detector = assembly["detector"]
     if detector != geometry["detector"]:
         raise ValueError("Frozen detector assembly and geometry differ.")
-    voltage = components[("detector", detector["id"])]
+    detector_key = ("detector", detector["id"])
+    voltage = collision_ids[detector_key] if collision_only else components[detector_key]
     lines.extend(
         [
             "  ; namespace=detector id=" + str(detector["id"]),
@@ -174,7 +227,7 @@ def build_static_c0_gem(
     # Five zero-thickness faces on PA exterior. There is deliberately no x=0 Dirichlet face.
     faces = []
     face_sides = ((0, 1), (1, 0), (1, 1), (2, 0), (2, 1))
-    for axis, side in face_sides if boundary_mode == "grounded_enclosure" else ():
+    for axis, side in face_sides if boundary_mode == "grounded_enclosure" and not collision_only else ():
         face = list(bounds)
         value = bounds[axis + 3 * side]
         face[axis] = face[axis + 3] = value
@@ -184,7 +237,7 @@ def build_static_c0_gem(
     nodes = math.prod(dimensions)
     report = {
         "status": "PASS",
-        "boundary_mode": boundary_mode,
+        "boundary_mode": "no_electrical_boundary" if collision_only else boundary_mode,
         "dimensions": dimensions,
         "nodes": nodes,
         "pa_double_payload_bytes": nodes * 8,
@@ -199,9 +252,20 @@ def build_static_c0_gem(
         "x0_dirichlet_wall": False,
         "surface": "fractional",
         "mirror": "x",
-        "ordinary_static_pa": True,
+        "ordinary_static_pa": not collision_only,
         "geom_compare_scope": "frozen physical expression only; no mesh/field/trajectory qualification",
     }
+    if collision_only:
+        report["box_mm"] = bounds
+        report["pitch_mm"] = pitch
+        report["physical_samples"] = physical_samples
+        report["collision_native_ids"] = [
+            dict(native_electrode_id=i, component_namespace="analyzer", electrode_group_id=group)
+            for group, i in analyzer_collision_ids.items() if i in ids
+        ] + [
+            dict(native_electrode_id=native_id, component_namespace=namespace, component_electrode_id=electrode)
+            for (namespace, electrode), native_id in collision_ids.items()
+        ]
     return "\n".join(lines), report
 
 

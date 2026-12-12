@@ -1,5 +1,6 @@
 """Transformed IP geometry predicates used by the recorded prism figures."""
-import importlib.util
+from importlib import import_module
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
@@ -37,11 +38,13 @@ class TransformedGeometryTests(unittest.TestCase):
                                    [np.zeros(1)]*3)
 
     def test_unused_mesh_executor_is_unavailable(self):
-        self.assertIsNone(importlib.util.find_spec(
-            "msplatform.workflows.mr_design.ip_prism_mesh_diagnostics"))
+        module = "msplatform.workflows.mr_design.ip_prism_mesh_diagnostics"
+        with self.assertRaises(ModuleNotFoundError) as missing:
+            import_module(module)
+        self.assertEqual(missing.exception.name, "msplatform.workflows")
         with tempfile.TemporaryDirectory() as directory:
-            result = subprocess.run([sys.executable, "-I", "-B", "-m",
-                "msplatform.workflows.mr_design.ip_prism_mesh_diagnostics"], cwd=directory,
-                capture_output=True, text=True, check=False, timeout=30)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("No module named", result.stderr)
+            result = subprocess.run([sys.executable, "-I", "-B", "-m", module], cwd=directory,
+                                    capture_output=True, text=True, check=False, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("ModuleNotFoundError: No module named 'msplatform.workflows'", result.stderr)
+            self.assertEqual(list(Path(directory).iterdir()), [])

@@ -36,7 +36,7 @@ def _finish_rf_tracing_collection(source_provenance, flight, cohort_scope, *,
                                   ordered, births, terminals, focus_stops, cuts, ends, deadlines,
                                   strict_birth_and_observations, contacts, observation, dynamics, events, shared,
                                   assembly_raw, assembly_metadata, logs, incomplete, diagnostic_shared,
-                                  diagnostic_planes, ip_mr, policy):
+                                  diagnostic_planes, ip_mr, policy, mirror_turn, stripe_phase):
     from msplatform.adapters.simion.rf_tracing_collection import _collect_assembly_observations
     from msplatform.results.terminal_facts import classify_tracing_terminals
 
@@ -67,6 +67,10 @@ def _finish_rf_tracing_collection(source_provenance, flight, cohort_scope, *,
                       propagation_scope='original_birth_to_native_terminal')
         result['assembly_observations'] = _collect_assembly_observations(assembly_raw, assembly_metadata, births, terminals)
         result['assembly_observations']['raw_logs'] = [str(path) for path in logs]
+        if mirror_turn is not None:
+            result['mr_phase_origin'] = mirror_turn
+        if stripe_phase:
+            result['mr_stripe_phase'] = stripe_phase
         result['census']['role']='assembly_full_mother_census'
         result['census']['terminal_taxonomy']['role']='assembly_raw_terminal_taxonomy'
         for row in outcomes:
@@ -236,20 +240,102 @@ def _lower_typed_scalar_runtime(session, plan, *, small):
     return runtime, guards
 
 
+def _initial_fly_dispatch(plan, applicability_sha256, profiles):
+    from msplatform.execution.simion_dispatch import plan_simion_dispatch
+
+    request = dict(solver='SIMION', field_kind='rf' if 'rf_steps_per_period' in plan['numerics'] else 'electrostatic',
+        particle_count=len(plan['rows']), independent_particles=True, case_input_sha256=applicability_sha256,
+        trajectory_quality=plan['numerics']['trajectory_quality'], rf_steps_per_period=plan['numerics'].get('rf_steps_per_period'))
+    return plan_simion_dispatch(request, list(profiles))
+
+
+def initial_fly_partition(plan, applicability_sha256, profiles):
+    """Plan a known population or reserve only the real measurement batch."""
+    count = len(plan['rows'])
+    if count < 2:
+        return (), None
+    dispatch = _initial_fly_dispatch(plan, applicability_sha256, profiles)
+    wave = dispatch['waves'][0]
+    if wave['coverage'] == 'complete_population':
+        counts = tuple(batch['count'] for batch in wave['batches'])
+        return (counts if len(counts) > 1 else ()), None
+    first = wave['batches'][0]['count']
+    return ((first, count - first), dispatch) if first < count else ((), None)
+
+
+def adaptive_fly_prefix(plan, dispatch):
+    ids = plan['expected_operation_ids']
+    if dispatch is not None:
+        ids = plan['units'][0]['operation_ids']
+    return tuple(ids), {name: parents for name, parents in plan['operation_dependencies'].items() if name in ids}
+
+
+def observe_first_fly(session, plan, dispatch, spec, immutable_inputs):
+    from msplatform.adapters.simion.tracing_units import partition_tracing_units
+    from msplatform.execution.simion_dispatch import plan_adaptive_followup
+
+    first = plan['units'][0]
+    name = spec['operation_id']
+    receipt = session.run_process_group([spec], dispatch_plan=dispatch, group_id='tracing_initial_fly',
+        role='SIMION', stage='flight', observed_operation_id=name, observation_only=True,
+        immutable_input_records=immutable_inputs)
+    sample = receipt.get('initial_observation')
+    if not sample or sample['operation_id'] != name or receipt['observations'][name]['exit_code'] != 0:
+        raise ValueError('SIMION first batch did not produce successful resource observations')
+    measured = plan_adaptive_followup(dispatch, sample['observed_peak_process_tree_managed_memory_bytes'],
+        observed_cpu_percent=sample['observed_process_cpu_percent'],
+        background_cpu_percent=sample['observed_background_cpu_percent'],
+        available_memory_bytes=sample['available_memory_bytes'],
+        total_physical_memory_bytes=sample['total_physical_memory_bytes'], first_batch_completed=True)
+    batches = measured['waves'][0]['batches']
+    final = partition_tracing_units(plan, batch_counts=tuple(batch['count'] for batch in batches))
+    if final['units'][0] != first or any(unit['scheduler_batch'] != batch
+            for unit, batch in zip(final['units'], batches, strict=True)):
+        raise ValueError('SIMION adaptive plan changed the completed batch or original particle ordinals')
+    tail = final['expected_operation_ids'][len(first['operation_ids']):]
+    dependencies = {key: value for key, value in final['operation_dependencies'].items() if key in tail}
+    for unit in final['units'][1:]:
+        dependencies[unit['operation_ids'][0]] = [name]
+    session.append_adaptive_operations(tail, dependencies)
+    plan.update(final, operation_dependencies=dict(session.operation_dependencies))
+    return measured
+
+
+def assembly_fly_applicability(plan, physical_sha):
+    from msplatform.io.file_identity import canonical_json_sha256
+
+    return canonical_json_sha256(dict(physical_sha256=physical_sha, source_provenance=plan['source_provenance'],
+                                      flight=plan['flight']))
+
+
+def _fixed_fly_dispatch(plan, applicability_sha256, profiles, prepared):
+    from msplatform.execution.simion_dispatch import prepare_fixed_partition_dispatch
+
+    profiles = list(profiles)
+    fixed = dict(role='simion_single_wave_particle_batch_plan', coverage='complete_population',
+        particle_count=len(plan['rows']), batches=[unit['scheduler_batch'] for unit in plan['units']])
+    dispatch = prepare_fixed_partition_dispatch(_initial_fly_dispatch(plan, applicability_sha256, profiles), fixed,
+        [unit['index'] for unit in prepared], profiles=profiles)
+    observed = dispatch['estimation']
+    observed_id = next((unit['operation_ids'][2] for unit in prepared
+        if unit['index'] == observed.get('observed_missing_batch_index')), None) if observed['kind'] == 'initial_observation' else None
+    return dispatch, observed_id
+
+
 def _execute_tracing_units(session, *, applicability_sha256, model, plan, design, stored_bank, frontend, downstream, source,
                             compiled, field_workbench, borrowed, frozen, native_path, sources,
                             resource_names, small, records, limits, allow_asynchronous_io,
                             recovery, dispatch_profiles, executable_identity, ip_mr_admission=None, neutral_admission=None,
-                            discovery_resolver: Callable[..., dict] | None = None):
+                            discovery_resolver: Callable[..., dict] | None = None, dispatch_identity=None, initial_dispatch=None,
+                            tracing_identity: Callable[..., str] | None = None, hs1_gas=None):
     """Prepare whole units, dispatch actual Fly operations, then collect once."""
-    import json
     from msplatform.io.manifest_records import file_record,verify_record
     from msplatform.execution.recorded_file_removal import write_json_atomic
-    from msplatform.execution.simion_dispatch import plan_simion_dispatch,prepare_fixed_partition_dispatch
     from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths
     from msplatform.adapters.simion.surface_wire import write_private_surface_wire
-    from msplatform.adapters.simion.tracing_units import slice_tracing_plan,_validate_completed_unit
+    from msplatform.adapters.simion.tracing_units import slice_tracing_plan, tracing_index_rows, record_tracing_unit_exit
 
+    from msplatform.applications.prepared_model_admission import rebuild_split_tracing_model
     from msplatform.applications.simion_operations import admit_published_neutral_layout
     runtime_scalar_basis, scalar_code_guards = _lower_typed_scalar_runtime(session, plan, small=small)
     borrowed = [*borrowed, *scalar_code_guards]
@@ -260,16 +346,17 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
     field_facts = (admit_split_field_facts(model, rf_reference_voltage_v=design.get("rf_reference_voltage_v"))
                    if split_facts is not None else None)
     index_path = session.declare_file(session.log_dir/'tracing_units.json','required_evidence')
+    prefix_units = plan['units'][:1] if initial_dispatch is not None else plan['units']
     index = dict(schema_version=2,role='simion_tracing_units',applicability_sha256=applicability_sha256,
         native_executable_identity=executable_identity,immutable_inputs=list(records.values()),
-        units=[dict(key=unit['key'],source_row_range=unit['source_row_range'],
-                    expected_particle_ids=unit['expected_particle_ids'],complete=False) for unit in plan['units']])
+        units=tracing_index_rows(prefix_units))
     write_json_atomic(index_path,index)
     batches, stdout_keys, fly_specs, prepared = [],[],[],[]
     native_calls = 0
     projected_surfaces = {}
     reused = {row['key']:row for row in recovery['index']['units'] if row['complete']} if recovery else {}
-    for unit,row in zip(plan['units'],index['units'],strict=True):
+    def prepare_unit(unit, row):
+        nonlocal native_calls
         key = unit['key']
         stdout_key = 'native_stdout' if plan['unit_size'] is None else 'native_stdout__'+key
         stdout_keys.append(stdout_key)
@@ -280,7 +367,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
                 process_record=small('reused_process__'+key,session.input_dir/'reused'/key/'process.json',source_path=previous['process_record']['path']))
             batches.append(dict(source_row_range=unit['source_row_range'],expected_particle_ids=unit['expected_particle_ids'],
                                 build_metadata=row['build_metadata']))
-            continue
+            return
         subset = slice_tracing_plan(plan,unit)
         if runtime_scalar_basis is not None:
             subset['scalar_field_basis'] = runtime_scalar_basis
@@ -296,7 +383,8 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
             run_directory=root,native_path_resource=session.input_dir/'native_sources/native_run_path.lua',
             ip_mr_admission=ip_mr_admission,neutral_admission=neutral_admission,
             world_projection=plan.get('scalar_field_basis', {}).get('world_projection'),
-            canonical_run_directory=session.canonical_path(root), canonical_neutral_layout=canonical_layout)
+            canonical_run_directory=session.canonical_path(root), canonical_neutral_layout=canonical_layout, hs1_gas=hs1_gas,
+            rebuild_split_model=rebuild_split_tracing_model)
         row['build_metadata'] = controls['build_metadata']
         batches.append(dict(source_row_range=unit['source_row_range'],expected_particle_ids=unit['expected_particle_ids'],
                             build_metadata=row['build_metadata']))
@@ -354,10 +442,23 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
         fly_specs.append(dict(operation_id=name,executable=session.context.tools['simion'],
             arguments=fly_argv[1:],scheduler_batch=unit['scheduler_batch']))
         write_json_atomic(index_path,index)
-    small('native_controls',session.input_dir/'native_controls.json',
-        value=dict(flight=plan['flight'],batches=batches,stdout_data_keys=stdout_keys))
+    measured = None
     primary = None
     try:
+        for unit, row in zip(prefix_units, index['units'], strict=True):
+            prepare_unit(unit, row)
+        if initial_dispatch is not None:
+            measured = observe_first_fly(session, plan, initial_dispatch, fly_specs[0], prepared[0][3])
+            tail = plan['units'][1:]
+            tail_rows = tracing_index_rows(tail)
+            index['units'].extend(tail_rows)
+            index['applicability_sha256'] = _require_admission(tracing_identity, 'tracing source identity')(plan)
+            write_json_atomic(index_path, index)
+            for unit, row in zip(tail, tail_rows, strict=True):
+                prepare_unit(unit, row)
+            native_calls += 1
+        small('native_controls', session.input_dir/'native_controls.json',
+            value=dict(flight=plan['flight'], batches=batches, stdout_data_keys=stdout_keys))
         if fly_specs:
             if plan['unit_size'] is None:
                 spec = fly_specs[0]
@@ -365,20 +466,16 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
                     role='SIMION',stage='flight',limits=limits,immutable_input_records=prepared[0][3])
                 native_calls += 1
             else:
-                request = dict(solver='SIMION',field_kind='rf' if 'rf_steps_per_period' in plan['numerics'] else 'electrostatic',
-                    particle_count=len(plan['rows']),independent_particles=True,
-                    case_input_sha256=index['applicability_sha256'],trajectory_quality=plan['numerics']['trajectory_quality'],
-                    rf_steps_per_period=plan['numerics'].get('rf_steps_per_period'))
-                dispatch = plan_simion_dispatch(request,list(dispatch_profiles))
-                fixed = dict(role='simion_single_wave_particle_batch_plan',coverage='complete_population',particle_count=len(plan['rows']),
-                    batches=[unit['scheduler_batch'] for unit in plan['units']])
-                dispatch = prepare_fixed_partition_dispatch(dispatch,fixed,[unit['index'] for unit, *_ in prepared],profiles=list(dispatch_profiles))
-                small('tracing_dispatch',session.input_dir/'tracing_dispatch.json',value=dispatch)
-                observed = dispatch['estimation'].get('observed_missing_batch_index')
-                observed_id = next((unit['operation_ids'][2] for unit,*_ in prepared if unit['index']==observed),None)
-                if dispatch['estimation'].get('kind')!='initial_observation':observed_id=None
-                receipt = session.run_process_group(fly_specs,dispatch_plan=dispatch,group_id='tracing_fly',role='SIMION',stage='flight',
-                    observed_operation_id=observed_id,immutable_input_records=_unique_inputs([record for _,_,_,inputs,_ in prepared for record in inputs]))
+                if measured is None:
+                    dispatch, observed_id = _fixed_fly_dispatch(
+                        plan, dispatch_identity or applicability_sha256, dispatch_profiles, [unit for unit, *_ in prepared])
+                else:
+                    dispatch, observed_id = measured, None
+                dispatch_record = small('tracing_dispatch',session.input_dir/'tracing_dispatch.json',value=dispatch)
+                pending = fly_specs[1:] if measured is not None else fly_specs
+                receipt = session.run_process_group(pending,dispatch_plan=dispatch,group_id='tracing_fly',role='SIMION',stage='flight',
+                    observed_operation_id=observed_id,immutable_input_records=_unique_inputs(
+                        [dispatch_record, *(record for _,_,_,inputs,_ in prepared for record in inputs)]))
                 native_calls += len(receipt.get('attempts',receipt['observations']))
     except BaseException as failure:
         primary = failure
@@ -386,17 +483,10 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
     finally:
         try:
             for unit,row,control_records,_,stdout_key in prepared:
-                process_path = Path(row['process_record']['path'])
-                if not process_path.is_file():continue
-                receipt = json.loads(process_path.read_text(encoding='utf-8-sig'))
-                if receipt.get('observation',{}).get('exit_code') != 0:continue
                 try:
                     for record in control_records.values():verify_record('unchanged flown tracing control',record)
-                    row['stdout_record'] = file_record(Path(row['stdout_record']['path']),'required_evidence')
-                    row['process_record'] = file_record(process_path,'required_evidence')
-                    _validate_completed_unit(row,plan,unit,collect=collect_tracing_logs)
-                    row['complete'] = True
-                    records[stdout_key] = row['stdout_record']
+                    if record_tracing_unit_exit(row, plan, unit, collect=collect_tracing_logs):
+                        records[stdout_key] = row['stdout_record']
                 except BaseException as secondary:
                     if primary is None:raise
                     primary.add_note(f"Completed sibling evidence rejected: {secondary!r}")
@@ -418,7 +508,8 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
             subset=slice_tracing_plan(plan,unit)
             return _render_tracing_controls(model,subset,field_design=design,stored_bank=stored_bank,
                 frontend_records=frontend,downstream_assets=downstream,downstream_receipt=None if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'} else source.data_record('downstream_audit', recheck=True),
-                native_sources=sources, discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts)['build_metadata'].get('native_field_observation')
+                native_sources=sources, discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts, hs1_gas=hs1_gas,
+                rebuild_split_model=rebuild_split_tracing_model)['build_metadata'].get('native_field_observation')
         observed=_collect_unit_field_observation(plan,batches,[Path(records[key]['path']) for key in stdout_keys],render_unit)
         collection['native_field_observation']=observed
         collection['native_field_observation_status']=observed['status']
@@ -427,7 +518,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
 
 
 def execute_tracing(session, *, fields_reference, particles, propagation, observations, numerics,
-                     limits, allow_asynchronous_io=None, unit_size=None,
+                     limits, allow_asynchronous_io=None, unit_size=None, batch_counts=(), dispatch_identity=None, initial_dispatch=None,
                      recovery_reference=None, dispatch_profiles=(), birth_source_authority=None, hs1_request=None, expected_tracing_applicability=None,
                      scalar_field_basis=None, expected_scalar_basis=None, focus_testplane_record=None,
                      birth_authority_validator: Callable[..., dict] | None = None,
@@ -481,7 +572,7 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
             raise ValueError('neutral sampled field already owns its scalar basis')
         binding_callback = _require_admission(neutral_field_binding, 'neutral field binding')
         bound = binding_callback(session, source=source, model=model, document=document, neutral_field_admission=neutral_field_admission, source_records_protector=source_records_protector)
-        return _execute_tracing_bound_source(session, **bound, field_binding_source=binding_callback, tracing_identity=tracing_identity, recovery_preparer=recovery_preparer, particles=particles, propagation=propagation, observations=observations, numerics=numerics, limits=limits, allow_asynchronous_io=allow_asynchronous_io, unit_size=unit_size, recovery_reference=recovery_reference, dispatch_profiles=dispatch_profiles, birth_source_authority=birth_source_authority, hs1_request=hs1_request, rf_ip_hs1_admission=rf_ip_hs1_admission, ip_mr_hs1_admission=ip_mr_hs1_admission, neutral_ip_hs1_admission=neutral_ip_hs1_admission, expected_tracing_applicability=expected_tracing_applicability, birth_authority_validator=birth_authority_validator, discovery_resolver=discovery_resolver, neutral_source_resolver=neutral_source_resolver)
+        return _execute_tracing_bound_source(session, **bound, field_binding_source=binding_callback, tracing_identity=tracing_identity, recovery_preparer=recovery_preparer, particles=particles, propagation=propagation, observations=observations, numerics=numerics, limits=limits, allow_asynchronous_io=allow_asynchronous_io, unit_size=unit_size, batch_counts=batch_counts, dispatch_identity=dispatch_identity, initial_dispatch=initial_dispatch, recovery_reference=recovery_reference, dispatch_profiles=dispatch_profiles, birth_source_authority=birth_source_authority, hs1_request=hs1_request, rf_ip_hs1_admission=rf_ip_hs1_admission, ip_mr_hs1_admission=ip_mr_hs1_admission, neutral_ip_hs1_admission=neutral_ip_hs1_admission, expected_tracing_applicability=expected_tracing_applicability, birth_authority_validator=birth_authority_validator, discovery_resolver=discovery_resolver, neutral_source_resolver=neutral_source_resolver)
     sampled_ip_mr = meta.get('field_representation') == 'assembly_sampled_basis_with_collision_geometry'
     if sampled_ip_mr:
         if geometry_role != 'simion_ip_mr_complete_geometry':
@@ -492,7 +583,7 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
         bound = binding_callback(session, source=source, model=model, document=document, ip_mr_field_admission=ip_mr_field_admission)
         return _execute_tracing_bound_source(session, **bound, field_binding_source=binding_callback, tracing_identity=tracing_identity, recovery_preparer=recovery_preparer,particles=particles,
             propagation=propagation,observations=observations,numerics=numerics,limits=limits,
-            allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,
+            allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,batch_counts=batch_counts,dispatch_identity=dispatch_identity,initial_dispatch=initial_dispatch,
             recovery_reference=recovery_reference,dispatch_profiles=dispatch_profiles,birth_source_authority=birth_source_authority,
             hs1_request=hs1_request, rf_ip_hs1_admission=rf_ip_hs1_admission, ip_mr_hs1_admission=ip_mr_hs1_admission, neutral_ip_hs1_admission=neutral_ip_hs1_admission, expected_tracing_applicability=expected_tracing_applicability, birth_authority_validator=birth_authority_validator, discovery_resolver=discovery_resolver, ip_mr_field_admission=ip_mr_field_admission, ip_mr_field_protection=ip_mr_field_protection)
     if geometry_role == 'simion_ip_mr_complete_geometry':
@@ -504,7 +595,7 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
         bound = binding_callback(session, source=source, model=model, document=document)
         return _execute_tracing_bound_source(session, **bound, field_binding_source=binding_callback, tracing_identity=tracing_identity, recovery_preparer=recovery_preparer,particles=particles,
             propagation=propagation,observations=observations,numerics=numerics,limits=limits,
-            allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,
+            allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,batch_counts=batch_counts,dispatch_identity=dispatch_identity,initial_dispatch=initial_dispatch,
             recovery_reference=recovery_reference,dispatch_profiles=dispatch_profiles,birth_source_authority=birth_source_authority,hs1_request=hs1_request, rf_ip_hs1_admission=rf_ip_hs1_admission, ip_mr_hs1_admission=ip_mr_hs1_admission, neutral_ip_hs1_admission=neutral_ip_hs1_admission, expected_tracing_applicability=expected_tracing_applicability,focus_testplane_record=focus_testplane_record, focus_authority_validator=focus_authority_validator,
             birth_authority_validator=birth_authority_validator, discovery_resolver=discovery_resolver)
     compiled = model_geometry(model,downstream_drive=True)
@@ -554,20 +645,21 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
         geometry=geometry,design=design,stored_bank=stored_bank,frontend=frontend,downstream=downstream,
         field_workbench=field_workbench,borrowed=borrowed,original_clock=original_clock,relative_epoch=relative_epoch,
         particles=particles,propagation=propagation,observations=observations,numerics=numerics,limits=limits,
-        allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,
+        allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,batch_counts=batch_counts,dispatch_identity=dispatch_identity,initial_dispatch=initial_dispatch,
         recovery_reference=recovery_reference,dispatch_profiles=dispatch_profiles,birth_source_authority=birth_source_authority,hs1_request=hs1_request, rf_ip_hs1_admission=rf_ip_hs1_admission, ip_mr_hs1_admission=ip_mr_hs1_admission, neutral_ip_hs1_admission=neutral_ip_hs1_admission, expected_tracing_applicability=expected_tracing_applicability,
         tracing_identity=tracing_identity, recovery_preparer=recovery_preparer, scalar_field_basis=scalar_field_basis,expected_scalar_basis=expected_scalar_basis, scalar_basis_admission=scalar_basis_admission, neutral_source_resolver=neutral_source_resolver, neutral_field_admission=neutral_field_admission, source_records_protector=source_records_protector, birth_authority_validator=birth_authority_validator, discovery_resolver=discovery_resolver, ip_mr_field_admission=ip_mr_field_admission, ip_mr_field_protection=ip_mr_field_protection)
 
 
 def build_simion_trace_result(source_rows, collection, *, backend_version, observation_bindings,
-                              observation_times_us, constants, detector_instance):
+                              observation_times_us, constants, detector_instance, contact_attribution=None, contact_detector=None):
     """Materialize the neutral result from explicitly verified SIMION rows."""
     from msplatform.adapters.simion.particle_data import native_result_rows
     from msplatform.results.model import _trace_result_from_recorded_si
 
     rows = native_result_rows(source_rows, collection, backend_version=backend_version,
         observation_bindings=observation_bindings, observation_times_us=observation_times_us,
-        constants=constants, detector_instance=detector_instance)
+        constants=constants, detector_instance=detector_instance, contact_attribution=contact_attribution,
+        contact_detector=contact_detector)
     return _trace_result_from_recorded_si(**rows)
 
 
@@ -580,7 +672,7 @@ def _particle_observation_bindings(plan, geometry):
                     kind='observation' if focus else 'detector') for row in definitions}
 
     bindings = {}
-    face = geometry['detector_active_face']
+    face = geometry.get('detector_active_face', {})
     for row in definitions:
         observation_id = row['observation_id']
         instance = row['source_instance_id']
@@ -589,16 +681,23 @@ def _particle_observation_bindings(plan, geometry):
         if type(row.get('schema_version')) is int and row['schema_version'] == 1 and 'port_id' in row:
             # collection.json retains the actual port in the original definition.
             kind, surface = 'observation', observation_id
-        elif (type(row.get('schema_version')) is int and row['schema_version'] == 2
+        elif (type(row.get('schema_version')) is int and row['schema_version'] == 2 and face
               and (instance, row.get('surface_id')) == (face['instance_id'], face['surface_id'])):
             kind, surface = 'detector', face['surface_id']
+        elif (type(row.get('schema_version')) is int and row['schema_version'] == 3
+              and isinstance(row.get('surface_id'), str) and row['surface_id']):
+            from msplatform.adapters.simion.tracing_program import resolved_passive_plane
+            surface = row['surface_id']
+            resolved_passive_plane(geometry, instance, surface)
+            kind = 'observation'
         else:
-            raise ValueError('Assembly particle observation does not bind a provider port or detector face')
+            raise ValueError('Assembly particle observation does not bind a provider port, detector face or resolved plane')
         bindings[observation_id] = dict(component_id=instance, surface_id=surface, electrode_id=None, kind=kind)
     return bindings
 
 
-def _publish_split_particle_data(session, plan, collection, geometry, document, executable_identity, records, *, recovery=None):
+def _publish_split_particle_data(session, plan, collection, geometry, document, executable_identity, records, *,
+                                 recovery=None, contact_attribution=None, contact_detector=None):
     from msplatform.io.manifest_records import file_record
     from msplatform.contracts.particle_physics import CONSTANTS
     from msplatform.results.particle_data import read_particle_data, write_particle_data
@@ -621,7 +720,8 @@ def _publish_split_particle_data(session, plan, collection, geometry, document, 
     result = build_simion_trace_result({row['particle_id']: row for row in plan['rows']}, collection,
         backend_version=version, observation_bindings=bindings,
         observation_times_us=plan['observations'].get('observation_times_us', []), constants=CONSTANTS,
-        detector_instance=plan['flight'].get('detector_instance'))
+        detector_instance=plan['flight'].get('detector_instance'), contact_attribution=contact_attribution,
+        contact_detector=contact_detector)
     directory = session.result_dir/'particle_data'
     directory.mkdir(parents=True, exist_ok=True)
     names = ('initial_states.parquet', 'terminal_states.parquet', 'events.parquet', 'trajectories.h5', 'execution.json')
@@ -664,17 +764,286 @@ def _publish_tracing_collection(session, publication, records, *, execution_ids=
     return metadata
 
 
-def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, drive, physical_sha,
-                           limits, allow_asynchronous_io):
-    """Prepare verified collision carriers, cold-open the workbench, then Fly once."""
-    from msplatform.io.simion_projected_nodes import read_projected_nodes, write_projected_nodes_wire
+def _world_collision_resources():
     from msplatform.adapters.simion.resources import native_resource_path
-    from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
-    from msplatform.adapters.simion.tracing_workbench import (
-        plan_assembly_pulse_collision_carriers, plan_assembly_pulse_tracing_workbench,
-    )
-    from msplatform.io.manifest_records import freeze_file
+    from msplatform.execution.resources import resource_path
+
+    names = ('build_frontend_geometry.lua', 'gem2pa_geometry.lua', 'raw_collision_pa.lua')
+    return {**{name: native_resource_path(name) for name in names},
+            'native_run_path.lua': resource_path('native_run_path.lua')}
+
+
+def _world_collision_identity(inputs, executable):
+    from msplatform.io.file_identity import canonical_json_sha256
+    from msplatform.io.manifest_records import file_record
+
+    required = {'gem', 'grid', 'physical_samples', 'x_mirror', 'labels'}
+    if (not required <= set(inputs) or set(inputs) - required - {'placement_mm'}
+            or not isinstance(inputs['gem'], str) or not inputs['gem']
+            or type(inputs['x_mirror']) is not bool or not inputs['labels']):
+        raise ValueError('world collision requires explicit geometry, probes and physical labels')
+    paths = dict(_world_collision_resources(), binary=executable)
+    resources = {name: {k: row[k] for k in ('bytes', 'sha256')}
+                 for name, path in paths.items()
+                 for row in (file_record(path, 'solver_native_binary' if name == 'binary' else 'required_evidence'),)}
+    return dict(schema_version=1, role='simion_world_collision_carrier',
+                geometry_sha256=canonical_json_sha256(inputs), implementations=resources)
+
+
+def hold_world_collision_carrier(context, store, held, *, inputs, stage, policy, budget):
+    """Hold the exact stopped collision producer and return records plus its reference."""
+    from datetime import datetime
+    from functools import partial
+    from math import prod
+    from uuid import uuid4
+
+    from msplatform.applications.native_tracing import _native_reference
+    from msplatform.execution.completion import no_particle_batch_completion_api
+    from msplatform.execution.owner import current_managed_native_store, run_managed_stage
+    from msplatform.io.manifest_records import file_record
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.results.artifacts import open_artifact
+
+    inputs = copy.deepcopy(dict(inputs))
+    identity = _world_collision_identity(inputs, context.tools['simion'])
+    from msplatform.io.file_identity import canonical_json_sha256
+
+    key = 'world-collision:' + canonical_json_sha256(identity)
+    limits = stage['limits']
+    parent = current_managed_native_store()
+    if parent is None or parent['store'] is not store:
+        raise ValueError('world collision requires the existing parent Store')
+
+    def produce():
+        nodes = prod(inputs['grid'][name] for name in ('nx', 'ny', 'nz'))
+        if (type(budget) is not int or budget < limits['transient_run_directory_bytes']
+                or limits['transient_run_directory_bytes'] < 16 * nodes
+                or limits['process_tree_working_set_bytes'] < 20 * nodes):
+            raise ValueError('world collision capacity is below its declared limits or native payload floor')
+        action = file_record(Path(__file__), 'required_evidence')
+        ids = ('raster_world_collision', 'build_world_collision')
+        result = run_managed_stage(context,
+            descriptor=dict(project='instrument_assembly', mode='simion_world_collision_carrier', software=['SIMION']),
+            run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__collision-' + uuid4().hex[:12],
+            payload={'identity': identity}, committed_new_bytes=limits['transient_run_directory_bytes'],
+            commitment_inputs=[policy], retention=stage['artifact_retention'], expected_operation_ids=ids,
+            operation_dependencies={ids[1]: [ids[0]]},
+            action=partial(_execute_world_collision_carrier, inputs=inputs, identity=identity, limits=limits,
+                           allow_asynchronous_io=stage.get('runtime', {}).get('simion_allow_asynchronous_io', False)),
+            action_record=action, use_short_execution_path=True, completion_api=no_particle_batch_completion_api)
+        if result['status'] != 'success' or result['writers_confirmed'] is not True:
+            raise ValueError('world collision producer did not finish and stop')
+        return open_artifact({'manifest': result['manifest'], 'product_id': 'world_collision_carrier'},
+                             expected_kind='geometry_artifact')
+
+    artifact, _ = _native_reference(store, held, key, produce, kind='geometry_artifact',
+        raw_root=context.workspace / 'artifacts', claims=[], calls=[], account=parent['account'])
+    if artifact.metadata.get('identity') != identity or artifact.metadata.get('labels') != inputs['labels']:
+        raise ValueError('stopped world collision producer differs from the requested geometry and labels')
+    records = {name: dict(record, path=str(artifact.data_path(name)))
+               for name, record in artifact.data_records.items()}
+    closure = load_json_object(Path(records['state_record']['path']))
+    mode = closure.get('mode')
+    required = {'source_record', 'witness_record', 'state_record', 'definition_record'}
+    surfaces = {'surface_record', 'definition_surface_record'}
+    if mode not in {'empty', 'present'} or set(records) != (required | surfaces if mode == 'present' else required):
+        raise ValueError('world collision publication lacks its physical carrier, definition or paired surfaces')
+    for base, companion in (('source_record', 'surface_record'),
+                            ('definition_record', 'definition_surface_record')):
+        if companion in records and Path(records[base]['path']).with_suffix('.pa-surf') != Path(records[companion]['path']):
+            raise ValueError('world collision surface companion is detached from its native role')
+    return records, artifact.reference
+
+
+def _execute_world_collision_carrier(session, *, inputs, identity, limits, allow_asynchronous_io):
+    from msplatform.adapters.simion.surface_wire import close_surface_capture
+    from msplatform.adapters.simion.tracing_workbench import plan_world_collision_carrier
+    from msplatform.io.manifest_records import file_record, freeze_file
+
+    executable = session.context.tools['simion']
+    if _world_collision_identity(inputs, executable) != identity:
+        raise ValueError('world collision producer inputs changed before execution')
+    native = session.input_dir / 'native_sources'
+    scratch = session.native_work_directory()
+
+    def owned(path, role='required_evidence'):
+        out = session.declare_file(Path(path), role)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        return out
+
+    frozen = []
+    for name, source in _world_collision_resources().items():
+        target = owned(native / name)
+        row = freeze_file(source, target, retention_role='required_evidence')
+        if any(row[key] != identity['implementations'][name][key] for key in ('bytes', 'sha256')):
+            raise ValueError('world collision native resource changed while being frozen')
+        frozen.append(row)
+        session.add_input(name, row)
+    plan = plan_world_collision_carrier(gem=inputs['gem'], grid=inputs['grid'],
+        physical_samples=inputs['physical_samples'], x_mirror=inputs['x_mirror'],
+        run_directory=session.run_dir, native_work_directory=scratch,
+        native_path_resource=native / 'native_run_path.lua', retain_definition=True)
+    raster, translate = plan.operations
+    binary = file_record(executable, 'solver_native_binary')
+    if any(binary[key] != identity['implementations']['binary'][key] for key in ('bytes', 'sha256')):
+        raise ValueError('world collision SIMION binary changed before launch')
+    session.add_input('simion_binary', binary)
+    controls = []
+    for path, content in plan.materializations.items():
+        target = owned(path)
+        with target.open('x', encoding='utf-8', newline='\n') as stream:
+            stream.write(content)
+        controls.append(file_record(target))
+
+    carrier, witness, state = map(Path, plan.declared_outputs)
+    owned(carrier, 'solver_native_binary')
+    owned(witness)
+    owned(state)
+    raw, wire = map(Path, raster['outputs'][:2])
+    raw_surface = Path(raster['optional_surface'])
+    surface = owned(translate['optional_surface'], 'solver_native_binary')
+    definition = owned(raw, 'solver_native_binary')
+    definition_surface = owned(raw_surface, 'solver_native_binary')
+    for index, operation in enumerate(plan.operations, 1):
+        extra = controls if index == 1 else [file_record(definition, 'solver_native_binary'), file_record(state, 'required_evidence'),
+            *([file_record(definition_surface, 'solver_native_binary')] if definition_surface.is_file() else [])]
+        argv = tracing_prepare_arguments(operation, native_source_directory=native,
+            resource_names=tuple(_world_collision_resources()), executable=executable,
+            allow_asynchronous_io=allow_asynchronous_io)
+        session.run_process(operation['operation_id'], executable=executable, arguments=argv[1:],
+            role=operation['role'], stage=operation['stage'], limits=limits, run_in_native_work=True,
+            immutable_input_records=_unique_inputs([binary, *frozen, *extra]))
+        require_tracing_workbench_completion((session.log_dir / f'operation_{index:04d}.stdout.log').read_bytes(),
+                                              operation)
+        if index == 1:
+            close_surface_capture(wire, witness)
+    from msplatform.io.strict_json import load_json_object
+    mode = load_json_object(state).get('mode')
+    if mode not in {'empty', 'present'} or any(path.is_file() != (mode == 'present')
+                                              for path in (definition_surface, surface)):
+        raise ValueError('world collision native surface closure differs')
+    files = dict(source_record=carrier, witness_record=witness, state_record=state, definition_record=definition)
+    if mode == 'present':
+        files.update(surface_record=surface, definition_surface_record=definition_surface)
+    records = {name: file_record(session.canonical_path(path),
+        'solver_native_binary' if name not in {'witness_record', 'state_record'} else 'required_evidence')
+        for name, path in files.items()}
+    return dict(status='success', summary={'refine_calls': 0}, output_paths=list(map(str, files.values())),
+        required_output_paths=list(map(str, files.values())), retention_preserve_paths=[],
+        manifest_extra_fields={'products': {'world_collision_carrier': dict(schema_version=1,
+            kind='geometry_artifact', status='complete', metadata=dict(identity=identity, labels=inputs['labels']),
+            data=records)}})
+
+
+def assembly_collision_carrier_identity(compiled, workpoints, *, executable):
+    """Identity of the detached native collision files, not a flight or a voltage waveform."""
+    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.io.manifest_records import file_record
+
+    def content(record):
+        return {key: record[key] for key in ('sha256', 'bytes')}
+
+    roles = ('background', 'oa', 'tof')
+    if set(compiled) != set(roles) or set(workpoints) != set(roles):
+        raise ValueError('collision carriers require the three bound Assembly domains')
+    sources = {}
+    for role in roles:
+        item = workpoints[role]
+        off = item['points']['off']
+        sources[role] = dict(geometry=content(item['compiled_record']),
+            off=content(off['record']), surface=content(off['native_surface_record'])
+            if 'native_surface_record' in off else None,
+            witness=content(item['witness']), surface_state=content(item['surface_state']),
+            definition=content(item['raw_definition']))
+    return dict(schema_version=1, role='simion_assembly_collision_carriers', sources=sources,
+        projection_mask=content(workpoints['background']['projection_mask']),
+        executable=content(file_record(executable, 'solver_native_binary')),
+        exporter=content(file_record(native_resource_path('export_detached_standalone_pa.lua'), 'required_evidence')))
+
+
+def execute_assembly_collision_carriers(session, *, compiled, workpoints, identity, limits, allow_asynchronous_io):
+    """Export the three detached carriers once, in their own managed native stage."""
+    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.adapters.simion.tracing_workbench import plan_assembly_pulse_collision_carriers
+    from msplatform.io.manifest_records import file_record, freeze_file, verify_record
+    from msplatform.io.simion_projected_nodes import read_projected_nodes, write_projected_nodes_wire
+
+    roles = ('background', 'oa', 'tof')
+    executable = session.context.tools['simion']
+    if assembly_collision_carrier_identity(compiled, workpoints, executable=executable) != identity:
+        raise ValueError('collision carrier identity changed before export')
+    off = {role: row['points']['off']['record'] for role, row in workpoints.items()}
+    plan = plan_assembly_pulse_collision_carriers(background_geometry=compiled['background'],
+        source_records=off, source_report_binding=off,
+        source_report_records={role: row['report'] for role, row in workpoints.items()},
+        projection_mask_record=workpoints['background']['projection_mask'], run_directory=session.run_dir)
+    native_dir = session.input_dir/'native_sources'
+    exporter = 'export_detached_standalone_pa.lua'
+    script = session.declare_file(native_dir/exporter, 'required_evidence')
+    script.parent.mkdir(parents=True, exist_ok=True)
+    frozen_script = freeze_file(native_resource_path(exporter), script, retention_role='required_evidence')
+    script_record = file_record(session.canonical_path(script), 'required_evidence')
+    if frozen_script['sha256'] != identity['exporter']['sha256']:
+        raise ValueError('collision exporter changed while being frozen')
+    session.add_input('collision_exporter', script_record)
+    materials = []
+    for path, content in plan.materializations.items():
+        target = session.declare_file(Path(path), 'required_evidence')
+        with target.open('x', encoding='utf-8', newline='\n') as stream:
+            stream.write(content)
+        record = file_record(session.canonical_path(target), 'required_evidence')
+        session.add_input('collision_projection_control', record)
+        materials.append(record)
+    records, outputs = {}, []
+    for role, operation in zip(roles, plan.operations, strict=True):
+        output = session.declare_file(Path(operation['outputs'][0]), 'solver_native_binary')
+        surface = session.declare_file(Path(operation['optional_surface']), 'solver_native_binary')
+        output.parent.mkdir(parents=True, exist_ok=True)
+        source = workpoints[role]['points']['off']
+        inputs = [*operation['immutable_input_records'], script_record, *materials]
+        if 'native_surface_record' in source:
+            inputs.append(source['native_surface_record'])
+        if role == 'background':
+            mask = workpoints[role]['projection_mask']
+            wire = session.native_work_directory() / 'background_projection_mask.csv'
+            verify_record('background collision projection mask', mask)
+            write_projected_nodes_wire(wire, read_projected_nodes(Path(mask['path'])))
+            verify_record('background collision projection mask', mask)
+            operation = dict(operation, arguments=list(operation['arguments']))
+            operation['arguments'][operation['projection_mask_argument_index']] = str(wire)
+            inputs.append(file_record(wire, 'required_evidence'))
+        name = operation['operation_id']
+        argv = tracing_prepare_arguments(operation, native_source_directory=native_dir,
+            resource_names=(exporter,), executable=executable, allow_asynchronous_io=allow_asynchronous_io)
+        session.run_process(name, executable=executable, arguments=argv[1:], role='SIMION',
+            stage=operation['stage'], limits=limits, immutable_input_records=_unique_inputs(inputs),
+            **({'run_in_native_work': True} if role == 'background' else {}))
+        ordinal = session.expected_operation_ids.index(name) + 1
+        require_tracing_workbench_completion((session.log_dir/f'operation_{ordinal:04d}.stdout.log').read_bytes(), operation)
+        if surface.exists() != ('native_surface_record' in source):
+            raise ValueError(f'{role} detached collision surface closure differs')
+        records[role] = file_record(session.canonical_path(output), 'solver_native_binary')
+        outputs.append(str(output))
+        if surface.exists():
+            records[role + '_surface'] = file_record(session.canonical_path(surface), 'solver_native_binary')
+            outputs.append(str(surface))
+    metadata = dict(identity=identity, first_projected_extra=plan.operations[0]['first_projected_extra'])
+    return dict(status='success', summary=dict(collision_carriers=list(roles), refine_calls=0),
+        output_paths=outputs, required_output_paths=outputs, retention_preserve_paths=[],
+        manifest_extra_fields=dict(products=dict(collision_carriers=dict(schema_version=1,
+            kind='geometry_artifact', status='complete', metadata=metadata, data=records))))
+
+
+def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, carriers, drive, physical_sha,
+                           limits, allow_asynchronous_io, dispatch_profiles=(), initial_dispatch=None, recovery=None):
+    """Cold-open each workbench against the same protected physical carriers."""
+    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.adapters.simion.tracing_units import tracing_index_rows, record_tracing_unit_exit
+    from msplatform.applications.tracing_recovery import tracing_applicability
     from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
+    from msplatform.adapters.simion.tracing_workbench import plan_assembly_pulse_tracing_workbench
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.resources import resource_path
     from msplatform.io.manifest_records import file_record, verify_record
 
@@ -699,7 +1068,7 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
         records[name] = record
         return record
 
-    resource_names = ('export_detached_standalone_pa.lua', 'build_tracing_iob.lua', 'iob_core.lua',
+    resource_names = ('build_tracing_iob.lua', 'iob_core.lua',
         'rf_tracing.lua', 'pulse_timing_hook.lua', 'voltage_waveforms.lua', 'scalar_field_adapter.lua',
         'split_scalar_field.lua', 'native_terminal_recording.lua')
     native_dir = session.input_dir/'native_sources'
@@ -708,26 +1077,18 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
     frozen_plan_source = freeze('tracing_plan_source', native_dir / plan_source.name, source=plan_source)
     native_path = native_dir/'native_run_path.lua'
     freeze('resource_native_run_path.lua', native_path, source=resource_path(native_path.name))
-    off = {role: row['points']['off']['record'] for role, row in workpoints.items()}
-    reports = {role: row['report'] for role, row in workpoints.items()}
     solved_records = [record for row in workpoints.values() for point in row['points'].values() for record in point.values()]
     borrowed = [row[key] for row in workpoints.values() for key in ('witness', 'surface_state', 'compiled_record')]
     original_plan_source = file_record(plan_source, 'required_evidence')
     if any(original_plan_source[key] != frozen_plan_source[key] for key in ('bytes', 'sha256')):
         raise ValueError('Assembly pulse tracing plan source copy differs')
     borrowed.extend((original_plan_source, *plan['source_provenance']['clock_records'].values()))
-    from msplatform.applications.assembly_fields import validate_assembly_background_geometry
-    validate_assembly_background_geometry(compiled['background'])
-    carrier = plan_assembly_pulse_collision_carriers(background_geometry=compiled['background'],
-        source_records=off, source_report_records=reports, source_report_binding=off,
-        projection_mask_record=workpoints['background']['projection_mask'], run_directory=session.run_dir)
-
     def materialize(stage, prefix, *, surface_wires=None):
         return {Path(path): freeze(prefix + str(index), Path(path),
                                   text=bind_native_wire_paths(text, surface_wires) if surface_wires else text)
                 for index, (path, text) in enumerate(stage.materializations.items(), 1)}
 
-    def dispatch(operation, inputs, *, restored_controls=(), private_work=False):
+    def dispatch(operation, inputs, *, restored_controls=()):
         name = operation['operation_id']
         argv = tracing_prepare_arguments(operation, native_source_directory=native_dir,
             resource_names=resource_names, executable=executable, allow_asynchronous_io=allow_asynchronous_io)
@@ -739,8 +1100,7 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
         failure = None
         try:
             session.run_process(name, executable=executable, arguments=argv[1:], role='SIMION', stage=operation['stage'],
-                                limits=limits, immutable_input_records=immutable,
-                                **({'run_in_native_work': True} if private_work else {}))
+                                limits=limits, immutable_input_records=immutable)
         except BaseException as error:
             failure = error
         for record in restored_controls:
@@ -767,7 +1127,7 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
         placement = dict(zip(('x_mm', 'y_mm', 'z_mm'), origin, strict=True), az_deg=0, el_deg=0, rt_deg=0, scale=1)
         spec = workpoints[role]
         if role == 'background':
-            cleared = carrier.operations[0]['first_projected_extra']
+            cleared = carriers.metadata['first_projected_extra']
             node = [cleared[axis + '_gu'] for axis in 'xyz']
             samples = [dict(gu=node, metal=False, potential_v=spec['off_voltages'][cleared['actual_native_id']])]
             # find_at selects the open PA interior. The outer-face condition is
@@ -796,102 +1156,426 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
 
     binding = dict(physical_source_sha256=physical_sha, clock_epoch_id=drive['clock']['clock_epoch_id'], roles=bindings)
     native_sources = {name: Path(frozen[name]['path']).read_text(encoding='utf-8-sig') for name in resource_names}
-    program, build_metadata = render_assembly_pulse_controls(plan, binding=binding, drive=drive,
-        geometry=geometry, native_sources=native_sources)
     from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
-    program = append_terminal_recorder(program, recorder_source=native_sources['native_terminal_recording.lua'],
-                                       native_run=session.run_id)
-    build_metadata['terminal_evidence'] = dict(schema_version=1, native_run=session.run_id)
-    freeze('tracing_protocol', session.input_dir/'tracing_protocol.json',
-           text=json.dumps(build_metadata, indent=2, allow_nan=False) + '\n')
-    source_path = session.declare_file(session.input_dir/'source_provenance.json', 'required_evidence')
-    write_json_atomic(source_path, plan['source_provenance'], allow_nan=False)
-    records['source_provenance'] = file_record(session.canonical_path(source_path), 'required_evidence')
-    session.add_input('source_provenance', records['source_provenance'])
-    materialize(carrier, 'carrier_control_')
-    carrier_records = {}
-    for role, operation in zip(roles, carrier.operations, strict=True):
-        output = session.declare_file(Path(operation['outputs'][0]), 'solver_native_binary')
-        surface = session.declare_file(Path(operation['optional_surface']), 'solver_native_binary')
-        output.parent.mkdir(parents=True, exist_ok=True)
-        source = workpoints[role]['points']['off']
-        export_inputs = [*operation['immutable_input_records']]
-        if 'native_surface_record' in source:
-            export_inputs.append(source['native_surface_record'])
-        if role == 'background':
-            mask = workpoints[role]['projection_mask']
-            wire = session.native_work_directory() / 'background_projection_mask.csv'
-            verify_record('background collision projection mask', mask)
-            write_projected_nodes_wire(wire, read_projected_nodes(Path(mask['path'])))
-            verify_record('background collision projection mask', mask)
-            operation = dict(operation, arguments=list(operation['arguments']))
-            index = operation['projection_mask_argument_index']
-            if operation['arguments'][index] != mask['path']:
-                raise ValueError('Collision carrier cannot replace a different projection mask')
-            operation['arguments'][index] = str(wire)
-            export_inputs.append(file_record(wire, 'required_evidence'))
-        records[role + '_carrier_export'] = dispatch(operation, export_inputs, private_work=(role == 'background'))
-        carrier_records[role] = dict(source_record=file_record(session.canonical_path(output), 'solver_native_binary'))
-        if surface.exists() != ('native_surface_record' in workpoints[role]['points']['off']):
-            raise ValueError(f'{role} detached collision surface closure differs')
-        if surface.exists():
-            carrier_records[role]['surface_record'] = file_record(session.canonical_path(surface), 'solver_native_binary')
-        borrowed.extend(carrier_records[role].values())
 
+    def render(subset):
+        program, metadata = render_assembly_pulse_controls(subset, binding=binding, drive=drive,
+            geometry=geometry, native_sources=native_sources)
+        metadata['field_selection_pulse'] = subset['flight']['pulse']
+        metadata['terminal_evidence'] = dict(schema_version=1, native_run=session.run_id)
+        return append_terminal_recorder(program, recorder_source=native_sources['native_terminal_recording.lua'],
+                                        native_run=session.run_id), metadata
+
+    program, build_metadata = render(plan)
+    records.update(bind_assembly_pulse_evidence(session, plan, build_metadata))
+    if plan['observations'].get('assembly_pulse_pilot') is not None:
+        from msplatform.analysis import pulse_selection
+        from msplatform.execution.recorded_file_removal import write_json_atomic
+        selector_source = Path(pulse_selection.__file__).resolve(strict=True)
+        freeze('pulse_selection_source', native_dir / selector_source.name, source=selector_source)
+        pilot = session.declare_file(session.input_dir / 'pulse_pilot.json', 'required_evidence')
+        write_json_atomic(pilot, dict(observations=plan['observations'], effective_pulse=plan['flight']['pulse'],
+                                     original_pulse=drive['pulse'], capture=geometry['pulse_capture'],
+                                     physical_identity=plan['pulse_physical_identity']))
+        records['pulse_pilot'] = file_record(session.canonical_path(pilot), 'required_evidence')
+        session.add_input('pulse_pilot', records['pulse_pilot'])
+    if 'pulse_selection_use' in plan:
+        from msplatform.execution.recorded_file_removal import write_json_atomic
+        decision = session.declare_file(session.input_dir / 'pulse_selection_use.json', 'required_evidence')
+        write_json_atomic(decision, plan['pulse_selection_use'])
+        records['pulse_selection_use'] = file_record(session.canonical_path(decision), 'required_evidence')
+        session.add_input('pulse_selection_use', records['pulse_selection_use'])
     for row in instances:
-        row.update(carrier_records[row['role']])
-    workbench = plan_assembly_pulse_tracing_workbench(instances=instances,
-        geometry_identity=workpoints['background']['compiled_record'], source_identity=records['source_provenance'],
-        cold_probes=probe_specs, run_directory=session.run_dir, program=program,
-        native_source_rows=plan['native_source_rows'], native_path_resource=native_path)
+        role = row['role']
+        row['source_record'] = carriers.data_record(role)
+        borrowed.append(row['source_record'])
+        if role + '_surface' in carriers.data_records:
+            row['surface_record'] = carriers.data_record(role + '_surface')
+            borrowed.append(row['surface_record'])
     surface_wires = {
         row['witness']['path']: write_private_surface_wire(session, row['witness'], name=role + '_surface.csv')
         for role, row in workpoints.items()
     }
     borrowed.extend(file_record(path, 'required_evidence') for path in surface_wires.values())
-    controls = materialize(workbench, 'tracing_control_', surface_wires=surface_wires)
-    iob = Path(workbench.declared_outputs[0])
-    restored_by_save = [controls[iob.with_suffix(suffix)] for suffix in ('.lua', '.fly2')]
-    for index, copy_row in enumerate(workbench.input_copies, 1):
-        original = copy_row['source_record']
-        verify_record('assembly tracing structural seed', original)
-        copied = freeze('seed_' + str(index), Path(copy_row['destination']), source=Path(original['path']))
-        if any(copied[key] != original[key] for key in ('bytes', 'sha256')):
-            raise ValueError('assembly tracing structural seed changed during freezing')
-    for path in workbench.declared_outputs:
-        session.declare_file(Path(path), 'solver_native_binary')
-    for operation in workbench.operations:
-        name = operation['operation_id']
-        saving = name == 'build_tracing_iob'
-        records[name] = dispatch(operation, borrowed, restored_controls=restored_by_save if saving else ())
-        if saving:
-            iob_record = file_record(session.canonical_path(iob), 'solver_native_binary')
-            verify_record('saved Assembly tracing IOB', iob_record)
-            borrowed.append(iob_record)
-    args = tracing_fly_arguments(executable, iob, allow_asynchronous_io=allow_asynchronous_io)
-    session.run_process('fly', executable=executable, arguments=args[1:], role='SIMION', stage='fly', limits=limits,
-                        immutable_input_records=_unique_inputs([*borrowed, *solved_records, *records.values()]))
-    ordinal = session.expected_operation_ids.index('fly') + 1
-    stdout = session.log_dir/f'operation_{ordinal:04d}.stdout.log'
-    records['native_stdout'] = file_record(session.canonical_path(stdout), 'required_evidence')
+
+    def prepare(root, unit_program, source_rows, operation_ids, suffix=''):
+        workbench = plan_assembly_pulse_tracing_workbench(instances=instances,
+            geometry_identity=workpoints['background']['compiled_record'], source_identity=records['source_provenance'],
+            cold_probes=probe_specs, run_directory=root, program=unit_program,
+            native_source_rows=source_rows, native_path_resource=native_path,
+            native_carrier_paths=native_carrier_paths)
+        controls = materialize(workbench, 'tracing_control_' + suffix, surface_wires=surface_wires)
+        iob = Path(workbench.declared_outputs[0])
+        restored_by_save = [controls[iob.with_suffix(ext)] for ext in ('.lua', '.fly2')]
+        for index, copy_row in enumerate(workbench.input_copies, 1):
+            original = copy_row['source_record']
+            verify_record('assembly tracing structural seed', original)
+            copied = freeze('seed_' + suffix + str(index), Path(copy_row['destination']), source=Path(original['path']))
+            if any(copied[key] != original[key] for key in ('bytes', 'sha256')):
+                raise ValueError('assembly tracing structural seed changed during freezing')
+        for path in workbench.declared_outputs:
+            session.declare_file(Path(path), 'solver_native_binary')
+        for index, (name, operation) in enumerate(zip(operation_ids, workbench.operations, strict=True)):
+            records[name] = dispatch(dict(operation, operation_id=name), borrowed,
+                restored_controls=restored_by_save if index == 0 else ())
+            if index == 0:
+                iob_record = file_record(session.canonical_path(iob), 'solver_native_binary')
+                verify_record('saved Assembly tracing IOB', iob_record)
+                borrowed.append(iob_record)
+        return iob
+
+    # SIMION serializes same-volume PA paths relative to its IOB. Give the
+    # already-owned producer one sibling execution view so cold loading never
+    # has to traverse the long persistent Store layout.
+    from msplatform.execution.run_paths import create_execution_alias, remove_execution_alias
+
+    carrier_files = [Path(row[field]['path']) for row in instances
+                     for field in ('source_record', 'surface_record') if field in row]
+    carrier_parent = carrier_files[0].parent
+    if any(path.parent != carrier_parent for path in carrier_files):
+        raise ValueError('SIMION collision carriers must share their managed producer directory')
+    if session.run_dir.parent != session.context.execution_root:
+        raise ValueError('SIMION collision workbench requires a managed short execution view')
+    carrier_alias = Path(create_execution_alias(session.context, carrier_parent,
+        expected_relative_paths=tuple(path.name for path in carrier_files))['execution_alias'])
+    native_carrier_paths = {row['role']: carrier_alias / Path(row['source_record']['path']).name
+                            for row in instances}
+    error = None
+    partition, indexed = [], {}
+    unit_index = None
+    if plan['unit_size'] is not None and 'assembly_recovery_identity' in plan:
+        unit_index = session.declare_file(session.log_dir / 'tracing_units.json', 'required_evidence')
+        initial_units = plan['units'][:1] if initial_dispatch is not None else plan['units']
+        indexed.update((row['key'], row) for row in tracing_index_rows(initial_units))
+    previous_units = {row['key']: row for row in recovery['index']['units'] if row['complete']} if recovery else {}
+
+    def write_batch_index():
+        if unit_index is None:
+            return
+        # These originals were declared as inputs. Per-batch process/stdout
+        # records have their own role in the same manifest, not this closure.
+        closure = [records[key] for key in ('tracing_protocol', 'source_provenance')]
+        write_json_atomic(unit_index, dict(schema_version=2, role='simion_tracing_units',
+            applicability_sha256=tracing_applicability(plan),
+            native_executable_identity={key: binary[key] for key in ('bytes', 'sha256')},
+            immutable_inputs=closure, units=list(indexed.values())))
+
+    def record_batch_exits(failure=None):
+        if unit_index is None:
+            return
+        for unit, _, _ in partition:
+            row = indexed[unit['key']]
+            if row['complete'] or 'process_record' not in row:
+                continue
+            try:
+                if record_tracing_unit_exit(row, plan, unit, collect=collect_tracing_logs):
+                    records['native_stdout__' + unit['key']] = row['stdout_record']
+            except BaseException as exc:
+                if failure is None:
+                    raise
+                failure.add_note(f'Completed Assembly batch evidence rejected: {exc!r}')
+        if failure is None and not all(row['complete'] for row in indexed.values()):
+            raise ValueError('Assembly tracing lacks verified completion for every original batch')
+        write_batch_index()
+        records['tracing_units'] = file_record(session.canonical_path(unit_index), 'required_evidence')
+
+    try:
+        # SIMION Fly does not use Refine-only fractional surface offsets.
+        contacts = {slot: (row, workpoints[row['role']]['raw_definition'], compiled[row['role']]['rendered'])
+                    for slot, row in enumerate(instances, 1)}
+        for slot, (_, definition, _) in contacts.items():
+            session.add_input(f'collision_definition_{slot}', definition)
+            borrowed.append(definition)
+        measured = None
+        write_batch_index()
+        if plan['unit_size'] is None:
+            iob = prepare(session.run_dir, program, plan['native_source_rows'], plan['expected_operation_ids'][:2])
+        else:
+            iob = None
+            def prepare_unit(unit):
+                key = unit['key']
+                if unit['action'] == 'reuse':
+                    saved = previous_units[key]
+                    row = indexed[key]
+                    stdout = freeze('native_stdout__' + key, session.input_dir/'reused'/key/'stdout.log',
+                                    source=Path(saved['stdout_record']['path']))
+                    process = freeze('resource_reused_process__' + key, session.input_dir/'reused'/key/'process.json',
+                                     source=Path(saved['process_record']['path']))
+                    row.update(complete=True, build_metadata=saved['build_metadata'], stdout_record=stdout, process_record=process)
+                    return unit, None, saved['build_metadata']
+                low, high = unit['source_row_range']
+                subset = dict(plan, rows=plan['rows'][low-1:high], native_source_rows=plan['native_source_rows'][low-1:high])
+                unit_program, metadata = render(subset)
+                unit_iob = prepare(session.run_dir / key, unit_program, subset['native_source_rows'],
+                                   unit['operation_ids'][:2], suffix=key+'_')
+                if key in indexed:
+                    ordinal = session.expected_operation_ids.index(unit['operation_ids'][2]) + 1
+                    paths = {kind + '_record': dict(path=str(session.canonical_path(session.log_dir / f'operation_{ordinal:04d}.{suffix}')))
+                             for kind, suffix in (('stdout', 'stdout.log'), ('process', 'process.json'))}
+                    indexed[key].update(build_metadata=metadata, **paths)
+                return unit, unit_iob, metadata
+
+            if initial_dispatch is not None:
+                first_partition = prepare_unit(plan['units'][0])
+                first, first_iob, _ = first_partition
+                args = tracing_fly_arguments(session.context.tools['simion'], first_iob,
+                    allow_asynchronous_io=allow_asynchronous_io)
+                spec = dict(operation_id=first['operation_ids'][2], executable=session.context.tools['simion'],
+                    arguments=args[1:], scheduler_batch=first['scheduler_batch'])
+                partition.append(first_partition)
+                measured = observe_first_fly(session, plan, initial_dispatch, spec,
+                    _unique_inputs([*borrowed, *solved_records, *records.values()]))
+                if unit_index is not None:
+                    indexed.update((row['key'], row) for row in tracing_index_rows(plan['units'][1:]))
+                    write_batch_index()
+            partition.extend(prepare_unit(unit) for unit in plan['units'][len(partition):])
+        return fly_assembly_pulse(session, plan=plan, geometry=geometry, drive=drive, physical_sha=physical_sha,
+            iob=iob, binary=binary, build_metadata=build_metadata, records=records,
+            immutable_inputs=(*borrowed, *solved_records), limits=limits, allow_asynchronous_io=allow_asynchronous_io,
+            collision_sources=contacts, field_workpoints=workpoints, partition=partition,
+            dispatch_profiles=dispatch_profiles, measured_dispatch=measured,
+            record_batch_exits=record_batch_exits)
+    except BaseException as failure:
+        error = failure
+        if session.writers_stopped:
+            try:
+                record_batch_exits(failure)
+            except Exception as exc:
+                failure.add_note(f'Assembly batch recovery index could not be sealed: {exc!r}')
+        raise
+    finally:
+        if session.writers_stopped:
+            try:
+                remove_execution_alias(session.context, carrier_alias, carrier_parent)
+            except Exception as cleanup_failure:
+                if error is None:
+                    raise
+                error.add_note(f'SIMION carrier execution alias cleanup failed: {cleanup_failure!r}')
+
+
+def bind_assembly_pulse_evidence(session, plan, build_metadata):
+    """Bind the actual birth projection and recorder protocol before the workbench runs."""
+    from msplatform.io.manifest_records import file_record
+
+    records = {}
+    for name, value in (('tracing_protocol', build_metadata), ('source_provenance', plan['source_provenance'])):
+        path = session.declare_file(session.input_dir / (name + '.json'), 'required_evidence')
+        with path.open('x', encoding='utf-8', newline='\n') as stream:
+            stream.write(json.dumps(value, indent=2, allow_nan=False) + '\n')
+        records[name] = file_record(session.canonical_path(path), 'required_evidence')
+    session.add_inputs(records.items())
+    return records
+
+
+def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, binary, build_metadata,
+                       records, immutable_inputs, limits, allow_asynchronous_io, collision_sources=None, contact_detector=None,
+                       field_workpoints=None, partition=(), dispatch_profiles=(), measured_dispatch=None, record_batch_exits=None):
+    """Fly the cold-verified workbench and publish the existing typed trace product."""
+    from contextlib import ExitStack
+    from msplatform.adapters.simion.collision_pa import contact_member
+    from msplatform.io.manifest_records import guarded_input_records
+    from msplatform.io.manifest_records import file_record
+
+    executable = session.context.tools['simion']
     rows = {row['particle_id']: row for row in plan['rows']}
-    collection = collect_tracing_logs([stdout], source_rows=rows, source_provenance=plan['source_provenance'],
-        flight=plan['flight'], batches=[dict(expected_particle_ids=list(rows), source_row_range=[1, len(rows)],
-                                             build_metadata=build_metadata)])
+    immutable = _unique_inputs([*immutable_inputs, *records.values()])
+    native_calls = len(session.expected_operation_ids)
+    native_fast_adjust = build_metadata.get('native_fast_adjust') is True
+    if partition:
+        from msplatform.execution.recorded_file_removal import write_json_atomic
+
+        specs, batches = [], []
+        for unit, unit_iob, metadata in partition:
+            if unit_iob is not None:
+                args = tracing_fly_arguments(executable, unit_iob, allow_asynchronous_io=allow_asynchronous_io,
+                                             native_fast_adjust=native_fast_adjust)
+                specs.append(dict(operation_id=unit['operation_ids'][2], executable=executable,
+                                  arguments=args[1:], scheduler_batch=unit['scheduler_batch']))
+            batches.append(dict(expected_particle_ids=unit['expected_particle_ids'],
+                                source_row_range=unit['source_row_range'], build_metadata=metadata))
+        pending = specs[1:] if measured_dispatch is not None else specs
+        if pending:
+            if measured_dispatch is None:
+                identity = assembly_fly_applicability(plan, physical_sha)
+                dispatch, observed_id = _fixed_fly_dispatch(plan, identity, dispatch_profiles,
+                    [unit for unit, unit_iob, _ in partition if unit_iob is not None])
+            else:
+                dispatch, observed_id = measured_dispatch, None
+            index = session.declare_file(session.input_dir/'tracing_dispatch.json', 'required_evidence')
+            write_json_atomic(index, dict(dispatch=dispatch, batches=batches), replace=False)
+            records['tracing_dispatch'] = file_record(session.canonical_path(index), 'required_evidence')
+            session.add_input('tracing_dispatch', records['tracing_dispatch'])
+            receipt = session.run_process_group(pending, dispatch_plan=dispatch, group_id='tracing_fly', role='SIMION',
+                stage='flight', observed_operation_id=observed_id, immutable_input_records=[*immutable, records['tracing_dispatch']])
+            observations = receipt['observations']
+            native_calls += len(receipt.get('attempts', observations)) - len(pending)
+            release = receipt.get('host_release') or {}
+            if (set(observations) != {spec['operation_id'] for spec in pending}
+                    or receipt.get('not_started') or release.get('inherited') is not False or not release.get('token')
+                    or release.get('error') is not None or release.get('result') != dict(status='released', token=release['token'])
+                    or any(row.get('exit_code') != 0 or row.get('resource_budget_exceeded') is True
+                        or any(type(row.get(key)) is not int or row[key] <= 0
+                               for key in ('root_process_id', 'root_process_started_at_utc_ticks'))
+                        for row in observations.values())):
+                raise ValueError('Assembly tracing units lack successful native completion and owner release')
+        if record_batch_exits is not None:
+            record_batch_exits()
+        log_roles = [(unit['operation_ids'][2], 'native_stdout__' + unit['key']) for unit, _, _ in partition]
+    else:
+        args = tracing_fly_arguments(executable, iob, allow_asynchronous_io=allow_asynchronous_io,
+                                     native_fast_adjust=native_fast_adjust)
+        session.run_process('fly', executable=executable, arguments=args[1:], role='SIMION', stage='fly', limits=limits,
+                            immutable_input_records=immutable)
+        log_roles = [('fly', 'native_stdout')]
+        batches = [dict(expected_particle_ids=list(rows), source_row_range=[1, len(rows)], build_metadata=build_metadata)]
+    logs = []
+    for operation, role in log_roles:
+        if role not in records:
+            ordinal = session.expected_operation_ids.index(operation) + 1
+            stdout = session.log_dir/f'operation_{ordinal:04d}.stdout.log'
+            records[role] = file_record(session.canonical_path(stdout), 'required_evidence')
+        logs.append(Path(records[role]['path']))
+    collection = collect_tracing_logs(logs, source_rows=rows, source_provenance=plan['source_provenance'],
+        flight=plan['flight'], batches=batches)
+    if partition:
+        from collections import Counter
+
+        # The native cap applies per process; never accept extra evidence solely
+        # because the same cohort was sliced into more than one Fly.
+        counts = Counter(row['observation_id'] for row in [
+            *(collection.get('plane_observations') or {}).get('rows', []),
+            *collection['uncommitted_observations']['planes']])
+        if any(counts[spec['observation_id']] > spec['max_records']
+               for spec in plan['observations']['plane_observations']):
+            raise ValueError('Assembly tracing exceeds the original cohort plane observation cap')
     executable_identity = {key: binary[key] for key in ('bytes', 'sha256')}
-    result, version = _publish_split_particle_data(session, plan, collection, geometry, {'drive': drive}, executable_identity, records)
+    sources = collision_sources or {}
+    verified_slots = set()
+    with ExitStack() as guards:
+        def attribute_contact(final):
+            slot = final['instance']
+            if slot not in sources:
+                return None
+            if slot not in verified_slots:
+                instance, definition, _ = sources[slot]
+                guards.enter_context(guarded_input_records((instance['source_record'], definition)))
+                verified_slots.add(slot)
+            return contact_member(sources, final)
+
+        result, version = _publish_split_particle_data(session, plan, collection, geometry, {'drive': drive},
+            executable_identity, records, contact_attribution=attribute_contact, contact_detector=contact_detector)
+    field_selection = {}
+    if field_workpoints is not None:
+        slot_roles = build_metadata['native_instance_observations']['slot_roles']
+        transitions = collection['assembly_observations'].pop('field_selection_witness')
+        field_selection['assembly_field_selection'] = dict(
+            status='observed' if transitions else 'not_observed',
+            frame_id=geometry['native_frame_id'], clock=drive['clock'], pulse=build_metadata['field_selection_pulse'],
+            slots=[dict(instance=index, role=role, workpoints={phase: row['record']
+                for phase, row in field_workpoints[role]['points'].items()})
+                for index, role in enumerate(slot_roles, 1)], transitions=transitions)
+    collection.pop('mr_stripe_phase', None)
+    collection.pop('mr_phase_origin', None)  # The canonical event is in events.parquet; the native bracket is in stdout.
     collection_metadata = _publish_tracing_collection(session, collection, records, execution_ids=list(rows), rf=True)
+    if plan['observations'].get('assembly_pulse_pilot') is not None:
+        from msplatform.execution.recorded_file_removal import write_json_atomic
+        from msplatform.results.simion_trajectory import RF_NATIVE_FACTS_ROLE
+        decision = _select_assembly_pulse_pilot(plan, geometry, collection, records)
+        decision['native_facts'] = records[RF_NATIVE_FACTS_ROLE]
+        decision['selector_source'] = records['pulse_selection_source']
+        output = session.declare_file(session.result_dir / 'pulse_selection.json', 'required_evidence')
+        write_json_atomic(output, decision)
+        records['pulse_selection'] = file_record(session.canonical_path(output), 'required_evidence')
     data = {key: record for key, record in records.items() if not key.startswith(('resource_', 'tracing_control_', 'seed_'))}
     paths = [record['path'] for record in data.values()]
     metadata = dict(particle_tracer='simion', tracing_kind='assembly_pulse', execution_count=len(rows),
         frame_id=geometry['native_frame_id'], clock=drive['clock'], physical_source_sha256=physical_sha,
-        native_calls=len(session.expected_operation_ids), refine_calls=0, field_recomputed=False,
+        native_calls=native_calls, refine_calls=0, field_recomputed=False,
         particle_data_schema_version=2, particle_data_integrity=result.data_integrity,
         backend_version=version, backend_version_evidence='producer_verified', scientific_qualification='not_granted',
-        **collection_metadata)
+        **collection_metadata, **field_selection)
     return dict(status='success', summary=metadata, output_paths=paths, required_output_paths=paths,
         retention_preserve_paths=[], manifest_extra_fields={'products': {'trajectory': dict(schema_version=2,
             kind='trajectory_result', status='complete', metadata=metadata, data=data)}})
+
+
+def _select_assembly_pulse_pilot(plan, geometry, collection, records):
+    from msplatform.analysis.pulse_selection import select_discovery_pulse
+    from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
+    from msplatform.contracts.particle_state import binary64_serialization_close
+
+    if (plan['flight']['pulse'] != {'mode': 'held_off'} or not collection.get('native_complete')
+            or not collection.get('observation_complete')):
+        raise ValueError('Assembly pulse selection requires a complete held-OFF original-cohort Fly')
+    capture = geometry['pulse_capture']
+    inverse = RigidTransform.from_contract(capture['local_to_assembly']).inverse()
+    bounds = {}
+    for axis in 'xyz':
+        low, high = (capture['bounds'][axis + suffix] for suffix in ('_min', '_max'))
+        if not low < high:
+            raise ValueError('OA first-gap capture bounds are not ordered')
+        bounds[axis] = dict(minimum_mm=low, maximum_mm=high, center_mm=(low+high)/2, full_width_mm=high-low)
+    snapshots = []
+    for row in collection['native_shared_states']:
+        local = inverse.transform_position(FramedPosition(geometry['native_frame_id'],
+                                                         tuple(row[a+'_mm'] for a in 'xyz')))
+        candidates = [t for t in plan['observations']['observation_times_us']
+                      if binary64_serialization_close(row['instrument_time_us'], t)]
+        if row['reason'] not in {'accepted_native_endpoint', 'actual_birth'} or len(candidates) != 1:
+            raise ValueError('held-OFF pulse scoring cannot consume interpolation or an undeclared endpoint')
+        velocity = inverse.transform_vector(FramedVector(geometry['native_frame_id'],
+                                                          tuple(row['v'+a+'_mm_per_us'] for a in 'xyz')))
+        snapshots.append(dict(row, candidate_time_us=candidates[0],
+                              **dict(zip((a+'_mm' for a in 'xyz'), local.coordinates_mm, strict=True)),
+                              **dict(zip(('v'+a+'_mm_per_us' for a in 'xyz'), velocity.components, strict=True))))
+    return select_discovery_pulse(
+        births_us={row['particle_id']: row['instrument_time_us'] for row in collection['canonical_events']
+                   if row['event'] == 'source_release'},
+        terminal_times_us={row['particle_id']: row['instrument_time_us'] for row in collection['native_terminals']},
+        snapshots=snapshots, candidate_times_us=plan['observations']['observation_times_us'],
+        pulse_width_us=plan['observations']['assembly_pulse_pilot']['width_us'], capture_bounds=bounds, frame_id=inverse.to_frame_id,
+        input_records=dict(collection=records['collection'], request=records['pulse_pilot'], frontend_geometry=records['pulse_pilot']))
+
+
+def resolve_assembly_pulse_selection(pilot, *, plan, geometry):
+    """Read the sealed typed pilot and rederive the exact previously published decision."""
+    from msplatform.analysis import pulse_selection
+    from msplatform.contracts.pulse import field_reference_drive, validate_pulse_timing
+    from msplatform.io.manifest_records import file_record
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.results.simion_trajectory import RF_NATIVE_FACTS_ROLE, read_rf_collection_facts
+
+    producer = pilot.producer
+    expected = plan['pulse_physical_identity']
+    if (pilot.reference['product_id'] != 'trajectory' or pilot.product_schema_version != 2
+            or producer.get('project') != 'instrument_assembly' or producer.get('mode') != 'assembly_pulse_tracing'
+            or producer.get('status') != 'success' or pilot.metadata.get('tracing_kind') != 'assembly_pulse'
+            or pilot.metadata.get('particle_tracer') != 'simion'
+            or pilot.metadata.get('physical_source_sha256') != expected['physical_sha256']):
+        raise ValueError('pulse selection requires the same physical Assembly pilot')
+    wire = load_json_object(pilot.data_path('pulse_pilot'))
+    if (wire.get('effective_pulse') != {'mode': 'held_off'} or wire.get('physical_identity') != expected
+            or wire.get('capture') != geometry['pulse_capture']):
+        raise ValueError('held-OFF pilot mother, clock, field manifests or capture geometry differs')
+    observations = wire['observations']
+    control = observations['assembly_pulse_pilot']
+    field_reference_drive({'pulse': dict(mode='discover', **control)})
+    if observations['plane_observations'] != [] or observations['observation_times_us'] != control['candidate_times_us']:
+        raise ValueError('held-OFF pilot candidate observation contract differs')
+    records = pilot.data_records
+    selector = file_record(Path(pulse_selection.__file__).resolve(strict=True), 'required_evidence')
+    if selector['sha256'] != records['pulse_selection_source']['sha256']:
+        raise ValueError('held-OFF pilot selector differs from its current implementation')
+    collection = read_rf_collection_facts(pilot, load_json_object(pilot.data_path('collection')),
+                                          [row['particle_id'] for row in plan['rows']])
+    decision = _select_assembly_pulse_pilot(dict(flight={'pulse': {'mode': 'held_off'}}, observations=observations),
+                                            geometry, collection, records)
+    decision.update(native_facts=records[RF_NATIVE_FACTS_ROLE], selector_source=records['pulse_selection_source'])
+    if decision != load_json_object(pilot.data_path('pulse_selection')) or decision['status'] != 'success':
+        raise ValueError('held-OFF pilot has no authenticated supported pulse selection')
+    timing = dict(mode='timed', time_us=decision['actual_pulse_time_us'], width_us=decision['pulse_width_us'])
+    validate_pulse_timing(timing)
+    return dict(pilot=pilot.reference, decision=records['pulse_selection'], effective_pulse=timing)
 
 
 def _source_realization_evidence(particles):
@@ -921,7 +1605,7 @@ def _source_realization_evidence(particles):
 
 def _execute_tracing_bound_source(session,*,source,model,document,compiled,geometry,design,stored_bank,
         frontend,downstream,field_workbench,borrowed,original_clock,relative_epoch,particles,propagation,observations,
-        numerics,limits,allow_asynchronous_io,unit_size,recovery_reference,dispatch_profiles,birth_source_authority=None,hs1_request=None,expected_tracing_applicability=None,
+        numerics,limits,allow_asynchronous_io,unit_size,recovery_reference,dispatch_profiles,batch_counts=(),dispatch_identity=None,initial_dispatch=None,birth_source_authority=None,hs1_request=None,expected_tracing_applicability=None,
         scalar_field_basis=None,expected_scalar_basis=None,ip_mr_admission=None,neutral_admission=None,focus_testplane_record=None,
         birth_authority_validator: Callable[..., dict] | None = None,
         discovery_resolver: Callable[..., dict] | None = None,
@@ -980,7 +1664,12 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
 
     from msplatform.adapters.simion import tracing_units, tracing_observations, tracing_collection
     from msplatform.results import simion_tracing_units
-    for module in (tracing_units, simion_tracing_units, tracing_observations, tracing_collection, simion_tracing_plan):
+    unit_code = (tracing_units, simion_tracing_units, tracing_observations, tracing_collection, simion_tracing_plan)
+    if compiled.frontend_geometry.get('role') == 'simion_split_oa_tof_geometry':
+        from msplatform.adapters.simion import prepared_model
+        from msplatform.applications import prepared_model_admission
+        unit_code += (prepared_model, prepared_model_admission)
+    for module in unit_code:
         path = Path(module.__file__).resolve(strict=True)
         original = file_record(path, 'required_evidence')
         copied = small('tracing_unit_code_' + path.stem,
@@ -1119,7 +1808,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
             verify_record('OA focus validation code',original)
             borrowed.extend([original,copied])
     plan = simion_tracing_plan.plan_tracing_execution(model,particles=particles,clock_records=clocks,propagation=propagation,observations=observations,
-        numerics=numerics,unit_size=unit_size,field_manifest_record=source.reference['manifest'],
+        numerics=numerics,unit_size=unit_size,batch_counts=batch_counts,field_manifest_record=source.reference['manifest'],
         field_product_id=source.reference['product_id'],
         birth_source_authority=birth_source_authority,hs1_request=hs1_request, rf_ip_hs1_admission=rf_ip_hs1_admission, ip_mr_hs1_admission=ip_mr_hs1_admission, neutral_ip_hs1_admission=neutral_ip_hs1_admission, focus_testplane_record=focus_testplane_record,
         focus_authority_validator=focus_authority_validator,
@@ -1228,6 +1917,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
                 or frozen_source['sha256'].upper() != selected['sha256'].upper()):
             raise ValueError('frozen recorded birth source differs from selected source')
     hs1_frozen = {}
+    hs1_gas = None
     if plan['flight'].get('tracing_kind') in {'rf_ip','ip_mr'} or plan['flight'].get('has_hs1'):
         from msplatform.io.manifest_records import verify_record
         if plan['flight']['tracing_kind'] == 'ip_mr':
@@ -1270,6 +1960,8 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         for name, identity_key in expected.items():
             if hs1_frozen[name]['sha256'].lower() != plan['hs1_identity'][identity_key].lower():
                 raise ValueError('frozen RF-IP HS1 runtime differs from its planned identity')
+        from msplatform.applications.ip_hs1_admission import admit_ip_hs1_render_gas
+        hs1_gas = admit_ip_hs1_render_gas(model, plan)
         hs1_frozen['identity'] = small('hs1_identity', session.input_dir/'hs1/identity.json', value=plan['hs1_identity'])
     recovery = None
     if recovery_reference is not None:
@@ -1279,12 +1971,13 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         replay_path = session.declare_file(session.result_dir/'recovery/simion_whole_unit_replay_plan.json','required_evidence')
         records['recovery_plan'] = file_record(session.canonical_path(replay_path),'required_evidence')
         session.add_input('recovery_plan',records['recovery_plan'])
-        plan.update(partition_tracing_units(plan,unit_size=unit_size,reused_unit_keys=recovery['reused_unit_keys']))
+        plan.update(partition_tracing_units(plan, unit_size=unit_size, batch_counts=batch_counts,
+                                            reused_unit_keys=recovery['reused_unit_keys']))
     applicability = _require_admission(tracing_identity, 'tracing source identity')(plan)
     if expected_tracing_applicability is not None:
         if applicability != expected_tracing_applicability:
             raise ValueError('RF-IP tracing scientific inputs or renderer resources changed after planning')
-    if tuple(plan['expected_operation_ids'])!=session.expected_operation_ids or dict(plan['operation_dependencies'])!=dict(session.operation_dependencies):
+    if adaptive_fly_prefix(plan, initial_dispatch) != (session.expected_operation_ids, dict(session.operation_dependencies)):
         raise ValueError('tracing graph differs from the admitted owner operations')
     from msplatform.adapters.simion.tracing_units import require_tracing_executable_identity
     executable_identity = require_tracing_executable_identity(plan,recovery,session.context.tools.get('simion'))
@@ -1338,7 +2031,8 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
             compiled=compiled,field_workbench=field_workbench,borrowed=borrowed,frozen=frozen,
             native_path=native_path,sources=sources,resource_names=resource_names,small=small,
             records=records,limits=limits,allow_asynchronous_io=allow_asynchronous_io,
-            recovery=recovery,dispatch_profiles=dispatch_profiles,executable_identity=executable_identity,ip_mr_admission=ip_mr_admission,neutral_admission=neutral_admission, discovery_resolver=discovery_resolver)
+            recovery=recovery,dispatch_profiles=dispatch_profiles,executable_identity=executable_identity,ip_mr_admission=ip_mr_admission,neutral_admission=neutral_admission, discovery_resolver=discovery_resolver, dispatch_identity=dispatch_identity, initial_dispatch=initial_dispatch,
+            tracing_identity=tracing_identity, hs1_gas=hs1_gas)
     if neutral_code_guards:
         from msplatform.io.manifest_records import verify_record
         for record in neutral_code_guards:
@@ -1360,11 +2054,13 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         collection['effective_flight'] = copy.deepcopy(plan['flight'])
         if plan.get('discovery_resolution') is not None:
             collection['discovery_resolution'] = copy.deepcopy(plan['discovery_resolution'])
-    publish_rf_ip = (plan['flight'].get('tracing_kind') == 'rf_ip'
-                     and plan['flight'].get('original_birth_si') is True)
+    publish_original_birth = (plan['flight'].get('tracing_kind') in {'rf_ip', 'ip_mr'}
+                              and plan['flight'].get('original_birth_si') is True)
     publish_focus = plan['flight'].get('oa_focus_runtime') is not None
-    if plan['flight'].get('tracing_kind') in {'split_oa_tof', 'neutral_sampled'} or publish_rf_ip or publish_focus:
-        if plan['flight']['tracing_kind'] == 'neutral_sampled' or publish_rf_ip or publish_focus:
+    publish_particle_data = (plan['flight'].get('tracing_kind') in {'split_oa_tof', 'neutral_sampled'}
+                             or publish_original_birth or publish_focus)
+    if publish_particle_data:
+        if plan['flight']['tracing_kind'] == 'neutral_sampled' or publish_original_birth or publish_focus:
             if not publish_focus and plan['observations'].get('plane_observations'):
                 raise ValueError('this SI publication currently requires no plane observations')
             provenance = plan['source_provenance']
@@ -1390,9 +2086,9 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         model_identity_sha256=document['model_identity_sha256'],clock=document['drive']['clock'],
         execution_profile=plan['execution_profile'],execution_count=len(plan['rows']),mother_count=len(plan['source_provenance']['mother_records']),
         native_calls=collection['native_calls'],refine_calls=0,field_recomputed=False,scientific_qualification='not_granted',
-        shared_dispatcher_migration='installed',unit_count=len(plan['units']),unit_size=unit_size,
+        shared_dispatcher_migration='installed',unit_count=len(plan['units']),unit_size=plan['unit_size'],
         reused_unit_count=len(recovery['reused_unit_keys']) if recovery else 0, **collection_metadata)
-    if plan['flight'].get('tracing_kind') in {'split_oa_tof', 'neutral_sampled'} or publish_rf_ip or publish_focus:
+    if publish_particle_data:
         metadata.update(particle_data_schema_version=2, particle_data_integrity=result.data_integrity,
                         backend_version=version, backend_version_evidence='producer_verified',
                         frame_id=geometry['native_frame_id'])

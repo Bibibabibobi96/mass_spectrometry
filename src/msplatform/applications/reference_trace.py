@@ -219,7 +219,7 @@ Numerical failures and cancellation publish explicit incomplete evidence.
     with ExitStack() as upstream:
         selected_field = (_claim_field_reference(store, upstream, inputs, request.field_reference)
                           if request.field_reference is not None else None)
-        run_id, run_work = store.begin_run()
+        run_id, run_work = store.begin_run(scope="reference", operation="particle-tracing")
         _write_json(run_work / "resolved.json", inputs)
         if request.source_bytes is not None:
             (run_work / "author.toml").write_bytes(request.source_bytes)

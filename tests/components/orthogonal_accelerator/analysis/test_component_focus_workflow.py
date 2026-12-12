@@ -69,6 +69,32 @@ class ComponentFocusWorkflowTests(unittest.TestCase):
                                self.campaign["operating_point"]["electrode_voltages_v"][1], places=5)
         self.assertEqual(result["campaign"]["operating_point"]["instance_center_y_mm"], 0.0)
 
+    def test_inverse_focus_uses_the_selected_alternate_gap_geometry(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request, release, contract = (root / name for name in ("request.json", "release.json", "contract.json"))
+            author = self._request()
+            # Equal 1 V/mm fields give 85 V per charge and 170 mm of focus drift.
+            author["time_focus"].update(final_energy_per_charge_v=85.,
+                focus_plane_offset_from_exit_mm=-170., gap1_voltage_drop_bounds_v=[15., 45.])
+            component = json.loads((self.project / "component_contract.json").read_text(encoding="utf-8"))
+            profile = component["geometry_profiles"][author["geometry_profile_id"]]
+            projection = author["simion_projection"]
+            x, y, z = projection["local_pa_span_mm"]
+            extension = 170. + 100. - profile["gap_1_mm"] - profile["gap_2_mm"]
+            author["simion_projection"] = dict(projection, local_exit_z_mm=projection["local_exit_z_mm"] + 170.,
+                                               local_pa_span_mm=[x, y, z + extension])
+            profile.update(gap_1_mm=30., gap_2_mm=70.)
+            for path, obj in ((request, author), (release, self.campaign["release_spec"]), (contract, component)):
+                path.write_text(json.dumps(obj), encoding="utf-8")
+            with patch("msplatform.applications.oa_focus_model._component_contract_path", return_value=contract):
+                result = prepare_focus_design(request, release)
+        layout = result["pa_plan"]["layout"]
+        self.assertEqual((layout["gap_1_mm"], layout["gap_2_mm"]), (30., 70.))
+        voltages = result["campaign"]["operating_point"]["electrode_voltages_v"]
+        self.assertAlmostEqual(voltages[1], 100.)
+        self.assertAlmostEqual(voltages[2], 70.)
+
     def test_velocity_only_release_change_does_not_change_pa_identity(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

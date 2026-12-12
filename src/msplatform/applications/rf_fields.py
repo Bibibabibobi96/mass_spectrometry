@@ -17,7 +17,7 @@ from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.lua_serialization import lua_value
 
 
-from msplatform.adapters.simion.rf_fields import (_mirror_oa, _field_domains, _field_contract, _domain_labels, plan_rf_fields, rf_spatial_identity, static_world_voltage_vector, static_world_operating_identity, _static_surface_mode, STATIC_WORLD_OPERATING_REPRESENTATION)
+from msplatform.adapters.simion.rf_fields import (_mirror_oa, _field_contract, _domain_labels, plan_rf_fields, rf_spatial_identity, static_world_voltage_vector, static_world_operating_identity, STATIC_WORLD_OPERATING_REPRESENTATION)
 from msplatform.applications.field_admission import require_rf_reuse, require_static_world_reuse
 from msplatform.adapters.simion import field_binding, field_worker, rf_fields as rf_plan
 from msplatform.adapters.simion.field_worker import run_rf_field_lua
@@ -116,9 +116,9 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
                 copies.append(dict(source_record=record, destination=str(destination)))
             small(name+'_surface_witnesses', session.run_dir/'results'/(name+'_surface.parquet'), source_path=row['witness_record']['path'])
             if mirror:
-                grid = _field_domains(geometry)[name]
+                grid = field_binding.field_domains(geometry)[name]
                 native_grid = dict(grid['dimensions'], **{'d'+axis+'_mm': grid['cell_mm_xyz'][axis] for axis in 'xyz'})
-                if row['surface_records'] or _static_surface_mode(row.get('state_record'), None, native_grid) != 'empty':
+                if row['surface_records'] or field_binding.read_native_surface_mode(row.get('state_record'), None, native_grid) != 'empty':
                     raise ValueError('mirror OA geometry surface must be verified empty')
                 small(name+'_surface_state', session.run_dir/'results'/(name+'_surface_state.json'), source_path=row['state_record']['path'])
         for copy in copies:
@@ -161,7 +161,7 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
     native_assets = {}
     for name in graph['numerical_domains']:
         asset = assets[name]
-        grid = _field_domains(geometry)[name]
+        grid = field_binding.field_domains(geometry)[name]
         keys = []
         for index, record in enumerate(asset['family_records']):
             key = name+'_family_'+str(index)
@@ -335,12 +335,12 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
         family_dir.mkdir(parents=True, exist_ok=False)
         source_surfaces = source_asset['surface_records']
         if len(source_surfaces) > 1: raise ValueError('static world requires at most one fractional surface')
-        grid_domain = _field_domains(geometry)['world']
+        grid_domain = field_binding.field_domains(geometry)['world']
         expected_grid = dict(grid_domain['dimensions'], **{'d'+axis+'_mm': grid_domain['cell_mm_xyz'][axis] for axis in 'xyz'})
         source_state = source_asset.get('state_record')
         if source_surfaces and Path(source_surfaces[0]['path']) != Path(source_asset['raw_record']['path']).with_suffix('.pa-surf'):
             raise ValueError('static source surface must be the raw PA sibling')
-        surface_mode = _static_surface_mode(source_state, source_surfaces[0] if source_surfaces else None, expected_grid)
+        surface_mode = field_binding.read_native_surface_mode(source_state, source_surfaces[0] if source_surfaces else None, expected_grid)
         if surface_mode=='empty' and Path(source_asset['raw_record']['path']).with_suffix('.pa-surf').exists():
             raise ValueError('empty source surface unexpectedly has a companion')
         copy_rows = [(source_asset['raw_record'], raw)]
@@ -381,7 +381,7 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
         family = [file_record(session.canonical_path(path), 'solver_native_binary') for path in paths]
         if any(not row['exists'] or row['bytes'] <= 0 for row in family):
             raise ValueError('static Refine did not produce its complete family')
-        grid = _field_domains(geometry)['world']
+        grid = field_binding.field_domains(geometry)['world']
         grid = dict(grid['dimensions'], **{'d'+axis+'_mm': grid['cell_mm_xyz'][axis] for axis in 'xyz'})
         family_output = session.declare_file(session.run_dir/'results/static_family_audit.json', 'required_evidence')
         family_wire = write_private_surface_wire(session, records['world_surface_witnesses'], name='world_family_surface.csv')
@@ -417,14 +417,14 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
         if any(not row['exists'] or row['bytes'] <= 0 for row in asset.values()):
             raise ValueError('static operating PA or surface evidence is missing')
 
-    grid = _field_domains(geometry)['world']
+    grid = field_binding.field_domains(geometry)['world']
     grid = dict(grid['dimensions'], **{'d'+axis+'_mm': grid['cell_mm_xyz'][axis] for axis in 'xyz'})
     values = {row['electrode_id']: row['voltage_v'] for row in voltages}
     samples = [dict(row, **({'expected_voltage_v': values[row['electrode_id']]} if row['metal'] else {}))
                for row in geometry['physical_samples']]
     audit_path = session.declare_file(session.run_dir/'results/static_operating_audit.json', 'required_evidence')
     surface = asset.get('surface_record')
-    surface_mode = _static_surface_mode(asset.get('state_record'), surface, grid)
+    surface_mode = field_binding.read_native_surface_mode(asset.get('state_record'), surface, grid)
     operating_wire = write_private_surface_wire(session, asset['witness_record'], name='world_operating_surface.csv')
     audit = dict(assets=[dict(domain_id='world', carrier_path=asset['carrier_record']['path'],
         surface_path=str(Path(asset['carrier_record']['path']).with_suffix('.pa-surf')), surface_mode=surface_mode, grid=grid, physical_samples=samples,

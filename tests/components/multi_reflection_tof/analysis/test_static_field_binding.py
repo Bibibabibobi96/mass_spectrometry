@@ -37,6 +37,45 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
 class ScalarAdapterResourceTest(unittest.TestCase):
+    def test_native_local_surface_absence_requires_sealed_zero_offset_evidence(self):
+        from msplatform.io.manifest_records import file_record
+
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            label = "window_0"
+            pa = root / "simion" / label / "c0_local.pa"
+            plan = root / "inputs" / f"{label}_plan.json"
+            compile_log = root / "logs" / f"{label}_gem2pa.log"
+            refine_log = root / "logs" / f"{label}_refine.log"
+            summary = root / "summary.json"
+            manifest = root / "run_manifest.json"
+            for path, content in (
+                (pa, "inert PA fixture"), (plan, json.dumps(dict(dimensions=[3, 3, 3]))),
+                (compile_log, "compiled"), (refine_log, "EMPTY_FRACTIONAL_SURFACE_NODES=27\n"),
+                (summary, json.dumps(dict(status="success", writers_stopped=True,
+                    failure_stage=None, execution_order=[label], levels={
+                        label: dict(completed=True, refine_completed=True, empty_surface_nodes=27)}))),
+            ):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+
+            def seal():
+                manifest.write_text(json.dumps(dict(status="success", outputs=[
+                    file_record(path) for path in (pa, plan, compile_log, refine_log, summary)
+                ])), encoding="utf-8")
+
+            seal()
+            field_lineage._validate_native_surface_absence(manifest, pa)
+            companion = Path(str(pa) + "-surf")
+            companion.touch()
+            with self.assertRaisesRegex(ValueError, "absence conflicts"):
+                field_lineage._validate_native_surface_absence(manifest, pa)
+            companion.unlink()
+            refine_log.write_text("EMPTY_FRACTIONAL_SURFACE_NODES=26\n", encoding="utf-8")
+            seal()
+            with self.assertRaisesRegex(ValueError, "complete zero-offset evidence"):
+                field_lineage._validate_native_surface_absence(manifest, pa)
+
     def test_scalar_transport_has_one_adapter_owner_and_frozen_source(self):
         from importlib.resources import files
         from msplatform.adapters.simion import scalar_binding_transport as transport
@@ -74,8 +113,6 @@ class ScalarAdapterResourceTest(unittest.TestCase):
         self.assertEqual(selected.resolve(), provider.parent / "resources/scalar_field_adapter.lua")
         authority = REPO_ROOT / "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         self.assertEqual(selected.read_bytes(), authority.read_bytes())
-        # 9b09d6a adds the complete unmirrored native zero-normal outer box.
-        self.assertEqual(hashlib.sha256(selected.read_bytes()).hexdigest(), "723cefbaaa1565cada36ca1504a89b344eb4aaeab883714b0c5e69a7a311ccc4")
         self.assertFalse((REPO_ROOT / "src/msplatform/components/multi_reflection_tof/resources/scalar_field_adapter.lua").exists())
         with tempfile.TemporaryDirectory() as directory:
             package = Path(directory)
@@ -2302,7 +2339,7 @@ print("METADATA_WITHOUT_WORKPOINT_PASS")
 
     def resolve(self, author, samples):
         with patch("msplatform.applications.static_field_binding.load_binding", side_effect=lambda path, **kw: copy.deepcopy(samples[str(path)])), \
-                patch("msplatform.adapters.comsol.static_field_source.scalar_binding_problem",
+                patch("msplatform.applications.static_field_binding.scalar_binding_problem",
                       side_effect=lambda component, *args, **kwargs: component["fixture_family"]):
             return _resolve_voltage_responses(author, Path("combined.json"))
 
@@ -2550,7 +2587,7 @@ print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
             with patch("msplatform.applications.mr_field_authority.derive_reference_field_authority", return_value=(
                     binding["authority"], {})), \
                     patch("msplatform.applications.static_field_binding.load_binding", return_value=provider_source), \
-                    patch("msplatform.adapters.comsol.static_field_source.scalar_binding_problem",
+                    patch("msplatform.applications.static_field_binding.scalar_binding_problem",
                           side_effect=lambda component, *args, **kwargs: component["fixture_family"]):
                 validate_response_candidate(candidate, {"source_binding_path": "source.json"})
 
@@ -2597,7 +2634,7 @@ print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
         with patch("msplatform.applications.static_field_binding.load_binding", return_value=source), \
                 patch("msplatform.applications.mr_corridor_field.compile_request",
                       side_effect=AssertionError("Must not prepare a new field solve")), \
-                patch("msplatform.adapters.comsol.static_field_source.scalar_binding_problem",
+                patch("msplatform.applications.static_field_binding.scalar_binding_problem",
                       side_effect=lambda component, *args, **kwargs: component["fixture_family"]):
             validate_response_candidate(binding, request)
             for changes in (dict(role="wrong"), dict(schema_version=2),

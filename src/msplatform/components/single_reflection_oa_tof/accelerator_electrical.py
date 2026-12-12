@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from typing import Any, Mapping, Sequence
 
-from msplatform.components.rf_multipole.grounded_shield import require_grounded_potential
+from msplatform.contracts.electrode_sources import require_grounded_potential
 from msplatform.components.single_reflection_oa_tof.accelerator_geometry import resolve_accelerator_geometry
 
 

@@ -3,17 +3,21 @@ from __future__ import annotations
 
 import copy
 import unittest
-from unittest.mock import patch
 
 from msplatform.components.rf_multipole.electrode_topology import scientific_multipole_rod_pieces
-from msplatform.adapters.simion.electrode_projection import (
-    physical_multipole_voltages,
-    scientific_multipole_voltages,
-)
+from msplatform.adapters.simion.rf_electrode_mapping import bind_admitted_electrode_groups
+from msplatform.components.rf_multipole.drive import multipole_voltage_rows
 from msplatform.components.rf_multipole.design_request_files import compile_design_request
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
 from tests.components.rf_multipole_ion_optics.domain.test_capacity_contract_versions import request
 from tests.components.rf_multipole_ion_optics.domain.test_simion_geometry import resolved_design, shell
+
+
+def _project_test_voltages(source, mapping):
+    topology = build_electrode_topology(source)
+    native = bind_admitted_electrode_groups(topology, mapping)
+    return multipole_voltage_rows(source, ((native[row['electrode_group_id']], row['voltage_source'])
+                                           for row in topology))
 
 
 class SingleFlightElectrodeContractTests(unittest.TestCase):
@@ -24,12 +28,9 @@ class SingleFlightElectrodeContractTests(unittest.TestCase):
         source['particle_source'] = dict(original_ids=[7,19], birth_time_s=[.1,.2])
         before = copy.deepcopy(source)
         mapping = dict(rod_group_1=23, rod_group_2=17, grounded_shell=31)
-        with patch('msplatform.adapters.simion.electrode_projection.physical_electrode_view',
-                   side_effect=AssertionError('scientific path called legacy view')):
-            carrier, groups = scientific_multipole_voltages(source, mapping)
+        carrier, groups = _project_test_voltages(source, mapping)
         self.assertEqual(carrier, {23:9.5,17:4.5,31:0.})
         self.assertEqual(groups, {23:1,17:2})
-        self.assertEqual(physical_multipole_voltages(source,{1:23,2:17,3:31}), (carrier,groups))
         self.assertEqual(source, before)
 
     def test_compiler_three_and_four_segmented_drives_are_identical(self):
@@ -43,7 +44,7 @@ class SingleFlightElectrodeContractTests(unittest.TestCase):
             before = copy.deepcopy(source)
             mapping = dict(zip((g['electrode_group_id'] for g in build_electrode_topology(source)),
                                [17,23,31,37,41],strict=True))
-            results.append(scientific_multipole_voltages(source,mapping))
+            results.append(_project_test_voltages(source,mapping))
             self.assertEqual(source,before)
         self.assertEqual(results[0],results[1])
         self.assertEqual(results[0],({17:-5.5,23:-10.5,31:-5.5,37:-10.5,41:0.},
@@ -85,7 +86,7 @@ class SingleFlightElectrodeContractTests(unittest.TestCase):
                         dict(rod_group_1=True,rod_group_2=23),dict(rod_group_1=17,rod_group_2=17),
                         dict(rod_group_1=17,rod_group_2=1001)):
             with self.subTest(mapping=mapping),self.assertRaises(ValueError):
-                scientific_multipole_voltages(source,mapping)
+                _project_test_voltages(source,mapping)
 
 
 if __name__ == '__main__':

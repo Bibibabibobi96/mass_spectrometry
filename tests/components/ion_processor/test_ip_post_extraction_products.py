@@ -193,4 +193,11 @@ class PostExtractionProductTests(unittest.TestCase):
             export_csv('ip-post-extraction',reference,published/'source-alias.csv',table='plane_states',artifact_root=store.root)
         with self.assertRaises(ValueError):
             export_csv('ip-post-extraction',reference,self.root/'missing-owner.csv',table='plane_states')
+        unregistered=published.with_name('run-unregistered')
+        shutil.copytree(published,unregistered)
+        rejected=self.root/'unregistered.csv'
+        with self.assertRaisesRegex(ValueError, 'run identity differs'):
+            export_csv('ip-post-extraction',unregistered/'post_extraction_statistics.json',
+                       rejected,table='plane_states',artifact_root=store.root)
+        self.assertFalse(rejected.exists())
         self.assertEqual(before,{path:path.read_bytes() for path in before})

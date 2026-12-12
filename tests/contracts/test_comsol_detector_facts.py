@@ -24,5 +24,19 @@ class ComsolDetectorFactsTests(unittest.TestCase):
             validate_comsol_particle_facts(facts, {}, particle_count=4)
 
 
+    def test_wall_contact_codes_are_bound_to_frozen_members_and_native_faces(self):
+        member = dict(instance_id='oa', member_id='grid', representation_role='physical_solid')
+        plan = dict(observation_times_us=[0., 20.], native=dict(members=[member]))
+        row = dict(code=1, instance_id='oa', member_id='grid', faces=[3])
+        facts = dict(comsol_version='6.4', study_completed=True, particle_count=4,
+                     stored_times_us=[0., 20.], boundary_policy='metal_and_outer_freeze_ideal_pass',
+                     metal_faces=[3], outer_faces=[4], ideal_sheet_faces=[5],
+                     detector_contact_code=0, wall_contact_members=[row])
+        self.assertEqual(validate_comsol_particle_facts(facts, plan, particle_count=4), '6.4')
+        for altered in (dict(row, code=2), dict(row, faces=[4]), dict(row, member_id='foreign')):
+            with self.subTest(row=altered), self.assertRaises(ValueError):
+                validate_comsol_particle_facts(dict(facts, wall_contact_members=[altered]), plan, particle_count=4)
+
+
 if __name__ == "__main__":
     unittest.main()

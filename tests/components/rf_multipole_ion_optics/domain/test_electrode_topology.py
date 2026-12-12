@@ -80,7 +80,7 @@ class ElectrodeTopologyTests(unittest.TestCase):
                 build_simion_electrode_map(source, topology, requested_native_ids=mapping)
 
     def test_legacy_actual_relabelled_table_agrees_with_geometry_and_voltage(self):
-        from msplatform.adapters.simion.electrode_projection import physical_multipole_voltages
+        from msplatform.components.rf_multipole.drive import multipole_voltage_rows
 
         for labels in ([2, 1, 4, 3],):
             with self.subTest(labels=labels):
@@ -97,7 +97,8 @@ class ElectrodeTopologyTests(unittest.TestCase):
                 for native in labels:
                     self.assertEqual(body.count(f"e({native})"), 2)
                 self.assertEqual(body.count(f"e({ground})"), 1)
-                volts, rf = physical_multipole_voltages(source, {i: i for i in [*labels, ground]})
+                volts, rf = multipole_voltage_rows(source,
+                    ((row["native_electrode_id"], row["voltage_source"]) for row in view))
                 self.assertEqual(volts, {labels[0]: -1., labels[1]: -1., labels[2]: -2., labels[3]: -2., ground: 0.})
                 self.assertEqual(rf, {labels[0]: 1, labels[1]: 2, labels[2]: 1, labels[3]: 2})
         source = resolved_design(segmented=True)

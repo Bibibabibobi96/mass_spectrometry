@@ -450,11 +450,17 @@ function Get-SelectedPartialTestPartitions {
 }
 foreach ($route in $routes) {
     $name = [string]$route.stage
+    $hasTestSelection = $null -ne $route.PSObject.Properties['test_selection']
+    $ownerChangedPaths = @()
     $reason = if ($ownerScope) {
         if ([string]$route.stage -in $Owner -or
             ($null -ne $route.PSObject.Properties['owner'] -and [string]$route.owner -in $Owner)) { 'explicit_owner' } else { '' }
     } elseif ($FullScope) {
         'full_scope'
+    } elseif ($hasTestSelection) {
+        $routeMatch = Get-ChangedRouteReason -Route $route -Paths $changedPaths -CollectPaths
+        $ownerChangedPaths = $routeMatch.Paths
+        $routeMatch.Reason
     } else {
         Get-ChangedRouteReason -Route $route -Paths $changedPaths
     }
@@ -469,10 +475,11 @@ foreach ($route in $routes) {
             $command = $command | ConvertTo-Json -Depth 32 | ConvertFrom-Json -Depth 32
             $command.parameters.PSObject.Properties.Remove('PreflightOnly')
         }
-        $ownerChangedPaths = @(Get-GateOwnerChangedPaths -Route $route -ChangedPaths $changedPaths)
-        $testSelection = Get-GateChangedTests -Route $route -ChangedPaths $ownerChangedPaths `
-            -KnownTestRoots $knownTestRoots -RepoRoot $repoRoot -FullScope:($FullScope -or $ownerScope)
-        $preserveCommand = $null -ne $route.PSObject.Properties['test_selection'] -and
+        $testSelection = if ($hasTestSelection) {
+            Get-GateChangedTests -Route $route -ChangedPaths $ownerChangedPaths `
+                -KnownTestRoots $knownTestRoots -RepoRoot $repoRoot -FullScope:($FullScope -or $ownerScope)
+        }
+        $preserveCommand = $hasTestSelection -and
             $null -ne $route.test_selection.PSObject.Properties['preserve_command'] -and
             [bool]$route.test_selection.preserve_command
         if ($null -ne $testSelection -and

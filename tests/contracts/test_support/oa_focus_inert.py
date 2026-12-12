@@ -122,7 +122,12 @@ def focus_lua_output(run):
     for ion,row in enumerate(rows,1):
         tail += f"ion_number={ion};ion_splat=0;ion_time_of_flight=0;ion_mass={row['mass_amu']!r};ion_charge={row['charge_state']!r};\n"
         tail += ''.join(f"ion_p{axis}_mm={row['position_'+axis+'_mm']!r};ion_v{axis}_mm={row['velocity_'+axis+'_m_s']/1000!r};\n" for axis in 'xyz')
-        tail += 'segment.initialize();segment.other_actions();ion_time_of_flight=.05;ion_pz_mm=-1;segment.other_actions();segment.terminate()\n'
+        # Match the native focus-stop lifecycle: schedule at the crossing,
+        # request a splat on the next callback, then publish the accepted endpoint.
+        tail += ('segment.initialize();segment.other_actions();'
+                 'ion_time_of_flight=.05;ion_pz_mm=-1;segment.other_actions();assert(ion_splat==0);'
+                 'ion_time_of_flight=.10;ion_pz_mm=-2;segment.other_actions();assert(ion_splat==-1);'
+                 'ion_time_of_flight=.05;ion_pz_mm=-1;segment.terminate()\n')
     with tempfile.TemporaryDirectory(prefix='inert-focus-lua-') as directory:
         script=Path(directory)/'callback.lua';script.write_text(head+program+tail,encoding='utf-8',newline='\n')
         process=subprocess.run([str(LUA),str(script)],capture_output=True,text=True,timeout=30,check=True,cwd=script.parent)

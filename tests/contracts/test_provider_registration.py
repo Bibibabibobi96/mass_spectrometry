@@ -2,7 +2,7 @@
 import copy
 import unittest
 from msplatform import assembly, components
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.components.registry import ProviderDescriptor, provider_descriptor, register_provider
 from tests.contracts.test_support.registered_component import DESCRIPTOR, ensure_registered

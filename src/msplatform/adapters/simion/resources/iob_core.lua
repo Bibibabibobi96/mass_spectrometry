@@ -55,8 +55,8 @@ assert(spec.schema_version==1 and (spec.role=='single_reflection_iob_build' or i
   'unsupported single-reflection IOB build specification')
 local count=#spec.instances
 if assembly_pulse_tracing then
-  assert(count==3,'assembly pulse requires three native slots')
-  for index,role in ipairs({'background','oa','tof'}) do
+  assert(count==1 or count==3,'assembly pulse requires one world or three split slots')
+  for index,role in ipairs(count==1 and {'world'} or {'background','oa','tof'}) do
     assert(spec.instances[index].role==role,'assembly pulse slot role differs')
   end
 end
@@ -262,6 +262,11 @@ local function verify_fractional_component(item,row)
     end
   elseif assembly_pulse_tracing then
     assert(row.path:match('%.pa$') and item.pa.refinable==false, 'assembly pulse requires nonrefinable collision carrier')
+    if count==1 then
+      local symmetry=row.x_mirror and '3dplanar[x]' or '3dplanar'
+      assert(item.pa.symmetry==symmetry and item.pa.potential_type=='electric' and
+        (not row.x_mirror or row.placement.x_mm==0), 'world collision symmetry or frame differs')
+    end
   elseif component_tracing and not sampled_tracing then
     assert(row.path:match('%.pa0$'),'RF tracing requires the original solved carrier')
     local actual={}
@@ -566,7 +571,7 @@ if mode=='verify' or mode=='verify_geometry' or mode=='verify_model' or mode=='v
       assert(electric==probe.expected_instance and electrode==probe.expected_electrode,
         'assembly pulse cold static selection differs: '..probe.label)
     end
-    print('ASSEMBLY_PULSE_COLD_STATIC=PASS INSTANCES=3 FLY=False PROGRAM_INSTANCE_ADJUST=False SCOPE=declared_points_only')
+    print('ASSEMBLY_PULSE_COLD_STATIC=PASS INSTANCES='..count..' FLY=False PROGRAM_INSTANCE_ADJUST=False SCOPE=declared_points_only')
     return
   end
   if component_tracing then

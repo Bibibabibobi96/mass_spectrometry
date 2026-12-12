@@ -9,11 +9,18 @@ import tempfile
 import unittest
 
 from tests.contracts import test_ip_mr_model as models
-from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.resources import native_resource_path
 
 from msplatform.adapters.simion import rf_tracing_program as renderer
 LUA = Path(os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe')
+
+
+def render_admitted_rf_controls(model, plan, **options):
+    from msplatform.applications.ip_hs1_admission import admit_ip_hs1_render_gas
+
+    return renderer.render_rf_controls(model, plan, hs1_gas=admit_ip_hs1_render_gas(model, plan), **options)
 
 
 def fixture_hs1_identity(document):
@@ -34,10 +41,10 @@ class IpMrProgramTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         models.RfIpMrModelTests.setUpClass()
-        cls.model = compile_prepared_model(models.RfIpMrModelTests.compiled,
+        cls.model = compile_admitted_prepared_model(models.RfIpMrModelTests.compiled,
             models.RfIpMrModelTests.compiled.components_resolved,
             drive=models.RfIpMrModelTests.drive,physics=RF_IP_PHYSICS)
-        cls.three_model = compile_prepared_model(models.IpMrModelTests.compiled,
+        cls.three_model = compile_admitted_prepared_model(models.IpMrModelTests.compiled,
             models.IpMrModelTests.compiled.components_resolved,
             drive=models.IpMrModelTests.drive,physics=RF_IP_PHYSICS)
 
@@ -97,34 +104,39 @@ class IpMrProgramTests(unittest.TestCase):
             missing_resource = dict(resources)
             missing_resource.pop('generic_scalar_field.lua')
             with self.assertRaisesRegex(ValueError, 'scalar resources'):
-                renderer.render_rf_controls(self.model,plan,assets={},native_sources=missing_resource,
+                render_admitted_rf_controls(self.model,plan,assets={},native_sources=missing_resource,
                     scalar_bindings=bindings,slot_domains=[*names,None])
-            result=renderer.render_rf_controls(self.model,plan,assets={},native_sources=resources,
+            result=render_admitted_rf_controls(self.model,plan,assets={},native_sources=resources,
                 scalar_bindings=bindings,slot_domains=[*names,None])
-            for mutation in ('missing_identity', 'wrong_instance', 'wrong_view', 'wrong_environment'):
+            with self.assertRaisesRegex(ValueError, 'requires an admitted gas view'):
+                renderer.render_rf_controls(self.model, plan, assets={}, native_sources=resources,
+                    scalar_bindings=bindings, slot_domains=[*names, None])
+            for mutation in ('missing_identity', 'wrong_instance', 'wrong_frame', 'wrong_view', 'wrong_environment'):
                 invalid_plan = copy.deepcopy(plan)
                 if mutation == 'missing_identity':
                     del invalid_plan['hs1_identity']
                 elif mutation == 'wrong_instance':
                     invalid_plan['hs1_identity']['environment_instance_id'] = 'other'
+                elif mutation == 'wrong_frame':
+                    invalid_plan['hs1']['query_frame_id'] = 'other'
                 elif mutation == 'wrong_view':
                     invalid_plan['hs1_identity']['native_gas_view']['mass_amu'] *= 2
                 else:
                     invalid_plan['hs1_identity']['gas_environment']['species_data'][0]['mass_amu'] *= 2
                 with self.subTest(mutation=mutation), self.assertRaises(ValueError):
-                    renderer.render_rf_controls(self.model, invalid_plan, assets={}, native_sources=resources,
+                    render_admitted_rf_controls(self.model, invalid_plan, assets={}, native_sources=resources,
                         scalar_bindings=bindings, slot_domains=[*names,None])
             self.assertEqual((bindings,plan,names),before)
             self.assertEqual(len(result['immutable_input_records']),(17 if 'rf_reference' in bindings['bases'] else 16)*9)
             self.assertIn('ip_mr_scalar(instance,ion_px_mm,ion_py_mm,ion_pz_mm,single_flight_instrument_time_us())',result['program'])
             bad=copy.deepcopy(bindings);bad['bases'].pop('ip_1')
-            with self.assertRaisesRegex(ValueError,'coverage'):renderer.render_rf_controls(self.model,plan,assets={},native_sources=resources,scalar_bindings=bad,slot_domains=[*names,None])
-            with self.assertRaisesRegex(ValueError,'slot domains'):renderer.render_rf_controls(self.model,plan,assets={},native_sources=resources,scalar_bindings=bindings,slot_domains=[names[0]]*len(names)+[None])
-            with self.assertRaisesRegex(ValueError,'slot domains'):renderer.render_rf_controls(self.model,plan,assets={},native_sources=resources,scalar_bindings=bindings,slot_domains=names)
+            with self.assertRaisesRegex(ValueError,'coverage'):render_admitted_rf_controls(self.model,plan,assets={},native_sources=resources,scalar_bindings=bad,slot_domains=[*names,None])
+            with self.assertRaisesRegex(ValueError,'slot domains'):render_admitted_rf_controls(self.model,plan,assets={},native_sources=resources,scalar_bindings=bindings,slot_domains=[names[0]]*len(names)+[None])
+            with self.assertRaisesRegex(ValueError,'slot domains'):render_admitted_rf_controls(self.model,plan,assets={},native_sources=resources,scalar_bindings=bindings,slot_domains=names)
             changed=copy.deepcopy(bindings);changed['ip_groups'][0]['schedule_index']=2
-            with self.assertRaisesRegex(ValueError,'group/index'):renderer.render_rf_controls(self.model,plan,assets={},native_sources=resources,scalar_bindings=changed,slot_domains=[*names,None])
+            with self.assertRaisesRegex(ValueError,'group/index'):render_admitted_rf_controls(self.model,plan,assets={},native_sources=resources,scalar_bindings=changed,slot_domains=[*names,None])
             unadmitted=copy.deepcopy(bindings);unadmitted['model_identity_sha256']='0'*64
-            with self.assertRaisesRegex(ValueError,'matching admitted'):renderer.render_rf_controls(self.model,plan,assets={},native_sources=resources,scalar_bindings=unadmitted,slot_domains=[*names,None])
+            with self.assertRaisesRegex(ValueError,'matching admitted'):render_admitted_rf_controls(self.model,plan,assets={},native_sources=resources,scalar_bindings=unadmitted,slot_domains=[*names,None])
             if 'rf_reference' in bindings['bases']:
                 import json
                 from msplatform.adapters.simion.model_types import CompiledPreparedModel
@@ -139,7 +151,7 @@ class IpMrProgramTests(unittest.TestCase):
                 changed_binding = copy.deepcopy(bindings)
                 changed_binding['model_identity_sha256'] = changed_document['model_identity_sha256']
                 with self.assertRaisesRegex(ValueError, 'one admitted RF reference'):
-                    renderer.render_rf_controls(changed_model,plan,assets={},native_sources=resources,
+                    render_admitted_rf_controls(changed_model,plan,assets={},native_sources=resources,
                         scalar_bindings=changed_binding,slot_domains=[*names,None])
             self.assertTrue(LUA.is_file())
             prefix = r'''
@@ -269,7 +281,7 @@ end
             plan2['rows']=source
             plan2['absolute_deadlines_us_by_particle_id']={7:5.,91:4.5}
             resources2=dict(resources,**{'rf_tracing.lua':native_resource_path('rf_tracing.lua').read_text(encoding='utf8')})
-            rendered=renderer.render_rf_controls(self.model,plan2,assets={},native_sources=resources2,
+            rendered=render_admitted_rf_controls(self.model,plan2,assets={},native_sources=resources2,
                 scalar_bindings=bindings,slot_domains=[*names,None])
             from msplatform.adapters.simion.terminal_recording import append_terminal_recorder, parse_terminal_wire
             recorded=append_terminal_recorder(rendered['program'],recorder_source=native_resource_path('native_terminal_recording.lua').read_text(encoding='utf8'),native_run='test-ip-mr')
@@ -384,7 +396,7 @@ print('status,Fly completed. 2 splats')
                     row['position_'+axis+'_mm']=center[index]-.25*normal[index]
                     row['velocity_'+axis+'_m_s']=1000*normal[index]
             plan2['observations']['plane_observations']=[definition]
-            rendered=renderer.render_rf_controls(self.model,plan2,assets={},native_sources=resources2,
+            rendered=render_admitted_rf_controls(self.model,plan2,assets={},native_sources=resources2,
                 scalar_bindings=bindings,slot_domains=[*names,None])
             from msplatform.adapters.simion.tracing_program import _lua_value
             plane_case=r"""

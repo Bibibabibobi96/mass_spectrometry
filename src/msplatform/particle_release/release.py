@@ -17,6 +17,7 @@ from ._history import receipt_reader
 from msplatform.contracts.particle_physics import CONSTANTS
 from msplatform.io.file_identity import file_sha256
 from msplatform.particle_release.cylinder import (
+    CONTROLLED_AXIS_PAIR_STRATEGY,
     GAUSSIAN_STRATEGY,
     HALTON_STRATEGY,
     THERMAL_TRANSVERSE_STRATEGY,
@@ -81,6 +82,10 @@ RELEASE_HANDLER_REGISTRY: dict[tuple[str, str], ReleaseHandler] = {
         materialize_dotnet_box, validate_materialized_dotnet_box, DOTNET_BOX_CONSTANTS_ID,
     ),
     ("cylinder", HALTON_STRATEGY): ReleaseHandler(
+        validate_cylinder_release_spec, generate_cylinder_release_states,
+        _materialize_cylinder, validate_materialized_cylinder_release, CONSTANTS["version"],
+    ),
+    ("cylinder", CONTROLLED_AXIS_PAIR_STRATEGY): ReleaseHandler(
         validate_cylinder_release_spec, generate_cylinder_release_states,
         _materialize_cylinder, validate_materialized_cylinder_release, CONSTANTS["version"],
     ),

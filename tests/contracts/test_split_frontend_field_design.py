@@ -1,6 +1,7 @@
 """Current plan6 field projections; no native solve or qualification claim."""
 from __future__ import annotations
 from msplatform.applications.assembly_fields import admit_split_field_facts
+from msplatform.applications.prepared_model_admission import rebuild_split_tracing_model
 from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 from tests.contracts.test_support.split_rf_fixture import compiled_split_facts
 import copy
@@ -8,7 +9,8 @@ from pathlib import Path
 import tempfile
 import unittest
 from tests.contracts.test_simion_prepared_model import model_inputs
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+from msplatform.adapters.simion.prepared_model import PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.native_plans import plan_solve_fields
 from msplatform.adapters.simion.field_identity import frontend_field_identity
 
@@ -125,7 +127,7 @@ class SplitFrontendFieldDesignTests(unittest.TestCase):
             trace = dict(rows=[birth],flight=flight,absolute_deadlines_us_by_particle_id={1:10.},
                 observations=dict(plane_observations=[]),propagation=dict(consumed_plane_events=[],stop=None))
             render = lambda design, bank: _render_tracing_controls(model, trace, field_design=design,stored_bank=bank,
-                frontend_records=frontend,downstream_assets=downstream,downstream_receipt=record('audit.json'),native_sources=sources,split_facts=compiled_split_facts(compiled),field_facts=admit_split_field_facts(model,rf_reference_voltage_v=design.get("rf_reference_voltage_v")))
+                frontend_records=frontend,downstream_assets=downstream,downstream_receipt=record('audit.json'),native_sources=sources,rebuild_split_model=rebuild_split_tracing_model,split_facts=compiled_split_facts(compiled),field_facts=admit_split_field_facts(model,rf_reference_voltage_v=design.get("rf_reference_voltage_v")))
             output = render(design,field_bank(design,domains))
             self.assertEqual(output['build_metadata']['rf_instance_order'], compiled.frontend_geometry['rf_instance_order'])
             self.assertEqual(output['build_metadata']['instance_roles']['entrance_refinement'], 5)
@@ -235,7 +237,7 @@ class SplitFrontendFieldDesignTests(unittest.TestCase):
         numerics=copy.deepcopy(self.numerics if numerics is None else numerics)
         for domain in numerics['frontend_domains'].values():
             domain['refine_convergence_v']=dict(carrier_off=.001,rf_reference=.002,pulse_delta=.003)
-        model=compile_prepared_model(compiled,assembly['components_resolved'],
+        model=compile_admitted_prepared_model(compiled,assembly['components_resolved'],
             drive=copy.deepcopy(self.drive if drive is None else drive),physics=PHYSICS, split_facts=compiled_split_facts(compiled))
         return model,plan_solve_fields(model,numerics=dict(frontend_domains=numerics['frontend_domains'],rf_reference_voltage_v=10000.), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(frontend_domains=numerics['frontend_domains'],rf_reference_voltage_v=10000.)).get("rf_reference_voltage_v")))
 

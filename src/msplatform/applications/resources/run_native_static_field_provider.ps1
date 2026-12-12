@@ -54,6 +54,7 @@ $isCollisionOverlay=$plan.operation-eq'collision_overlay'
 $occupancyNames=@('collision','ip_collision','detector','analyzer_collision_patch')
 $isResponse=$plan.ContainsKey('response_basis')-and$null-ne$plan.response_basis
 $isMirrorResponse=$plan['role']-ceq'mrtof_mirror_response_basis_plan'
+$isTransportScalar=$plan['role']-ceq'mrtof_geometry_transport_field_plan'
 $newLevels=@($plan.execution_order|Where-Object{-not$plan.levels[$_].ContainsKey('reuse_source')})
 $cropWork=$null
 $croppedLevels=@($newLevels|Where-Object{$isConsumerView-or$plan.levels[$_].ContainsKey('crop')})
@@ -81,7 +82,7 @@ try{
             else{foreach($file in Get-ChildItem -LiteralPath $path -File -Recurse){$sourceGuards.Add([IO.File]::Open($file.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}}
         }else{$sourceGuards.Add([IO.File]::Open((Resolve-Path -LiteralPath $path).Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}
     }
-    $copies=[ordered]@{request=$RequestPath;launcher=$PSCommandPath;compiler=(Join-Path $packageRoot 'applications/mr_native_field.py');native_field_adapter=(Join-Path $packageRoot 'adapters/simion/mr_static_field.py');native_field_science=(Join-Path $packageRoot 'components/multi_reflection_tof/native_field_science.py');static_field_codec=(Join-Path $packageRoot 'adapters/simion/static_field_codec.py');geometry_emitter=(Join-Path $packageRoot 'adapters/simion/native_system_geometry.py');analyzer_shapes=(Join-Path $packageRoot 'adapters/simion/mr_geometry.py');reference_field_authority=(Join-Path $packageRoot 'applications/mr_field_authority.py');reference_field_records=(Join-Path $packageRoot 'results/mr_reference.py');recorded_model_admission=(Join-Path $packageRoot 'applications/mr_physical_model.py');recorded_model_records=(Join-Path $packageRoot 'results/mr_physical_model.py');physical_model=(Join-Path $packageRoot 'components/multi_reflection_tof/physical_model.py');physical_model_input=(Join-Path $packageRoot 'inputs/mr_physical_model.py');candidate_voltage=(Join-Path $packageRoot 'components/multi_reflection_tof/voltage_authority.py');sealed_records=(Join-Path $packageRoot 'io/manifest_records.py');mr_static_field_policy=(Join-Path $packageRoot 'assembly/models/mr_static_field.py');refine_numerics=(Join-Path $packageRoot 'adapters/simion/refine_numerics.py');comsol_static_field_source=(Join-Path $packageRoot 'adapters/comsol/static_field_source.py');scalar_binding_transport=(Join-Path $packageRoot 'adapters/simion/scalar_binding_transport.py');lua_serialization=(Join-Path $packageRoot 'adapters/simion/lua_serialization.py');pa_identity=(Join-Path $packageRoot 'adapters/simion/pa_identity.py');binding_loader=(Join-Path $packageRoot 'applications/static_field_binding.py');sealed_lineage=(Join-Path $packageRoot 'results/static_field_lineage.py');scalar_adapter=(Join-Path $packageRoot 'adapters/simion/resources/scalar_field_adapter.lua');builder=(Join-Path $simionResources 'build_dirichlet_patch_basis.lua');executor=(Join-Path $executionResources 'resource_process_support.ps1')}
+    $copies=[ordered]@{request=$RequestPath;launcher=$PSCommandPath;compiler=(Join-Path $packageRoot 'applications/mr_native_field.py');native_field_adapter=(Join-Path $packageRoot 'adapters/simion/mr_static_field.py');native_field_science=(Join-Path $packageRoot 'components/multi_reflection_tof/native_field_science.py');static_field_codec=(Join-Path $packageRoot 'adapters/simion/static_field_codec.py');geometry_emitter=(Join-Path $packageRoot 'adapters/simion/native_system_geometry.py');analyzer_shapes=(Join-Path $packageRoot 'adapters/simion/mr_geometry.py');gem_primitives=(Join-Path $packageRoot 'adapters/simion/gem_primitives.py');reference_field_authority=(Join-Path $packageRoot 'applications/mr_field_authority.py');reference_field_records=(Join-Path $packageRoot 'results/mr_reference.py');recorded_model_admission=(Join-Path $packageRoot 'applications/mr_physical_model.py');recorded_model_records=(Join-Path $packageRoot 'results/mr_physical_model.py');physical_model=(Join-Path $packageRoot 'components/multi_reflection_tof/physical_model.py');physical_model_input=(Join-Path $packageRoot 'inputs/mr_physical_model.py');candidate_voltage=(Join-Path $packageRoot 'components/multi_reflection_tof/voltage_authority.py');sealed_records=(Join-Path $packageRoot 'io/manifest_records.py');mr_static_field_policy=(Join-Path $packageRoot 'assembly/models/mr_static_field.py');refine_numerics=(Join-Path $packageRoot 'adapters/simion/refine_numerics.py');comsol_static_field_source=(Join-Path $packageRoot 'adapters/comsol/static_field_source.py');scalar_binding_transport=(Join-Path $packageRoot 'adapters/simion/scalar_binding_transport.py');lua_serialization=(Join-Path $packageRoot 'adapters/simion/lua_serialization.py');pa_identity=(Join-Path $packageRoot 'adapters/simion/pa_identity.py');binding_loader=(Join-Path $packageRoot 'applications/static_field_binding.py');sealed_lineage=(Join-Path $packageRoot 'results/static_field_lineage.py');scalar_adapter=(Join-Path $packageRoot 'adapters/simion/resources/scalar_field_adapter.lua');builder=(Join-Path $simionResources 'build_dirichlet_patch_basis.lua');executor=(Join-Path $executionResources 'resource_process_support.ps1')}
     foreach($key in $plan.inputs.Keys){$copies[$key]=$plan.inputs[$key]}
     if($plan.ContainsKey('collision_build')){
         $copies.geometry_resolver=Join-Path $packageRoot 'components/multi_reflection_tof/resolved_geometry.py'
@@ -236,9 +237,8 @@ try{
         $timings[$stage]=$timer.Elapsed.TotalSeconds
         if($step.exit_code-ne0-or-not(Test-Path -LiteralPath $pa -PathType Leaf)){throw 'gem2pa failed or ordinary PA absent.'}
         $sidecar=$pa+'-surf'
-        # These newly generated local response PAs can have no sidecar. Once
-        # SIMION writes one, require it to remain available for this level.
-        $surfaceRequired=-not$isMirrorResponse-or$label-eq'parent'-or$level.ContainsKey('crop')-or(Test-Path -LiteralPath $sidecar)
+        # A fresh uncropped scalar window may have no fractional offsets.
+        $surfaceRequired=-not($isMirrorResponse-or$isTransportScalar)-or$label-eq'parent'-or$level.ContainsKey('crop')-or(Test-Path -LiteralPath $sidecar)
         if($surfaceRequired-and(-not(Test-Path -LiteralPath $sidecar -PathType Leaf)-or(Get-Item -LiteralPath $sidecar).Length-le0)){
             throw 'Required fractional companion is absent or empty.'
         }
@@ -264,6 +264,10 @@ try{
             if($label-eq'parent'){$arguments=@($arguments[0..3])+@('--skipped-point='+$skippedPointText)+@($arguments[4])}
             else{$arguments+=@($skippedPointText)}
         }
+        if(-not$surfaceRequired){
+            if(-not$plan.refine_options.ContainsKey('skipped_point')){$arguments+=@('default')}
+            $arguments+=@('verify-empty-surface')
+        }
         $step=Invoke-ResourceBudgetedProcess @processArgs -ArgumentList $arguments -RedirectStandardOutput (Join-Path $RunDirectory ('logs/'+$stage+'.log')) -RedirectStandardError (Join-Path $RunDirectory ('logs/'+$stage+'.stderr.log'))
         $timings[$stage]=$timer.Elapsed.TotalSeconds
         if($null-ne$parentGuard){$parentGuard.Dispose();$parentGuard=$null}
@@ -271,6 +275,13 @@ try{
         if(($surfaceRequired-or(Test-Path -LiteralPath $sidecar))-and
            (-not(Test-Path -LiteralPath $sidecar -PathType Leaf)-or(Get-Item -LiteralPath $sidecar).Length-le0)){
             throw 'Fractional companion lost during Native Refine.'
+        }
+        if(-not$surfaceRequired-and-not(Test-Path -LiteralPath $sidecar)){
+            $nodes=[long]$level.dimensions[0]*$level.dimensions[1]*$level.dimensions[2]
+            if(-not(Select-String -LiteralPath (Join-Path $RunDirectory ('logs/'+$stage+'.log')) -Pattern ('^EMPTY_FRACTIONAL_SURFACE_NODES='+$nodes+'$') -Quiet)){
+                throw 'Missing native zero-offset evidence for this scalar level.'
+            }
+            $levelStatus[$label].empty_surface_nodes=$nodes
         }
         $levelStatus[$label].refine_completed=$true
         if($label-eq'parent'){$parentDone=$true}

@@ -1,4 +1,4 @@
-"""SIMION projection and result analysis for a single frozen field intervention.
+"""SIMION command projection for a single frozen field intervention.
 
 The caller owns the source, field, geometry, clock, process and result lifecycle.
 This adapter neither selects scientific cases nor launches a solver.
@@ -9,8 +9,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from msplatform.components.single_reflection_oa_tof.field_diagnostics import analyze_intervention_census
-from msplatform.adapters.simion.detector_census import read_detector_census
 from msplatform.contracts.field_intervention import _case
 
 
@@ -37,15 +35,3 @@ def build_field_intervention_argv(*, case: Mapping[str, Any], particle_count: in
         '--adjustable', f'ideal_refl_stage2_ez_enable={flags["S2"]}',
         '--adjustable', 'trajectory_log_enable=1', str(iob),
     ]
-
-
-def analyze_field_intervention(*, case: Mapping[str, Any], log: Path, particle_table: Path,
-                               particle_count: int, detector_radius_mm: float):
-    """Read a complete detector census and preserve unavailable metrics as null."""
-    _case(case)
-    if type(particle_count) is not int or particle_count < 1:
-        raise ValueError('particle_count must be a positive integer')
-    log, particle_table = Path(log), Path(particle_table)
-    initial, crossings = read_detector_census(log, particle_table, allow_incomplete_census=False)
-    return analyze_intervention_census(initial,crossings,case=case,log_path=log,particle_table=particle_table,
-        particle_count=particle_count,detector_radius_mm=detector_radius_mm)

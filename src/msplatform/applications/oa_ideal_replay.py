@@ -83,7 +83,9 @@ def _guard_resume_source(previous: Path | None, store: Any):
     parts = manifest_path.relative_to(store.root).parts
     if len(parts) < 6 or parts[:2] != ("assets", "native_stage"):
         raise ValueError("resume source Store identity differs")
-    asset_id = parts[3]
+    asset_id = store.asset_id_at_path(Path(*parts[:4]))
+    if asset_id is None:
+        raise ValueError('resume source has no registered Store asset')
     state = store.asset_status(asset_id)["state"]
     if state == "ready":
         with store.claim_verified(asset_id) as asset_root:

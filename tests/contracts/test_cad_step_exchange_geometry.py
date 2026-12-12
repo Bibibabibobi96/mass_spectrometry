@@ -10,10 +10,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from tests.contracts.test_support.cad_projection import inspect_assembly_step
-from msplatform.applications.cad_execution import export_worker
+from tests.contracts.test_cad_execution import execute_projected_test_export
 from msplatform.compute.cad import CadInspectionRequest, inspect_cad, plan_step_export
 from msplatform.contracts.machine_contracts import ContractError
-from msplatform.io.manifest_records import file_record
 from tests.contracts.test_geometry_members import independent_oa_objects
 
 
@@ -70,18 +69,9 @@ class CadStepExchangeGeometryTests(unittest.TestCase):
         self.assertEqual(plan['snapshot']['cad_target'], 'component')
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            inputs = root / 'inputs'
-            inputs.mkdir()
-            snap, opt = inputs / 'snapshot.json', inputs / 'options.json'
-            snap.write_text(json.dumps(plan['snapshot']), encoding='utf-8')
-            opt.write_text(json.dumps(dict(self.options, name='orthogonal_accelerator')), encoding='utf-8')
             step, report = root / 'results' / plan['filename'], root / 'results/cad_export_report.json'
-            request = inputs / 'cad_export_request.json'
-            request.write_text(json.dumps(dict(schema_version=1, role='assembly_step_export_request',
-                snapshot_record=file_record(snap, 'required_evidence'), options_record=file_record(opt, 'required_evidence'),
-                representation='exchange_geometry', run_directory=str(root), step_path=str(step), report_path=str(report))),
-                encoding='utf-8')
-            export_worker(request)
+            execute_projected_test_export(root, plan['snapshot'], representation='exchange_geometry',
+                options=dict(self.options, name='orthogonal_accelerator'))
             self.assertEqual(list((root/'results').glob('*.step')), [step])
             receipt = json.loads(report.read_text(encoding='utf-8'))
             self.assertEqual(receipt['projection']['structure'], 'component_member')
@@ -108,18 +98,8 @@ class CadStepExchangeGeometryTests(unittest.TestCase):
                 plan = plan_step_export(assembly, format='step',
                     options=dict(self.options, representation=representation))
                 root = Path(d)
-                inputs = root / 'inputs'
-                inputs.mkdir()
-                snapshot, options = inputs / 'snapshot.json', inputs / 'options.json'
-                snapshot.write_text(json.dumps(plan['snapshot']), encoding='utf-8')
-                options.write_text(json.dumps(self.options), encoding='utf-8')
                 step, report = root / 'results/assembly.step', root / 'results/cad_export_report.json'
-                request = inputs / 'cad_export_request.json'
-                request.write_text(json.dumps(dict(schema_version=1, role='assembly_step_export_request',
-                    snapshot_record=file_record(snapshot, 'required_evidence'),
-                    options_record=file_record(options, 'required_evidence'), representation=representation,
-                    run_directory=str(root), step_path=str(step), report_path=str(report))), encoding='utf-8')
-                export_worker(request)
+                execute_projected_test_export(root, plan['snapshot'], representation=representation, options=self.options)
                 receipt = json.loads(report.read_text(encoding='utf-8'))
                 exported = receipt['projection']['exported_members']
                 self.assertEqual(sum(row['representation_role'] == 'physical_solid' for row in exported), physical)

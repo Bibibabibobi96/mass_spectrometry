@@ -397,6 +397,117 @@ def _central_plane_focus_history(
     return result
 
 
+def _signed_detector_slope(times, span):
+    return (times[2] - times[0]) / span
+
+
+def _detector_focus_span(births, birth_axis):
+    reference = births[1]
+    fixed = ("species_id", "mass_kg", "charge_state", "charge_c", "time_s", "velocity_m_s")
+    if len(birth_axis) != 3 or not math.isclose(math.hypot(*birth_axis), 1., rel_tol=0., abs_tol=1e-12):
+        raise ModelContractError("detector focus birth axis must be a unit vector")
+    offsets = [tuple(a - b for a, b in zip(row["position_m"], reference["position_m"], strict=True))
+               for row in births]
+    z = [math.fsum(a * b for a, b in zip(offset, birth_axis, strict=True)) for offset in offsets]
+    if (not z[0] < 0. < z[2] or not math.isclose(z[0], -z[2], rel_tol=0., abs_tol=1e-15)
+            or any(math.hypot(*(a - projection * b for a, b in zip(offset, birth_axis, strict=True))) > 1e-15
+                   for offset, projection in zip(offsets, z, strict=True))
+            or any(row["lineage_status"] != "primary_birth" or row["parent_particle_id"] is not None
+                   or any(row[key] != reference[key] for key in fixed) for row in births)):
+        raise ModelContractError("controlled detector focus requires symmetric original births along the declared axis")
+    return z[2] - z[0]
+
+
+def detector_focus_particle_ids(initial_states, *, reference_particle_id, half_span_mm: float,
+                                birth_axis):
+    """Order the original triplet along the resolved birth axis and check its authored half-span."""
+    if type(half_span_mm) not in (int, float) or not math.isfinite(half_span_mm) or half_span_mm <= 0.:
+        raise ModelContractError("authored detector focus half-span must be positive")
+    if len(initial_states) != 3:
+        raise ModelContractError("detector focus requires exactly the three original births")
+    births = sorted(initial_states, key=lambda row: math.fsum(
+        a * b for a, b in zip(row["position_m"], birth_axis, strict=True)))
+    ids = tuple(row["particle_id"] for row in births)
+    if len(set(ids)) != 3 or ids[1] != reference_particle_id:
+        raise ModelContractError("detector focus requires the original reference at the center")
+    span = _detector_focus_span(births, birth_axis)
+    if not math.isclose(span * 1e3 / 2., half_span_mm, rel_tol=0., abs_tol=1e-12):
+        raise ModelContractError("original detector births do not match the authored half-span")
+    return ids
+
+
+def measure_typed_detector_focus(data, *, particle_ids, frame_id, clock, detector_identity,
+                                 birth_axis):
+    """Measure signed time slope (us/mm) along the explicitly resolved birth axis.
+
+    Consume the existing decoded SI particle product after Store admission. The
+    caller supplies the frozen birth axis, source frame/clock and detector identity.
+    A missing, duplicate, or wrong-surface hit is never a zero residual.
+    """
+    ids = tuple(particle_ids)
+    if (len(ids) != 3 or len(set(ids)) != 3 or any(type(pid) is not int or pid <= 0 for pid in ids)
+            or len(detector_identity) != 3 or not all(isinstance(v, str) and v for v in detector_identity)):
+        raise ModelContractError("controlled typed detector focus identities are invalid")
+    metadata = data["metadata"]
+    integrity = data["data_integrity"]
+    coverage = integrity.get("detector_observation", {})
+    if (metadata.get("frame_id") != frame_id or metadata.get("clock") != clock
+            or data["execution_status"] != "succeeded" or integrity.get("status") != "complete"
+            or coverage.get("status") != "complete" or not set(ids) <= set(coverage.get("cohort_particle_ids", ()))):
+        raise ModelContractError("typed detector focus requires a complete matched frame, clock and census")
+    cohort = {row["particle_id"]: row for row in data["initial_states"]}
+    if not set(ids) <= cohort.keys():
+        raise ModelContractError("controlled typed detector focus original births are missing")
+    births = [cohort[pid] for pid in ids]
+    reference = births[1]
+    span = _detector_focus_span(births, birth_axis)
+    times = []
+    for pid in ids:
+        events = [row for row in data["events"] if row["particle_id"] == pid and row["event_kind"] == "detector"]
+        terminal = [row for row in data["terminal_states"] if row["particle_id"] == pid]
+        identity = ("component_id", "electrode_id", "surface_id")
+        if (len(events) != 1 or len(terminal) != 1
+                or terminal[0]["physical_outcome"] != "detected"
+                or any(row["attribution_status"] != "known"
+                       or tuple(row[key] for key in identity) != tuple(detector_identity)
+                       for row in (*events, *terminal))
+                or not math.isfinite(events[0]["time_s"])
+                or not reference["time_s"] <= events[0]["time_s"] <= terminal[0]["time_s"]):
+            raise ModelContractError("controlled typed detector focus requires one witnessed detector hit per birth")
+        times.append(events[0]["time_s"])
+    return _signed_detector_slope(times, span) * 1e3
+
+
+
+def measure_incident_plane_focus(data, *, particle_ids, frame_id, clock, plane, contains, birth_axis):
+    """Measure one inward finite-aperture crossing per birth, not a detector hit."""
+    ids = tuple(particle_ids)
+    metadata = data["metadata"]
+    if (len(ids) != 3 or len(set(ids)) != 3
+            or metadata.get("frame_id") != frame_id or plane["frame_id"] != frame_id
+            or metadata.get("clock") != clock or data["execution_status"] != "succeeded"
+            or data["data_integrity"].get("status") != "complete"):
+        raise ModelContractError("incident-plane TOF requires a complete matched cohort, frame and clock")
+    births = {row["particle_id"]: row for row in data["initial_states"]}
+    if not set(ids) <= births.keys():
+        raise ModelContractError("incident-plane TOF requires the original births")
+    span = _detector_focus_span([births[pid] for pid in ids], birth_axis)
+    from msplatform.results.particle_data import first_inward_plane_crossing
+
+    times = []
+    missing = []
+    for pid in ids:
+        birth = births[pid]["time_s"]
+        crossing = first_inward_plane_crossing(data, particle_id=pid, plane=plane, contains=contains, birth_time_s=birth)
+        if crossing is None:
+            missing.append(pid)
+        else:
+            times.append(crossing - birth)
+    if missing:
+        raise ModelContractError(f"incident-plane TOF needs one inward aperture crossing per birth; missing or ambiguous IDs {missing}")
+    return times, _signed_detector_slope(times, span) * 1e3
+
+
 def _controlled_detector_focus(
     *,
     pair: dict[str, Any] | None,
@@ -482,7 +593,7 @@ def _controlled_detector_focus(
         "center_detector_time_us": triplet_times[1],
         "three_point_detector_time_us": triplet_times,
         "dt_d_initial_z_us_per_mm": (
-            (triplet_times[2] - triplet_times[0]) / actual_span
+            _signed_detector_slope(triplet_times, actual_span)
         ),
         "second_order_center_deviation_us": (
             (triplet_times[2] + triplet_times[0]) / 2.0 - triplet_times[1]

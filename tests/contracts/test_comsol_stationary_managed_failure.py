@@ -11,7 +11,8 @@ from unittest.mock import patch
 
 from tests.contracts import test_execution_runtime as execution_fixture
 from tests.contracts import test_comsol_assembly_electrostatic_model_managed as model_fixture
-from msplatform.adapters.comsol import assembly_field_solution, native_execution
+from msplatform.adapters.comsol import native_execution
+from msplatform.applications.comsol_tracing import solve_stationary
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage
@@ -46,14 +47,14 @@ def source_action(session, *, geometry_reference):
 
 class StationaryManagedFailureTests(unittest.TestCase):
     # This inert fixture isolates process transport; provenance is covered separately.
-    @patch('msplatform.adapters.comsol.assembly_native_scope.require_supported_artifact', new=lambda _: None)
+    @patch('msplatform.applications.comsol_tracing.require_supported_artifact', new=lambda _: None)
     @patch.dict(os.environ, {
         'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': '',
         'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID': '',
         'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE': '',
     })
-    def test_failed_compute_and_cold_reopen_preserve_actual_outputs(self):
-        for case in ('compute_failure', 'reopen_failure'):
+    def test_compute_and_cold_reopen_publish_only_their_actual_outputs(self):
+        for case in ('compute_failure', 'reopen_failure', 'success'):
             with self.subTest(case=case), tempfile.TemporaryDirectory(prefix='stationary-owner-') as directory:
                 root = Path(directory)
                 helper = execution_fixture.NormalOwnerTests()
@@ -105,13 +106,34 @@ class StationaryManagedFailureTests(unittest.TestCase):
                     return original_run_process(session, operation_id, **kwargs)
                 with (patch.object(native_execution, 'freeze_native_sources', side_effect=sources),
                       patch.object(RunSession, 'run_process', new=inert_transport)):
-                    with self.assertRaises(ProcessExecutionError) as caught:
-                        assembly_field_solution.solve_stationary(source, solver_numerics={'kind': 'comsol_stationary_default'}, context=context,
+                    def solve():
+                        return solve_stationary(
+                            source, solver_numerics={'kind': 'comsol_stationary_default'}, context=context,
                             artifact_store=store)
-                self.assertIn('23', str(caught.exception))
+                    if case == 'success':
+                        solved = solve()
+                    else:
+                        with self.assertRaises(ProcessExecutionError) as caught:
+                            solve()
+                if case != 'success':
+                    self.assertIn('23', str(caught.exception))
                 manifests = list(store.root.glob('assets/native_stage/*/*/runs/*assembly-field*/run_manifest.json'))
                 self.assertEqual(len(manifests), 1)
                 manifest = json.loads(manifests[0].read_text(encoding='utf-8-sig'))
+                public_directory = manifests[0].parent
+                self.assertFalse((public_directory / 'comsol_runtime').exists())
+                self.assertFalse(list(public_directory.rglob('vendor.tmp')))
+                self.assertFalse(list((store.root / 'work').rglob('vendor.tmp')))
+                operation_logs = list(public_directory.glob('logs/*.launcher.attempt1.stdout.log'))
+                self.assertEqual(len(operation_logs), 1 if case == 'compute_failure' else 2)
+                if case == 'success':
+                    self.assertEqual(manifest['status'], 'success')
+                    self.assertEqual(solved.data_path('model').read_bytes(), b'INERT_FINAL')
+                    self.assertFalse((public_directory / 'assembly-stationary-computed-raw.mph').exists())
+                    self.assertFalse(list((store.root / 'work').rglob('assembly-stationary-computed-raw.mph')))
+                    self.assertNotIn('assembly-stationary-computed-raw.mph',
+                                     {Path(record['path']).name for record in manifest['outputs']})
+                    continue
                 self.assertEqual(manifest['status'], 'failed')
                 self.assertNotIn('solution', manifest.get('products', {}))
                 completion = json.loads((manifests[0].parent / 'results/execution_completion.json').read_text(encoding='utf-8-sig'))

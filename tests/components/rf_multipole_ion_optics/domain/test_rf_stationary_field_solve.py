@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from msplatform.adapters.comsol.resources import native_resource_path
-from msplatform.adapters.comsol.rf_stationary_field import run_field_operations
+from msplatform.adapters.comsol.rf_stationary_field import run_field_operations, run_saved_export
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.applications.rf_stationary import _field_runtime, solve_comsol
 from msplatform.cli import _build_parser
@@ -36,8 +36,13 @@ class _Session:
         self.operations = []
         self.guards = {}
         self.declared = []
+        self.private_work = root.parent / "work"
+        self.private_work.mkdir(exist_ok=True)
         for directory in (self.input_dir, self.result_dir, self.log_dir):
             directory.mkdir(parents=True, exist_ok=True)
+
+    def native_work_directory(self):
+        return self.private_work
 
     def declare_file(self, path, role):
         path = Path(path)
@@ -58,13 +63,22 @@ class _Session:
 
     def run_process(self, operation, **kwargs):
         self.operations.append(operation)
-        if bool(kwargs.get("run_in_native_work", False)) != (operation == "verify_stationary_fields"):
-            raise AssertionError("wrong operation applied private scratch metering")
+        if not kwargs.get("run_in_native_work"):
+            raise AssertionError("all native field operations must meter private scratch")
+        args = kwargs["arguments"]
+        runtime = Path(args[args.index("-RunDir") + 1])
+        if not runtime.is_relative_to(self.private_work) or runtime.is_relative_to(self.run_dir):
+            raise AssertionError("vendor RunDir must be privately owned")
+        for dirname in ("comsol_tmp", "comsol_recovery", "comsol_configuration"):
+            private = runtime / dirname
+            private.mkdir()
+            (private / "sentinel").write_bytes(b"synthetic vendor files")
         self.guards[operation] = kwargs["immutable_input_records"]
-        task = self.input_dir / f"{operation}.m"
+        task = Path(args[args.index("-TaskScript") + 1])
         body = task.read_text(encoding="utf-8")
-        bootstrap = self.log_dir / f"{operation}.bootstrap.log"
-        completion = self.log_dir / f"{operation}.launcher.json"
+        bootstrap = Path(args[args.index("-ReportPath") + 1])
+        completion = Path(args[args.index("-CompletionPath") + 1])
+        Path(str(bootstrap) + ".launcher.attempt1.stdout.log").write_text("inert diagnostic", encoding="utf-8")
         completion.write_text(json.dumps({"schema_version": 1, "role": "comsol_launcher_completion",
             "run_id": self.run_id, "operations": [{"operation_id": operation, "observation": {"exit_confirmed": True,
             "returncode": 0, "process_id": 7, "process_started_at_utc_ticks": 1}}],
@@ -78,6 +92,10 @@ class _Session:
             progress = self.log_dir / "solver_progress" / "stationary_field_progress.log"
             progress.parent.mkdir(exist_ok=True)
             progress.write_text("inert progress", encoding="utf-8")
+        elif operation == "export_saved_stationary":
+            if "read_rf_saved_stationary_solution(request)" not in body or "runAll" in body:
+                raise AssertionError("saved export must only read")
+            bootstrap.write_text("STATUS=PASS", encoding="utf-8")
         else:
             self.assert_verify_body(body)
             bootstrap.write_text("CHECKPOINT=STATIONARY_FIELD_SAMPLES_COMPLETE\nSTATUS=PASS\n", encoding="utf-8")
@@ -117,18 +135,22 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
                 "particle_source": {"path": str(source)}}
             session = _InertSession(root / "run")
             work = root / "work"
-            work.mkdir()
             points = work / "points.csv"
             points.write_text("fixture", encoding="utf-8")
             authority = session.input_dir / "stationary_field_sampling_authority.json"
             authority.write_text("fixture", encoding="utf-8")
             samples = work / "stationary_field_samples.csv"
-            with patch("msplatform.adapters.comsol.rf_stationary_field.validate_source",
-                       return_value={"role": "multipole_canonical_particle_source_metadata"}):
-                result = run_field_operations(session, runtime=runtime, science_task=science,
-                                              points=file_record(points, "required_evidence"),
-                                              authority=file_record(authority, "required_evidence"),
-                                              samples=samples, limits={})
+            def validate_owned_source(path, design, *, volume_snapshot_receipt_path):
+                self.assertEqual(path, session.input_dir / "particle_source.csv")
+                self.assertEqual(path.read_bytes(), source.read_bytes())
+                self.assertEqual(design, runtime["design_profile_resolution"]["resolved_design"])
+                self.assertIsNone(volume_snapshot_receipt_path)
+                return {"role": "multipole_canonical_particle_source_metadata"}
+
+            result = run_field_operations(session, runtime=runtime, science_task=science,
+                                          points=file_record(points, "required_evidence"),
+                                          authority=file_record(authority, "required_evidence"),
+                                          samples=samples, limits={}, source_validator=validate_owned_source)
             self.assertEqual(session.operations, ["solve_stationary_fields", "verify_stationary_fields"])
             self.assertEqual(result["solution_tags"], ["sol_es"])
             self.assertNotIn(file_record(points, "required_evidence"), session.guards["solve_stationary_fields"])
@@ -137,16 +159,47 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
             self.assertNotIn(points, [path for path, _ in session.declared])
             self.assertIn((session.log_dir / "solver_progress/stationary_field_progress.log",
                            "required_evidence"), session.declared)
+            self.assertFalse(list(session.run_dir.rglob("sentinel")))
+            self.assertEqual(len(list(work.rglob("sentinel"))), 6)
+            self.assertFalse(any(path.is_relative_to(work) for path, _ in session.declared))
+            self.assertFalse(session.writer_uncertain)
             self.assertIn("multipole_resolved_design", session.inputs)
             self.assertTrue(any(name.startswith("science_resource_") for name in session.inputs))
+
+    def test_saved_export_keeps_vendor_files_private_and_registers_diagnostics(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            session = _InertSession(root / "run")
+            source = root / "source"
+            source.write_bytes(b"inert")
+            record = file_record(source, "required_evidence")
+            result = run_saved_export(session, model_record=record, resolved=record, plan=record,
+                                      points=record, authority=record, limits={})
+            work = session.native_work_directory()
+            self.assertEqual(result["samples"], work / "stationary_field_samples.csv")
+            self.assertEqual(len(list(work.rglob("sentinel"))), 3)
+            self.assertFalse(any(path.is_relative_to(work) for path, _ in session.declared))
+            self.assertFalse(session.writer_uncertain)
+            self.assertIn((session.log_dir / "saved_stationary.bootstrap.log.launcher.attempt1.stdout.log",
+                           "required_evidence"), session.declared)
 
     def test_missing_or_noncanonical_science_fails_before_native(self):
         with tempfile.TemporaryDirectory() as temporary:
             session = _InertSession(Path(temporary))
             with self.assertRaisesRegex(ValueError, "science resource"):
                 run_field_operations(session, runtime={}, science_task=Path(temporary) / "missing.m",
-                    points={}, authority={}, samples=Path(temporary) / "samples", limits={})
+                    points={}, authority={}, samples=Path(temporary) / "samples", limits={},
+                    source_validator=lambda *args, **kwargs: self.fail("unexpected source validation"))
             self.assertEqual(session.operations, [])
+
+    def test_source_validator_is_required_before_any_native_operation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            session = _InertSession(Path(temporary))
+            with self.assertRaisesRegex(ValueError, "application validator"):
+                run_field_operations(session, runtime={}, science_task=Path("unused"),
+                    points={}, authority={}, samples=Path("unused"), limits={}, source_validator=None)
+            self.assertEqual(session.operations, [])
+            self.assertEqual(session.inputs, {})
 
     def test_wrong_operation_graph_fails_before_native(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -154,7 +207,7 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
             session.expected_operation_ids = ("solve_stationary_fields",)
             with self.assertRaisesRegex(ValueError, "operation graph"):
                 run_field_operations(session, runtime={}, science_task=Path("unused"),
-                    points={}, authority={}, samples=Path("unused"), limits={})
+                    points={}, authority={}, samples=Path("unused"), limits={}, source_validator=None)
             self.assertEqual(session.operations, [])
 
     def test_runtime_requires_field_solve_and_matching_budget(self):

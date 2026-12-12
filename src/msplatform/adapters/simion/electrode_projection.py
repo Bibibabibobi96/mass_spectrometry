@@ -4,13 +4,6 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from msplatform.adapters.simion.rf_geometry import physical_electrode_view
-from msplatform.components.rf_multipole.drive import (
-    scientific_multipole_drive as _component_multipole_drive,
-    multipole_voltage_rows,
-)
-
-
 ROD_ELECTRODE_IDS = tuple(range(1, 9))
 POST_PULSE_FIELD_LOADING_POLICY_ID = "pre_pulse_restart_zero_rod_modes_v1"
 THREE_ZONE_PA_PLUS_MODEL_ID = "three_zone_linear_ring_octupole_symmetry_pa_plus_v2"
@@ -19,41 +12,6 @@ TWO_ZONE_BARE_PA_PLUS_MODEL_ID = "two_zone_linear_ring_bare_octupole_pa_plus_v1"
 THREE_ZONE_BARE_VARIANT = "canonical_three_zone_bare_continuous_rods_v1"
 THREE_ZONE_BARE_PA_PLUS_MODEL_ID = "three_zone_linear_ring_bare_octupole_pa_plus_v1"
 PA_PLUS_FIELD_LOADING_POLICY_ID = "octupole_common_differential_pa_plus_v2"
-
-
-def physical_multipole_voltages(resolved: dict, mapping: dict[int, int]) -> tuple[dict[int, float], dict[int, int]]:
-    """Resolve one provider's static volts and RF groups into bound solver IDs."""
-    view = physical_electrode_view(resolved)
-    expected = {row['native_electrode_id'] for row in view}
-    if set(mapping) != expected:
-        raise ValueError(f'physical electrode binding differs from provider-native groups: '
-                         f'missing={sorted(expected - set(mapping))}, extra={sorted(set(mapping) - expected)}')
-    return multipole_voltage_rows(resolved, ((mapping[row['native_electrode_id']], row['voltage_source']) for row in view))
-
-
-def scientific_multipole_voltages(
-    resolved: dict, mapping: dict[str, int],
-) -> tuple[dict[int, float], dict[int, int]]:
-    """Resolve scientific RF groups through an explicitly validated SIMION map.
-
-    Carrier common/DC values and polarity still come from the original provider
-    pointers. This does not compile frequency, phase or pulse-time policy.
-    """
-    from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
-    from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
-
-    topology = build_electrode_topology(resolved)
-    validated = build_simion_electrode_map(resolved, topology, requested_native_ids=mapping)
-    return multipole_voltage_rows(resolved, ((validated[row['electrode_group_id']], row['voltage_source']) for row in topology))
-
-
-def scientific_multipole_drive(resolved: dict, mapping: dict[str, int]) -> dict[str, dict]:
-    """Validate native coverage and project the component-owned scientific drive."""
-    scientific_multipole_voltages(resolved, mapping)
-    return _component_multipole_drive(resolved)
-
-
-
 
 
 def require_pa_plus_solution_model(

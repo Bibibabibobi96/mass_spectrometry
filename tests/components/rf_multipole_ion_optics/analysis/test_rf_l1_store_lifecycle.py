@@ -17,6 +17,9 @@ from msplatform.inputs import rf_mass_filter_l1 as inputs
 from msplatform.compute.rf_mass_filter_l1 import calculate_ideal_rf_mass_filter, calculate_ideal_rf_mass_filter_analysis
 from msplatform.execution.owner import recover_store_stage
 from tests.components.rf_multipole_ion_optics.analysis import test_mass_filter_l1 as l1_fixture
+from tests.components.rf_multipole_ion_optics.analysis.test_rf_store_worker_lifecycle import (
+    publish_empty_recovery_fixture,
+)
 
 
 def _scan(context, *, baseline_path, resolved_path, mode_path, source_path, run_id, artifact_store):
@@ -64,7 +67,7 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
             self.assertNotIn('formal_eligible', json.loads((run / 'run_manifest.json').read_text(encoding='utf-8')))
 
     def test_input_freezing_failure_retains_original_error_and_failed_evidence(self):
-        from msplatform.execution import inputs
+        from msplatform.io import manifest_records
         with tempfile.TemporaryDirectory(prefix='rf-l1-freeze-failure-') as directory:
             root = Path(directory)
             store = ArtifactStore(root / 'store')
@@ -80,13 +83,13 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
                 host_state_path=Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']),
                 policy_path=resource_path('host_resource_policy.json'), stage_policy_path=policy)
             original = OSError('injected input freeze failure')
-            freeze = inputs.freeze_file
+            freeze = manifest_records.freeze_file
             def fail_selected(source, target, **kwargs):
                 if Path(target).name == 'resolved_design_mass_filter.json':
                     raise original
                 return freeze(source, target, **kwargs)
             run_id = '20261127_160007__test__python__rf-input-fail'
-            with patch.object(inputs, 'freeze_file', side_effect=fail_selected):
+            with patch.object(manifest_records, 'freeze_file', side_effect=fail_selected):
                 with self.assertRaises(OSError) as caught:
                     _scan(context, baseline_path=inputs.DEFAULT_BASELINE,
                         resolved_path=inputs.DEFAULT_RESOLVED, mode_path=inputs.DEFAULT_MODE,
@@ -200,10 +203,15 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
                 policy_path=resource_path('host_resource_policy.json'), stage_policy_path=policy)
             run_id = '20261127_160006__test__python__rf-recover'
             real_inplace = store.inplace_asset
+            lock_refusal = []
             @contextmanager
             def interrupted(*args, **kwargs):
                 with real_inplace(*args, **kwargs) as (asset, path, claim, _seal):
                     def fail_seal(**_kwargs):
+                        with self.assertRaisesRegex(TimeoutError, 'process lock is held'):
+                            recover_store_stage(context, artifact_store=store, stage_asset_id=asset,
+                                project='rf_multipole_ion_optics', modes={'mass_filter_reference'})
+                        lock_refusal.append(asset)
                         raise OSError('injected seal interruption')
                     yield asset, path, claim, fail_seal
             original = OSError('original preparation failure')
@@ -216,32 +224,44 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
             self.assertIs(caught.exception, original)
             with store._db() as db:
                 asset = db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?', (run_id,)).fetchone()[0]
+            self.assertEqual(lock_refusal, [asset])
             self.assertEqual(store.asset_status(asset)['state'], 'publishing')
-            recovered = recover_store_stage(context, artifact_store=store, stage_asset_id=asset, project='rf_multipole_ion_optics', modes={'mass_filter_reference'})
-            self.assertEqual((recovered['stage']['state'], recovered['stage_recovered']), ('failed', True))
-            repeated = recover_store_stage(context, artifact_store=store, stage_asset_id=asset, project='rf_multipole_ion_optics', modes={'mass_filter_reference'})
-            self.assertEqual((repeated['stage']['state'], repeated['stage_recovered']), ('failed', False))
+            run = store.asset_status(asset)['path'] / 'runs' / run_id
+            def recover():
+                return recover_store_stage(context, artifact_store=store, stage_asset_id=asset,
+                    project='rf_multipole_ion_optics', modes={'mass_filter_reference'})
+            manifest = run / 'run_manifest.json'
+            completion = run / 'results/execution_completion.json'
+            manifest_bytes, completion_bytes = manifest.read_bytes(), completion.read_bytes()
+            manifest.unlink()
+            with self.assertRaisesRegex(ValueError, 'terminal manifest'):
+                recover()
+            manifest.write_bytes(manifest_bytes)
+            completion.write_bytes(completion_bytes + b'\n')
+            with self.assertRaisesRegex((AssertionError, ValueError), 'pre-launch recovery completion'):
+                recover()
+            completion.write_bytes(completion_bytes)
+            self.assertEqual(store.asset_status(asset)['state'], 'publishing')
+            with patch.object(application, '_prepare_frozen_request', side_effect=AssertionError('unexpected rerun')):
+                recovered = recover()
+                self.assertEqual((recovered['stage']['state'], recovered['stage_recovered']), ('failed', True))
+                repeated = recover()
+                self.assertEqual((repeated['stage']['state'], repeated['stage_recovered']), ('failed', False))
+
 
 
     def test_ready_resume_revalidates_store_payload_without_republication(self):
         with tempfile.TemporaryDirectory(prefix='rf-l1-resume-') as directory:
-            store = ArtifactStore(Path(directory) / 'store')
+            root = Path(directory)
+            store = ArtifactStore(root / 'store')
+            context = ExecutionContext(workspace=root / 'workspace', python_executable=Path(sys.executable),
+                powershell_executable=Path(shutil.which('pwsh')), tools={},
+                host_state_path=root / 'host.sqlite3', policy_path=resource_path('host_resource_policy.json'))
             run_id = '20261127_160003__test__python__rf-resume'
-            with store.inplace_asset('native_stage', 'resume-test') as (asset, path, _claim, seal):
-                run = path / 'runs' / run_id
-                run.mkdir(parents=True)
-                (run / 'run_manifest.json').write_text(json.dumps(dict(role='simulation_run_manifest',
-                    project='rf_multipole_ion_optics',mode='mass_filter_reference',run_id=run_id,status='success')), encoding='utf-8')
-                (run/'inputs').mkdir();(run/'results').mkdir()
-                (run/'inputs/execution_request.json').write_text(json.dumps(dict(package=dict(run_id=run_id),
-                    paths=dict(artifact_root=str(store.root)),expected_operation_ids=[])), encoding='utf-8')
-                (run/'results/execution_completion.json').write_text(json.dumps(dict(run_id=run_id,status='success',
-                    writer_completion=dict(operations=[],resource_releases=[]))), encoding='utf-8')
-                (run / 'data').write_bytes(b'sealed')
-                seal()
+            asset, data = publish_empty_recovery_fixture(context, store, run_id, 'mass_filter_reference')
             result = recover_store_stage(None, artifact_store=store, stage_asset_id=asset, project='rf_multipole_ion_optics', modes={'mass_filter_reference'})
             self.assertEqual((result['stage']['state'], result['stage_recovered']), ('ready', False))
-            (run / 'data').write_bytes(b'changed')
+            data.write_bytes(b'changed')
             with self.assertRaises(ValueError):
                 recover_store_stage(None, artifact_store=store, stage_asset_id=asset, project='rf_multipole_ion_optics', modes={'mass_filter_reference'})
 

@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from msplatform.adapters.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
 
 from msplatform.components.ion_processor.convex_geometry import convex_planes
-from msplatform.adapters.simion.gem_primitives import centered_box3d, format_number
+from msplatform.adapters.simion.gem_primitives import centered_box3d, cylinder_x, format_number
 
 
 def _box(lo: list[float], hi: list[float]) -> dict:
@@ -33,12 +33,8 @@ def _primitive(shape: dict) -> str:
         return " ".join("half_space(" + ",".join(format_number(v) for v in [*[-d*x for x in (nx,ny,nz)],nx,ny,nz]) + ")" for nx,ny,nz,d in planes)
     if shape["shape"] != "cylinder_x":
         raise ValueError("unsupported native primitive")
-    # SIMION's cylinder extends in local -Z; +90 degree azimuth maps it
-    # toward -X. Locate at x_max so the rod occupies [x_min,x_max].
-    f = format_number
-    return (f"locate({f(shape['x_max_mm'])},{f(shape['center_y_mm'])},"
-            f"{f(shape['center_z_mm'])},1,90) {{ cylinder(0,0,0,"
-            f"{f(shape['radius_mm'])},,{f(shape['x_max_mm']-shape['x_min_mm'])}) }}")
+    return cylinder_x(shape["x_min_mm"], shape["x_max_mm"], shape["center_y_mm"],
+                      shape["center_z_mm"], shape["radius_mm"])
 
 
 def render_projection_electrodes(projection: dict) -> str:

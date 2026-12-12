@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from msplatform.applications import rf_fields as field_app
 from msplatform.adapters.simion import rf_fields as field_plan
+from msplatform.adapters.simion.field_binding import read_native_surface_mode
 from msplatform.applications import field_admission as field_reader
 
 
@@ -321,20 +322,20 @@ class StaticSurfaceStateTests(unittest.TestCase):
             def write(value):
                 state.write_text(json.dumps(value),encoding='utf8');return file_record(state)
             record=write(empty)
-            self.assertEqual(field_plan._static_surface_mode(record,None,grid),'empty')
+            self.assertEqual(read_native_surface_mode(record,None,grid),'empty')
             with self.assertRaisesRegex(ValueError,'surface state or fractional surface'):
-                field_plan._static_surface_mode(None,None,grid)
+                read_native_surface_mode(None,None,grid)
             for change in (dict(scanned_nodes=26),dict(offset_nodes=1),dict(grid=[3,3,4]),dict(pitch=[1,1,2])):
                 with self.subTest(change=change),self.assertRaises(ValueError):
-                    field_plan._static_surface_mode(write(dict(empty,**change)),None,grid)
+                    read_native_surface_mode(write(dict(empty,**change)),None,grid)
             record=write(empty);state.write_text('tampered',encoding='utf8')
-            with self.assertRaises(ValueError):field_plan._static_surface_mode(record,None,grid)
+            with self.assertRaises(ValueError):read_native_surface_mode(record,None,grid)
             surface.write_bytes(b'present');surface_record=file_record(surface)
-            self.assertEqual(field_plan._static_surface_mode(None,surface_record,grid),'present')
+            self.assertEqual(read_native_surface_mode(None,surface_record,grid),'present')
             present=dict(empty,mode='present',scanned_nodes=None,offset_nodes=None)
-            self.assertEqual(field_plan._static_surface_mode(write(present),surface_record,grid),'present')
-            with self.assertRaises(ValueError):field_plan._static_surface_mode(write(present),None,grid)
-            with self.assertRaises(ValueError):field_plan._static_surface_mode(write(empty),surface_record,grid)
+            self.assertEqual(read_native_surface_mode(write(present),surface_record,grid),'present')
+            with self.assertRaises(ValueError):read_native_surface_mode(write(present),None,grid)
+            with self.assertRaises(ValueError):read_native_surface_mode(write(empty),surface_record,grid)
 
     def test_real_published_empty_field_and_tampered_state_refuse(self):
         import json

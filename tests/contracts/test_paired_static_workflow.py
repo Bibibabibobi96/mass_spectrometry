@@ -179,6 +179,12 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
                     Path(path).parent.mkdir(parents=True, exist_ok=True)
                     return Path(path)
                 def add_input(self, name, record): pass
+                def native_work_directory(self):
+                    private = root / ('private-' + self.run_dir.name)
+                    private.mkdir(exist_ok=True)
+                    return private
+                def mark_native_work_writer_uncertain(self, value):
+                    self.writer_uncertain = value
                 def run_process(self, name, **kwargs):
                     if name == 'paired_analysis':
                         arguments = kwargs['arguments']
@@ -208,6 +214,13 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
                     (output/'comsol_field_solution.json').write_text(json.dumps(dict(role='oatof_paired_accelerator_static_field_solution',
                         schema_version=1,solution_tag='sol1',study_tag='std1',plan_path=str(self.input_dir/'bvp/paired_accelerator_static_field_plan.json'),model_path=str(model),status='solved_saved',solution_present=True,mesh_complete=True,tetrahedra=1)), encoding='utf8')
                     (self.log_dir/'paired_comsol.bootstrap.log').write_text('STATUS=PASS', encoding='utf8')
+                    self.comsol_wire_paths = (point_wire, sample_wire)
+                    completion = Path(kwargs['arguments'][kwargs['arguments'].index('-CompletionPath')+1])
+                    completion.write_text(json.dumps(dict(schema_version=1, role='comsol_launcher_completion',
+                        run_id=self.run_id, operations=[dict(operation_id='inert', observation=dict(
+                            exit_confirmed=True, returncode=0, process_id=1, process_started_at_utc_ticks=2))],
+                        host_release=dict(inherited=True,token='fixture',result=None,error=None))),encoding='utf8')
+
             session = Session()
             def simion(session, *, plan_record, **kwargs):
                 plan = json.loads(Path(plan_record['path']).read_text(encoding='utf8'))
@@ -238,6 +251,9 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             self.assertTrue((run/'comsol/comsol_field_samples.parquet').is_file())
             self.assertTrue((run/'inputs/bvp/paired_accelerator_field_points.parquet').is_file())
             self.assertEqual(session.assert_comsol,'paired_comsol')
+            self.assertTrue(all(path.is_relative_to(session.native_work_directory()) for path in session.comsol_wire_paths))
+            self.assertNotIn('wire_sample_path', json.loads((run/'comsol/comsol_field_native_facts.json').read_text()))
+
             for name, record in decoders.items():
                 self.assertEqual((run/'inputs/sample_fact_decoders'/(name+'.py')).read_bytes(), Path(record['path']).read_bytes())
             metrics = json.loads((run/'results/comparison/accelerator_vector_field_metrics.json').read_text(encoding='utf8'))
@@ -267,6 +283,9 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
                         **model_kwargs,source_base=author,limits={},sample_fact_decoders=decoders,saved_model=saved)
             self.assertIn(str(prior_model),(second/'inputs/paired_comsol_task.m').read_text(encoding='utf8'))
             self.assertIn(saved['model'],other.native[1]['immutable_input_records'])
+            self.assertTrue(other.writer_uncertain)
+            self.assertTrue((other.native_work_directory()/'comsol-points-wire.csv').is_file())
+
             self.assertFalse((second/'comsol/paired_accelerator_static.mph').exists())
             third=root/'run_samples';third.mkdir()
             class SamplesSession(Session):

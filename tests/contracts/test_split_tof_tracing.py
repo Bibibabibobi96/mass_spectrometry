@@ -83,15 +83,16 @@ class SplitTofTracingTests(unittest.TestCase):
 
     def test_real_split_prepared_model_binds_tracing_field_and_analyzer(self):
         from msplatform.adapters.simion import prepared_model as model_module
+        from msplatform.applications import prepared_model_admission
         from msplatform.adapters.simion.native_plans import plan_solve_fields
         from tests.contracts.test_split_tof_simion import SplitTofSimionTests
         produced = []
-        original = model_module.compile_prepared_model
+        original = prepared_model_admission.compile_admitted_prepared_model
         def capture(*args, **kwargs):
             result = original(*args, **kwargs)
             produced.append(result)
             return result
-        with patch.object(model_module, 'compile_prepared_model', side_effect=capture):
+        with patch.object(prepared_model_admission, 'compile_admitted_prepared_model', side_effect=capture):
             SplitTofSimionTests('test_split_two_component_geometry_uses_real_provider_snapshots').test_split_two_component_geometry_uses_real_provider_snapshots()
         model = next(item for item in produced if model_module.model_geometry(item).frontend_geometry.get('role') == 'simion_split_oa_tof_geometry')
         doc = model_module.require_prepared_model(model)
@@ -103,7 +104,8 @@ class SplitTofTracingTests(unittest.TestCase):
         split_facts = model_split_facts(model)
         field_facts = admit_split_field_facts(model)
         design = plan_solve_fields(model, numerics=dict(frontend_domains=numerics), field_facts=field_facts)['field_design']
-        bound_tracing_model = partial(_bound_tracing_model, split_facts=split_facts, field_facts=field_facts)
+        bound_tracing_model = partial(_bound_tracing_model, split_facts=split_facts, field_facts=field_facts,
+            rebuild_split_model=prepared_model_admission.rebuild_split_tracing_model)
         self.assertEqual(bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design, flight), doc)
         reference = doc['drive']['pulse']
         discovery = {'phase': 'discovery', 'author': {'mode': 'discover',
@@ -145,7 +147,8 @@ class SplitTofTracingTests(unittest.TestCase):
         from msplatform.execution.resources import resource_path
         from msplatform.adapters.simion.tracing_execution import _render_tracing_controls
         from tests.contracts.test_split_scalar_tracing import basis
-        render_tracing_controls = partial(_render_tracing_controls, split_facts=split_facts, field_facts=field_facts)
+        render_tracing_controls = partial(_render_tracing_controls, split_facts=split_facts, field_facts=field_facts,
+            rebuild_split_model=prepared_model_admission.rebuild_split_tracing_model)
         with TemporaryDirectory() as directory:
             root = Path(directory)
             record = lambda name: dict(path=str(root/name), exists=True, bytes=123, sha256='a'*64)
@@ -186,9 +189,11 @@ class SplitTofTracingTests(unittest.TestCase):
             # Run the generated callback with the actual analyzer/region code and
             # controlled scalar samples. This is a Lua software test, not a Fly.
             import re
-            lua = Path('C:/Program Files/SIMION-2020/lua.exe')
-            if not lua.is_file():
-                self.skipTest('standalone SIMION Lua unavailable')
+            from tests.test_support.standalone_lua import standalone_lua
+
+            lua = standalone_lua()
+            if lua is None:
+                self.skipTest('standalone Lua unavailable')
             harness = root / 'scalar_intervention_harness.lua'
             harness.write_text(r"""
 segment={}
@@ -300,28 +305,35 @@ end
         metadata = {}
         program = _instrument_plane_observations(skeleton, [definition], geometry, build_metadata=metadata)
         tail = '''ion_number=1
-local function cross(x,t)
- previous={t=t,x=x,y=0,z=1,vx=0,vy=0,vz=-1}
- now=t+2;ion_px_mm=x;ion_py_mm=0;ion_pz_mm=-1;ion_vx_mm=0;ion_vy_mm=0;ion_vz_mm=-1
+local function step(x,t,z0,z1)
+ local vz=(z1-z0)/2
+ previous={t=t,x=x,y=0,z=z0,vx=0,vy=0,vz=vz}
+ now=t+2;ion_px_mm=x;ion_py_mm=0;ion_pz_mm=z1;ion_vx_mm=0;ion_vy_mm=0;ion_vz_mm=vz
  segment.other_actions()
 end
-cross(.5,1);cross(2,4)
 '''
         with TemporaryDirectory() as folder:
             path = Path(folder) / 'program.lua'
-            path.write_text(program + tail, encoding='utf8')
-            completed = subprocess.run(['C:/Program Files/SIMION-2020/lua.exe', str(path)], cwd=folder,
-                                       capture_output=True, text=True, timeout=30, check=True)
             log = Path(folder) / 'native.log'
-            log.write_text(completed.stdout, encoding='utf8')
-            result = read_plane_observations([log], [91], [1], [definition],
-                plane_authority=metadata['plane_observation_authority'], native_frame_id='world')
-            self.assertEqual(len(result['rows']), 1)
-            self.assertEqual(result['rows'][0]['direction'], 'inward')
-            self.assertEqual(result['rows'][0]['x_mm'], .5)
-            self.assertEqual(result['rows'][0]['vz_mm_per_us'], -1.)
-            with self.assertRaises(ValueError):
-                read_plane_observations([log], [91], [1], [definition], native_frame_id='world')
+            for steps, expected in (
+                ('step(.5,1,1,-1);step(2,4,-1,1)', [('inward', 1, -1.)]),
+                ('step(.5,1,-1,1);step(.5,3,1,-1);step(.5,5,-1,1)',
+                 [('outward', 1, 1.), ('inward', 1, -1.), ('outward', 2, 1.)]),
+                ('step(.5,1,0,1);step(.5,3,1,2)', []),
+            ):
+                with self.subTest(steps=steps):
+                    path.write_text(program + tail + steps + '\n', encoding='utf8')
+                    completed = subprocess.run(['C:/Program Files/SIMION-2020/lua.exe', str(path)], cwd=folder,
+                                               capture_output=True, text=True, timeout=30, check=True)
+                    log.write_text(completed.stdout, encoding='utf8')
+                    result = read_plane_observations([log], [91], [1], [definition],
+                        plane_authority=metadata['plane_observation_authority'], native_frame_id='world')
+                    self.assertEqual([(row['direction'], row['occurrence'], row['vz_mm_per_us'])
+                                      for row in result['rows']], expected)
+                    self.assertTrue(all(row['x_mm'] == .5 and row['z_mm'] == 0 for row in result['rows']))
+                    if expected:
+                        with self.assertRaises(ValueError):
+                            read_plane_observations([log], [91], [1], [definition], native_frame_id='world')
 
     def test_actual_log_parser_closes_mixed_mother_without_detector_hits(self):
         rows = {91: source(91, 100., 1), 7: source(7, 100., 2), 103: source(103, 200., 1)}

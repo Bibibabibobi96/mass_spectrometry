@@ -95,7 +95,7 @@ def _native_owner_sources(inputs, *, geometry_role=None):
         for paths in stages.values():
             paths.add(bridge)
         if inputs["particle_tracer"] == "simion":
-            stages["field"].add("applications/field_admission.py")
+            stages["field"].update({"applications/field_admission.py", "applications/comsol_tracing.py"})
             stages["field"].update({"applications/scalar_tracing_admission.py", "results/comsol_field_source.py",
                                     "applications/scalar_samples.py", "applications/split_scalar_fields.py",
                                     "results/scalar_sample_lineage.py", "io/cartesian_scalar_grid.py"})
@@ -108,15 +108,24 @@ def _native_owner_sources(inputs, *, geometry_role=None):
         if geometry_role in {"simion_independent_rf_geometry", "simion_independent_oa_geometry",
                              "simion_rf_ip_geometry", "simion_neutral_world_collision_geometry"}:
             stages["field"].add("applications/rf_fields.py")
-    if geometry_role in {"simion_independent_oa_geometry", "simion_independent_rf_geometry"}:
+    if geometry_role == "simion_rf_ip_geometry":
+        stages["geometry"].add("assembly/connection.py")
+        stages["model"].add("assembly/connection.py")
+    if geometry_role in {"simion_independent_oa_geometry", "simion_independent_rf_geometry", "simion_rf_ip_geometry"}:
         stages["model"].add("applications/prepared_model_admission.py")
     if geometry_role in {"simion_ip_mr_complete_geometry", "simion_oa_mr_complete_geometry"}:
-        stages["geometry"].add("applications/mr_geometry_admission.py")
+        stages["geometry"].update({"applications/mr_geometry_admission.py", "assembly/models/oa_mr.py"})
+        stages["model"].update({"applications/prepared_model_admission.py", "assembly/models/oa_mr.py"})
+    if geometry_role in {"simion_neutral_world_collision_geometry", "simion_neutral_multi_domain_collision_geometry"}:
+        if {"ip_schedule", "ip_schedules"} & inputs.get("drive", {}).keys():
+            stages["model"].update({"applications/prepared_model_admission.py", "components/ion_processor/timing.py"})
     if geometry_role == "simion_ip_mr_complete_geometry":
         # Tracing/recovery admission consumes the original scalar-source owner.
         stages["trace"].add("applications/ip_mr_scalar_sources.py")
     if geometry_role == "simion_split_oa_tof_geometry":
         stages["geometry"].update({"assembly/models/oa_tof/split_geometry.py", "components/catalog.py"})
+        stages["model"].update({"applications/prepared_model_admission.py", "adapters/simion/prepared_model.py",
+                                "components/orthogonal_accelerator/drive.py", "components/rf_multipole/drive.py"})
         stages["trace"].add("applications/field_admission.py")
     if "compensation_provenance.json" in inputs.get("resource_snapshots", {}):
         stages["field"].add("applications/reflectron_response.py")
@@ -161,7 +170,7 @@ def _simion_assembly_pulse_selected(inputs):
 
 
 def _run_simion_assembly_pulse_stages(inputs, instrument, particles, *, context, invoke, stage_cache,
-                                    implementation, resources):
+                                    implementation, resources, pilot=None, selection=None, parallel=False, dispatch_profiles=(), recovery_reference=None):
     from msplatform.applications import simion_operations as simion
     from msplatform.applications.assembly_fields import compile_simion_pulse_assembly
     from msplatform.results.artifacts import open_artifact
@@ -204,15 +213,51 @@ def _run_simion_assembly_pulse_stages(inputs, instrument, particles, *, context,
         fields[role], receipts[role + '_fields'] = stage_cache(role + '_fields', key, 'field_bundle', produce)
         keys[role] = fields[role].reference['manifest']['sha256']
     propagation, observations = _flight_request(inputs, instrument, particles)
+    if pilot is not None or selection is not None:
+        from msplatform.analysis import pulse_selection
+        selector = file_record(Path(pulse_selection.__file__).resolve(), 'required_evidence')
+        implementation = dict(implementation, pilot_selector_sha256=selector['sha256'])
+    if pilot is not None:
+        observations = dict(plane_observations=[], observation_times_us=pilot['candidate_times_us'],
+                            assembly_pulse_pilot=pilot)
+    if selection is not None:
+        key = canonical_json_sha256(dict(stage='held_off_assembly_pilot', reference=selection))
+        selected, receipts['pulse_pilot_reference'] = stage_cache('pulse_pilot_reference', key,
+            'trajectory_result', lambda: open_artifact(selection, expected_kind='trajectory_result'))
+        if selected.reference != selection:
+            raise ValueError('selected Assembly pilot differs from the explicitly declared manifest')
+    else:
+        selected = None
+    from msplatform.applications.simion_tracing_execution import assembly_collision_carrier_identity
+
+    workpoints = simion.validate_assembly_workpoint_sources(inputs, compiled, geometry, fields)
+    collision_identity = assembly_collision_carrier_identity(compiled, workpoints, executable=context.tools['simion'])
+    carrier_key = canonical_json_sha256(collision_identity)
+    carriers, receipts['collision_carriers'] = stage_cache('collision_carriers', carrier_key, 'geometry_artifact',
+        lambda: invoke(lambda: simion.prepare_assembly_collision_carriers(compiled=compiled, workpoints=workpoints,
+            identity=collision_identity, geometry_sources=geometry, field_sources=fields, context=context)))
     clock_files = dict(clock_authority=file_record(resources/'instrument_clock_authority_v1.json'),
                        instrument_epoch=file_record(resources/'instrument_epoch_v1.json'))
-    trace_key = _trace_cache_key(field_key=canonical_json_sha256(keys), particles=particle_document(particles),
+    trace_key = _trace_cache_key(field_key=canonical_json_sha256(dict(workpoints=keys, collision_carriers=carrier_key)),
+        particles=particle_document(particles),
         propagation=propagation, observations=observations, numerics=inputs['numerics']['tracing']['simion'],
-        inputs=inputs, implementation=implementation)
+        inputs=inputs, implementation=implementation, tracing_execution=dict(assembly_pulse_selection=selection, parallel=parallel, recovery_reference=recovery_reference))
     trajectory, receipts['trace'] = stage_cache('trace', trace_key, 'trajectory_result', lambda: invoke(lambda:
-        simion.trace_assembly_pulse(request, particles, geometry_sources=geometry, field_sources=fields,
-            propagation=propagation, observations=observations, clock_records=clock_files, context=context)))
+        simion.trace_assembly_pulse(request, particles, geometry_sources=geometry, field_sources=fields, carriers=carriers,
+            propagation=propagation, observations=observations, clock_records=clock_files, context=context,
+            selected_pilot=selected, parallel=parallel, dispatch_profiles=dispatch_profiles,
+            recovery_reference=recovery_reference)))
     return trajectory, receipts
+
+
+def _retain_assembly_field_selection(trajectory, trace_receipt):
+    """Keep the bounded selected-PA witness after the native Fly bundle is collected."""
+    field_selection = trajectory.metadata.get('assembly_field_selection')
+    if field_selection is not None:
+        product = trajectory.verify_product_record()
+        if product is None or product['metadata'].get('assembly_field_selection') != field_selection:
+            raise ValueError('selected Assembly PA evidence lacks its verified native product')
+        trace_receipt['assembly_field_selection'] = field_selection
 
 
 def _archive_comsol_detector_contract(trajectory, directory):
@@ -248,7 +293,8 @@ def _archive_comsol_detector_contract(trajectory, directory):
 
 def compile_sds_inputs(inputs, instrument):
     """Plan the frozen SDS inputs before admitting CFD data or starting a stage."""
-    from msplatform.adapters.simion.dual_cone_model_projection import plan_geometry_stage, plan_model_stage
+    from msplatform.adapters.simion.dual_cone_model_projection import plan_geometry_stage
+    from msplatform.applications.dual_cone_native import plan_model_stage
     from msplatform.assembly.dual_cone_source_placement import source_placement
     from msplatform.adapters.simion.dual_cone_geometry import device_placement
     from msplatform.inputs.dual_cone_tracing import project_sds_numerics, validate_sds_physics, validate_sds_release
@@ -472,6 +518,10 @@ def _flight_request(inputs, instrument, particles, *, focus_authority=None):
     if len(providers) == 2 and set(providers) == {"rf_multipole", "ion_processor"}:
         if selected != []:
             raise ValueError("public RF-IP SI tracing requires explicitly empty plane observations")
+        propagation["publication_contract"] = "original_birth_si_v1"
+    elif (selected == [] and inputs["resolved_release"].get("role") == "canonical_recorded_birth_request"
+          and providers.count("ion_processor") == 1 and providers.count("multi_reflection_tof") == 1
+          and len(providers) == 2 + providers.count("rf_multipole") and providers.count("rf_multipole") <= 1):
         propagation["publication_contract"] = "original_birth_si_v1"
     return propagation, observations
 
@@ -795,11 +845,18 @@ def _trace_cache_key(*, field_key, particles, propagation, observations, numeric
         "numerics": numerics, "implementation": _stage_implementation(implementation, "trace")}
     if tracing_execution is not None:
         execution_key = {}
+        if tracing_execution.get("parallel"):
+            execution_key["parallel"] = True
         if tracing_execution.get("unit_size") is not None:
             execution_key["unit_size"] = tracing_execution["unit_size"]
         predecessor = tracing_execution.get("recovery_reference")
         if predecessor is not None:
             execution_key["recovery_reference"] = {"bytes": predecessor["bytes"], "sha256": predecessor["sha256"].upper()}
+        selection = tracing_execution.get("assembly_pulse_selection")
+        if selection is not None:
+            manifest = selection["manifest"]
+            execution_key["assembly_pulse_selection"] = {"product_id": selection["product_id"],
+                "bytes": manifest["bytes"], "sha256": manifest["sha256"].upper()}
         if execution_key:
             identity["tracing_execution"] = execution_key
     return canonical_json_sha256(identity)
@@ -821,10 +878,11 @@ def _native_owner_evidence(store, artifact):
     path = Path(manifest['path']).resolve()
     native_assets = (store.root / 'assets' / 'native_stage').resolve()
     if path.is_relative_to(native_assets):
-        parts = path.relative_to(store.root).parts
-        if len(parts) < 6 or parts[:2] != ('assets', 'native_stage'):
+        from msplatform.execution.native_source_guard import store_manifest_asset
+        asset_id = store_manifest_asset(store, path)
+        if asset_id is None:
             raise ValueError('native Store manifest path differs from its asset identity')
-        return {'kind': 'artifact_store_native_stage', 'asset_id': parts[3], 'manifest': manifest}
+        return {'kind': 'artifact_store_native_stage', 'asset_id': asset_id, 'manifest': manifest}
     return {'kind': 'protected_external_native_source', 'manifest': manifest}
 
 
@@ -884,10 +942,39 @@ def run_native_trace(request: native_trace_request.NativeTraceRequest, *, contex
         raise ValueError("native callback cancellation is not implemented; managed owner cancellation applies")
     inputs = request.to_dict()
     if tracing_execution is not None:
-        if (not isinstance(tracing_execution, dict)
-                or set(tracing_execution) - {"unit_size", "recovery_reference", "dispatch_profiles"}):
-            raise ValueError("tracing_execution permits only unit_size, recovery_reference and dispatch_profiles")
+        primary = set(tracing_execution) if isinstance(tracing_execution, dict) else set()
+        pulse_controls = primary & {"assembly_pulse_pilot", "assembly_pulse_selection"}
+        assembly_pulse = _simion_assembly_pulse_selected(inputs)
+        if assembly_pulse and isinstance(tracing_execution, dict):
+            if len(pulse_controls) > 1 or primary - pulse_controls - {"parallel", "dispatch_profiles", "recovery_reference"}:
+                raise ValueError("Assembly pulse controls permit one pilot or selection and either parallel dispatch or recorded recovery")
+            if "dispatch_profiles" in primary and not tracing_execution.get("parallel"):
+                raise ValueError("Assembly dispatch profiles require parallel tracing")
+        if pulse_controls and len(pulse_controls) == 1 and not primary - pulse_controls - {"parallel", "dispatch_profiles", "recovery_reference"}:
+            frozen = inputs["field_source"].get("assembly_workpoints", {})
+            if (not _simion_assembly_pulse_selected(inputs) or set(frozen) != {"background", "oa", "tof"}
+                    or inputs["drive"]["pulse"]["mode"] != "timed"):
+                raise ValueError("Assembly pulse controls require all six original workpoint references")
+            if "assembly_pulse_pilot" in primary:
+                from msplatform.contracts.pulse import field_reference_drive
+                pilot = tracing_execution["assembly_pulse_pilot"]
+                if not isinstance(pilot, dict) or set(pilot) != {"candidate_times_us", "width_us"}:
+                    raise ValueError("Assembly held-OFF pilot requires explicit candidate times and rectangular width")
+                field_reference_drive({"pulse": dict(mode="discover", **pilot)})
+            else:
+                from msplatform.io.manifest_records import validate_file_record
+                selection = tracing_execution["assembly_pulse_selection"]
+                if (not isinstance(selection, dict) or set(selection) != {"manifest", "product_id"}
+                        or selection["product_id"] != "trajectory"
+                        or not Path(validate_file_record(selection["manifest"], "held-OFF pilot manifest")["path"]).is_absolute()):
+                    raise ValueError("Assembly pulse selection requires an explicit trajectory manifest")
+        elif (not isinstance(tracing_execution, dict)
+                or primary - {"parallel", "unit_size", "recovery_reference", "dispatch_profiles"}):
+            raise ValueError("tracing_execution permits only parallel, unit_size, recovery_reference and dispatch_profiles")
         tracing_execution = copy.deepcopy(tracing_execution)
+        parallel = tracing_execution.get("parallel", False)
+        if type(parallel) is not bool or (parallel and primary & {"unit_size", "recovery_reference"}):
+            raise ValueError("parallel tracing requires a boolean and cannot change a fixed recovery partition")
         unit_size = tracing_execution.get("unit_size")
         if unit_size is not None and (type(unit_size) is not int or unit_size <= 0):
             raise ValueError("tracing execution unit_size must be a positive integer")
@@ -902,9 +989,9 @@ def run_native_trace(request: native_trace_request.NativeTraceRequest, *, contex
                     or len(recovery["sha256"]) != 64
                     or any(c not in "0123456789abcdefABCDEF" for c in recovery["sha256"])):
                 raise ValueError("tracing execution recovery requires an absolute manifest file record")
-        if (inputs["particle_tracer"] != "simion" or inputs["field_source"]["kind"] != "simion_native"
+        if not pulse_controls and (
+                inputs["particle_tracer"] != "simion" or inputs["field_source"]["kind"] != "simion_native"
                 or inputs["gas_environment"]["status"] == "sds"
-                or _simion_assembly_pulse_selected(inputs)
                 or inputs["resolved_release"].get("role") == "canonical_mass_scan_request"
                 or inputs["drive"].get("pulse", {}).get("mode") == "discover"
                 or "oa_focus_campaign" in inputs["model_input_sources"]
@@ -925,7 +1012,7 @@ def run_native_trace(request: native_trace_request.NativeTraceRequest, *, contex
     report = preflight_native(inputs, context=context, artifact_store=store)
     if not report["host_available"]:
         raise ValueError("selected native execution tools are unavailable")
-    run_id, work = store.begin_run()
+    run_id, work = store.begin_run(scope=inputs["assembly"]["name"], operation="particle-tracing")
     if request.source_bytes is not None:
         (work / "author.json").write_bytes(request.source_bytes)
     if tracing_execution is not None:
@@ -1248,13 +1335,20 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
                             account(work)
                             return artifact, receipt
                         result = _native_reference(store, stack, key, produce, kind=kind,
-                            raw_root=context.workspace / "artifacts", claims=control_ids, calls=calls, account=account)
+                            raw_root=context.workspace / "artifacts", claims=control_ids, calls=calls, account=account,
+                            detector_required=not (assembly_pulse and (name == "pulse_pilot_reference"
+                                or name == "trace" and (tracing_execution or {}).get("assembly_pulse_pilot") is not None)))
                         stage_memo[cache_id] = result
                         receipts[f"{case_prefix}batch_{ordinal}_{name}"] = result[1]
                         _write(work / "native_stages.json", receipts)
                         account(work)
                         return result
-                    stage_options = ({'resources': resources, 'implementation': implementation} if assembly_pulse else
+                    stage_options = ({'resources': resources, 'implementation': implementation,
+                                      'pilot': (tracing_execution or {}).get('assembly_pulse_pilot'),
+                                      'selection': (tracing_execution or {}).get('assembly_pulse_selection'),
+                                      'parallel': (tracing_execution or {}).get('parallel', False),
+                                      'dispatch_profiles': (tracing_execution or {}).get('dispatch_profiles', ()),
+                                      'recovery_reference': (tracing_execution or {}).get('recovery_reference')} if assembly_pulse else
                         dict(epoch_record=file_record(resources / 'instrument_epoch_v1.json'), implementation=field_implementation,
                              **({'resource_root': resources} if scalar else {})))
                     trajectory, batch_receipts = run_stages(case_recipe, instrument, particles, context=context,
@@ -1309,6 +1403,22 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
                         raise ValueError("selected flight lacks its authenticated discovery decision")
                     _write(discovery_dir / "selection.json", resolution)
                     account(work)
+                if assembly_pulse and (tracing_execution or {}).get("assembly_pulse_pilot") is not None:
+                    _write(work / "pulse_selection.json", json.loads(trajectory.data_path("pulse_selection").read_text(encoding="utf-8-sig")))
+                    account(work)
+                if assembly_pulse:
+                    carrier_owner = batch_receipts['collision_carriers']['producer_owner']
+                    if carrier_owner['kind'] != 'artifact_store_native_stage':
+                        raise ValueError('Assembly collision carriers are not owned by the selected Store')
+                    required_assets.append(carrier_owner['asset_id'])
+                    _retain_assembly_field_selection(trajectory, batch_receipts['trace'])
+                if assembly_pulse and (tracing_execution or {}).get("assembly_pulse_selection") is not None:
+                    pilot_owner = batch_receipts['pulse_pilot_reference']['producer_owner']
+                    if pilot_owner['kind'] != 'artifact_store_native_stage':
+                        raise ValueError('selected Assembly pulse pilot is not an owned native Store stage')
+                    required_assets.append(pilot_owner['asset_id'])
+                    _write(work / "pulse_selection_use.json", json.loads(trajectory.data_path("pulse_selection_use").read_text(encoding="utf-8-sig")))
+                    account(work)
                 if comsol and not scalar:
                     detector_directory = (case_path if len(cohort) == 1 else
                                           case_path / "detector_contracts" / f"{ordinal:04d}")
@@ -1327,7 +1437,8 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
                     expected_frame = (inputs["composition"]["assembly_frame_id"] if comsol or assembly_pulse else
                         geometry["domain"]["frame_id"] if geometry.get("role") == "simion_neutral_world_collision_geometry"
                         else json.loads(field.data_path("compiled_model").read_text(encoding="utf-8-sig"))["native_frame_id"]
-                        if geometry.get("role") in {"simion_rf_ip_geometry", "simion_independent_oa_geometry"} else geometry["native_frame_id"])
+                        if geometry.get("role") in {"simion_rf_ip_geometry", "simion_independent_oa_geometry", "simion_ip_mr_complete_geometry"}
+                        else geometry["native_frame_id"])
                 if data["metadata"]["frame_id"] != expected_frame:
                     raise ValueError("native batch result has a different frame")
                 expected_clock = {"basis": "experiment_relative", "unit": "s", **particle_document(particles)["clock"]}

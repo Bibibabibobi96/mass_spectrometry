@@ -14,9 +14,10 @@ from unittest.mock import patch
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as sf, test_ip_mr_model as mf
 from tests.contracts.test_support import carrier_rf_pulse_scalar_owner_fixture as owner_fixture
 from msplatform.assembly.factory import assemble
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_IP_PHYSICS
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.mr_geometry_admission import compile_admitted_mr_geometry
 from msplatform.adapters.simion.geometry_plan import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path
@@ -174,7 +175,7 @@ def fixture_geometry_numerics(assembly):
 
 def _fixture_geometry():
     from importlib.resources import files
-    from msplatform.adapters.simion.prepared_model import scientific_multipole_drive
+    from msplatform.components.rf_multipole.drive import scientific_multipole_drive
     fixture=mf.current_fixture()
     example=json.loads(files('msplatform.examples').joinpath('rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'))
     components={name:resolve_component(req) for name,req in fixture['component_requests'].items()}
@@ -204,8 +205,8 @@ def _fixture_geometry():
         mr_authority=dict(source=dict(analyzer_electrode_voltages_v=list(range(1,21))),
             candidate=dict(s1=31.,s2=32.,p1=41.,p2=42.),mirror_voltages_v=[11.,12.,13.,14.,15.],
             detector_voltage_v=50.,mirror_shield_voltages_v=dict(positive_mirror_ground_shield=51.,negative_mirror_ground_shield=52.)))
-    drive['groups']={'multipole':scientific_multipole_drive(compiled.components_resolved['multipole'],compiled.frontend_geometry['electrode_bindings']['multipole'])}
-    model=compile_prepared_model(compiled,compiled.components_resolved,drive=drive,physics=RF_IP_PHYSICS)
+    drive['groups']={'multipole':scientific_multipole_drive(compiled.components_resolved['multipole'])}
+    model=compile_admitted_prepared_model(compiled,compiled.components_resolved,drive=drive,physics=RF_IP_PHYSICS)
     return assembly,compiled,model
 
 

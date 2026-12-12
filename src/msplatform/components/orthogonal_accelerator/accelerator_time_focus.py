@@ -240,6 +240,64 @@ def accelerator_state(
     )
 
 
+def solve_axial_time_focus(
+    exit_energy_per_charge_v: float,
+    focus_drift_after_exit_mm: float,
+    gap1_mm: float,
+    gap2_mm: float,
+    *,
+    release_position_mm: float,
+    gap1_drop_bounds_v: tuple[float, float],
+) -> AcceleratorState:
+    """Solve the first physical two-zone OA focus at fixed energy, in mm and V."""
+    energy = _as_finite_float(exit_energy_per_charge_v, "exit energy per charge")
+    target = _as_finite_float(focus_drift_after_exit_mm, "focus drift")
+    gap1 = _as_finite_float(gap1_mm, "first gap")
+    gap2 = _as_finite_float(gap2_mm, "second gap")
+    release_position = _as_finite_float(release_position_mm, "release position")
+    lower, upper = (_as_finite_float(value, "first-gap voltage drop bound")
+                    for value in gap1_drop_bounds_v)
+    if energy <= 0.0 or target < 0.0 or not 0.0 < release_position < gap1 or gap2 <= 0.0:
+        raise PhysicsContractError("axial focus requires physical energy, drift, gaps and release position")
+    if not 0.0 < lower < upper:
+        raise PhysicsContractError("first-gap voltage bounds must be positive and ordered")
+
+    def state_for(drop: float):
+        repeller = energy + drop * release_position / gap1
+        grid1 = repeller - drop
+        return accelerator_state(repeller, grid1, gap1, gap2, exit_v=0.0,
+                                 release_position_mm=release_position,
+                                 require_downstream_focus=False, zero_tolerance_mm=0.0)
+
+    # A small deterministic bracket scan avoids assuming the caller's old
+    # voltage point.  The first physical root is the only candidate in this
+    # design; no trial PA or flight is needed to derive it.
+    previous_drop, previous_value = lower, state_for(lower).first_order_focus_drift_mm - target
+    root: float | None = lower if previous_value == 0.0 else None
+    if root is None:
+        for index in range(1, 201):
+            candidate = lower + (upper - lower) * index / 200.0
+            value = state_for(candidate).first_order_focus_drift_mm - target
+            if value == 0.0 or previous_value * value < 0.0:
+                left, right = previous_drop, candidate
+                for _ in range(100):
+                    middle = (left + right) / 2.0
+                    middle_value = state_for(middle).first_order_focus_drift_mm - target
+                    if abs(middle_value) <= 1.0e-10:
+                        left = right = middle
+                        break
+                    if previous_value * middle_value <= 0.0:
+                        right = middle
+                    else:
+                        left, previous_value = middle, middle_value
+                root = (left + right) / 2.0
+                break
+            previous_drop, previous_value = candidate, value
+    if root is None:
+        raise PhysicsContractError("provider time-focus voltage root is not bracketed")
+    return state_for(root)
+
+
 def focus_drift_mm(
     u1_v: float,
     u2_v: float,

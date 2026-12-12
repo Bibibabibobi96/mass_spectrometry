@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -298,6 +299,220 @@ class PAIdentityTests(unittest.TestCase):
 
 
 class StorePAFamilyCacheTests(unittest.TestCase):
+    def test_regional_producer_replays_exact_bank_without_endpoint_callback(self):
+        from contextlib import ExitStack, nullcontext
+        from types import SimpleNamespace
+        from msplatform.applications.native_pa_stages import hold_regional_fast_adjust_family
+
+        baseline = file_record(self.source / 'field.pa', 'solver_native_binary')
+        regions = (dict(label='single_region', grid=dict(dimensions=[3, 3, 3], pitch_mm=[1., 1., 1.],
+                       origin_mm=[0., 0., 0.]), seed_gem='canonical inert GEM', scalar_pa=baseline,
+                       geometry_authority=file_record(self.source / 'other.pa', 'required_evidence'), surface=None),)
+        names = ('basis_sources.json', 'single_region.pa0', 'single_region.pa1', 'single_region.pa2')
+        for name in names:
+            (self.source / name).write_bytes(name.encode())
+        made = []
+        real_probe = store_owner.probe_store_pa_family_cache
+
+        def cache(store, current, filenames):
+            self.assertEqual(set(filenames), set(names))
+            evidence = self._evidence(names)
+            witness = json.loads(evidence.read_bytes())
+            witness['cache_key'] = canonical_pa_family_cache_key(current)
+            evidence.write_text(json.dumps(witness), encoding='utf-8')
+            with patch.object(store_owner, 'probe_store_pa_family_cache', real_probe):
+                publication = store_owner.publish_store_pa_family_cache(store, current, self.source, names, evidence)
+            made.append(publication)
+            for name in names:
+                (publication.generation_directory / name).chmod(stat.S_IREAD)
+            return SimpleNamespace(disposition=CacheDisposition.HIT, cache_key=publication.manifest['cache_key'],
+                                   generation_directory=publication.generation_directory)
+
+        with patch.object(store_owner, 'probe_store_pa_family_cache', side_effect=cache), patch(
+                'msplatform.execution.native_source_guard.guard_ready_store_evidence',
+                return_value=nullcontext(({}, lambda records, **opts: self.assertEqual(records, [baseline if opts else regions[0]['geometry_authority']])))):
+            with ExitStack() as held:
+                result = hold_regional_fast_adjust_family(held, SimpleNamespace(tools={'simion': self.source/'field.pa'}),
+                    artifact_store=self.store, geometry_identity={'source': 'inert'}, boundary_policy='bounded',
+                    phase='steady', axis_ids=['a'], voltages=[{'a': 1.}, {'a': 2.}],
+                    baseline=({'sha256': 'F'*64}, regions), load_endpoints=lambda: self.fail('would solve'),
+                    stage={}, policy={})
+                self.assertEqual(result['asset_id'], made[0].asset_id)
+                self.assertEqual(result['generation_sha256'], made[0].manifest['generation_sha256'])
+                region, = result['regions']
+                self.assertEqual(region['boundary'], baseline)
+                self.assertEqual(len(region['members']), 2)
+                self.assertTrue(all(r['retention_role'] == 'solver_native_binary' for r in region['members']))
+
+        # Between the first MISS and the native stage acquiring the builder,
+        # another owner can publish the exact same current generation.
+        from contextlib import contextmanager
+        stops = []
+
+        @contextmanager
+        def owner(*args, **kwargs):
+            try:
+                yield {}
+            except Exception as failure:
+                stops.append(str(failure))
+                raise
+
+        def execute(_context, *, action, **_):
+            return action(None)
+
+        ready = real_probe(self.store, made[0].manifest['identity'], names)
+        miss = SimpleNamespace(disposition=CacheDisposition.MISS, cache_key=ready.cache_key)
+        with patch.object(store_owner, 'probe_store_pa_family_cache', side_effect=[miss, ready]), patch.object(
+                store_owner, 'hold_private_pa_builders', return_value=({}, (), None)), patch(
+                'msplatform.execution.native_source_guard.guard_ready_store_evidence',
+                return_value=nullcontext(({}, lambda *_args, **_kwargs: None))), patch(
+                'msplatform.execution.owner.standalone_native_store', side_effect=owner), patch(
+                'msplatform.execution.owner.run_managed_stage', side_effect=execute) as stage:
+            with ExitStack() as held:
+                raced = hold_regional_fast_adjust_family(
+                    held, SimpleNamespace(tools={'simion': self.source/'field.pa'}),
+                    artifact_store=self.store, geometry_identity={'source': 'inert'}, boundary_policy='bounded',
+                    phase='steady', axis_ids=['a'], voltages=[{'a': 1.}, {'a': 2.}],
+                    baseline=({'sha256': 'F'*64}, regions), load_endpoints=lambda: [({'sha256': 'E'*64}, regions)],
+                    stage={'limits': {'transient_run_directory_bytes': 32*1024**2,
+                                      'compact_final_retained_bytes': 32*1024**2}, 'artifact_retention': {}}, policy={})
+                self.assertEqual(raced['generation_sha256'], result['generation_sha256'])
+                self.assertEqual(raced['asset_id'], result['asset_id'])
+        stage.assert_called_once()
+        self.assertEqual(stops, ['Another owner published this regional PA generation before build'])
+
+        with self.store.inplace_asset('simion_pa_family', made[0].manifest['store_key']) as _pending, patch.object(
+                store_owner, 'probe_store_pa_family_cache',
+                return_value=SimpleNamespace(disposition=CacheDisposition.MISS, cache_key=made[0].manifest['cache_key'])), patch(
+                'msplatform.execution.native_source_guard.guard_ready_store_evidence',
+                return_value=nullcontext(({}, lambda *_args, **_kwargs: None))):
+            with ExitStack() as held, self.assertRaisesRegex(PAFamilyCacheError, 'builder is unfinished'):
+                hold_regional_fast_adjust_family(
+                    held, SimpleNamespace(tools={'simion': self.source/'field.pa'}),
+                    artifact_store=self.store, geometry_identity={'source': 'inert'}, boundary_policy='bounded',
+                    phase='steady', axis_ids=['a'], voltages=[{'a': 1.}, {'a': 2.}],
+                    baseline=({'sha256': 'F'*64}, regions), load_endpoints=lambda: self.fail('would solve'),
+                    stage={'limits': {'transient_run_directory_bytes': 32*1024**2,
+                                      'compact_final_retained_bytes': 32*1024**2}}, policy={})
+
+        # A first build in an otherwise empty Store stopped after freezing
+        # its members but before any independent verifier completed.
+        import subprocess
+        import sys
+        from msplatform.storage import ArtifactStore
+
+        first_store = ArtifactStore(self.root / "interrupted")
+        bank_identity = made[0].manifest['identity']
+        key = made[0].manifest['store_key']
+        with first_store.inplace_asset('native_stage', 'first-writer') as (stage_id, run_root, claim_id, _):
+            config = run_root / 'runs' / 'fixture-run' / 'run_config.json'
+            config.parent.mkdir(parents=True)
+            config.write_text('{"run_id":"fixture-run"}', encoding='utf-8')
+            with store_owner.hold_store_pa_family_builder(first_store, bank_identity, names,
+                    producer_run_config=config, stage_asset_id=stage_id, stage_claim_id=claim_id) as (
+                    asset_id, directory, _, _):
+                subprocess.run([sys.executable, '-B', '-c',
+                    'from pathlib import Path; import sys; '
+                    '[Path(sys.argv[1], name).write_bytes(name.encode()) for name in sys.argv[2:]]',
+                    str(directory / 'payload'), *names], cwd=directory / 'payload', timeout=30, check=True)
+                pending = store_owner.advance_private_pa_family(directory, asset_id, bank_identity, names)
+                self.assertEqual(pending.action_required, 'verify')
+                self.assertIsNotNone(pending.inventory_sha256)
+        transaction = directory / 'transaction.json'
+        self.assertIsNone(json.loads(transaction.read_bytes())['verification'])
+        paths = (config, transaction, *(directory / 'payload' / name for name in names))
+        before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in paths}
+
+        reopened = ArtifactStore(first_store.root)
+        self.assertEqual(reopened.asset_status(asset_id)['state'], 'publishing')
+        self.assertIsNone(reopened.find_asset(key))
+        with patch('msplatform.execution.native_source_guard.guard_ready_store_evidence',
+                return_value=nullcontext(({}, lambda *_args, **_kwargs: None))), patch(
+                'msplatform.execution.owner.run_managed_stage',
+                side_effect=AssertionError('unexpected build or verifier dispatch')) as dispatch:
+            with ExitStack() as held, self.assertRaisesRegex(PAFamilyCacheError, 'builder is unfinished'):
+                hold_regional_fast_adjust_family(
+                    held, SimpleNamespace(tools={'simion': self.source/'field.pa'}),
+                    artifact_store=reopened, geometry_identity={'source': 'inert'}, boundary_policy='bounded',
+                    phase='steady', axis_ids=['a'], voltages=[{'a': 1.}, {'a': 2.}],
+                    baseline=({'sha256': 'F'*64}, regions), load_endpoints=lambda: self.fail('would solve'),
+                    stage={'limits': {'transient_run_directory_bytes': 32*1024**2,
+                                      'compact_final_retained_bytes': 32*1024**2}}, policy={})
+            dispatch.assert_not_called()
+        self.assertEqual({path: (path.read_bytes(), path.stat().st_mtime_ns) for path in paths}, before)
+        self.assertEqual(reopened.asset_status(asset_id)['state'], 'publishing')
+        self.assertIsNone(reopened.find_asset(key))
+        self.assertFalse((directory / 'generation').exists())
+
+    def test_native_regional_reopen_requires_original_combined_baseline(self):
+        import subprocess
+        from msplatform.adapters.simion.resources import native_resource_path
+
+        lua = os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1')
+        if not lua:
+            self.skipTest('standalone Lua interpreter required')
+        composition = self.root / 'fake_composer.lua'
+        spec = self.root / 'spec.lua'
+        runner = self.root / 'runner.lua'
+        composition.write_text('return function() return function() return tonumber(arg.expected),1,2,3 end end',
+                               encoding='ascii')
+        spec.write_text('return {scalar_adapter=arg.composer, response_count=2,'
+                        'inventory_sha256=string.rep("F",64), levels={{label="only",stem="out",'
+                        'dimensions={3,3,3}, pitch_mm={1,1,1}, origin_mm={0,0,0},'
+                        'sources={"baseline.pa","endpoint.pa"}}}}', encoding='ascii')
+        runner.write_text('''
+local program,spec,composer,expected=arg[1],arg[2],arg[3],arg[4]
+arg={'--regional-reopen',spec,composer=composer,expected=expected}
+local pa={nx=3,ny=3,nz=3,dx_mm=1,dy_mm=1,dz_mm=1,
+  symmetry='3dplanar[x]',potential_type='electric',debug_max_voltage=100000}
+function pa:point() return 500,false end
+function pa:potential_vc(x,y,z)
+  assert(x==1 and y==1 and z==1, 'baseline must use the runtime sample coordinate')
+  return 499.9999685
+end
+function pa:close() end
+simion={pas={open=function() return pa end}}
+dofile(program)
+''', encoding='ascii')
+        for voltage, expected in (('499.9999685', 0), ('500', 1), ('501', 1)):
+            with self.subTest(voltage=voltage):
+                result = subprocess.run([lua, str(runner), str(native_resource_path(
+                    'assemble_native_fast_adjust_family.lua')), str(spec), str(composition), voltage],
+                    cwd=self.root, capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                if expected == 0:
+                    self.assertIn('SIMION_REGIONAL_FAST_ADJUST_REOPEN=PASS ' + 'F'*64, result.stdout)
+                else:
+                    self.assertNotIn('SIMION_REGIONAL_FAST_ADJUST_REOPEN=PASS', result.stdout)
+                    self.assertIn('combined regional baseline differs', result.stderr)
+
+    def test_owned_inventory_projects_explicit_roles_without_reinventoring(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            evidence, payload = root / 'science.pa1', root / 'opaque'
+            evidence.write_bytes(b'proof')
+            payload.write_bytes(b'field')
+            items = [{'name': p.name, 'bytes': p.stat().st_size, 'sha256': file_sha256(p)}
+                     for p in (evidence, payload)]
+            for p in (evidence, payload):
+                p.chmod(stat.S_IREAD)
+            try:
+                roles = {evidence.name: 'required_evidence', payload.name: 'solver_native_binary'}
+                with patch.object(store_owner, 'file_sha256', side_effect=AssertionError('rehashed inventory')):
+                    records = store_owner.pa_family_file_records(root, items, roles)
+                self.assertEqual(records[evidence.name]['retention_role'], 'required_evidence')
+                self.assertEqual(records[payload.name]['retention_role'], 'solver_native_binary')
+                self.assertEqual([r['sha256'] for r in records.values()], [r['sha256'] for r in items])
+                for wrong in ({'absent': 'required_evidence'}, {payload.name: 'unclassified'}):
+                    with self.subTest(wrong=wrong), self.assertRaisesRegex(PAFamilyCacheError, 'explicit roles'):
+                        store_owner.pa_family_file_records(root, items, wrong)
+                payload.chmod(stat.S_IREAD | stat.S_IWRITE)
+                with self.assertRaisesRegex(PAFamilyCacheError, 'not sealed in place'):
+                    store_owner.pa_family_file_records(root, items, roles)
+            finally:
+                for p in (evidence, payload):
+                    p.chmod(stat.S_IREAD | stat.S_IWRITE)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
@@ -345,6 +560,24 @@ class StorePAFamilyCacheTests(unittest.TestCase):
         )
         self.assertEqual((output.destination_directory / "field.pa").read_bytes(), b"field")
         self.assertFalse((output.destination_directory / "other.pa").exists())
+
+    def test_metadata_only_hold_authenticates_exact_manifest_against_store(self):
+        published = store_owner.publish_store_pa_family_cache(
+            self.store, identity(), self.source, ["field.pa"], self._evidence(["field.pa"]),
+        )
+        selectors = (published.manifest["cache_key"], published.manifest["generation_sha256"])
+        with patch.object(pa_records, "_verify_payload_record", side_effect=AssertionError("payload was rehashed")):
+            with store_owner.hold_store_pa_family_generation(self.store, *selectors, verify_payload=False) as held:
+                self.assertEqual((held[0], held[2]), (published.asset_id, published.manifest))
+            manifest_path = published.generation_directory / pa_records.MANIFEST_NAME
+            sealed_bytes = manifest_path.read_bytes()
+            manifest_path.chmod(stat.S_IWRITE)
+            manifest_path.write_bytes(sealed_bytes + b" ")
+            # The manifest is still logically identical, so generation
+            # digest validation alone does not protect its frozen bytes.
+            with self.assertRaisesRegex(PAFamilyCacheError, "manifest differs from its sealed catalog"):
+                with store_owner.hold_store_pa_family_generation(self.store, *selectors, verify_payload=False):
+                    self.fail("read accepted replaced manifest bytes")
 
     def test_store_missing_and_tampered_payload_fail_closed(self):
         missing = store_owner.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
@@ -449,6 +682,21 @@ class StoreTransactionTests(unittest.TestCase):
         self.assertEqual(repeated.generation_sha256, published.generation_sha256)
         self.assertEqual(repeated.generation_directory, published.generation_directory)
 
+    def test_post_verifier_same_size_payload_tamper_refuses_ready(self):
+        names = ('a.pa0',)
+        first = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
+        member = first.build_directory / names[0]
+        member.write_bytes(b'held')
+        pending = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
+        self.assertEqual(pending.action_required, 'verify')
+        # Model a change after reopening has stopped and its OS handles close.
+        member.chmod(stat.S_IWRITE)
+        member.write_bytes(b'evil')
+        with self.assertRaises(PAFamilyCacheError):
+            store_owner.advance_store_pa_family_transaction(self.store, identity(), names,
+                verification_evidence=self._evidence(pending))
+        self.assertIsNone(self.store.find_asset(pa_records.pa_family_store_key(identity(), names)))
+
     def test_private_generation_waits_for_explicit_store_publication(self):
         names = ('a.pa#', 'b.pa0', 'c.pa1')
         first = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
@@ -544,6 +792,8 @@ class StoreTransactionTests(unittest.TestCase):
                     'builders': [{'cache_key': canonical_pa_family_cache_key(identity()),
                                   'asset_id': asset, 'directory': str(directory), 'filenames': list(names)}]}
                 descriptor.write_text(json.dumps(document), encoding='utf-8')
+                self.assertNotEqual(directory.name, asset)
+                self.assertEqual(self.store.asset_id_at_path(directory.relative_to(self.store.root)), asset)
                 self.assertEqual(resolve_private_pa_builder(descriptor, self.store.root, identity(), names), (asset, directory))
                 identity_path = run / 'inputs' / 'identity.json'
                 identity_path.write_text(json.dumps(identity()), encoding='utf-8')
@@ -558,6 +808,11 @@ class StoreTransactionTests(unittest.TestCase):
                 other = ArtifactStore(self.root / 'wrong-store')
                 with self.assertRaises(PAFamilyCacheError):
                     resolve_private_pa_builder(descriptor, other.root, identity(), names)
+                initial = config.read_bytes()
+                config.write_bytes(initial + b' ')
+                with self.assertRaisesRegex(PAFamilyCacheError, 'owner or producer differs'):
+                    resolve_private_pa_builder(descriptor, self.store.root, identity(), names)
+                config.write_bytes(initial)
                 document['builders'][0]['asset_id'] = 'wrong'
                 descriptor.write_text(json.dumps(document), encoding='utf-8')
                 with self.assertRaises(PAFamilyCacheError):
@@ -725,6 +980,206 @@ class StoreTransactionTests(unittest.TestCase):
         )
         self.assertEqual(published.action_required, "complete")
         self.assertEqual((published.generation_directory / "field.response1.pa").read_bytes(), b"good")
+
+
+class StoppedRegionalBuildEvidenceTests(unittest.TestCase):
+    def test_build_binding_requires_same_stage_family_process_and_release(self):
+        import sqlite3
+        from contextlib import closing
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            run = root / 'runs' / 'previous'
+            (run / 'results').mkdir(parents=True)
+            config = run / 'run_config.json'
+            config.write_text('{}', encoding='utf-8')
+            host = root / 'host.sqlite3'
+            with closing(sqlite3.connect(host)) as db, db:
+                db.execute('CREATE TABLE state (id INTEGER, document TEXT)')
+                db.execute('INSERT INTO state VALUES (?,?)', (1, json.dumps({'schema_version': 1, 'records': []})))
+            host_info = host.stat()
+            release = {'inherited': False, 'token': 'host-token',
+                       'result': {'status': 'released', 'token': 'host-token'}, 'error': None}
+            operation = {'operation_id': 'build_regional_family',
+                         'observation': {'exit_confirmed': True, 'returncode': 0, 'process_id': 123,
+                                         'process_started_at_utc_ticks': 100},
+                         'resource_release_id': 'release'}
+            release_row = {'release_id': 'release', 'completion_receipt': {'host_release': release}}
+            proof = {'writers_stopped': True, 'operations': [operation], 'resource_releases': [release_row]}
+            completion = run / 'results' / 'execution_completion.json'
+            completion.write_text(json.dumps({'writer_completion': proof}), encoding='utf-8')
+            manifest = {'run_id': 'previous', 'run_config': {'path': str(config)},
+                        'outputs': [{'path': str(completion)}]}
+            catalog = root / 'catalog.sqlite3'
+            with closing(sqlite3.connect(catalog)) as db, db:
+                db.execute('''CREATE TABLE native_bindings(id TEXT, operation_id TEXT, worker_pid INTEGER,
+                    worker_started TEXT, host_token TEXT, host_state_path TEXT, host_file_id TEXT,
+                    completion TEXT, state TEXT)''')
+                db.execute('CREATE TABLE native_binding_controls(binding_id TEXT, control_id TEXT, kind TEXT)')
+                db.execute('INSERT INTO native_bindings VALUES (?,?,?,?,?,?,?,?,?)',
+                    ('binding', 'build_regional_family', 123, '100', 'host-token', str(host),
+                     json.dumps([host_info.st_dev, host_info.st_ino]), json.dumps(proof), 'complete'))
+                db.executemany('INSERT INTO native_binding_controls VALUES (?,?,?)',
+                    [('binding', 'family-claim', 'claim'), ('binding', 'stage-claim', 'stage_writer')])
+
+            class FixtureStore:
+                def _db(self):
+                    return closing(sqlite3.connect(catalog))
+
+            store_owner._require_stopped_regional_build(FixtureStore(), 'family-claim', 'stage-claim', manifest)
+            for family, stage in [('wrong-family', 'stage-claim'), ('family-claim', 'wrong-stage')]:
+                with self.subTest(family=family, stage=stage), self.assertRaises(PAFamilyCacheError):
+                    store_owner._require_stopped_regional_build(FixtureStore(), family, stage, manifest)
+            operation['observation']['returncode'] = 1
+            completion.write_text(json.dumps({'writer_completion': proof}), encoding='utf-8')
+            with self.assertRaisesRegex(PAFamilyCacheError, 'successful build'):
+                store_owner._require_stopped_regional_build(FixtureStore(), 'family-claim', 'stage-claim', manifest)
+            operation['observation']['returncode'] = 0
+            operation['observation']['process_id'] = 124
+            completion.write_text(json.dumps({'writer_completion': proof}), encoding='utf-8')
+            with self.assertRaisesRegex(PAFamilyCacheError, 'binding differs'):
+                store_owner._require_stopped_regional_build(FixtureStore(), 'family-claim', 'stage-claim', manifest)
+
+    @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell required')
+    def test_stopped_inventory_reopens_under_original_claim(self):
+        from dataclasses import replace
+        from msplatform.execution.completion import no_particle_batch_completion_api
+        from msplatform.execution.native_artifact_controls import protect_native_source_claims
+        from msplatform.execution.owner import current_managed_native_store, run_managed_stage
+        from tests.contracts.test_execution_runtime import NormalOwnerTests
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            helper = NormalOwnerTests()
+            policy = root / 'capacity.json'
+            policy.write_text(json.dumps(helper._policy()), encoding='utf-8')
+            context = replace(helper._context(root), capacity_policy_path=policy)
+            context.workspace.mkdir(parents=True)
+            names = ('raw.pa0', 'basis.pa1')
+            roles = {name: 'solver_native_binary' for name in names}
+            family = identity()
+            cache_key = canonical_pa_family_cache_key(family)
+            plan = {'components': [dict(cacheable=True, role='regional_fast_adjust', identity=family,
+                                         cache_key=cache_key, expected_files=names)]}
+            observed = {}
+
+            def initial(session):
+                store = current_managed_native_store()['store']
+                _, builders, _ = store_owner.hold_private_pa_builders(session, store, plan)
+                item, = builders
+                with protect_native_source_claims(store, (item['claim_id'],)):
+                    session.run_process('build_regional_family', executable=Path(sys.executable),
+                        arguments=['-c', 'print("inert regional build")'], role='GATE',
+                        stage='software_tests', limits=None)
+                    payload = item['directory'] / 'payload'
+                    for name in names:
+                        (payload / name).write_bytes(('inert ' + name).encode())
+                    pending = store_owner.advance_private_pa_family(item['directory'], item['asset_id'], family, names)
+                    observed.update(asset_id=item['asset_id'], inventory=pending.inventory_sha256,
+                                    transaction=item['directory'] / pa_records.TRANSACTION_NAME)
+                    try:
+                        session.run_process('verify_regional_family', executable=Path(sys.executable),
+                            arguments=['-c', 'raise SystemExit(7)'], role='GATE',
+                            stage='software_tests', limits=None)
+                    except BaseException as failure:
+                        snapshot = store_owner.snapshot_stopped_pa_builder(store, asset_id=item['asset_id'],
+                            claim_id=item['claim_id'], directory=item['directory'], identity=family,
+                            filenames=names, session=session, operation_id='verify_regional_family')
+                        failure.failure_output_paths = [str(snapshot)]
+                        raise
+
+            args = helper._arguments(root, initial)
+            store = args['artifact_store']
+            args.update(run_id='20261212_100000__test__python__regional-old',
+                expected_operation_ids=('build_regional_family', 'verify_regional_family'),
+                operation_dependencies={'verify_regional_family': ['build_regional_family']},
+                action_record=file_record(Path(__file__), 'required_evidence'),
+                completion_api=no_particle_batch_completion_api)
+            with self.assertRaises(Exception):
+                run_managed_stage(context, **args)
+            manifest_path = next(store.root.glob('assets/native_stage/*/*/runs/*/run_manifest.json'))
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+            snapshot = next(item for item in manifest['outputs']
+                            if Path(item['path']).name.startswith('pa_transaction_'))
+            previous = {'manifest': file_record(manifest_path, 'required_evidence'), 'snapshot': snapshot,
+                        'transaction_path': str(observed['transaction'])}
+            old_manifest, old_snapshot = manifest_path.read_bytes(), Path(snapshot['path']).read_bytes()
+            old_transaction = json.loads(observed['transaction'].read_text(encoding='utf-8'))
+            original_files = {name: (observed['transaction'].parent / 'payload' / name).read_bytes() for name in names}
+
+            def reopen(session, *, fail=False):
+                for bad_previous, bad_family, bad_inventory in (
+                    (previous, family, '0' * 64),
+                    ({**previous, 'snapshot': {**snapshot, 'sha256': '0' * 64}}, family, observed['inventory']),
+                    (previous, {**family, 'mesh': {'mm_per_gu': [2, 1, 1]}}, observed['inventory']),
+                ):
+                    with self.assertRaises((ValueError, PAFamilyCacheError)):
+                        with store_owner.hold_stopped_regional_pa_verification(store, previous=bad_previous,
+                                identity=bad_family, filenames=names, inventory_sha256=bad_inventory,
+                                session=session, roles=roles):
+                            self.fail('mismatched source entered the verifier')
+                store_key = pa_records.pa_family_store_key(family, names)
+                with store.adopt_inplace_asset(observed['asset_id'], expected_key=store_key):
+                    with self.assertRaises((ValueError, OSError, TimeoutError)):
+                        with store_owner.hold_stopped_regional_pa_verification(store, previous=previous,
+                                identity=family, filenames=names, inventory_sha256=observed['inventory'],
+                                session=session, roles=roles):
+                            self.fail('held builder entered a second verifier')
+                payload_file = observed['transaction'].parent / 'payload' / names[0]
+                payload_file.chmod(stat.S_IREAD | stat.S_IWRITE)
+                payload_file.write_bytes(b'x' * len(original_files[names[0]]))
+                payload_file.chmod(stat.S_IREAD)
+                try:
+                    with self.assertRaises((ValueError, OSError, PAFamilyCacheError)):
+                        with store_owner.hold_stopped_regional_pa_verification(store, previous=previous,
+                                identity=family, filenames=names, inventory_sha256=observed['inventory'],
+                                session=session, roles=roles):
+                            self.fail('changed payload entered the verifier')
+                finally:
+                    payload_file.chmod(stat.S_IREAD | stat.S_IWRITE)
+                    payload_file.write_bytes(original_files[names[0]])
+                    payload_file.chmod(stat.S_IREAD)
+                with store_owner.hold_stopped_regional_pa_verification(store, previous=previous,
+                        identity=family, filenames=names, inventory_sha256=observed['inventory'],
+                        session=session, roles=roles) as source:
+                    self.assertEqual(source['asset_id'], observed['asset_id'])
+                    with protect_native_source_claims(store, (source['claim_id'],)):
+                        command = ('raise SystemExit(7)' if fail else
+                                   'print(' + repr('SIMION_REGIONAL_FAST_ADJUST_REOPEN=PASS '
+                                                   + observed['inventory']) + ')')
+                        session.run_process('verify_regional_family', executable=Path(sys.executable),
+                            arguments=['-c', command],
+                            role='GATE', stage='software_tests', limits=None,
+                            immutable_input_records=list(source['records'].values()))
+                output = session.declare_file(session.result_dir / 'reopened.json', 'required_evidence')
+                output.write_text('{}', encoding='utf-8')
+                return dict(status='success', summary={}, output_paths=[str(output)],
+                            required_output_paths=[str(output)], retention_preserve_paths=[], manifest_extra_fields={})
+
+            successor = dict(args, action=reopen, run_id='20261212_100001__test__python__regional-reopen',
+                             expected_operation_ids=('verify_regional_family',), operation_dependencies={})
+            from functools import partial
+            with self.assertRaises(Exception):
+                run_managed_stage(context, **dict(successor, action=partial(reopen, fail=True)))
+            failed_run = next(store.root.glob('assets/native_stage/*/*/runs/'
+                '20261212_100001__test__python__regional-reopen'))
+            failed_completion = json.loads((failed_run / 'results/execution_completion.json').read_text(encoding='utf-8'))
+            self.assertEqual(failed_completion['status'], 'failed')
+            self.assertEqual(failed_completion['writer_completion']['operations'][0]['observation']['returncode'], 7)
+            self.assertTrue(json.loads((failed_run / 'summary.json').read_text(encoding='utf-8'))['writers_stopped'])
+            self.assertEqual(store.asset_status(observed['asset_id'])['state'], 'publishing')
+            self.assertEqual(json.loads(observed['transaction'].read_text(encoding='utf-8')), old_transaction)
+            successor['run_id'] = '20261212_100002__test__python__regional-reopen'
+            result = run_managed_stage(context, **successor)
+            self.assertEqual(result['status'], 'success')
+            self.assertEqual(manifest_path.read_bytes(), old_manifest)
+            self.assertEqual(Path(snapshot['path']).read_bytes(), old_snapshot)
+            final = json.loads(observed['transaction'].read_text(encoding='utf-8'))
+            self.assertEqual(final['producer'], old_transaction['producer'])
+            self.assertEqual(final['files'], old_transaction['files'])
+            self.assertEqual(store.asset_status(observed['asset_id'])['state'], 'ready')
+            for name in names:
+                self.assertEqual((observed['transaction'].parent / 'generation' / name).read_bytes(), original_files[name])
 
 
 if __name__ == "__main__":

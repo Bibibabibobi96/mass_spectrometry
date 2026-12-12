@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Mapping
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from msplatform.adapters.simion.prepared_model import model_geometry
 
 def working_point_member_id(point: dict) -> str:
     """Stable PA member name: labels identify repeated RF responses only."""
@@ -66,6 +65,8 @@ def frontend_field_identity(design: dict, domain_id: str, *, member_id: str, par
 def downstream_identity(model: CompiledPreparedModel, *, raw_assets: Mapping, convergence_v: Mapping,
                         tool_identity: Mapping, builder_identities: Mapping) -> dict:
     """Bind only actual spatial inputs; exclude source, RF phase/frequency and clock."""
+    from msplatform.adapters.simion.prepared_model import model_geometry
+
     geometry = model_geometry(model, downstream_drive=True)
     roles = {'flight_tube', 'reflectron', 'detector'}
     if set(raw_assets) != roles or set(convergence_v) != roles:

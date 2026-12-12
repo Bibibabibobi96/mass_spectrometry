@@ -20,7 +20,7 @@ from msplatform.results.mr_bunch_source import (
 from msplatform.components.multi_reflection_tof.bunch_source import (
     validate_bunch_receipt_identity, validate_bunch_source_rows,
     deterministic_ideal_bunch_states, bunch_identity,
-    _SLOW_ENERGY_SAMPLING_METHOD, _SLOW_ENERGY_PAIRS_SAMPLING_METHOD,
+    _SAMPLING_METHOD, _SLOW_ENERGY_SAMPLING_METHOD, _SLOW_ENERGY_PAIRS_SAMPLING_METHOD,
     _ABERRATION_SENTINEL_SAMPLING_METHOD, _EXTENDED_ABERRATION_SENTINEL_SAMPLING_METHOD,
     _FORMAL_VOLUME_SAMPLING_METHOD, _GAUSSIAN_VOLUME_SAMPLING_METHOD,
     _CONTROLLED_DIAGNOSTIC_COHORT_ROLE, _FORMAL_VOLUME_COHORT_ROLE,
@@ -145,6 +145,11 @@ def load_verified_bunch_source_receipt(receipt_path: Path) -> dict[str, Any]:
 
 def read_published_workpoint_bunch_center(run: Path, receipt_path: Path) -> dict[str, Any]:
     """Read the exact immutable center from a published current MR bunch source."""
+    result, rows = _read_published_bunch_source(run, receipt_path)
+    return {**result, "center": rows[0]}
+
+
+def _read_published_bunch_source(run: Path, receipt_path: Path):
     from contextlib import ExitStack
     from msplatform.io.file_identity import guarded_file_identity
     from msplatform.io.manifest_records import record_path, verified_successful_run_reference
@@ -187,8 +192,7 @@ def read_published_workpoint_bunch_center(run: Path, receipt_path: Path) -> dict
                 path, expected_bytes=record["bytes"], expected_sha256=record["sha256"]))
         rows = _verify_bunch_source_payload(receipt)
         # Admission proves existing ordered IDs 1..N and their exact clock.
-        return {"receipt": receipt, "definition": load_json_object(Path(receipt["definition"]["path"])),
-                "center": rows[0]}
+        return {"receipt": receipt, "definition": load_json_object(Path(receipt["definition"]["path"]))}, rows
 
 
 def resolve_bunch_source_interval(*, receipt_path: Path, particle_id_min: int, particle_id_max: int) -> dict[str, Any]:

@@ -15,6 +15,7 @@ from msplatform.components import PROVIDER_DEPENDENCIES, validate_provider_depen
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CORE_ROOT = REPO_ROOT / "src/msplatform"
 SCIENTIFIC_DOMAINS = {"analysis", "assembly", "contracts", "io", "particle_release"}
+COMMON_SCIENTIFIC_DOMAINS = SCIENTIFIC_DOMAINS - {"assembly"}
 PROVIDER_DOMAINS = {"rf_multipole", "orthogonal_accelerator",
                     "single_reflection_tof",
                     "apertured_tube_electron_impact_ion_source", "transverse_helical_filament_wehnelt_electron_gun",
@@ -27,7 +28,7 @@ COMPONENT_SCIENCE_ONLY = {"single_reflection_oa_tof"}
 # individual providers merely because this shared traversal exists.
 COMPONENT_INFRASTRUCTURE = {"model", "catalog", "geometry_members", "shape_query", "registry", "cad_geometry"}
 DOMAIN_IMPORTS = {
-    **{name: SCIENTIFIC_DOMAINS for name in SCIENTIFIC_DOMAINS},
+    **{name: COMMON_SCIENTIFIC_DOMAINS for name in COMMON_SCIENTIFIC_DOMAINS},
     "gas": {"gas", "contracts", "io"},
     "physics": {"physics", "contracts"},
     "fields": {"fields"},
@@ -38,11 +39,11 @@ DOMAIN_IMPORTS = {
     "storage": {"storage", "contracts"},
     "cli": {"cli", "compute", "inputs", "tracing", "results", "storage", "execution", "io"},
     "__main__": {"cli"},
-    "analysis": SCIENTIFIC_DOMAINS | {"gas"},
+    "analysis": COMMON_SCIENTIFIC_DOMAINS | {"gas"},
     "assembly": SCIENTIFIC_DOMAINS | {"components"},
     "components": SCIENTIFIC_DOMAINS | {"gas", "components"},
-    "execution": SCIENTIFIC_DOMAINS | {"execution", "results", "storage"},
-    "results": SCIENTIFIC_DOMAINS | {"results"},
+    "execution": COMMON_SCIENTIFIC_DOMAINS | {"execution", "results", "storage"},
+    "results": COMMON_SCIENTIFIC_DOMAINS | {"results"},
     "examples": SCIENTIFIC_DOMAINS | {"examples"},
     "adapters": {"adapters", "components", "contracts", "io"},
     "applications": SCIENTIFIC_DOMAINS | {
@@ -147,6 +148,16 @@ OA_IDEAL_ACCELERATOR_API = {
         "exact_accelerator_normalized_time_from_state", "compute_accelerator_time_derivatives",
     },
 }
+OA_JOINT_DESIGN_COMPONENT_EDGES = {
+    "design_compilation": {
+        "components.orthogonal_accelerator.accelerator_time_focus": {"accelerator_state", "focus_drift_mm"},
+    },
+    "finite_interval_design_compiler": {
+        "components.orthogonal_accelerator.accelerator_time_focus": {
+            "accelerator_state", "linear_phase_space_timing_coefficients", "match_finite_phase_space_interval",
+        },
+    },
+}
 CAPABILITY_ROOT_PLANNERS = {
     "compute.capability_planning": {"select_capability_plan"},
     "applications.capability_planning": {"select_native_capability_plan", "validate_native_trace_plan"},
@@ -217,7 +228,8 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         if (source_domain == "assembly" and len(parts) > 2 and parts[:2] == ["msplatform", "components"]
                 and parts[2] not in COMPONENT_INFRASTRUCTURE):
             oa_module = source_module.removeprefix("msplatform.assembly.models.oa_tof.")
-            if oa_module in OA_IDEAL_COMPONENT_CONSUMERS and _named_import_edge(target, OA_IDEAL_ACCELERATOR_API):
+            if (oa_module in OA_IDEAL_COMPONENT_CONSUMERS and _named_import_edge(target, OA_IDEAL_ACCELERATOR_API)
+                    or _named_import_edge(target, OA_JOINT_DESIGN_COMPONENT_EDGES.get(oa_module, {}))):
                 return None
             if source_module == "msplatform.assembly.models.mr_static_field" and target in {
                     "msplatform.components.multi_reflection_tof.voltage_authority",
@@ -283,10 +295,6 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             return None
         if source_module == "msplatform.compute.capability_planning":
             allowed = allowed - {"applications"}
-        if source_module == "msplatform.compute.wehnelt_model" and target in {
-                "msplatform.adapters.comsol.wehnelt_model",
-                "msplatform.adapters.comsol.wehnelt_model.build_wehnelt_model"}:
-            return None
         # The named OA model builds neutral SI field regions, without a tracer.
         if source_module == "msplatform.components.orthogonal_accelerator.ideal_field" and target in {
                 "msplatform.fields", "msplatform.fields.FieldRegion",
@@ -295,7 +303,7 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         if len(parts) > 1 and parts[1] not in allowed:
             return f"{source_domain} imports a reverse dependency: {target}"
         return None
-    if parts[0] in {"common", "projects", "integrations"}:
+    if parts[0] in {"common", "projects", "integrations", "research", "presets"}:
         return f"scientific core imports a repository owner: {target}"
     if parts[0] in {"cadquery", "OCP"} and not source_module.startswith("msplatform.adapters.cadquery."):
         return f"{source_domain} imports optional CAD kernel: {target}"
@@ -562,6 +570,13 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
         errors = core_boundary_errors(source, "msplatform.assembly.geometry_members", dependencies=set())
         self.assertTrue(any("assembly imports provider-specific physics" in error for error in errors))
 
+    def test_joint_oa_design_only_consumes_its_named_physics_operations(self):
+        source = "from msplatform.components.orthogonal_accelerator.accelerator_time_focus import focus_drift_mm"
+        root = "msplatform.assembly.models.oa_tof."
+        self.assertEqual(core_boundary_errors(source, root + "design_compilation", dependencies=set()), [])
+        self.assertTrue(core_boundary_errors(source, root + "finite_interval_design_compiler", dependencies=set()))
+        self.assertTrue(core_boundary_errors(source, "msplatform.assembly.unrelated", dependencies=set()))
+
     def test_shape_query_is_neutral_without_allowing_provider_imports(self):
         source = "from msplatform.components.shape_query import query_members"
         self.assertEqual(core_boundary_errors(source, "msplatform.assembly.example", dependencies=set()), [])
@@ -788,7 +803,7 @@ lib.import_module('.helper', __package__)
             ("applications.native_tracing", "from msplatform.compute.api import NativeTraceRequest"),
             ("applications.oa_focus_adjustment", "from msplatform.compute.api import calculate"),
             ("applications.oa_mr", "from msplatform.compute import oa_mr"),
-            ("applications.mr_analysis", "from msplatform.compute.mr_analysis import ExactKOperatingPointRequest"),
+            ("applications.mr_operating_point", "from msplatform.compute.api import calculate"),
             ("applications.cad_execution", "from msplatform.compute.cad import CadExportRequest"),
         )
         for module, source in edges:
@@ -858,6 +873,12 @@ lib.import_module('.helper', __package__)
             ("msplatform.io.strict_json", "from msplatform.cli import main"),
             ("msplatform.contracts.clock", "from msplatform.execution import recovery"),
             ("msplatform.results.artifacts", "from msplatform.execution import owner"),
+            ("msplatform.results.component_exit_history", "from msplatform.assembly.ip_mr_connection import validate_component_exit_binding"),
+            ("msplatform.analysis.example", "from msplatform.assembly import ip_mr_connection"),
+            ("msplatform.contracts.example", "from msplatform.assembly import ip_mr_connection"),
+            ("msplatform.execution.example", "from msplatform.assembly import ip_mr_connection"),
+            ("msplatform.io.example", "from msplatform.assembly import ip_mr_connection"),
+            ("msplatform.particle_release.example", "from msplatform.assembly import ip_mr_connection"),
             ("msplatform.results.artifacts", "import subprocess"),
             ("msplatform.analysis.example", "from msplatform.results import open_artifact"),
             ("msplatform.io.file_identity", "import subprocess"),
@@ -872,6 +893,9 @@ lib.import_module('.helper', __package__)
             ("msplatform.capabilities", "import subprocess"),
             ("msplatform.backends.simion.geometry", "import subprocess"),
             ("msplatform.execution.process", "import common.host_resource_scheduler"),
+            ("msplatform.compute.api", "from research.reference_trace import defaults"),
+            ("msplatform.inputs.example", "import presets"),
+            ("msplatform.applications.example", "import importlib; importlib.import_module('presets')"),
             ("msplatform.examples", "from msplatform import capabilities"),
             ("msplatform.unreviewed.entry", "import math"),
             ("msplatform.capabilities", "from msplatform.components import unreviewed"),

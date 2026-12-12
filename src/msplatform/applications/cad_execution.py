@@ -6,11 +6,14 @@ from pathlib import Path
 from typing import Mapping
 
 from msplatform.io.manifest_records import file_record, verify_record
+from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.cadquery.step import step_export_filename
 
-WORKER_CODE = "from msplatform.applications.cad_execution import export_worker;import sys;export_worker(sys.argv[1])"
+WORKER_CODE = "from msplatform.applications.cad_execution import export_worker;import sys;export_worker(sys.argv[1], sys.argv[2])"
 _REQUEST_FIELDS = {"schema_version", "role", "snapshot_record", "options_record", "representation",
-                   "run_directory", "step_path", "report_path"}
+                   "run_directory", "step_path", "report_path", "projection"}
+_PROJECTION_FIELDS = {"filename", "members", "names", "root_name", "local_component", "parent_instance_ids",
+                      "selected_instance_ids", "node_names", "representation", "step_options", "neutral_members"}
 
 
 def _write_new(path: Path, value: Mapping) -> None:
@@ -31,15 +34,19 @@ def _read(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def export_worker(path: str | Path) -> None:
+def _projection_sha256(projection, snapshot_record, options_record):
+    return canonical_json_sha256(dict(projection=projection, snapshot_sha256=snapshot_record["sha256"],
+                                      options_sha256=options_record["sha256"]))
+
+
+def export_worker(path: str | Path, expected_projection_sha256: str) -> None:
     """Consume the frozen request using installed imports; no solver/GUI/source."""
     from msplatform.adapters.cadquery.step import export_assembly_step
-    from msplatform.applications.cad_projection import resolve_step_projection
 
     path = Path(path).resolve()
     request = _read(path)
     if (not isinstance(request, dict) or set(request) != _REQUEST_FIELDS
-            or type(request["schema_version"]) is not int or request["schema_version"] != 1
+            or type(request["schema_version"]) is not int or request["schema_version"] != 2
             or request["role"] != "assembly_step_export_request"):
         raise ValueError("unsupported CAD worker request")
     root = Path(request["run_directory"])
@@ -63,7 +70,24 @@ def export_worker(path: str | Path) -> None:
     snapshot, options = map(_read, inputs)
     if step != root / 'results' / step_export_filename(options) or report != root / 'results/cad_export_report.json':
         raise ValueError('CAD output differs from its owned destination')
-    source_projection = resolve_step_projection(snapshot, representation=request["representation"], options=options)
+    carrier = request["projection"]
+    if _projection_sha256(carrier, request["snapshot_record"], request["options_record"]) != expected_projection_sha256:
+        raise ValueError("CAD projection differs from its owner binding")
+    if (not isinstance(carrier, dict) or set(carrier) != _PROJECTION_FIELDS
+            or carrier["filename"] != step.name or carrier["representation"] != request["representation"]
+            or carrier["step_options"] != options or type(carrier["local_component"]) is not bool
+            or carrier["local_component"] != (snapshot.get("cad_target") == "component")
+            or carrier["neutral_members"] != snapshot.get("neutral_source", {}).get("members", {})):
+        raise ValueError("CAD projection differs from its frozen snapshot or options")
+    members, names = carrier["members"], carrier["names"]
+    if (not isinstance(members, list) or not members or not isinstance(names, list)
+            or len(members) != len(names) or not all(isinstance(name, str) and name for name in names)
+            or len({name.casefold() for name in names}) != len(names)):
+        raise ValueError("CAD projection requires one unique label per admitted member")
+    keys = [(row["instance_id"], row["member_id"]) for row in members]
+    if len(set(keys)) != len(keys):
+        raise ValueError("CAD projection contains duplicate member identities")
+    source_projection = dict(carrier, names=dict(zip(keys, names, strict=True)))
     neutral = _owned_neutral_paths(root, snapshot)
     extra = {'neutral_paths': neutral} if neutral else {}
     projection = export_assembly_step(source_projection, destination=step, **extra)
@@ -90,7 +114,7 @@ def _owned_neutral_paths(root: Path, snapshot: Mapping) -> dict:
     return inputs
 
 
-def execute_cad_export(session, *, snapshot: Mapping, representation: str,
+def execute_cad_export(session, *, snapshot: Mapping, representation: str, projection: Mapping,
                        options: Mapping, limits: Mapping, neutral_sources=None) -> dict:
     """Freeze one complete snapshot and delegate transport to the real RunSession."""
     if session.expected_operation_ids != ("export_step",):
@@ -129,15 +153,18 @@ def execute_cad_export(session, *, snapshot: Mapping, representation: str,
             freeze_file(source, target, retention_role='solver_native_binary')
             verify_record('copied exact STEP body', dict(declared, path=str(target)))
             records['neutral_' + key] = file_record(target, 'solver_native_binary')
-    _write_new(request_path, dict(schema_version=1, role="assembly_step_export_request",
+    carrier = dict(projection, names=[projection["names"][(row["instance_id"], row["member_id"])]
+                                      for row in projection["members"]])
+    projection_sha = _projection_sha256(carrier, records["assembly_snapshot"], records["export_options"])
+    _write_new(request_path, dict(schema_version=2, role="assembly_step_export_request", projection=carrier,
         snapshot_record=records["assembly_snapshot"], options_record=records["export_options"],
         representation=representation, run_directory=str(root), step_path=str(step), report_path=str(report)))
     records["export_request"] = file_record(request_path, "required_evidence")
     for name, record in records.items():
         session.add_input("cad_" + name, record)
-    process_inputs = dict(immutable_input_records=list(records.values())) if neutral else {}
     session.run_process("export_step", executable=session.context.python_executable,
-        arguments=["-c", WORKER_CODE, str(request_path)], role="GATE", stage="cad_export", limits=limits, **process_inputs)
+        arguments=["-c", WORKER_CODE, str(request_path), projection_sha], role="GATE", stage="cad_export",
+        limits=limits, immutable_input_records=list(records.values()))
     for name, record in records.items():
         verify_record(name, record)
     stdout = session.log_dir / "operation_0001.stdout.log"

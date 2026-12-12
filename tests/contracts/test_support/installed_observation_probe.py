@@ -20,6 +20,7 @@ from msplatform.applications.assembly_fields import admit_split_field_facts
 from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 from msplatform.applications.simion_tracing_plan import plan_tracing_execution
 from msplatform.adapters.simion.tracing_execution import _render_tracing_controls
+from msplatform.applications.prepared_model_admission import rebuild_split_tracing_model
 from msplatform.adapters.simion.tracing_units import slice_tracing_plan
 from msplatform.applications.tracing_recovery import tracing_applicability
 from msplatform.adapters.simion.tracing_execution import _collect_unit_field_observation
@@ -81,7 +82,7 @@ with tempfile.TemporaryDirectory() as directory:
   family=[record(role+s) for s in ('.pa#','.pa0','.pa1','.pa-surf')] if role!='reflectron' else []
   downstream[role]={'carrier_record':family[1] if family else record(role+'.pa'),'family_records':family}
  kwargs={'field_design':design,'stored_bank':field_bank(design,domains),'frontend_records':front,'downstream_assets':downstream,
-   'downstream_receipt':record('audit.json'),'native_sources':sources,'split_facts':geometry_facts,'field_facts':field_facts}
+   'downstream_receipt':record('audit.json'),'native_sources':sources,'rebuild_split_model':rebuild_split_tracing_model,'split_facts':geometry_facts,'field_facts':field_facts}
  first=_render_tracing_controls(model,slice_tracing_plan(observed,observed['units'][0]),**kwargs);second=_render_tracing_controls(model,slice_tracing_plan(observed,observed['units'][1]),**kwargs)
  assert 'applied_field_observation_header' in first['program'] and first['build_metadata']['native_field_observation']['specification']==obs['native_field_observation']
  assert 'applied_field_observation_header' not in second['program'] and 'native_field_observation' not in second['build_metadata']

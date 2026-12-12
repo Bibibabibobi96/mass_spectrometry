@@ -5,6 +5,7 @@ import copy
 from collections.abc import Mapping
 
 from msplatform.contracts.particle_events import CLOCKS, COORDINATES, UNITS, validate_terminal_snapshot as _validate_terminal_snapshot
+from msplatform.contracts.particle_state import binary64_serialization_close
 
 
 def reconcile_terminal_evidence(terminal: Mapping, pre_action: Mapping | None = None,
@@ -73,10 +74,21 @@ def attach_terminal_facts(result: dict, recorded: Mapping[int, Mapping]) -> dict
             if outcome['category'] == 'programmatic_focus_stop':
                 before,after=phases.get('other_actions_before'),phases.get('other_actions_after')
                 endpoint=outcome.get('focus_action_endpoint',{})
-                if (not isinstance(before,dict) or not isinstance(after,dict) or before['splat']!=0 or after['splat']!=1
-                        or after['instance']!=terminal['instance']
-                        or any(before[key]!=after[key] for key in ('instrument_time_us','instance',*COORDINATES))
-                        or any(after[key]!=endpoint.get(key) for key in ('instrument_time_us',*COORDINATES))):
+                unchanged = ('instrument_time_us', 'instance', *COORDINATES)
+                if (not isinstance(before, dict) or not isinstance(after, dict) or before['splat'] != 0
+                        or after['instance'] != terminal['instance']
+                        or any(before[key] != after[key] for key in unchanged)):
+                    raise ValueError(f'particle {pid}: focus stop lacks matching native action and terminal endpoint')
+                action_time, crossing_time = after['instrument_time_us'], endpoint.get('instrument_time_us')
+                if after['splat'] == -1:
+                    step = after.get('raw_step_us')
+                    matched = (step is not None and step > 0 and crossing_time is not None and action_time > crossing_time
+                               and binary64_serialization_close(action_time - step, crossing_time)
+                               and all(terminal[key] == endpoint.get(key) for key in ('instrument_time_us', *COORDINATES)))
+                else:
+                    matched = after['splat'] == 1 and all(after[key] == endpoint.get(key)
+                                                         for key in ('instrument_time_us', *COORDINATES))
+                if not matched:
                     raise ValueError(f'particle {pid}: focus stop lacks matching native action and terminal endpoint')
             outcome['terminal_position_mm'] = {axis: terminal[axis + '_mm'] for axis in 'xyz'}
             outcome['terminal_velocity_mm_per_us'] = {
@@ -192,7 +204,9 @@ def classify_tracing_terminals(ordered, *, births, terminals, focus_stops, cuts,
             plane=next(row for row in observation['rows'] if row['particle_id']==pid and row['observation_id']=='oa_focus_plane')
             outcome['focus_terminal_mode']=focus_stops[pid]['mode']
             outcome['focus_action_endpoint']={key:plane['step_end_'+key] for key in ('instrument_time_us','x_mm','y_mm','z_mm','vx_mm_per_us','vy_mm_per_us','vz_mm_per_us')}
-        if terminal['reason']=='deadline':outcome['request_boundary']=copy.deepcopy(ends[pid])
+        if terminal['reason']=='deadline':
+            outcome['request_boundary']=copy.deepcopy(ends[pid])
+            outcome['deadline_instrument_time_us']=deadlines[pid]
         else:outcome['accepted_endpoint']=copy.deepcopy(cuts.get(pid))
         outcomes.append(outcome)
     return outcomes

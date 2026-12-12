@@ -5,9 +5,22 @@ import csv
 import math
 from typing import Mapping
 import numpy as np
-from msplatform.assembly.models.oa_tof.paired_control_derivative import C3_EVENTS
 import json
 from pathlib import Path
+
+
+C3_EVENTS = (
+    "pre_pulse_state",
+    "accelerator_grid1_forward",
+    "accelerator_intermediate2_forward",
+    "local_accelerator_exit",
+    "accelerator_focus_forward",
+    "reflectron_entrance_forward",
+    "reflectron_midgrid_forward",
+    "reflectron_turning_point",
+    "reflectron_exit_return",
+    "detector_crossing",
+)
 
 
 def _canonical(value):

@@ -123,7 +123,7 @@ def evaluate_two_zone_benchmark(request: OaTwoZoneBenchmarkRequest, *, artifact_
         document,context,rows=load_benchmark_input(Path(original['path']))
         verify_inputs()
         oracle_reference=held.enter_context(_held_oracle(artifact_store,request.oracle_run_id,document,sources))
-        run_id,work=artifact_store.begin_run()
+        run_id,work=artifact_store.begin_run(scope="orthogonal-accelerator", operation="two-zone-benchmark")
         with artifact_store.run_writer(run_id):
             try:
                 with artifact_store.reserve(request.budget_bytes):

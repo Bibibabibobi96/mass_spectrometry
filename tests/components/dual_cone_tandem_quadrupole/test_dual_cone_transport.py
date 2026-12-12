@@ -324,7 +324,7 @@ class PublishedGasPreparationTests(unittest.TestCase):
 
 
     def test_current_runtime_keeps_direct_source_and_rejects_explicit_broken_producer(self):
-        from msplatform.adapters.simion.sds_runtime_source import validate_runtime_manifest
+        from msplatform.applications.sds_runtime_source import validate_runtime_manifest
         from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
         from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_cfd_gas_field
         from msplatform.contracts.gas_field import read_gas_field_data
@@ -578,7 +578,7 @@ assert(installs==1 and seeds==1);print('SDS_COVERAGE_PROGRAM=PASS')
                     broken=json.loads(manifest.read_text(encoding="utf8"))
                     broken["source"]["spec_record"]["sha256"]="0"*64
                     manifest.write_text(json.dumps(broken),encoding="utf8")
-                    from msplatform.adapters.simion.sds_runtime_source import guard_runtime_manifest
+                    from msplatform.applications.sds_runtime_source import guard_runtime_manifest
                     with self.assertRaisesRegex(AssertionError,"SHA-256 changed"):
                         with guard_runtime_manifest(manifest, interface):
                             self.fail("tampered selected historical source admitted")

@@ -10,17 +10,10 @@ import re
 from typing import Any, Callable, Mapping
 
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform, relative_transform
-from msplatform.adapters.simion.rf_geometry import segmented_rod_electrode_ids
 from msplatform.contracts.particle_source_provenance import validate_native_particle_ids
 from msplatform.adapters.simion.lua_serialization import lua_number as _lua_number, lua_value as _lua_value
 from msplatform.adapters.simion.particle_source_wire import canonical_clock_lua
 from msplatform.adapters.simion import field_bank as _field_bank
-from msplatform.components.rf_multipole.electrode_topology import scientific_multipole_rod_pieces
-from msplatform.adapters.simion.electrode_projection import (
-    ROD_ELECTRODE_IDS,
-    project_pa_plus_mode_voltages,
-    require_pa_plus_solution_model,
-)
 class BoundaryContractError(ValueError):
     """Raised when a pure integration boundary is incomplete or ambiguous."""
 
@@ -170,6 +163,42 @@ function assembly_selection.new(pulse)
 end
 return assembly_selection
 ''')
+
+
+def render_native_pulse_scalar(off: dict, on: dict | None = None, *, scalar_adapter_source: str,
+                               scalar_composer_source: str) -> str:
+    """Bind a steady scalar hierarchy or separately solved pulse endpoints."""
+    from msplatform.adapters.simion.lua_serialization import (
+        _scalar_field_lua_fields, _scalar_refinement_windows_lua,
+    )
+
+    def layout(field):
+        return [tuple(level.get(key) for key in ("mode", "grid", "name", "active_box_mm",
+                                                  "native_solver_numerics"))
+                for level in (field, *field["refinement_windows"])]
+
+    if (any(row[0] != "native_static_pa" for row in layout(off))
+            or (on is not None and (off["geometry"] != on["geometry"] or layout(off) != layout(on)))):
+        raise ValueError("native scalar hierarchies must use native static PA, identical geometry and scalar routing")
+
+    configured_controllers = {}
+
+    def serialize(field):
+        for level in (field, *field["refinement_windows"]):
+            spec = (level.get("fast_adjust_voltages_v"), level.get("fast_adjust_boundary_record"))
+            path = level["sources"]["scalar_pa"].replace("\\", "/").casefold()
+            if path in configured_controllers and configured_controllers[path] != spec:
+                raise ValueError("one native scalar PA cannot serve two voltage settings or boundaries during Fly")
+            configured_controllers[path] = spec
+        return ("{ " + _scalar_field_lua_fields(field) + ", refinement_windows = "
+                + _scalar_refinement_windows_lua(field["refinement_windows"]) + " }")
+
+    adapter = "local adapter=(function()\n" + scalar_adapter_source + "\nend)()\n"
+    if on is None:
+        return adapter + "return adapter(" + serialize(off) + ")\n"
+    return (adapter + "local composer=(function()\n" + scalar_composer_source + "\nend)()\n"
+            "return function(pulse) return composer.new(adapter,pulse,{off=" + serialize(off)
+            + ",on=" + serialize(on) + "}) end\n")
 
 
 def validate_native_field_observation(spec: dict, *, particle_ids: list[int],
@@ -728,6 +757,9 @@ def _upstream_rod_drive(upstream: Mapping[str, Any]) -> dict[str, Any]:
     Bare-guide rods are individual physical rods, never fictitious axial
     segments. This projection does not create shields or entrance electrodes.
     """
+    from msplatform.adapters.simion.electrode_projection import ROD_ELECTRODE_IDS
+    from msplatform.adapters.simion.rf_geometry import segmented_rod_electrode_ids
+
     if upstream.get("role") == "ion_processor_bare_guide_interface":
         if upstream.get("schema_version") != 1:
             raise ValueError("unsupported bare-guide interface schema")
@@ -802,6 +834,10 @@ def resolve_standalone_dynamic_operating_coefficients(
     RF vector is normalized per volt returned by ``differential_at(time)``;
     the pulse vector is the exact on-minus-off difference.
     """
+
+    from msplatform.adapters.simion.electrode_projection import (
+        ROD_ELECTRODE_IDS, project_pa_plus_mode_voltages, require_pa_plus_solution_model,
+    )
 
     pa_plus_model = require_pa_plus_solution_model(pa_plus_model)
     mode_ids = pa_plus_model["mode_ids"]
@@ -1285,18 +1321,20 @@ def discovery_pilot_pulse(discovery, reference_pulse):
 
 def _bound_tracing_model(prepared_model, multipoles, oatof, geometry, design, flight, pulse_discovery=None,
                           field_manifest_identity=None, field_product_id=None,
-                          discovery_resolver: Callable[..., dict] | None = None, split_facts=None, field_facts=None):
+                          discovery_resolver: Callable[..., dict] | None = None, split_facts=None, field_facts=None,
+                          rebuild_split_model: Callable[..., Any] | None = None):
     """Verify the sole model compiler's complete geometry/mapping/drive snapshot."""
     import hashlib
-    from msplatform.adapters.simion.prepared_model import require_prepared_model, model_geometry, compile_prepared_model
+    from msplatform.adapters.simion.prepared_model import require_prepared_model, model_geometry
     from msplatform.adapters.simion.frontend import frontend_electrode_maps
     from msplatform.adapters.simion.frontend_field_design import prepare_split_field_design
     from copy import deepcopy
 
     document = require_prepared_model(prepared_model)
     compiled = model_geometry(prepared_model)
-    expected = compile_prepared_model(compiled, document['components_resolved'],
-        drive=document['drive'], physics=document['physics'], split_facts=split_facts)
+    if not callable(rebuild_split_model):
+        raise ValueError('split tracing requires explicit application model verification')
+    expected = require_prepared_model(rebuild_split_model(prepared_model, split_facts=split_facts))
     def semantic_projection(value):
         value = deepcopy(value)
         value.pop('model_identity_sha256')
@@ -1309,7 +1347,7 @@ def _bound_tracing_model(prepared_model, multipoles, oatof, geometry, design, fl
         value['native_drive_rows'] = sorted(value['native_drive_rows'],
             key=lambda row:(row['instance_id'],row['electrode_group_id']))
         return value
-    if semantic_projection(expected.document) != semantic_projection(document):
+    if semantic_projection(expected) != semantic_projection(document):
         raise ValueError('tracing model derived drive or mapping is not compiler-bound')
     actual_geometry = model_geometry(prepared_model, downstream_drive=True)
     upstream, _ = frontend_electrode_maps(geometry)
@@ -1390,6 +1428,7 @@ def build_successor_program(
     field_manifest_identity: Mapping[str, Any] | None = None,
     field_product_id: str | None = None,
     discovery_resolver: Callable[..., dict] | None = None,
+    rebuild_split_model: Callable[..., Any] | None = None,
 ) -> str:
     """Assemble native full-flight callbacks from frozen source and field contracts."""
     from msplatform.adapters.simion.frontend import frontend_electrode_maps
@@ -1413,7 +1452,8 @@ def build_successor_program(
     if standalone_dynamic_field_bank is None or downstream_static_fields is None:
         raise ValueError("native full flight requires explicit frontend and downstream standalone field assets")
     model_document = _bound_tracing_model(prepared_model,multipoles_by_instance,oatof,frontend_geometry,native_design,flight,
-                                          pulse_discovery,field_manifest_identity,field_product_id,discovery_resolver,split_facts=split_facts,field_facts=field_facts)
+                                          pulse_discovery,field_manifest_identity,field_product_id,discovery_resolver,split_facts=split_facts,field_facts=field_facts,
+                                          rebuild_split_model=rebuild_split_model)
     frontend, native_analyzer_config = _native_field_analyzer_config(multipoles_by_instance, native_design, frontend_geometry, oatof,
                                                                   model_document=model_document)
     if field_intervention is not None:
@@ -1600,8 +1640,6 @@ def build_successor_program(
         build_metadata["instance_roles"] = dict(formal_iob_config["instance_roles"])
         build_metadata["physical_frontend_topology_id"] = native_analyzer_config["accelerator_topology_id"]
         build_metadata["provider_placements"] = analyzer_config["provider_placements"]
-        build_metadata["physical_rod_piece_count"] = sum(
-            len(scientific_multipole_rod_pieces(provider)) for provider in multipoles_by_instance.values())
         build_metadata["rf_instance_order"] = rf_instances
         build_metadata["runtime_representation"] = _field_bank.STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION
         build_metadata["standalone_dynamic_field_roles"] = [
@@ -2273,13 +2311,19 @@ function segment.terminate()
   local analyzer_history_available=single_flight_analyzer.termination_history_available(single_flight_canonical_particle_id(),ion_time_of_flight)
   if not analyzer_history_available then single_flight_observation_incomplete(ion_number,'analyzer_history_unavailable') end
   local pre=state and state.native_pre_action
-  local cached_contact_matches=pre and pre.splat==-1 and pre.instance==ion_instance and pre.t==time and
+  -- SIMION can report the same impact in terminate one final native step earlier.
+  local witnessed_pre_contact=pre and pre.splat==-1 and type(pre.step)=='number' and
+    pre.step>=0 and pre.step<math.huge
+  local contact_start=witnessed_pre_contact and pre.t-pre.step
+  local contact_clock_matches=witnessed_pre_contact and time<=pre.t and
+    time>=contact_start-math.max(math.abs(contact_start),math.abs(time))*8*2^-52
+  local cached_contact_matches=pre and pre.splat==-1 and pre.instance==ion_instance and contact_clock_matches and
     pre.x==ion_px_mm and pre.y==ion_py_mm and pre.z==ion_pz_mm and
     pre.vx==ion_vx_mm and pre.vy==ion_vy_mm and pre.vz==ion_vz_mm
   local native_terminal_contact=(terminal_splat==-1 or cached_contact_matches)
-  if state and state.native_pre_action and state.native_pre_action.splat==-1 and not state.native_contact_emitted then
+  if witnessed_pre_contact and not state.native_contact_emitted then
     local contact=state.native_pre_action
-    single_flight_write_trace(string.format('NATIVE_PREACTION_CONTACT_V1: ion=%d particle_id=%d splat=%d instance=%d callback_instrument_time_us=%.17g x_mm=%.17g y_mm=%.17g z_mm=%.17g vx_mm_per_us=%.17g vy_mm_per_us=%.17g vz_mm_per_us=%.17g',ion_number,single_flight_canonical_particle_id(),contact.splat,contact.instance,contact.t,contact.x,contact.y,contact.z,contact.vx,contact.vy,contact.vz))
+    single_flight_write_trace(string.format('NATIVE_PREACTION_CONTACT_V1: ion=%d particle_id=%d splat=%d instance=%d callback_instrument_time_us=%.17g callback_step_us=%.17g x_mm=%.17g y_mm=%.17g z_mm=%.17g vx_mm_per_us=%.17g vy_mm_per_us=%.17g vz_mm_per_us=%.17g',ion_number,single_flight_canonical_particle_id(),contact.splat,contact.instance,contact.t,contact.step,contact.x,contact.y,contact.z,contact.vx,contact.vy,contact.vz))
     state.native_contact_emitted=true
   end
   if not native_terminal_contact or not analyzer_history_available then
@@ -2356,6 +2400,15 @@ end
     return program
 
 
+def resolved_passive_plane(geometry, instance_id, surface_id):
+    """Return a physical plane compiled by the owning assembly, never a caller-supplied position."""
+    plane = geometry.get('passive_observation_planes', {}).get(instance_id, {}).get(surface_id)
+    if (geometry.get('role') != 'simion_assembly_pulse_geometry'
+            or not isinstance(plane, PlaneSurface) or plane.frame_id != geometry['native_frame_id']):
+        raise ValueError('passive observation requires its resolved native plane')
+    return plane
+
+
 def _instrument_plane_observations(program: str, definitions: list[dict], geometry: dict, *,
                                    consumed_plane_events=None, particle_ids=None, start_times_us=None, propagation_stop=None, build_metadata=None) -> str:
     """Add a versioned passive accepted-step wire; never change native motion.
@@ -2371,10 +2424,11 @@ def _instrument_plane_observations(program: str, definitions: list[dict], geomet
     declarations, ids, planes, radii = [], set(), {}, {}
     for spec in definitions:
         if (not isinstance(spec, dict) or type(spec.get("schema_version")) is not int
-                or spec["schema_version"] not in (1, 2)
+                or spec["schema_version"] not in (1, 2, 3)
                 or set(spec) != ({"schema_version", "observation_id", "source_instance_id", "port_id", "max_records"}
                                  if spec["schema_version"] == 1 else
-                                 {"schema_version", "observation_id", "source_instance_id", "surface_id", "max_records"})
+                                 {"schema_version", "observation_id", "source_instance_id", "surface_id", "max_records"}
+                                 | ({"particle_id"} if spec["schema_version"] == 3 else set()))
                 or not isinstance(spec["observation_id"], str)
                 or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:-]*", spec["observation_id"])
                 or spec["observation_id"] in ids or type(spec["max_records"]) is not int or spec["max_records"] <= 0):
@@ -2390,7 +2444,7 @@ def _instrument_plane_observations(program: str, definitions: list[dict], geomet
                 raise ValueError("plane observation requires an actual provider port")
             pose = poses[instance]
             plane = pose.transform_plane(PlaneSurface(component["local_frame_id"], tuple(port["center_mm"]), tuple(port["outward_normal"])))
-        else:
+        elif spec["schema_version"] == 2:
             face = geometry.get('detector_active_face')
             if (geometry.get('role') not in {'simion_split_oa_tof_geometry', 'simion_assembly_pulse_geometry'} or not isinstance(face, dict)
                     or face.get('instance_id') != instance or face.get('surface_id') != spec['surface_id']
@@ -2401,6 +2455,10 @@ def _instrument_plane_observations(program: str, definitions: list[dict], geomet
             if type(radius) not in (int, float) or not math.isfinite(radius) or radius <= 0:
                 raise ValueError('detector active face requires a positive finite radius')
             plane = PlaneSurface(face['native_frame_id'], tuple(native['center_mm']), tuple(native['normal']))
+        else:
+            if type(spec["particle_id"]) is not int or spec["particle_id"] not in (particle_ids or ()):
+                raise ValueError("passive observation reference is absent from the frozen cohort")
+            plane = resolved_passive_plane(geometry, instance, spec["surface_id"])
         if plane.frame_id != geometry["native_frame_id"]:
             raise ValueError("plane observation requires the actual native world frame")
         ids.add(spec["observation_id"])
@@ -2409,7 +2467,8 @@ def _instrument_plane_observations(program: str, definitions: list[dict], geomet
             radii[spec["observation_id"]] = radius
         declarations.append(dict(observation_id=spec["observation_id"], center=list(plane.center_mm),
                                  normal=list(plane.normal), max_records=spec["max_records"],
-                                 **({'radius_mm': radius} if radius is not None else {})))
+                                 **({'radius_mm': radius} if radius is not None else {}),
+                                 **({'particle_id': spec['particle_id']} if spec['schema_version'] == 3 else {})))
     if build_metadata is not None:
         build_metadata['plane_observation_authority'] = {
             key: dict(frame_id=plane.frame_id, center_mm=list(plane.center_mm),
@@ -2477,6 +2536,7 @@ end
       local direction=nil
       if d0<0 and d1>=0 and vn>0 then direction='outward'
       elseif d0>0 and d1<=0 and vn<0 then direction='inward' end
+      if plane.particle_id and plane.particle_id~=single_flight_canonical_particle_id() then direction=nil end
       if direction and plane.radius_mm then
         local f=-d0/(d1-d0)
         local x=p.x+f*(ion_px_mm-p.x)-c[1]
@@ -2641,7 +2701,7 @@ end
     program=program.replace('function segment.initialize_run()\n', 'function segment.initialize_run()\n  single_flight_observation_pending={}\n  single_flight_observation_disabled={}\n  single_flight_observation_last_commit={}\n', 1)
     marker='function segment.other_actions()\n  local time=single_flight_instrument_time_us()\n'
     assert program.count(marker)==1
-    program=program.replace(marker,marker+r"""  local native_entry={splat=ion_splat,instance=ion_instance,t=time,x=ion_px_mm,y=ion_py_mm,z=ion_pz_mm,
+    program=program.replace(marker,marker+r"""  local native_entry={splat=ion_splat,instance=ion_instance,t=time,step=ion_time_step,x=ion_px_mm,y=ion_py_mm,z=ion_pz_mm,
     vx=ion_vx_mm,vy=ion_vy_mm,vz=ion_vz_mm}
   local pending=single_flight_observation_pending[ion_number]
   local observation_duplicate=false

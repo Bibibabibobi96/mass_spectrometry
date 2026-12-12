@@ -89,7 +89,7 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
             self.assertEqual(result['query_frame_id'],domain['frame_id'])
             self.assertEqual(result['identity']['common_world_domain']['minimum_mm'],tuple(domain['minimum_mm']))
             self.assertIn('pressure',result['bath_runtime'])
-            from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
+            from tests.contracts.test_ip_mr_tracing_program import render_admitted_rf_controls
             from msplatform.adapters.simion.resources import native_resource_path
             names=('scalar_field_adapter.lua','generic_scalar_field.lua','rf_ip_tracing_hs1.lua',
                    'collision_hs1_gas.lua','rf_ip_gas_selection.lua','model_drive.lua','rf_drive.lua',
@@ -106,7 +106,7 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
             row2=dict(row,particle_id=91)
             plan={'flight':{'tracing_kind':'neutral_sampled','has_ip_schedule':True,'has_hs1':True,'maximum_step_us':1.,'rf_steps_per_period':80,'trajectory_quality':17,'grouped':0},'rows':[row,row2],'absolute_deadlines_us_by_particle_id':{7:200.,91:200.},'hs1':{'vendor_path':str(vendor),'bath_path':str(Path(directory)/'bath.lua'),'outer_path':str(Path(directory)/'outer.lua'),'query_frame_id':domain['frame_id'],'numerics':request['numerics']},'observations':{'plane_observations':[]},'propagation':{'consumed_plane_events':[],'stop':None}}
             plan['hs1_identity']=result['identity']
-            rendered=render_rf_controls(model,plan,assets={},native_sources=resources,scalar_bindings=binding,slot_domains=[None,'world'])
+            rendered=render_admitted_rf_controls(model,plan,assets={},native_sources=resources,scalar_bindings=binding,slot_domains=[None,'world'])
             self.assertIn('joint_hs1.install(',rendered['program'])
             self.assertIn('single_flight_canonical_particle_id',rendered['program'])
             self.assertIn('joint_saved_segments.initialize',rendered['program'])

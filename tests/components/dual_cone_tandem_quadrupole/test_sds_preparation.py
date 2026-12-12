@@ -10,7 +10,7 @@ import unittest
 from msplatform.applications.sds_preparation import prepare_collisionless_inputs, prepare_uniform_inputs
 from msplatform.inputs.sds_preparation import C0InputPreparationRequest, SDSUniformInputPreparationRequest
 from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
-from msplatform.adapters.simion.sds_runtime_source import validate_runtime_manifest
+from msplatform.applications.sds_runtime_source import validate_runtime_manifest
 from tests.contracts.test_support.dual_cone_transport import CONFIG
 
 
@@ -18,7 +18,8 @@ def prepare_current_cfd_fixture(output_dir, *, reference, resolved_path, numeric
                                 interface_path, gas_science_path, environment_path, source_spec_path, collision_sds_dir):
     """Use actual current admission/model/source wire over explicitly inert sealed test records."""
     from msplatform.applications.sds_preparation import prepare_saved_fly_files
-    from msplatform.adapters.simion.dual_cone_model_projection import plan_geometry_stage, plan_model_stage
+    from msplatform.adapters.simion.dual_cone_model_projection import plan_geometry_stage
+    from msplatform.applications.dual_cone_native import plan_model_stage
     from msplatform.adapters.simion.prepared_model import RF_PHYSICS
     from msplatform.applications.dual_cone_native import admit_sds_gas_field
     from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import CLOCK
@@ -155,6 +156,7 @@ class CurrentSDSPreparationTests(unittest.TestCase):
         import importlib.util
         from tests.contracts.test_support.dual_cone_transport import ROOT
         self.assertIsNone(importlib.util.find_spec("msplatform.backends"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.adapters.simion.sds_runtime_source"))
         self.assertFalse((ROOT / "src/msplatform/workflows/resources/dual_cone_prepare.ps1").exists())
 
     def test_explicit_requests_refuse_old_mode_raw_selector_and_unconsumed_registration(self):

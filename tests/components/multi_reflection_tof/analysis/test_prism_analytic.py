@@ -13,6 +13,7 @@ from msplatform.components.multi_reflection_tof.prism_analytic import (
     hard_boundary_bias_v,
     hard_boundary_exit_angle_deg,
     nominal_stripe_injection_angle_deg,
+    solve_triangular_prism_seed,
     trace_triangular_hard_boundary_prism,
 )
 
@@ -73,6 +74,19 @@ class PrismAnalyticTest(unittest.TestCase):
             charge_sign=1,
         )
         self.assertAlmostEqual(recovered, actual.prism_bias_v, places=11)
+
+    def test_prism_seed_finds_valid_faces_and_respects_voltage_bounds(self):
+        trace, incident, _ = self._right_angle_trace()
+        triangle = ((0., 0.), (1., 0.), (0., 1.))
+        origin = tuple(point - direction for point, direction in zip(trace.entry_point_yz_mm, incident, strict=True))
+        state = (triangle, origin, incident, trace.resulting_unit_direction_yz, trace.incident_kinetic_energy_per_charge_v)
+        selected = solve_triangular_prism_seed(*state, charge_sign=1, voltage_bounds_v=(-200., -100.))
+        self.assertAlmostEqual(selected.prism_bias_v, trace.prism_bias_v)
+        self.assertEqual((selected.entry_edge_index, selected.exit_edge_index), (0, 2))
+        reverse_charge = solve_triangular_prism_seed(*state, charge_sign=-1, voltage_bounds_v=(100., 200.))
+        self.assertAlmostEqual(reverse_charge.prism_bias_v, -trace.prism_bias_v)
+        with self.assertRaisesRegex(PrismAnalyticError, "one transmitted ray"):
+            solve_triangular_prism_seed(*state, charge_sign=1, voltage_bounds_v=(-100., -80.))
 
     def test_face_order_target_direction_solve_is_charge_covariant(self) -> None:
         actual, incident, _beta = self._right_angle_trace()

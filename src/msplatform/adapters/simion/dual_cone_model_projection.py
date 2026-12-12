@@ -8,7 +8,6 @@ from collections.abc import Mapping
 
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.contracts.clock import validate_drive_clock
-from msplatform.components.dual_cone_tandem_quadrupole.drive import validate_dual_cone_drive
 from msplatform.adapters.simion.dual_cone_geometry import ELECTRODE_IDS, device_placement, compile_geometry_grid, render_gem
 from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 
@@ -82,16 +81,15 @@ def require_geometry_projection(value: Mapping) -> dict:
 
 
 def plan_model_stage(geometry: Mapping, *, electric_field: Mapping, clock: Mapping, physics: Mapping, placement=None) -> dict:
-    """Project a driven, source-free model, never a gas/particle run config."""
+    """Project an admitted drive into a source-free SIMION model."""
     geometry = require_geometry_projection(geometry)
     if dict(physics) != RF_PHYSICS:
         raise ValueError("dual-cone model requires explicit external linear electrostatic/native boundary physics")
     validate_drive_clock(clock)
     if clock['phase_reference_instrument_time_us'] != 0.:
         raise ValueError('this SIMION model adapter supports phase reference instrument time 0 only')
-    physical = validate_dual_cone_drive(electric_field)
     rows = []
-    static = physical["static_electrodes_v"]
+    static = electric_field["static_electrodes_v"]
     for eid, name in zip(ELECTRODE_IDS[:3], ("first_cone", "second_cone", "downstream_aperture_plate"), strict=True):
         rows.append(
             dict(
@@ -125,16 +123,13 @@ def plan_model_stage(geometry: Mapping, *, electric_field: Mapping, clock: Mappi
                     polarity=sign,
                 )
             )
-    selected = physical
-    for name in ("stage_1", "stage_2"):
-        selected[name]["electrode_group_ids"] = copy.deepcopy(electric_field[name]["electrode_group_ids"])
     projection = _identity(
         dict(
             schema_version=1,
             role="dual_cone_prepared_model_projection",
             **({"placement": device_placement(geometry["resolved"], geometry["numerics"], placement).to_contract()} if placement is not None else {}),
             geometry=geometry,
-            electric_field=selected,
+            electric_field=_snapshot(electric_field),
             native_drive_rows=rows,
             clock=_snapshot(clock),
             physics=_snapshot(physics),

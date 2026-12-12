@@ -1,5 +1,6 @@
 """Software tests for the actual Assembly geometry stage; no COMSOL launch."""
 import copy
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -35,7 +36,7 @@ class ComsolResourceOwnershipTests(unittest.TestCase):
         import msplatform.adapters.comsol as adapter
         modules = (
             'native_execution', 'model_execution', 'ei_model', 'wehnelt_model',
-            'geometry_execution', 'assembly_geometry', 'assembly_native_scope',
+            'geometry_execution', 'assembly_geometry',
             'assembly_electrostatic_model', 'assembly_field_solution', 'assembly_field_export',
             'assembly_particle_tracing', 'particle_data', 'detector_facts', 'ip_prism',
             'gas_flow', 'historical_detector_extraction', 'paired_static_model',
@@ -54,11 +55,12 @@ class ComsolResourceOwnershipTests(unittest.TestCase):
         for namespace in ('adapters', 'backends'):
             with self.assertRaises(ModuleNotFoundError):
                 importlib.import_module(f'msplatform.{namespace}.comsol.prepulse_replay')
-        for name in adapter.__all__:
-            with self.subTest(operation=name):
-                self.assertTrue(getattr(adapter, name).__module__.startswith('msplatform.adapters.comsol.'))
-                with self.assertRaises(ModuleNotFoundError):
-                    importlib.import_module('msplatform.backends.comsol.' + name)
+        with self.assertRaises(ModuleNotFoundError):
+            importlib.import_module('msplatform.adapters.comsol.assembly_native_scope')
+        from msplatform.adapters.comsol import assembly_electrostatic_model, assembly_field_solution, assembly_geometry
+        self.assertFalse(hasattr(assembly_electrostatic_model, 'prepare_model'))
+        self.assertFalse(hasattr(assembly_field_solution, 'solve_stationary'))
+        self.assertFalse(hasattr(assembly_geometry, 'project_assembly_geometry'))
 
     def test_unknown_or_missing_resource_has_no_checkout_fallback(self):
         from msplatform.adapters.comsol import resources
@@ -135,7 +137,7 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
             self.assertFalse(hasattr(subject, 'build_geometry'))
             self.assertIs(call['action'].func, subject.execute_geometry)
             self.assertEqual(call['action_record']['path'], str(Path(subject.__file__).resolve()))
-            self.assertEqual(call['commitment_inputs'], [{'identity': 'policy'}])
+            self.assertEqual(call['commitment_inputs'][1]['path'], str(Path(application.__file__).resolve()))
             self.assertEqual(call['expected_operation_ids'], ('build_geometry', 'reopen_geometry'))
             self.assertEqual(call['operation_dependencies'], {'reopen_geometry': ['build_geometry']})
             self.assertEqual(call['payload']['geometry_validation'], {'position_mm': 1e-6, 'normal_abs': 1e-9})
@@ -176,7 +178,10 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
 
     def test_native_launcher_failure_preserves_primary_error(self):
         with TemporaryDirectory() as folder:
-            root = Path(folder)
+            scratch = Path(folder) / 'private'
+            scratch.mkdir()
+            root = Path(folder) / 'run'
+            root.mkdir()
             for name in ('inputs', 'results', 'logs'):
                 (root / name).mkdir()
             launcher = root / 'native' / 'launcher' / 'run.ps1'
@@ -187,10 +192,11 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
             context = SimpleNamespace(workspace=root, python_executable=root / 'python.exe',
                 host_state_path=root / 'host.sqlite', policy_path=root / 'policy.json',
                 tools={'comsol_launcher': comsol, 'matlab_root': root}, powershell_executable=root / 'pwsh.exe')
+            writer_states = []
             session = SimpleNamespace(expected_operation_ids=('build_geometry', 'reopen_geometry'),
                 input_dir=root / 'inputs', result_dir=root / 'results', log_dir=root / 'logs', run_dir=root,
-                context=context, run_id='fixture', declare_file=lambda path, role: path,
-                native_work_directory=lambda: root / 'private', mark_native_work_writer_uncertain=lambda value: None, add_input=lambda *args: None)
+                context=context, run_id='fixture', declare_file=lambda path, role: path, add_input=lambda *args: None,
+                native_work_directory=lambda: scratch, mark_native_work_writer_uncertain=writer_states.append)
             calls = []
             def fail(operation, **kwargs):
                 calls.append(operation)
@@ -198,12 +204,13 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
             session.run_process = fail
             projection = {'members': [], 'electrode_groups': [], 'outer_box_mm': {'min': [0, 0, 0], 'max': [1, 1, 1]}}
             with patch.object(subject, 'freeze_native_sources', return_value=(launcher, [])), \
-                 patch.object(subject, 'declare_runtime_files') as preserve, \
+                 patch('msplatform.adapters.comsol.native_execution.declare_launcher_diagnostics') as preserve, \
                  self.assertRaisesRegex(RuntimeError, 'actual launcher refusal'):
                 subject.execute_geometry(session, projection=projection,
                     validation={'position_mm': 0, 'normal_abs': 0}, limits={})
             self.assertEqual(calls, ['build_geometry'])
             preserve.assert_called_once()
+            self.assertEqual(writer_states, [True])
 
     def test_cold_selection_change_fails_closed(self):
         original = {'group_keys': ['rf/a'], 'group_faces': [[1, 2]], 'vacuum_domains': [1],
@@ -219,7 +226,10 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
     def test_cold_operation_cannot_change_saved_geometry(self):
         import json
         with TemporaryDirectory() as folder:
-            root = Path(folder)
+            scratch = Path(folder) / 'private'
+            scratch.mkdir()
+            root = Path(folder) / 'run'
+            root.mkdir()
             for name in ('inputs', 'results', 'logs'):
                 (root / name).mkdir()
             launcher = root / 'native' / 'launcher' / 'run.ps1'
@@ -230,10 +240,11 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
             context = SimpleNamespace(workspace=root, python_executable=root / 'python.exe',
                 host_state_path=root / 'host.sqlite', policy_path=root / 'policy.json',
                 tools={'comsol_launcher': comsol, 'matlab_root': root}, powershell_executable=root / 'pwsh.exe')
+            writer_states = []
             session = SimpleNamespace(expected_operation_ids=('build_geometry', 'reopen_geometry'),
                 input_dir=root / 'inputs', result_dir=root / 'results', log_dir=root / 'logs', run_dir=root,
-                context=context, run_id='fixture', declare_file=lambda path, role: path,
-                native_work_directory=lambda: root / 'private', mark_native_work_writer_uncertain=lambda value: None, add_input=lambda *args: None)
+                context=context, run_id='fixture', declare_file=lambda path, role: path, add_input=lambda *args: None,
+                native_work_directory=lambda: scratch, mark_native_work_writer_uncertain=writer_states.append)
             model = root / 'geometry-only.mph'
             descriptor = root / 'results' / 'geometry-descriptor.json'
             def simulate(operation, **kwargs):
@@ -250,8 +261,8 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
                 {'instance_id': 'one', 'electrode_group_id': 'g', 'member_ids': ['m']}],
                 'outer_box_mm': {'min': [0, 0, 0], 'max': [1, 1, 1]}}
             with patch.object(subject, 'freeze_native_sources', return_value=(launcher, [])), \
-                 patch.object(subject, 'declare_runtime_files'), patch.object(subject, 'require_launcher_completion'), \
-                 patch('msplatform.adapters.comsol.native_execution.validate_stopped_cold_launcher'), \
+                 patch('msplatform.adapters.comsol.native_execution.observe_private_comsol_writer', return_value=nullcontext()), \
+                 patch.object(subject, 'require_launcher_completion'), \
                  self.assertRaisesRegex(AssertionError, 'byte count changed'):
                 subject.execute_geometry(session, projection=projection,
                     validation={'position_mm': 0, 'normal_abs': 0}, limits={})
@@ -259,7 +270,10 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
     def test_successful_inert_stage_binds_product_data(self):
         import json
         with TemporaryDirectory() as folder:
-            root = Path(folder)
+            scratch = Path(folder) / 'private'
+            scratch.mkdir()
+            root = Path(folder) / 'run'
+            root.mkdir()
             for name in ('inputs', 'results', 'logs'):
                 (root / name).mkdir()
             launcher = root / 'native' / 'launcher' / 'run.ps1'
@@ -270,29 +284,36 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
             context = SimpleNamespace(workspace=root, python_executable=root / 'python.exe',
                 host_state_path=root / 'host.sqlite', policy_path=root / 'policy.json',
                 tools={'comsol_launcher': comsol, 'matlab_root': root}, powershell_executable=root / 'pwsh.exe')
-            inputs, retained = {}, {}
+            inputs, declared = {}, {}
             def declare(path, role):
-                retained[path] = role
+                declared[path] = role
                 return path
+            writer_states = []
             session = SimpleNamespace(expected_operation_ids=('build_geometry', 'reopen_geometry'),
                 input_dir=root / 'inputs', result_dir=root / 'results', log_dir=root / 'logs', run_dir=root,
                 context=context, run_id='fixture', declare_file=declare,
-                native_work_directory=lambda: root / 'private', writer_uncertain=False,
-                add_input=lambda name, record: inputs.update({name: record}))
-            session.mark_native_work_writer_uncertain = lambda value: setattr(session, 'writer_uncertain', value)
+                add_input=lambda name, record: inputs.update({name: record}),
+                native_work_directory=lambda: scratch, mark_native_work_writer_uncertain=writer_states.append)
             model = root / 'geometry-only.mph'
             descriptor = root / 'results' / 'geometry-descriptor.json'
             def simulate(operation, **kwargs):
-                args = kwargs['arguments']
                 self.assertTrue(kwargs['run_in_native_work'])
-                self.assertFalse(session.writer_uncertain, 'outer process must admit a single known writer')
+                self.assertFalse(writer_states and writer_states[-1], 'hold uncertainty only after outer process admission')
+                args = kwargs['arguments']
                 self.assertEqual(Path(args[args.index('-WorkingDirectory') + 1]), root)
                 runtime = Path(args[args.index('-RunDir') + 1])
-                self.assertEqual(runtime, root / 'private' / 'comsol_runtime' / operation)
-                config = runtime / 'comsol_configuration'
-                config.mkdir()
-                (config / '.contributions.1').write_bytes(b'inert Equinox state')
-                (root / 'logs' / (operation + '.bootstrap.log.launcher.attempt1.stdout.log')).write_bytes(b'native log')
+                self.assertEqual(runtime, scratch / operation)
+                for name in ('comsol_tmp', 'comsol_recovery', 'comsol_configuration'):
+                    private = runtime / name
+                    private.mkdir()
+                    (private / 'sentinel').write_bytes(b'vendor scratch')
+                bootstrap = Path(args[args.index('-ReportPath') + 1])
+                Path(str(bootstrap) + '.launcher.attempt1.stdout.log').write_bytes(b'diagnostic')
+                completion = Path(args[args.index('-CompletionPath') + 1])
+                completion.write_text(json.dumps(dict(schema_version=1, role='comsol_launcher_completion',
+                    run_id=session.run_id, operations=[dict(operation_id=operation, observation=dict(
+                        exit_confirmed=True, returncode=0, process_id=7, process_started_at_utc_ticks=1))],
+                    host_release=dict(inherited=True, token='inert', error=None, result=None))), encoding='utf-8')
                 if operation == 'build_geometry':
                     model.write_bytes(b'inert geometry bytes')
                     descriptor.write_bytes(b'inert descriptor')
@@ -306,9 +327,7 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
             projection = {'assembly_frame_id': 'world', 'members': [{'member_id': 'm'}], 'electrode_groups': [
                 {'instance_id': 'one', 'electrode_group_id': 'g', 'member_ids': ['m']}],
                 'outer_box_mm': {'min': [0, 0, 0], 'max': [1, 1, 1]}}
-            with patch.object(subject, 'freeze_native_sources', return_value=(launcher, [])), \
-                 patch.object(subject, 'require_launcher_completion'), \
-                 patch('msplatform.adapters.comsol.native_execution.validate_stopped_cold_launcher'):
+            with patch.object(subject, 'freeze_native_sources', return_value=(launcher, [])):
                 result = subject.execute_geometry(session, projection=projection,
                     validation={'position_mm': 0, 'normal_abs': 0}, limits={})
             product = result['manifest_extra_fields']['products']['geometry']
@@ -319,7 +338,10 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
             self.assertEqual(set(product['data']), {'projection', 'geometry_validation', 'model', 'descriptor',
                                                     'build_geometry', 'reopen_geometry'})
             self.assertEqual(len(result['required_output_paths']), 4)
-            self.assertFalse(any(path.is_relative_to(root / 'private') for path in retained))
-            for operation in session.expected_operation_ids:
-                self.assertEqual(retained[root / 'logs' / (operation + '.bootstrap.log.launcher.attempt1.stdout.log')],
-                                 'required_evidence')
+            self.assertEqual(writer_states, [True, False, True, False])
+            self.assertEqual(len(list(scratch.rglob('sentinel'))), 6)
+            self.assertFalse(list(root.rglob('sentinel')))
+            self.assertFalse(any(path.is_relative_to(scratch) for path in declared))
+            for operation in ('build_geometry', 'reopen_geometry'):
+                diagnostic = root / 'logs' / (operation + '.bootstrap.log.launcher.attempt1.stdout.log')
+                self.assertEqual(declared[diagnostic], 'required_evidence')

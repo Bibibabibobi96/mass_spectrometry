@@ -149,11 +149,12 @@ class StoreFieldWorkerTests(unittest.TestCase):
             domains = copy.deepcopy(numerics['frontend_domains'])
             domains['parent']['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.002, pulse_delta=.003)
             from msplatform import examples
-            from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+            from msplatform.adapters.simion.prepared_model import PHYSICS
+            from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
             study = examples.load_example_document('rf_split_oatof_native_small_v1')
             drive = dict(groups=study['drive']['groups'], pulse=study['drive']['pulse'],
                          clock=dict(study['drive']['clock'], **study['release']['clock']))
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+            model = compile_admitted_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             plan = plan_solve_fields(model,
                 numerics=dict(rf_reference_voltage_v=10000., frontend_domains=domains), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(rf_reference_voltage_v=10000., frontend_domains=domains)).get("rf_reference_voltage_v")))
             plan['field_design']['domains'].append(dict(plan['field_design']['domains'][0],
@@ -221,11 +222,12 @@ class StoreFieldWorkerTests(unittest.TestCase):
             domains = copy.deepcopy(numerics['frontend_domains'])
             domains['parent']['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.002, pulse_delta=.003)
             from msplatform import examples
-            from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+            from msplatform.adapters.simion.prepared_model import PHYSICS
+            from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
             study = examples.load_example_document('rf_split_oatof_native_small_v1')
             drive = dict(groups=study['drive']['groups'], pulse=study['drive']['pulse'],
                          clock=dict(study['drive']['clock'], **study['release']['clock']))
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+            model = compile_admitted_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             plan = plan_solve_fields(model,
                 numerics=dict(rf_reference_voltage_v=10000., frontend_domains=domains), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(rf_reference_voltage_v=10000., frontend_domains=domains)).get("rf_reference_voltage_v")))
             resources = dict(operating_builder=native_resource_path('build_dirichlet_patch_operating_pa.lua'),

@@ -11,7 +11,8 @@ from msplatform.execution.native_source_guard import guard_native_source
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
 from tests.contracts.test_support.rf_ip_inert_field import prepare_inert_field
-from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 
 
 @unittest.skipUnless(os.name == 'nt' and os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH'), 'shared Windows host ledger required')
@@ -22,7 +23,7 @@ class RfFamilyGuardTests(unittest.TestCase):
         self.addCleanup(case.doCleanups)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
-            model=compile_prepared_model(case.compiled,case.compiled.components_resolved,drive=case.drive,physics=RF_IP_PHYSICS)
+            model=compile_admitted_prepared_model(case.compiled,case.compiled.components_resolved,drive=case.drive,physics=RF_IP_PHYSICS)
             reference, _, _, store=prepare_inert_field(root,model,case.compiled)
             original=open_artifact(reference,expected_kind='field_bundle')
             bindings=original.metadata['native_assets']; keys={'field_native_receipts'}

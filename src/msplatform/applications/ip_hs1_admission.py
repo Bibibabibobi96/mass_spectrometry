@@ -9,6 +9,50 @@ from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.prepared_model import model_geometry, resolve_ip_schedule_authorities
 
 
+def admit_ip_hs1_render_gas(model, plan) -> Mapping[str, float] | None:
+    """Resolve native HS1 parameters from the selected, reauthenticated IP environment."""
+    from types import MappingProxyType
+    from msplatform.adapters.simion.prepared_model import require_prepared_model
+
+    flight = plan['flight']
+    kind = flight.get('tracing_kind')
+    if kind not in {'rf_ip', 'ip_mr'} and not flight.get('has_hs1'):
+        return None
+    document = require_prepared_model(model)
+    neutral_sampled = kind == 'neutral_sampled'
+    options = plan['hs1']
+    numerics = options['numerics']
+    source_geometry = document['geometry']['frontend_geometry']
+    if neutral_sampled:
+        composition = source_geometry['source_snapshot']['composition_plan']
+        ip_ids = sorted({row['instance_id'] for row in document['native_drive_rows']
+                         if row['kind'] == 'ip_schedule'})
+    else:
+        composition = source_geometry['composition_plan']
+        ip_ids = [name for name, component in composition['components'].items()
+                  if component['component_id'] == 'ion_processor']
+    if len(ip_ids) != 1:
+        raise ValueError('RF-IP gas requires the selected IP component')
+    poses = [row['transform'] for row in composition['composition']['instances']
+             if row['instance_id'] == ip_ids[0]]
+    if len(poses) != 1:
+        raise ValueError('RF-IP gas requires the selected IP placement')
+    pose = RigidTransform.from_contract(poses[0])
+    if pose.to_frame_id != options['query_frame_id'] or pose.to_frame_id != document['native_frame_id']:
+        raise ValueError('RF-IP gas frame differs from the selected IP placement')
+    if plan['flight'].get('grouped') != 0:
+        raise ValueError('RF-IP HS1 requires sequential particle processing')
+    identity = plan.get('hs1_identity')
+    if (not isinstance(identity, dict) or identity.get('environment_instance_id') != ip_ids[0]
+            or identity.get('numerics') != numerics):
+        raise ValueError('HS1 requires the frozen environment identity')
+    from msplatform.components.ion_processor.gas_regions import project_ip_resolved_gas_view
+    gas_view = project_ip_resolved_gas_view(identity.get('gas_environment'))
+    if identity.get('native_gas_view') != gas_view:
+        raise ValueError('HS1 native gas view differs from the frozen environment')
+    return MappingProxyType(gas_view)
+
+
 def compile_continuous_hs1_gas(baseline: dict, *, environment_author: dict, bath_domain: BoxDomain,
                                outer_domain: BoxDomain, placement: RigidTransform,
                                parent_domain: BoxDomain) -> tuple[str, str]:

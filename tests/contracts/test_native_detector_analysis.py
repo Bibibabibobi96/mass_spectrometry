@@ -24,7 +24,7 @@ from msplatform.applications.native_detector_analysis import (
 )
 
 
-def source(store, *, hits, observed, native_detector=True, plan_epoch="fixture"):
+def source(store, *, hits, observed, native_detector=True, plan_epoch="fixture", field_selection=None):
     species = validate_species(dict(species_id="ion", species_kind="ion", mass_kg=524 * CONSTANTS["atomic_mass_constant_kg"],
                                     charge_state=1, charge_c=CONSTANTS["elementary_charge_c"]))
     with store.inplace_asset("native_stage", "trajectory-" + observed + str(hits)) as (identity, asset, _, seal):
@@ -72,8 +72,9 @@ def source(store, *, hits, observed, native_detector=True, plan_epoch="fixture")
             records["particle_data_" + name.replace(".", "_")] = file_record(output / name)
         manifest = dict(schema_version=2, role="simulation_run_manifest", run_id=run.name,
             project="instrument_assembly", mode="particle_trace", status="success", run_config=file_record(config),
-            inputs={}, outputs=list(records.values()), products={"trajectory": dict(schema_version=1,
-                kind="trajectory_result", status="complete", metadata={"backend":"comsol"}, data=records)})
+            inputs={}, outputs=list(records.values()), products={"trajectory": dict(schema_version=1 if field_selection is None else 2,
+                kind="trajectory_result", status="complete", metadata=({"backend":"comsol"} if field_selection is None else
+                    {"particle_tracer":"simion", "assembly_field_selection":field_selection}), data=records)})
         publish_terminal_state(run, {"status":"success"}, manifest)
         reference = {"manifest": file_record(run / "run_manifest.json"), "product_id":"trajectory"}
         seal()
@@ -124,6 +125,38 @@ class NativeDetectorAnalysisTests(unittest.TestCase):
             self.assertEqual(store.run_status(run_id)["execution_status"], "failed")
             with self.assertRaises(KeyError):
                 store.inspect_run(run_id)
+
+    def test_cold_trace_keeps_selected_field_witness_and_rejects_tampering_after_fly_gc(self):
+        from msplatform.applications.native_tracing import _retain_assembly_field_selection
+        from msplatform.applications.tracing import inspect_results
+        from msplatform.results.particle_data import read_particle_data, summarize_particle_data
+
+        with tempfile.TemporaryDirectory() as temporary:
+            store = ArtifactStore(Path(temporary) / 'store', high_water_bytes=100_000_000,
+                                  low_water_bytes=80_000_000, safety_bytes=0)
+            witness = {'status': 'observed', 'slots': [{'instance': 1, 'role': 'background'}],
+                       'transitions': [{'particle_id': 1, 'old_instance': 2, 'new_instance': 1}]}
+            reference, _ = source(store, hits=1, observed='complete', field_selection=witness)
+            artifact = open_artifact(reference, expected_kind='trajectory_result')
+            run, work = store.begin_run()
+            with store.run_writer(run), store.reserve(20_000_000):
+                store.mark_running(run)
+                for name in ('initial_states.parquet', 'terminal_states.parquet', 'events.parquet', 'trajectories.h5', 'execution.json'):
+                    shutil.copyfile(artifact.data_path('particle_data_' + name.replace('.', '_')), work / name)
+                receipt = {}
+                _retain_assembly_field_selection(artifact, receipt)
+                (work / 'provenance.json').write_text(json.dumps({'stages': {'batch_0_trace': receipt}}), encoding='utf-8')
+                (work / 'summary.json').write_text(json.dumps(summarize_particle_data(read_particle_data(work))), encoding='utf-8')
+                _, published = store.publish_run(work, run_id=run)
+            store.collect(100_000_000)
+            self.assertFalse(Path(reference['manifest']['path']).exists())
+            cold = inspect_results(run, artifact_root=store.root)
+            self.assertEqual(cold['provenance']['stages']['batch_0_trace']['assembly_field_selection'], witness)
+            provenance = published / 'provenance.json'
+            saved = provenance.read_bytes()
+            provenance.write_bytes(saved.replace(b'"particle_id": 1', b'"particle_id": 2'))
+            with self.assertRaisesRegex(ValueError, 'published run is incomplete or modified'):
+                inspect_results(run, artifact_root=store.root)
 
     def test_public_science_run_remains_analyzable_after_native_cache_gc(self):
         with tempfile.TemporaryDirectory() as temporary:

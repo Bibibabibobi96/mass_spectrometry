@@ -79,7 +79,16 @@ class ManagedNamedRawHdf5Tests(unittest.TestCase):
                     (dest / folder).mkdir()
                 session.run_config.write_text('{"inputs": {}}', encoding='utf-8')
                 wire_paths = []
-                def transport(_operation, *, arguments, immutable_input_records, **kwargs):
+                def transport(_operation, *, arguments, immutable_input_records, run_in_native_work, **kwargs):
+                    self.assertTrue(run_in_native_work)
+                    self.assertTrue(session.writers_stopped)
+                    scratch = session.native_work_directory()
+                    runtime = Path(arguments[arguments.index('-RunDir') + 1])
+                    self.assertEqual(runtime, scratch / 'export_world_scalar')
+                    for name in ('comsol_tmp', 'comsol_recovery', 'comsol_configuration'):
+                        folder = runtime / name
+                        folder.mkdir()
+                        (folder / 'private-vendor-sentinel').write_bytes(b'inert scratch')
                     for record in immutable_input_records:
                         verify_record('inert operation input', record)
                     batch = json.loads((session.input_dir / 'world-grid-batch.json').read_text(encoding='utf-8'))
@@ -105,7 +114,9 @@ class ManagedNamedRawHdf5Tests(unittest.TestCase):
                         Path(entry['report_path']).write_text(json.dumps(row), encoding='utf-8')
                     report = dict(status='success', scope='assembly_world_scalar_grid_batch', grid_count=2, compute_calls=0)
                     (session.result_dir / 'export_world_scalar_batch.json').write_text(json.dumps(report), encoding='utf-8')
-                    Path(arguments[arguments.index('-ReportPath') + 1]).write_text('STATUS=PASS', encoding='utf-8')
+                    bootstrap = Path(arguments[arguments.index('-ReportPath') + 1])
+                    bootstrap.write_text('STATUS=PASS', encoding='utf-8')
+                    Path(str(bootstrap) + '.launcher.attempt1.stdout.log').write_text('sanctioned log', encoding='utf-8')
                     receipt = dict(schema_version=1, role='comsol_launcher_completion', run_id=session.run_id,
                         operations=[dict(operation_id='scalar_export', observation=dict(exit_confirmed=case != 'unknown_writer',
                             returncode=0, process_id=17, process_started_at_utc_ticks=45))],
@@ -137,6 +148,9 @@ class ManagedNamedRawHdf5Tests(unittest.TestCase):
                 self.assertTrue(accounted)
                 self.assertFalse(any(path.exists() for path in wire_paths))
                 self.assertFalse(list(dest.rglob('*.pa')))
+                self.assertFalse(list(dest.rglob('private-vendor-sentinel')))
+                diagnostic = dest / 'logs/export_world_scalar.bootstrap.log.launcher.attempt1.stdout.log'
+                self.assertEqual(diagnostic.read_text(encoding='utf-8'), 'sanctioned log')
                 inputs = dict(model_manifest=manifest_record)
                 inputs.update({f'source_{i}': data[key] for i, key in enumerate(data)})
                 output = [row for product in products.values() for row in product['data'].values()

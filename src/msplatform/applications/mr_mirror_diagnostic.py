@@ -14,12 +14,11 @@ import sys
 import time
 
 from msplatform.applications.mr_condition_sources import (
-    absolute_stage_record, enter_native_stage, registered_native_manifest_record, same_stage_record,
+    absolute_stage_record, enter_native_stage, hold_sampled_mirror_response_pair,
+    registered_native_manifest_record, same_stage_record,
 )
 from msplatform.applications.mr_exact_k import load_managed_exact_k_operating_point
-from msplatform.applications.mr_field_execution import (
-    _admit_mirror_response_member, hold_sampled_mirror_response_pair,
-)
+from msplatform.applications.mr_field_execution import _admit_mirror_response_member
 from msplatform.applications.mr_initial_field import compile_mirror_response_request
 from msplatform.components.multi_reflection_tof.physical_model import derive_mirror_voltage_bounds
 from msplatform.execution.stage_sources import guard_source_file

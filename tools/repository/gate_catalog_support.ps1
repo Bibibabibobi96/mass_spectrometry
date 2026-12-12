@@ -774,26 +774,38 @@ function Invoke-GateCatalogCommand {
 }
 
 function Get-ChangedRouteReason {
-    param([Parameter(Mandatory)]$Route, [string[]]$Paths)
+    param([Parameter(Mandatory)]$Route, [string[]]$Paths = @(), [switch]$CollectPaths)
+    if ($null -eq $Paths) { $Paths = @() }
+    if ($CollectPaths -or $null -ne $Route.PSObject.Properties['test_selection']) {
+        $Paths = @($Paths | Where-Object { -not (Test-DocumentationPath $_) })
+    }
+    $reason = $null
+    if ($CollectPaths) {
+        # The catalog's rule order sets both the route's reason and the
+        # first match for each changed path. Preserve input order for selection.
+        $pathReasons = [string[]]::new($Paths.Count)
+    }
     foreach ($match in @($Route.matches)) {
-        foreach ($path in $Paths) {
-            # Match Changed test owners with the same documentation boundary
-            # already used by Get-GateOwnerChangedPaths. Explicit full/owner
-            # plans do not call this Changed-path match to select their scope.
-            if ($null -ne $Route.PSObject.Properties['test_selection'] -and
-                (Test-DocumentationPath $path)) { continue }
-            if ($null -ne $match.PSObject.Properties['exact'] -and
-                $path.Equals([string]$match.exact, [StringComparison]::OrdinalIgnoreCase)) {
-                return [string]$match.reason
+        $exact = $match.PSObject.Properties['exact']
+        $prefix = $match.PSObject.Properties['prefix']
+        $regex = $match.PSObject.Properties['regex']
+        for ($i = 0; $i -lt $Paths.Count; $i++) {
+            if ($CollectPaths -and $null -ne $pathReasons[$i]) { continue }
+            $path = $Paths[$i]
+            if (($null -ne $exact -and $path.Equals([string]$exact.Value, [StringComparison]::OrdinalIgnoreCase)) -or
+                ($null -ne $prefix -and $path.StartsWith([string]$prefix.Value, [StringComparison]::OrdinalIgnoreCase)) -or
+                ($null -ne $regex -and
+                    [regex]::IsMatch($path, [string]$regex.Value, [Text.RegularExpressions.RegexOptions]::IgnoreCase))) {
+                if (-not $CollectPaths) { return [string]$match.reason }
+                $pathReasons[$i] = [string]$match.reason
+                if ($null -eq $reason) { $reason = $pathReasons[$i] }
             }
-            if ($null -ne $match.PSObject.Properties['prefix'] -and
-                $path.StartsWith([string]$match.prefix, [StringComparison]::OrdinalIgnoreCase)) {
-                return [string]$match.reason
-            }
-            if ($null -ne $match.PSObject.Properties['regex'] -and
-                [regex]::IsMatch($path, [string]$match.regex, [Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
-                return [string]$match.reason
-            }
+        }
+    }
+    if ($CollectPaths) {
+        return [pscustomobject]@{
+            Reason = [string]$reason
+            Paths = @(for ($i = 0; $i -lt $Paths.Count; $i++) { if ($pathReasons[$i]) { $Paths[$i] } })
         }
     }
     return ''
@@ -808,9 +820,7 @@ function Test-DocumentationPath {
 
 function Get-GateOwnerChangedPaths {
     param([Parameter(Mandatory)]$Route, [AllowEmptyCollection()][string[]]$ChangedPaths)
-    return @($ChangedPaths | Where-Object {
-        -not (Test-DocumentationPath $_) -and (Get-ChangedRouteReason -Route $Route -Paths @($_))
-    })
+    return (Get-ChangedRouteReason -Route $Route -Paths $ChangedPaths -CollectPaths).Paths
 }
 
 function ConvertTo-GateExecutionCommand {

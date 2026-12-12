@@ -99,6 +99,23 @@ class TwoPrismHandoffTest(unittest.TestCase):
             audit["p2_low_field_reference_section"]["field_flatness_status"],
         )
 
+    def test_changed_shield_moves_the_audit_and_transport_reference_together(self) -> None:
+        from msplatform.components.multi_reflection_tof.two_prism_transport import _p2_handoff_authority
+
+        changed = copy.deepcopy(self.contract)
+        shield, = (row for row in changed["prisms"]["ground_shields"] if row.get("cross_aperture"))
+        shield["cross_aperture"]["z_mm"][1] = 52.
+        audit = audit_two_prism_voltage_definition(changed)
+        _, _, reference = _p2_handoff_authority(changed)
+        self.assertEqual(audit["p2_low_field_reference_section"]["reference_plane_z_mm"], 39.)
+        self.assertEqual(reference.level(-10., 39.), 0.)
+        self.assertEqual(reference.direction, 1)
+        self.assertFalse(reference.contains_target_point(1000., 39.))
+        shield["cross_aperture"]["z_mm"][1] = 25.
+        for consumer in (audit_two_prism_voltage_definition, _p2_handoff_authority):
+            with self.assertRaisesRegex(ModelContractError, "no positive-z low-field"):
+                consumer(changed)
+
     def test_missing_or_nonfinite_function_origin_fails_closed(self) -> None:
         missing = copy.deepcopy(self.contract)
         del missing["dual_stripe_l0"]["theory_function_coordinate_registration"][

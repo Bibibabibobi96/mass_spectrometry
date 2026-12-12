@@ -509,6 +509,8 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
                  replacement_occupancy: tuple[tuple[str, str], ...] = ()) -> dict[str, Any]:
     """Describe new fields; a geometry rebuild also replaces analyzer collision occupancy."""
     manifest = str((run_directory / "run_manifest.json").resolve())
+    is_response = plan.get("role") == "mrtof_mirror_response_basis_plan"
+    scalar_only = plan.get("role") == "mrtof_geometry_transport_field_plan"
     if plan.get("operation") == "collision_overlay":
         return dict(schema_version=1, role="mrtof_native_collision_overlay_binding", manifest=manifest,
                     source_binding=dict(plan["source_binding_record"], manifest=plan["source_descriptor_owner"]),
@@ -523,13 +525,12 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
             return copy.deepcopy(spec["reuse_source"])
         grid = spec.get("consumer_grid", spec)
         path = run_directory / "simion" / label / ("c0_static.pa" if label == "parent" else "c0_local.pa")
+        surface = Path(str(path.resolve()) + "-surf")
+        empty_allowed = (is_response or scalar_only) and label != "parent" and "crop" not in spec
         return {
             "manifest": manifest,
             "pa_path": str(path.resolve()),
-            "surface_path": (
-                None if plan.get("role") == "mrtof_mirror_response_basis_plan" and not Path(str(path) + "-surf").is_file()
-                else str(path.resolve()) + "-surf"
-            ),
+            "surface_path": None if empty_allowed and path.is_file() and not surface.exists() else str(surface),
             "voltage_authority_path": str((run_directory / "inputs/frozen_input.json").resolve()),
             "geometry_authority_path": str((run_directory / "inputs/resolved_geometry.json").resolve()),
             "numerical_plan_path": str(
@@ -545,10 +546,9 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
             },
         }
 
-    is_response = plan.get("role") == "mrtof_mirror_response_basis_plan"
-    if is_response and (plan.get("collision_instances") != [] or replacement_occupancy
+    if (is_response or scalar_only) and (plan.get("collision_instances") != [] or replacement_occupancy
             or plan.get("fly_authorized") is not False or plan.get("qualification_passed") is not False):
-        raise ValueError("mirror response member must be a no-Fly basis without collision instances")
+        raise ValueError("standalone scalar fields cannot publish collision instances or flight qualification")
     parent = level("parent")
     windows = []
     for label in plan["window_labels"]:
@@ -560,7 +560,7 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
             active_box_mm=spec["active_box_mm"],
             parent_manifest=parent_source["manifest"] if parent_source else manifest,
         )
-        if is_response:
+        if is_response or scalar_only:
             window.update(level_label=label, parent_label=spec["parent_label"])
         windows.append(window)
     if is_response:
@@ -590,6 +590,10 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
         if windows:
             member["refinement_windows"] = windows
         return member
+    if scalar_only:
+        return dict(schema_version=1, role="mrtof_native_scalar_field_binding", manifest=manifest,
+                    parent=parent, refinement_windows=windows, fly_authorized=False,
+                    qualification_passed=False)
     if replacement_occupancy:
         instances = [
             {

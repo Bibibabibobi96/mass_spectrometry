@@ -21,10 +21,21 @@ from msplatform.applications.mr_bunch_source import resolve_bunch_source_interva
 from msplatform.analysis.oa_mr_timing import _association, _distribution, _time_plane_distribution, _controlled_fast_turn_history, _joint_initial_state_timing, analyze_source_z_energy_timing_events, candidate_focus_decision, candidate_focus_configuration, classify_z0_focus
 from msplatform.applications.oa_mr_timing import candidate_policy, candidate_qualification
 from msplatform.analysis.mr_condition_comparison import project_detector_comparison, compare_condition_grid
-from msplatform.applications.oa_mr_timing import _load_source_rows_from_paths, analyze_completed_source_z_energy_timing, analyze_controlled_aberration_first_batch, analyze_source_z_energy_timing, build_te1_reference_from_mirror_jacobian, compare_te1_diagnostics, materialize_scaled_te1_variation, materialize_te1_fine_probe, materialize_te1_variation_from_diagnostics, main
+from msplatform.applications.oa_mr_timing import _load_source_rows_from_paths, analyze_completed_source_z_energy_timing, analyze_controlled_aberration_first_batch, analyze_source_z_energy_timing, build_te1_reference_from_mirror_jacobian, compare_te1_diagnostics, derive_mirror_te1_voltage_delta, materialize_scaled_te1_variation, materialize_te1_fine_probe, materialize_te1_variation_from_diagnostics, main
 
 
 PEAK_CONTRACT = json.loads((Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").read_text(encoding="utf-8"))["peak_analysis"]
+
+
+class CollisionDiagnosticTests(unittest.TestCase):
+    def test_p2_collision_coordinates_do_not_invent_a_surface(self):
+        from msplatform.applications.oa_mr_timing import _collision_loss_diagnostic
+
+        component = "p2_central_prism_ground_shield"
+        report = dict(collision_component_histogram={component: 1}, electrode_id_histogram={},
+                      collision_particles=[dict(component=component, x_mm=9., z_mm=97.)],
+                      dominant_collision_component=component)
+        self.assertEqual(_collision_loss_diagnostic(Path("."), {"cohort_analysis": report}, {}), report)
 
 
 def _sha(path: Path) -> str:
@@ -796,6 +807,17 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
         self.assertEqual(result["voltage_delta_v"], [-0.05, -0.05, -0.05, -0.0])
         self.assertEqual(result["derivation"]["relative_voltage_step"], 0.0005)
 
+    def test_te1_voltage_delta_retains_gamma_and_rejects_rank_deficiency(self) -> None:
+        voltages = (0.0, -100.0, -200.0, 300.0, 400.0)
+        slopes = ((1., 0., 0., 0.), (0., 1., 0., 0.), (0., 0., 1., 0.))
+        gamma = (1., 2., 3., 4.)
+        delta = derive_mirror_te1_voltage_delta(voltages, slopes, gamma, fine_fraction=0.0005)
+        for actual, expected in zip(delta, (-0.05, -0.05, -0.05, 0.075), strict=True):
+            self.assertAlmostEqual(actual, expected)
+        self.assertAlmostEqual(sum(gradient * step for gradient, step in zip(gamma, delta, strict=True)), 0.0)
+        with self.assertRaisesRegex(ModelContractError, "not full rank"):
+            derive_mirror_te1_voltage_delta(voltages, slopes, slopes[0], fine_fraction=0.0005)
+
     def test_scales_measured_te1_direction_continuously(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1179,6 +1201,125 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
             result["central_plane_focus_history"]["target_return_crossing"]["status"],
             "observed",
         )
+
+    def test_incident_plane_uses_first_bound_inward_aperture_crossing_not_terminal_hit(self):
+        from msplatform.analysis.oa_mr_timing import measure_incident_plane_focus
+
+        from msplatform.assembly.detector_surface import detector_surface_contains
+
+        ids = (6, 7, 8)
+        plane = dict(frame_id="test", instance_id="mr", surface_id="detector_incident_plane",
+                     center_mm=(0., 0., 2.), normal=(0., 0., 1.),
+                     rectangle=dict(axes=((1., 0., 0.), (0., 1., 0.)), half_widths_mm=(1., 1.)))
+        def contains(position):
+            return detector_surface_contains(plane, position, plane_tolerance_mm=1e-8)
+        def row(pid, t, **overrides):
+            return dict(dict(particle_id=pid, event_kind="observation", surface_id="detector_incident_plane",
+                             component_id="mr", electrode_id=None, crossing_direction=-1, time_s=t,
+                             position_m=(0., 0., .002), velocity_m_s=(0., 0., -10.),
+                             attribution_status="known", attribution_method="accepted_step_linear_interpolation"),
+                        **overrides)
+        exact = [row(pid, (18 + pid)*1e-6) for pid in ids]
+        alternatives = [row(6, 10e-6, position_m=(.002, 0., .002)),
+                        row(6, 10e-6, position_m=(0., 0., .002001)),
+                        row(7, 10e-6, crossing_direction=1, velocity_m_s=(0., 0., 10.)),
+                        row(8, 10e-6, event_kind="detector", electrode_id="detector"),
+                        row(8, 10e-6, attribution_method="inferred"),
+                        row(8, 28e-6)]
+        data = dict(metadata=dict(frame_id="test", clock="one"), execution_status="succeeded",
+                    data_integrity=dict(status="complete"), events=exact+alternatives,
+                    initial_states=[dict(particle_id=pid, time_s=1e-6, position_m=(0., 0., (pid-7)*.001),
+                                         lineage_status="primary_birth", parent_particle_id=None,
+                                         species_id="ion", mass_kg=1., charge_state=1, charge_c=1.,
+                                         velocity_m_s=(0., 0., -10.))
+                                    for pid in ids],
+                    terminal_states=[dict(particle_id=pid, time_s=30e-6, physical_outcome="surface_hit")
+                                     for pid in ids])
+        def measure():
+            return measure_incident_plane_focus(data, particle_ids=ids, frame_id="test", clock="one",
+                                                plane=plane, contains=contains, birth_axis=(0., 0., 1.))
+        times, slope = measure()
+        for actual, expected in zip(times, (23e-6, 24e-6, 25e-6), strict=True):
+            self.assertAlmostEqual(actual, expected)
+        self.assertAlmostEqual(slope, 1.)
+        data["events"] = exact[1:]+alternatives
+        with self.assertRaisesRegex(ValueError, "missing or ambiguous IDs"):
+            measure()
+        data["events"] = exact+[dict(exact[0])]
+        with self.assertRaisesRegex(ValueError, "missing or ambiguous IDs"):
+            measure()
+        self.assertTrue(all(row["physical_outcome"] == "surface_hit" for row in data["terminal_states"]))
+
+    def test_public_incident_plane_rotates_rectangle_and_circle_without_changing_face(self):
+        from msplatform.assembly.detector_surface import detector_surface_contains, project_incident_detector_plane
+        from msplatform.contracts.rigid_transform import RigidTransform
+
+        pose = RigidTransform("mounted", "native", ((0., 0., 1.), (0., 1., 0.), (-1., 0., 0.)), (2., 3., 4.))
+        face = dict(frame_id="mounted", instance_id="detector", center_mm=[0., 0., 10.], normal=[0., 0., 1.])
+        for shape, outside in ((dict(radius_mm=2.), (12.25, 4.5, 5.5)),
+                (dict(rectangle=dict(axes=[[1., 0., 0.], [0., 1., 0.]], half_widths_mm=[1., 2.])),
+                 (12.25, 3., 5.5))):
+            with self.subTest(shape=shape):
+                mounted = dict(face, **shape)
+                plane, witness = project_incident_detector_plane(
+                    mounted, pose, offset_mm=.25, plane_tolerance_mm=1e-8)
+                self.assertEqual(plane.center_mm, (12.25, 3., 4.))
+                self.assertEqual(plane.normal, (1., 0., 0.))
+                self.assertEqual(mounted["center_mm"], [0., 0., 10.])
+                self.assertTrue(detector_surface_contains(witness, plane.center_mm, plane_tolerance_mm=1e-8))
+                self.assertFalse(detector_surface_contains(witness, outside, plane_tolerance_mm=1e-8))
+                self.assertFalse(detector_surface_contains(witness, (12., 3., 4.), plane_tolerance_mm=1e-8))
+        with self.assertRaisesRegex(ValueError, "distinctly in front"):
+            project_incident_detector_plane(dict(face, radius_mm=2.), pose, offset_mm=1e-9, plane_tolerance_mm=1e-8)
+
+    def test_typed_detector_focus_requires_actual_bound_hits(self):
+        from copy import deepcopy
+        from msplatform.analysis.oa_mr_timing import measure_typed_detector_focus
+
+        ids = (7, 41, 93)
+        frame, clock = 'mr', {'clock_epoch_id': 'frozen'}
+        detector = ('mr', 'detector', 'detector_active_face')
+        initial = [dict(particle_id=pid, species_id='ion', mass_kg=1e-25, charge_state=1,
+                        charge_c=1.6e-19, time_s=2e-6, velocity_m_s=[0., 0., 1.],
+                        position_m=[0., 0., z], lineage_status='primary_birth', parent_particle_id=None)
+                   for pid, z in zip(ids, (-.001, 0., .001), strict=True)]
+        events = [dict(particle_id=pid, event_kind='detector', time_s=t, physical_outcome='unknown',
+                       attribution_status='known', component_id=detector[0], electrode_id=detector[1],
+                       surface_id=detector[2])
+                  for pid, t in zip(ids, (10e-6, 9e-6, 6e-6), strict=True)]
+        data = dict(initial_states=initial, events=events,
+                    terminal_states=[dict(row, physical_outcome='detected') for row in events], execution_status='succeeded',
+                    metadata=dict(frame_id=frame, clock=clock),
+                    data_integrity=dict(status='complete', detector_observation=dict(
+                        status='complete', cohort_particle_ids=list(ids))))
+        args = dict(particle_ids=ids, frame_id=frame, clock=clock, detector_identity=detector)
+        self.assertAlmostEqual(measure_typed_detector_focus(data, **args, birth_axis=(0., 0., 1.)), -2.)
+        rotated = deepcopy(data)
+        for birth in rotated['initial_states']:
+            birth['position_m'] = [birth['position_m'][2], 0., 0.]
+        self.assertAlmostEqual(measure_typed_detector_focus(rotated, **args, birth_axis=(1., 0., 0.)), -2.)
+        with self.assertRaisesRegex(TypeError, 'birth_axis'):
+            measure_typed_detector_focus(rotated, **args)
+        for wrong_axis in ((0., 0., 1.), (0., 1., 0.)):
+            with self.subTest(wrong_axis=wrong_axis), self.assertRaisesRegex(ValueError, 'declared axis'):
+                measure_typed_detector_focus(rotated, **args, birth_axis=wrong_axis)
+        reversed_args = dict(args, particle_ids=ids[::-1])
+        self.assertAlmostEqual(measure_typed_detector_focus(
+            rotated, **reversed_args, birth_axis=(-1., 0., 0.)), 2.)
+        for wrong in ('missing', 'duplicate', 'wrong_surface', 'non_z', 'terminal_unknown'):
+            invalid = deepcopy(data)
+            if wrong == 'missing':
+                invalid['events'].pop()
+            elif wrong == 'duplicate':
+                invalid['events'].append(dict(events[-1]))
+            elif wrong == 'wrong_surface':
+                invalid['events'][-1]['surface_id'] = 'not_the_detector'
+            elif wrong == 'non_z':
+                invalid['initial_states'][-1]['position_m'][0] = 1e-6
+            else:
+                invalid['terminal_states'][-1]['physical_outcome'] = 'unknown'
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                measure_typed_detector_focus(invalid, **args, birth_axis=(0., 0., 1.))
 
     def test_controlled_z_pair_reports_detector_focus_without_cohort_regression(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

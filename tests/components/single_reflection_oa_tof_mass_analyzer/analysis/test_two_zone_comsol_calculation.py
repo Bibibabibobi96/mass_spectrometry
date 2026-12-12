@@ -108,12 +108,21 @@ class ControlledSession:
             if completed.returncode:
                 raise AssertionError(completed.stdout+completed.stderr)
             return
+        assert kwargs['run_in_native_work']
+        args = kwargs['arguments']
+        runtime = Path(args[args.index('-RunDir') + 1])
+        assert runtime.name == operation and not runtime.is_relative_to(self.run_dir)
+        for folder in ('comsol_tmp', 'comsol_recovery', 'comsol_configuration'):
+            scratch = runtime / folder
+            scratch.mkdir()
+            (scratch / 'private-vendor-sentinel').write_bytes(b'inert scratch')
         task=Path(kwargs['arguments'][kwargs['arguments'].index('-TaskScript')+1])
         text=task.read_text(encoding='utf-8')
         sources={Path(row['path']).name for row in kwargs['immutable_input_records']}
         assert {'trace_oatof_two_zone_model.m','oatof_build_saved_particle_solution.m','oa_two_zone_model.py'}<=sources
         report=Path(kwargs['arguments'][kwargs['arguments'].index('-ReportPath')+1])
         completion=Path(kwargs['arguments'][kwargs['arguments'].index('-CompletionPath')+1])
+        Path(str(report) + ".launcher.attempt1.stdout.log").write_text("owned stdout", encoding="utf-8")
         code=next(self.input_dir.glob('code/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json'))
         native=self.run_dir/'comsol/oa_two_zone.mph'
         if operation=='solve_model':
@@ -265,15 +274,12 @@ class TwoZoneComsolCalculationTests(unittest.TestCase):
                     self.assertEqual(wire, session._native_work_path)
                     self.assertTrue(wire.is_dir())
                     self.assertEqual(wire.parent, store.root/'work')
-                    self.assertTrue(session._native_work_writer_uncertain)
-                    self.assertFalse(session.writers_stopped)
-                else:
-                    self.assertFalse(session._native_work_writer_uncertain)
+                self.assertFalse(session._native_work_writer_uncertain)
                 # The actual process owner observes a real, explicitly inert Python
                 # child. Only native file contents below are controlled fixtures.
                 observed=actual_process(session,operation,executable=Path(sys.executable),
                     arguments=['-c',"print('INERT_NATIVE_LEAF; NO COMMERCIAL TOOL')"],
-                    role='GATE',stage='theory_compute',limits=limits,
+                    role='GATE',stage='theory_compute',limits=limits,run_in_native_work=True,
                     immutable_input_records=kwargs['immutable_input_records'])
                 view=SimpleNamespace(**{name:getattr(session,name) for name in (
                     'run_dir','artifact_run_dir','input_dir','result_dir','log_dir','artifact_root','run_id','context')},
@@ -289,6 +295,11 @@ class TwoZoneComsolCalculationTests(unittest.TestCase):
             self.assertEqual(len(real_private_wires), 1)
             self.assertFalse(real_private_wires[0].exists(), 'public finalization must discard owned native work')
             self.assertFalse(any(path.suffix == '.csv' for path in product.data_locations.values()))
+            published = product.manifest_location.parent
+            self.assertFalse(list(published.rglob('private-vendor-sentinel')))
+            for operation in ('solve_model', 'verify_model'):
+                diagnostic = published / 'logs' / (operation + '.txt.launcher.attempt1.stdout.log')
+                self.assertEqual(diagnostic.read_text(encoding='utf-8'), 'owned stdout')
             self.assertEqual(product.producer['status'],'success')
             matlab.unlink()
             with patch.object(RunSession,'run_process',side_effect=AssertionError('cold admission must not execute')), \

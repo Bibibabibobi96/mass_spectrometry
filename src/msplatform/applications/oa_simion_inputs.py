@@ -5,6 +5,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from msplatform.adapters.simion.oatof_inputs import render_static_input_package
+from msplatform.components.single_reflection_oa_tof.geometry_contract import validate_resolved_contract
 
 
 def prepare_simion_inputs(request, *, program_template: str | None = None) -> dict[str, Path]:
@@ -13,6 +14,7 @@ def prepare_simion_inputs(request, *, program_template: str | None = None) -> di
         raise ValueError("SIMION input preparation requires an explicit particle source seed")
     template = (files("msplatform.adapters.simion") / "resources/oatof_ideal_grounded.lua").read_text(
         encoding="utf-8") if program_template is None else program_template
+    validate_resolved_contract(request.resolved_contract)
     contents = render_static_input_package(request.resolved_contract,
         particle_source_seed=request.particle_source_seed, program_template=template)
     directory = Path(request.output_dir) / "simion"

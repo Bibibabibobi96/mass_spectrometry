@@ -71,6 +71,7 @@ from msplatform.components.multi_reflection_tof.prism_handoff import (
     observation_from_simion_events,
     prism_handoff_event_prefix,
     prism_handoff_residuals,
+    prism_station_bounds,
 )
 
 import msplatform.assembly.models.oa_mr_flight as _model
@@ -963,23 +964,9 @@ def materialize_trial(*, accelerator_geometry_authority, contract_path: Path, ac
     if not isinstance(low_field_aperture, dict):
         raise ModelContractError("resolved P2 reference plane lacks its transit aperture")
     regions = _model._mirror_regions(resolved)
-    prism_regions: dict[str, list[float]] = {}
-    shields_by_station = {
-        item["station"]: item for item in reviewed_contract["prisms"]["ground_shields"]
-    }
-    for index, electrode in enumerate(reviewed_contract["prisms"]["electrodes"], 1):
-        # Use the CAD-derived triangular clearance envelope rather than the
-        # complete grounded-shield envelope.  The latter extends to the mirror
-        # and would falsely place the P2 pass after the low-field reference.
-        shield = shields_by_station[electrode["station"]]
-        points = [
-            (float(point[0]), float(point[1]))
-            for point in shield["prism_clearance_polygon_yz_mm"]
-        ]
-        prism_regions[f"p{index}"] = [
-            min(point[0] for point in points), max(point[0] for point in points),
-            min(point[1] for point in points), max(point[1] for point in points),
-        ]
+    # The shield itself extends farther than the traversable prism clearance.
+    prism_regions = {key: prism_station_bounds(reviewed_contract, prism)
+                     for key, prism in (("p1", "first_prism"), ("p2", "second_prism"))}
     simion = contract["simion"]
     trajectory_profile = resolve_trajectory_profile(
         trajectory_contract, trajectory_profile_id,

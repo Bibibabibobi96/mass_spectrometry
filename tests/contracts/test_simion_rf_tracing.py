@@ -506,6 +506,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
             self.assertEqual(result['census']['terminal_taxonomy']['particle_outcomes'][1]['request_boundary']['instrument_time_us'],6.25)
             outcome=result['census']['terminal_taxonomy']['particle_outcomes'][1]
             self.assertNotIn('accepted_endpoint',outcome)
+            self.assertEqual(outcome['deadline_instrument_time_us'],6.25)
             self.assertEqual(outcome['request_boundary']['x_mm'],123.0)
             self.assertEqual(result['native_terminals'][1]['instrument_time_us'],6.24)
             self.assertNotEqual(result['native_terminals'][1]['x_mm'],123.0)

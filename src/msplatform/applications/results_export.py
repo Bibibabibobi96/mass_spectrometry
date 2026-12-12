@@ -8,6 +8,7 @@ import tempfile
 
 from msplatform.io.file_identity import publish_new_file
 from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
+from msplatform.io.strict_json import load_json_object
 from msplatform.results import export as csv_tables
 
 
@@ -50,10 +51,11 @@ def _claim_publication(held: ExitStack, reference: Path, publication: Path, arti
     store = ArtifactStore(requested_root)
     manifest = publication / "run_manifest.json"
     if publication.relative_to(requested_root).parts[:1] == ("runs",):
-        if store.inspect_run(publication.name) != publication:
-            raise ValueError("Published result run identity differs")
         held.enter_context(guarded_input_records([file_record(manifest)]))
-        return store
+        run_id = load_json_object(manifest).get("run_id")
+        if not isinstance(run_id, str) or store.inspect_run(run_id) != publication:
+            raise ValueError("Published result run identity differs")
+        return store, run_id
     held.enter_context(guard_store_manifests(store, (file_record(manifest),)))
     return None
 
@@ -82,7 +84,7 @@ def export_csv(kind: str, reference: Path | Mapping, output: Path, *,
 
             publication = held.enter_context(guard_joint_publication(selected))
         target = _export_destination(output, publication)
-        regular_store = _claim_publication(held, selected, publication, artifact_root)
+        regular_run = _claim_publication(held, selected, publication, artifact_root)
         with (guarded_input_records((record,), output_paths=(target,)),
               csv_tables._open_export_batches(kind, record, table, publication) as (schema, batches)):
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -91,8 +93,10 @@ def export_csv(kind: str, reference: Path | Mapping, output: Path, *,
             directory = held.enter_context(tempfile.TemporaryDirectory(prefix=".msplatform-csv-", dir=target.parent))
             temporary = Path(directory) / "export.csv"
             csv_tables._write_csv(temporary, schema, batches)
-        if regular_store is not None:
-            regular_store.inspect_run(publication.name)
+        if regular_run is not None:
+            store, run_id = regular_run
+            if store.inspect_run(run_id) != publication:
+                raise ValueError("Published result run identity differs")
         result = file_record(temporary, "required_evidence", recorded_path=target)
         result.pop("retention_role")
         if _export_destination(output, publication) != target:

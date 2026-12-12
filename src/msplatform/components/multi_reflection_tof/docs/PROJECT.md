@@ -1,41 +1,58 @@
 # 开放路径平行镜双条带 MR-TOF 项目状态
 
-2026-12-09 D 窄链实证：同一冻结 K=24.5/y=-55 工况的 B--E 响应成员均已在现行 Store READY。
-公开采样显式复用四组、无新求场，生成 659 个轴向点和 20,429 个场点；两份 Parquet 已按类型合同冷读，
-写手确认停止。采样 manifest SHA256 为 `1388A90E9F2D35EAC726015E69B4ED5613770137D3E6A02606053A4C4CCA7E3A`。
-这只证明响应生成与采样链贯通，不授予工作点、飞行或科学资格。实际普通电场 PA 的 `refinable=true`
-不影响只读采样；适配器仍检查电场类型、对称性、网格和不可变输入。实场周期积分现显式分隔原生
-多项式网格接缝，保留原积分误差容限；解析谐振子及变系数恢复力上下界回归通过，原有整段积分在
-同一确定性变系数夹具上报 roundoff、分段后通过。公共分析仍按原物理合同继续资格判定，不放宽阈值。
-同一原生单元的积分可批量求值；转向单元使用原多项式在根处的精确因式，避免近根相减损失。
-分配到各单元的绝对／相对误差上限之和不超过原值。原封三能量九周期的单次对照为
-0.843→0.080 秒，最大周期差 2.76e-11、斜率差 1.72e-12；十项原有／未收敛回归及负动能拒绝通过。
-这项软件计时不授予原生工作点资格，也不替代停止与恢复回执。
-公开采样分析的 `workers` 默认 4，可显式选择正整数；上下两条 E 续算链独立并行，各链内仍按前一解
-顺序推进。L1 端点与独立根区间按同一线程上限计算，输出保持原顺序。线程数进入执行请求及终态回执；
-本机本次声明 4 CPU，不能把线程数当作四倍实测提速或原生求解器并行授权。
-同版公开筛选已实测到 Γ 根续算：一个试点未通过原 L0 门槛。该试点现保留原始电压、斜率、
-优化器状态和区间来源并明确拒绝，不再丢弃其它已声明独立区间的结果；拒绝点不能进入候选排名。
-未知优化器错误仍失败关闭，此调整不改变阈值、迭代预算或物理输入。
-原生 period/L1 观察读取可显式要求独立出生能量参考、实际读回及完整唯一探针返回；
-原 1e-9 eV 门槛不变。读取保留实际 y，不引入旧 proof 中无现行合同来源的 1e-3 mm 判据；
-解析通过不代表进程停写、场资格或工作点通过。十一项软件回归通过，尚未运行新的原生探针。
-四组同源分层响应也可规划为既有逐块 PA 仿射合成；B 同时作基底与响应，按目标电压消去其基底偏置。
-规划器不读写 PA、不授予 Fly；实际合成仍核每个节点的金属标记和 sidecar，owner 必须另行绑定
-碰撞几何、容量、源保护和原生测量发布。两项软件测试含身份／网格／电压拒绝通过。
-实际封存采样步长为 1 mm，不能冒充当前科学筛选合同的 0.5 mm；公开筛选现于计算前拒绝该不符。
-原样本与日志保留为诊断输入，不改旧身份。局部区间独立诊断 17 次细化、2170.656 秒后未达 Γ 门槛，
-最佳试点双向约 90.4504°，不是工作点；它不证明其它连续分支无解。该次进程自然退出 0、租约已释放。
-后续 Γ 区间也不能跨过原族中已拒绝的切片；拒绝记录仍保留，不因过滤后相邻就认定连续。
+## 当前状态
 
-当前公共 `calculate(MirrorNativeDiagnosticsRequest(...))` 可提交一个明确未合格的五电压作者 proposal，
-绑定同 Store 的原 response、exact-K 和物理模型，再分为单套 PA 物化及 bare-mirror period/L1 观察。
-它不把 1 mm 诊断当作 0.5 mm 科学筛选通过。已封物化可显式冷复用，预算分别计一套 PA／附件及声明开销；
-本机现有一套为 1,088,423,144 B，实际原生峰值与停止证据须由首次运行记录。失败周期门槛不派后续 L1。
-原生、采样轨迹共用同一返回映射 reducer；观察解析、三尺度比较和源／预算拒绝已做定向软件验证，
-不代表真实 Store、Workbench、碰撞、OA 母群或工作点接续已通过。
-首次公共调用在同一几何记录同时列为输入和输出时被唯一性保护拒绝，尚未物化或启动 SIMION。
-调用方现通过已有输出选择器持有该唯一输出，重复输出仍拒绝；未改共享保护或原封清单。
+- **新直链（开发中）**：OA 聚焦 → 反射镜 → 漂移周期 → 两级棱镜 → S1/S2 → 探测器聚焦。
+  每级把下一步所需的科学结果直接发布为同一 Store 的工作点；恢复从已封存的工作点读取原设计，
+  不允许拿另一套几何继续。漂移周期阶段保持已封存的镜电压和实测轴向能量，用目标 K 反求 P2 之后的慢向动能；5 eV 只是名义值。
+  P1 从已声明的电压窗口取初始试算，先通过负镜前的接口；P1/P2 联调才检查正镜转折位置和漂移入射角。
+  恒压输入沿用同一粒子观察与终态，只求一套稳态场；显式定时脉冲才需要两套端点场。
+  区域场已构建、独立重开失败时，可显式提供同库的停写清单与库存摘要。运行方锁定原库存和三份场来源，
+  在新的受管进程中比较原场与合成场。只有对照成功且进程已释放，原资产才可发布为可复用代次。
+  P1/P2 的累计预算包括同工况旧场代的实际试飞。继续时提交这些轨迹的引用，避开已试电压；
+  只有当前场代、同一来源的封存轨迹可作为拟合前缀或用于发布工作点。
+  OA 阶段直接读取公共 OA 轨迹；先把观测从独立算例坐标还原到部件坐标，
+  再按 MR 装配位姿放置，不复制粒子数据。P1/P2 可追踪、拟合并恢复；S1/S2 软件可用实测轨迹拟合并封存，
+  不以探测器命中作为本级通过条件。探测器基线与单步 TE1 试算共用同一测量入口，读取实际施加的镜电压；
+  保持同一 Stripe 工作点、驱动和原始受控粒子，仅在原生终止与有效面证据吻合时计入命中。
+  直接从 Stripe 归档的规范初态识别原三粒子，不另造旧 bunch 收据或 Fly2 副本。
+  Stripe 工作点保留选中试算的 OFF／ON 场，探测器基线直接读取；仅改压试算才请求不同的场。
+  只有实测到达时间斜率符合显式给出的上限，才能发布合格的探测器工作点；冷读复核原归档轨迹，不重跑求解器。
+  只验流程时，`detector_fit` 可显式设置 `te1_coordinate=0`（不改电压）
+  和由原三粒子确定的 `half_span_mm`，不得同时给出斜率上限。只执行一次观测，成功时发布
+  `detector_measurement`，不是合格的 `detector_focus`。原有观测完整性判据不变；若无法测得，
+  保留原生轨迹，但不发布测量结果。要改做科学调焦，须从封存的 Stripe 工作点另行发起。
+  公开 Python 入口是 `calculate(MrOperatingPointRequest(...), artifact_store=store, context=context, approved_native=True)`。
+  首次提交装配、条件和本次计算的设置。运行方把这些输入与阶段预算封存在同一 Store。
+  中断后以相同输入再次调用，入口沿该合同的父子关系找到最后一个已发布工作点，再执行下一阶段。
+  修改参数重新计算会得到独立的合同。两版并存时，各自只沿自己的工作点接续。
+  棱镜组数上限也参与合同身份计算。原合同会自动找回已登记试飞；直接修改上限会生成另一合同，
+  不能用来追加额度。在能将新额度明确绑定原合同并保留全部已用组数之前，预算用尽即停止。
+  也可用 `MrOperatingPointRequest(resume=已发布的工作点编号)` 读取该次封存的参数。
+  后续阶段失败时，异常保留原始错误，并给出最后一个已验证工作点的 `MR resume run_id`。
+  Windows 软件夹具从 P2 经公开入口在同一临时 Store 发布 Stripe，在探测器首次测量时中断。
+  重新打开 Store 并提交原请求编号后，入口复用 Stripe，完成探测器基线和 TE1 试点并封存结果；再次冷续新增回调为零。
+  上游工作点和原生测量使用夹具。S1/S2 原生收敛、探测器调焦和安装后全链仍待验收，旧条件网格尚未退役。
+- **K=24.5 的区域场与棱镜试飞**：`20261212_104810__sim__simion__regional-verify-19332ecf`
+  在独立 SIMION 进程中重开原 29 项库存，父场及五个局部窗的基准点均通过原场对照，进程退出 0。
+  Store 已发布场代 `9CD234CAF41E8F301DEA24AAD9C23DDE84CECE305696EBD38C7C242A95DB5A30`。
+  旧场代第十组的转折位置残差为 −0.003966 mm，入射角残差为 +0.067996°，超过 ±0.01° 的角度要求。
+  首次用新场代从 P1 续接时，运行 `20261212_105622__sim__simion__mr-prism-8a9889f528d4` 在 Fly 前因暂存额度不足而停止，实飞组数仍为十组。
+  第十一组 `20261212_110550__sim__simion__mr-prism-dc7a067369de` 的三粒子 Fly 已退出，五个观测面都达到每面 32 条的记录上限。采集器拒绝发布轨迹；该组计入实飞预算。
+  Windows 普通安装版 `9cf0ba941` 以合同 `8e1c001d46ddce16040ce72f212872ce` 从同一 P1 续接。一次公开调用自动完成第 12–20 组串行 Fly，复用同一已封存场，每组读回三颗粒子终态。
+  第 20 组位置偏差 −0.003063 mm，角度偏差 +0.037228°；角度超过 ±0.01°。累计 20 组后自动停止，未发布 P2。独立进程冷读该合同得到的最近合格工作点仍是原 P1。
+  从原生回调独立重算，第 12–20 组的正向低场穿面角和随后正镜转折位置均与封存记录一致。第 15–20 组的 P2 电压改变量每次都达到冻结合同的 0.25% 步幅上限。逐步预测与实测的位置差小于 0.000942 mm，角度差小于 0.000195°。九次 Fly 共 319.275 秒，含准入和发布的调用历时 1711.854 秒。
+- **已验证的 B–E 窄链**：冻结 K=24.5、y=−55 mm 工况的四组响应已发布。公开采样复用这四组，
+  无新求场，659 个轴向点与 20,429 个场点的 Parquet 已冷读，写手已停止。
+  清单 SHA256：`1388A90E9F2D35EAC726015E69B4ED5613770137D3E6A02606053A4C4CCA7E3A`。
+  该证据仅覆盖场与采样，不证明整机飞行或工作点资格。
+- **筛选边界**：1 mm 的历史样本仅供诊断，不能替代 0.5 mm 科学筛选合同；拒绝试点不能进入排名，
+  也不能跨越该试点续根。单独的 `calculate(MirrorNativeDiagnosticsRequest(...))` 可诊断未合格的
+  五电压方案；先验证周期，再决定是否做 L1，不等同于正式工作点。
+- **数值与复用**：周期积分按原生网格分段并批量求值，不放宽误差容限。封存九个周期的单次对照
+  0.843→0.080 秒，最大周期差 2.76e−11，最大斜率差 1.72e−12；不是端到端加速倍数。
+  `workers` 默认 4，可显式调节；两条 E 续算各自有序。分层 PA 合成、原生停写与能量证据须独立核验。
+
 
 区域碰撞实例采用同一套已合成层，不把 B/C/D/E 四响应伪称四个碰撞角色。区域入口通过
 SIMION 官方 [instance_adjust](https://simion.com/info/workbench_program_extensions.html#segment.instance_adjust)
@@ -50,11 +67,10 @@ SIMION 官方 [instance_adjust](https://simion.com/info/workbench_program_extens
 SIMION 加载行为、无求场或源未写，首次受控原生运行须另行核验。
 能量读回使用同一公共 recorder 的三速度／质量官方转换；显式经典动力学、原 1e-9 eV 门槛不变。
 
-2026-12-01：历史prepared-run的聚合完成证据读取不再调用 `git show` 或接受 `trusted_repo_root`。仅接受manifest绑定且当前字节经校验的已审阅固定版本；未知／篡改版本保守重算。28项续跑测试通过，含禁止Git调用断言，未启动商业native。
+历史 prepared-run 的完成证据只从 manifest 绑定、当前字节经校验的已审阅固定版本读取，不依赖 Git 根；未知或篡改的证据不得作为已完成结果复用。
+历史联合事件由 `msplatform.adapters.simion.mr_observations` 读取，公开入口为 `msplatform mr-recorded-event-report`。结构化比较必须有显式事件读取器。
 
-2026-12-01 迁移记录：当时将 MR 原生日志／声明 CSV 读取与纯事件校验、统计、轨迹表示比较分离；结构化比较缺显式 `event_reader` 时失败。当前原生读取代码在 `msplatform.adapters.simion.mr_observations`，公开命令为 `msplatform mr-recorded-event-report`。75项真实事件、合并、恢复和分析测试通过，未改变科学字段或启动商业native。
-
-新组件 run 通过公共 `Resolve-RunArtifactRoot` 写入 `artifacts/components/multi_reflection_tof/`；Assembly 子 run 使用 `owner_kind=assembly` 写入 `artifacts/assemblies/instrument_assembly/`。平台 cache 与调度状态使用公共 platform 路径。历史 manifest、run 链接和资产路径保持只读，不作迁移或回退。
+现役公开 MR 工作点与原生条件计算写入显式注册的 Store；装配子阶段以同一 Store 返回的运行目录及清单绑定，不拼接旧目录。旧 `artifacts/components/multi_reflection_tof/` 与 `artifacts/assemblies/instrument_assembly/` 路径仅用于定位历史记录，不作为这两条公开入口的执行或恢复依据。
 
 现行生产实现、科研配置、当前文档、Lua/PowerShell 资源及测试均已迁至规范组件、工作流、backend
 和 `tests/components/multi_reflection_tof/`；旧项目目录不再保留活动文件或回退入口。
@@ -65,9 +81,9 @@ The coarse-raw, corridor-qualification and response-bank entrypoints resolve cod
 
 The symmetric coarse-raw, corridor-qualification and response-bank entries now additionally require an explicit `StoreRoot`. Their existing PowerShell scientific actions run inside `standalone_native_store`/`run_managed_stage`; Store schema-3 PA assets bind the exact member namespace, payload inventory and copied native-reopen evidence. Store claims protect materialization, pins and claims exclude GC, and interrupted atomic publication is recovered without rebuilding. Resumable corridor builds keep payload, scratch, response-recipe and exact member-recovery evidence inside their publishing Store asset; Store remains the only lifecycle/GC owner. Qualification retains independent worker stdout/stderr, child lease acquisition, first-error stop-dispatch and natural drain. Response-bank retains synchronous response calls and per-response logs. Historical PA evidence is unchanged. Focused verification passed 143 PA-cache, 19 qualification-runner and 12 response-bank tests. The real PowerShell inert response-bank vertical built eight native/detached pairs, published them, selected exactly eight detached runtime responses, then reused the bank with zero additional native calls. Store tests cover missing/tamper, independent missing members, exact response-member recovery, generation-to-seal interruption and consumer reuse. No commercial SIMION run or scientific qualification follows from the software fixtures.
 
-Mirror L0/L1, exact-K and dual-Stripe each use a typed request in
-[`compute.mr_analysis`](../../../compute/mr_analysis.py) and the shared `calculate` entry.
-`msplatform mr-target-operating-point` composes exact-K and Stripe through those same requests.
+Mirror L0/L1, exact-K and dual-Stripe remain independent typed requests in
+[`inputs.mr_operations`](../../../inputs/mr_operations.py) through the shared `calculate` entry.
+Use the [MR operating-point flow](#当前状态) above for a full calculation.
 Each calculation takes explicit scientific JSON. Execution context, run identity and reservation are
 supplied separately. The shared `run_managed_stage` and ArtifactStore own reservation, process binding,
 split logs and terminal publication. `msplatform recover-store-stage` finalizes the exact identified
@@ -255,58 +271,14 @@ inputs. No native solver or full-chain acceptance follows from this ownership mi
 
 项目门禁由[mr_verify.ps1](../../../../../tools/repository/mr_verify.ps1)进入，逐测试输出耗时并保留失败传播；
 不同门禁等级和实际选择范围仍以该入口为准，不把软件门禁通过当作求解或科学资格。
-The complete-provider geometry regression now locates repository campaign inputs relative to its own test
-file, independently of the installed `msplatform` package location. CI run `43425201329` failed at that lookup;
-the same error was reproduced with a simulated runner package origin, and the unchanged assertion body
-passed after the path correction. The exact test also passed on the integrated worktree in 44.816 seconds.
-This closes the reproduced fixture-path defect, not the original full CI run or complete MR/native acceptance.
-The remaining P4 study/provider callers and their frozen tests use the canonical installed lifecycle
-and dispatch owners. The affected RF/MR software modules ran 134 tests successfully with three skips;
-the original IP/prism-distance module separately passed all 30 tests. These checks do not rerun native
-fields, Fly or historical assets, and do not establish a complete MR/Repository acceptance result.
-The project verifier now selects an explicit Python and initializes the installed
-execution HostContext instead of the retired common host adapter. Its actual
-preflight passed with confirmed lease release; the selected drift-phase partition
-passed four tests with six records. Cleanup releases only an acquired lease, so
-missing Python or admission failure no longer masks the original exception.
-Relative-path preflight also passed with one confirmed release. This is gate wiring,
-not native acceptance.
-The resolved-CAD, IP/prism-distance, dual-stripe-seed and COMSOL-corridor
-consumers likewise use explicit Python and canonical execution resources instead
-of checkout `.venv` or retired host/budget adapters. Their five affected modules
-passed 142 parents with 252 successes and four existing external-asset skips in
-376.132 seconds. Scientific geometry, native requests and recovery semantics are
-unchanged; no SolidWorks, COMSOL or SIMION native execution was performed.
-IP/Prism additionally loads the installed SIMION dispatch owner, and the corridor
-parent initializes and propagates its explicit HostContext to the child. Fresh
-PowerShell processes with host-context variables cleared reached the analysis-only
-refusal and COMSOL task boundary respectively; corridor admission released before
-the intentionally absent task stopped any solver. The two affected modules passed
-55 parents with 85 successes and four existing skips in 299.916 seconds.
-The mirror L0/L1, exact-K and fixed-grid correction runners follow the same
-execution context and freeze canonical host resources. Their four modules passed
-51 parents with 98 successful records in 15.323 seconds, without a native solve.
-The downstream workpoint and two segmented-study consumers load the installed
-native-corridor owner and the same HostContext. Their frozen lists no longer name
-the retired `host_resource_python` helpers; host lease, scheduler and policy stay
-explicit. The downstream/prism selection passed 126 parents with 319 successes
-and one existing skip in 250.111 seconds. Segmented research remains bounded and
-is not relabeled as continuous original-birth production.
-Historical joint responsibilities now have installed owners: bunch-source preparation is in
-`msplatform.applications.mr_bunch_source`, wire-event reading in `msplatform.adapters.simion.mr_observations`,
-mixed IP assembly and connection checks in `msplatform.assembly`, and MR event analysis in `msplatform.analysis`.
-Recorded-flight Store publication is in `msplatform.applications.joint_analysis`; source-control and plain-Lua process boundaries are in
-`msplatform.execution`. The former `msplatform.workflows.prepared_joint` container is removed. Architecture
-and targeted consumer checks have passed; the complete integration suite passed 585 tests with four
-existing external-asset skips. Ordinary wheel and sdist-rebuilt outside-checkout acceptance passed in
-1790.246 seconds. Full MR, Changed and applicable native acceptance remain separately bounded and are
-not granted by this ownership migration.
+现役门禁与需要外部工具的入口使用显式 Python 和安装版执行资源。COMSOL corridor 与响应工作器传递已准入的 HostContext，
+保留租约释放、独立日志、首错停止派发及已启动工作的自然退出。局部或分段研究的记录不能当作连续原始出生飞行，
+软件回归也不替代原生验收。
 
-The prepared-history negative tests now pass `trusted_repo_root` explicitly for
-both unavailable history and changed-owner bytes, and assert that the actual Git
-lookup occurs. The no-root rejection remains without an implicit repository
-fallback. Together with the mass-isolation cases, the selection passed 30 Python
-parents / 88 records. No new native recovery was run.
+历史联合工作按职责归属：束团源准备由 `msplatform.applications.mr_bunch_source` 负责，线事件由
+`msplatform.adapters.simion.mr_observations` 读取，IP 装配与连通性由 `msplatform.assembly` 校验，
+MR 事件分析由 `msplatform.analysis` 负责。历史飞行的 Store 结果由 `msplatform.applications.joint_analysis` 发布，
+进程边界归 `msplatform.execution`。已退役的 `msplatform.workflows.prepared_joint` 不再是入口。
 
 The corridor exporter freezes the [shared scalar sampler](../../../../../docs/COMSOL_BACKEND.md#saved-assembly-scalar-export)
 with its native sources while retaining its own half-domain mapping and conductor
@@ -351,52 +323,11 @@ Joint-flight and IP/prism preparation now read structural IOB containers from th
 resource owner. Frozen dependency declarations follow that same owner while retaining the original
 template bytes and PA placeholders; opt-in native tests remain separately reported.
 
-局域 S 模型恢复的软件夹具将八个隔离场景合并到一次 PowerShell／生产 AST 读取；40 次真实 Python controller 请求保持。
-每个场景以 JSONL 即时返回并断言，stderr 独立保存；已启动子进程自然排空。真实非零退出、缺／重复行及首错即时传播有行为验证。
-同机单次受控对照外层墙钟39.8168→32.4221秒（约−18.57%），不代表完整MR或Repository提速；
-隔离当前提交的同一方法另通过33.422秒，八场景均保留。本项仅改变软件夹具，不修改生产恢复或物理资格。
-
-工作点批处理夹具现以同一单调期限覆盖stdin写入、首行／下一行等待及收尾，修正旧实现先阻塞读stdout、
-因此无法进入`communicate(timeout=...)`的问题。断言失败后健康夹具仍在原测试预算内自然排空；
-只有明确超时的本次合成进程树才被回收，不给正常原生求解添加强杀时限。真实主异常与清理失败分别保留，
-生成器关闭也不能吞掉清理错误。checkpoint20场景、compose30调用、S-local八场景／40次真实controller请求、
-原恢复行为与科学断言保持；117个原方法均保留，新增四个超时／排空／错误传播回归。
-两个旧实现挂起均由独立20秒watchdog才结束；修复后首行前及一行后测试分别在5.156／10.129秒内完成超时和
-所属根／子进程退出校验（原预算为每例5秒，后一测试有两例），不是科学性能提速。七个定向方法通过。
-超时修复版的Changed实际执行162项，其中旧policy-adoption的`replace`场景因PowerShell子进程CLR访问冲突失败；
-新增超时回归通过，原失败记录保留，不能因后续定向通过追认为整轮通过。
-
-同一测试方法内的policy adoption十一案及prepared checkpoint十三案继续复用上述隔离helper，
-直接PowerShell宿主启动24→2；每案目录、module作用域、`LASTEXITCODE`、真实controller及科学断言保留。
-两消费者显式保留旧仓库根cwd，原有消费者的项目根默认不变。PS仅复用本批真实解析的AST和输出JSON运输，
-不跨测试共享状态；原逐案启动／退出控制由helper的真实宿主退出和stderr检查替代。
-同机同资源单次对照，两方法unittest合计24.841→12.239秒；逆序24案及逐single24案的原断言也全部通过。
-这只是局部测试工作减少，不外推完整MR或Repository性能。本版Changed的162项通过，公开外层413.683秒，
-复杂反馈五分钟目标仍未达；此前CLR崩溃根因未定，最终提交的完整Repository验收仍待取得。
+工作点控制与恢复的软件回归保留 checkpoint／compose／S-local 的逐案隔离、真实 controller 调用、
+原 owner 字节绑定、首错传播、超时后进程树退出及正常工作的自然收尾；这些是软件边界，
+不替代原生停止、恢复或科学资格。旧夹具的历次性能及失败证据见
 [测试证据](../../../../../../artifacts/projects/parallel_mirror_dual_stripe_mr_tof/scratch/20261101__runner-fixture-cost/agent5/READOUT.md)
-保留RED、GREEN、原失败和异常优先级记录。本项不改变生产控制器、资源准入或科学资格。
-
-checkpoint恢复20场景及compose回收30调用在各自原测试方法内共享PowerShell宿主与一次生产AST读取，
-50次宿主启动降为20次；每例使用独立动态module脚本作用域、目录、provider与容量状态，并保存／重置／恢复
-全局`LASTEXITCODE`。真实Python controller请求、原始字节身份验证和resume第二次真实reclaim保持。
-原115方法及全部原断言保留，另用两个小行为测试保护正序／逆序／单案隔离及首行后的真实非零失败传播。
-同机同租约串行对照的20个原消费方法套件墙钟56.027→32.798秒（约−41.46%）；
-这不是完整MR／Repository公开命令的性能结果，也不增加原生求解或科学资格。
-50例的正序／逆序／逐单案对照按JSON语义比较；各次原始byte身份仍由真实校验器检查，
-不将不同临时根目录或PowerShell hashtable键顺序形成的不同合法字节哈希误判为状态泄漏。
-正式MR selected-module入口另通过117/117；与独立Changed并发的266.817秒仅作行为验收记录，不用于前后提速比较。
-
-工作点迭代的五个PowerShell夹具显式接收当前Python解释器，真实controller仍通过该解释器执行，
-不依赖checkout存在`.venv`；JSON与源码读取显式使用UTF-8。无`.venv`的隔离checkout中，
-CI失败涉及的七个方法通过，测试103.159秒、公开Python命令外层103.379秒。
-此前CI `41075311439`仍保留失败；该修复不改变生产控制器、容量门槛、科学判据或数值容差，
-也不代表完整MR、Repository或原生求解验收。
-
-controller-state夹具的两个配置读取显式使用UTF-8；campaign夹具经现有`PythonExe`参数传入当前解释器，
-不要求CI checkout自带`.venv`。历史prepared-owner单测只在可信Git版本查询边界提供受控小夹具，
-仍验证完整owner字节绑定、来源目录、聚合完成证据、缺失历史及篡改拒绝；生产查询和恢复判据保持。
-独立安装API读取该历史sealed-success时必须显式提供`trusted_repo_root`；缺省不再从安装文件位置推测Git根，
-而是保持未知并按普通恢复处理。现有PowerShell消费者继续显式传根，原owner及证据字节不变。
+；这些定向历史记录不代表完整 MR 或全仓门禁结果。
 
 ## 科学核心 P1 接线
 
@@ -751,58 +682,33 @@ z=0方法／设置／时钟拒绝及真实当前producer输出消费。仅证明
 
 ## 工作点控制决策职责
 
-现行观测、注册重分析的阶段投影、缓存保护身份与棱镜策略的 I/O 准入由
-`applications.mr_workpoint_observation` 拥有；checkpoint 与原生调用消费这一相同边界。
-冻结 `prepared_joint` 的记录守卫由 `results.historical_joint_source` 提供，centroid 指标复核由 `applications.historical_centroid_analysis` 只读执行，
-现行阶段读取拒绝该身份，不能经历史 decoder 启动飞行或参与新工作点决策。
-工作点脚本直接调用该应用的具名路径动作（preclosure、缓存绑定、局部响应刷新、
-实测飞行决策与最终选择）；科学 checkpoint 重建由 `applications.mr_workpoint_recovery`
-消费同一准入边界。原两个多模式／恢复 runnable 模块删除，无旧入口或转发。
+D 轮直连流程为 OA 实测聚焦 → 反射镜拟合 → 漂移周期调谐 → 第一、第二棱镜（P1、P2）→ 条带聚焦 → 探测器聚焦。通过本页开头的公开 `calculate` 入口从设计开始，或在同一 ArtifactStore 中从已封存的工作点接续；下一步读取同一装配、条件和上游产物，不另造粒子群、不复制粒子表，也不回退到旧控制器。
+MR 调压从已核验的入口工作点开始。上游组合和连接由 Assembly 按显式实例与参数确定；
+入口准备由应用在启动时选择，接续时不重跑入口准备。现行原生镜场和探测器出生方向仍由 OA 证据限定。
+探测器测量必须使用实际装配解析出的出生位置扰动轴，不默认使用全局 z 或粒子速度方向。
+未来 IP 或带前置多极杆的装配也应使用同一调压顺序，但须提交实际装配的原始母群、时钟、框架、出生方向及独立镜极响应；
+已能连续飞行不等于已能自动调压，不能把其中固定的 MR 电压场当成镜极响应或把 IP 记录冒充 OA。
 
-staged工作点的一整次trial规划由既有`workpoint_controller_state.py`纯决策实现，经
-`applications.mr_workpoint_control --controller-request - --output -`传输，不再为纯状态请求加载数值分析栈。
-数值决策由组件的 `workpoint_decisions` 承担，应用仅准入已封存观测并接线；旧隐藏controller分支已删除。层级与正反列次序、
-候选缩放、声明边界、L∞步长下限、候选／飞行预算和终态在同一请求返回；PowerShell继续
-核验冻结身份、写入pending checkpoint及调用实际飞行。普通回合只增加一次完整规划请求；
-仅累计拒绝触发局域模型重置时，先发prepare请求并保存，再读取新科学decision并规划trial，
-保持原先的恢复次序。完成trial的接受判定仍使用原有`complete_staged_trial`请求。
-transport seed 的整批有序候选、bootstrap 四步长与重试比例、已验证 centre observation
-的物理通过判定也由该纯决策模块提供；PowerShell 保留完整 manifest verifier、身份核验与
-逐次保存/执行次序。物理 gate 每份实际 observation 使用一次完整反馈请求，未将完整
-manifest 验证缩成 record 子集。其他 stencil/recovery 状态转移仍按原入口执行，尚未据此
-宣称全部 PowerShell 科学决策迁移完成。
-同机Python 3.11、公共2CPU／2GiB租约的串行对照中，三个原工作点恢复测试合计
-129.613→27.713秒，原5／8／2组场景、请求和预算断言保持；两个新增行为回归覆盖真实stdio
-非法输入拒绝及PowerShell错误传播。该局部测量不代表完整项目或Repository提速，也不新增科学资格。
-bootstrap stencil 每次调用另用一次完整计划返回五个轴组的有序候选；保留原
-`direction * forward_step * step_scale` 两次乘法。旧记录的重复身份、signed step及SHA
-仍在该候选实际被消费时核验，不因预先规划而提前拒绝未来候选或改变前序checkpoint。
-显式导入的 Stripe 列在原身份校验后，每列用一次完整请求计算 tier、signed step 与
-flight debit，随后原位调用完成逻辑；不预读后列，两项原始decision仍先加入history，
-正常checkpoint仍由整次导入完成后的外层保存。
-局域 S 恢复按每次实际 probe 的完整状态选择候选、扣费和回合结束动作；已有列不重飞，
-优先方向被拒后使用实际接受的反向列。模型完成后的缩步、预算补回、终态及最终半径的
-provisional 判定归同一纯决策模块，保持原政策；PowerShell 仍先保存准备状态，逐次保存
-started／实测结果，并在必要模型改写后才计算其实际 SHA。每次 probe 的计划和模型完成
-分别使用完整请求，不把有 I/O 依赖的反馈提前到前一保存点。
-已存列的 stage 资格在原 lineage／SHA 核验后按整组请求一次；主飞行次数预算在原
-循环前判定，只有实际循环耗尽时才追加结束判定，不预先发布未来终态。canonical 轴名与
-inactive S2 的冻结身份校验仍由 PowerShell 执行；这不更改历史恢复输入的表示规则。
+反射镜、P2、Stripe、TE1 默认一次、不设通过判据。多次试算的上限和通过判据须分别明确提供；只测量不代表达标。
+反射镜的试算上限 `mirror_fit.maximum_trials` 计算不同电压点（含差分探测）；斜率判据 `slope_tolerance_per_v` 可省略。
+TE1 只给一个点时不重复计算；给出非零探测点并提高次数上限时，可测基准、探测点和零点预测，每点最多一次。
+OA、目标漂移周期和 P1 在此编排中各执行一次固定的计算；原始粒子、有效转折、时钟、归档和数值有效性检查仍保留。
 
-Candidate chain 的源直径焦点预算、受控对 fallback 配方、焦点收敛／严格最佳候选选择、
-此段保留原 Candidate chain 的决策边界；现行封存 run 的源 z–能量–时间诊断走 `msplatform oa-mr-timing`，不把诊断当最终资格。
-centre 残差容差判定复用工作点控制模块，已发布 collection receipt 的接受判定归原束团 gate；
-PowerShell 继续核验实际身份并保留读取、执行和保存顺序，最佳候选携带其原场与工作点引用。
-反馈经现有分析入口按完整决策包传输，不建立常驻解释器或新的科学 mode；z=0 仍只作诊断。
-campaign 在原顺序读取各条件及诊断后，以一次请求投影完整比较并排名；旧方法不取得当前资格，
-原 compact JSON 合同表示的键顺序仍参与共同峰设置身份，空值及并列排序规则不变。
-迁移增加短 Python 反馈进程成本，职责统一不作为运行加速结论；验收限于求解器无关参考与真实入口夹具。
+P1 保存连续轨迹的引用；P2 根据同一粒子的实测入射状态、现行棱镜几何和 Mirror–Stripe 目标方向计算初值。低场参考位置由接地屏蔽板开口与棱镜净空共同确定，不等同于实际转折点。解析初值、软件测试和在途运行均不能证明有限场修正、条带或探测器聚焦已获原生验收。
+联调以毫米和有符号角度（度）同时验收；试压步长来自物理模型的现有相对电压档位，并限制在当前点附近。
+种子和每个不同测量点计入同一预算；只接受实测双达标，预算不足以完成两次单轴探针和候选验证时不继续探测。
 
-恢复方向随原有`prepare_recovery_state`请求一并返回，持久拓扑损失也由同一Python决策模块
-投影。History传入整个字典时保持现有默认`[1,1]`，再由触发记录和有效显式提示依次覆盖；
-不会暗中改成遍历`history.decisions`。冻结策略、数值阈值、浮点运算次序和已有probe扣费／重试
-合同不变。迁移验收使用旧PowerShell实执行参考向量与真实runner软件夹具，不新增商业求解或
-物理资格，也不改写历史checkpoint。
+粒子可在 MR 局部坐标的 `z=0` 任一侧出生。穿面由相邻已接受步相对该观测面的有符号距离和运动方向决定；
+在面上出生不是一次穿面。入口装配位姿或初态改变后，首次穿面的方向与总次数可以不同。
+P2 不按从出生累计的穿面序号取数据，而是匹配同一粒子的 P2 入射、随后首个满足开口和方向条件的低场穿面、
+再后的有效镜内转折。现有 P2 原生证据限定在通往正侧镜的装配；粒子出生侧本身不决定走哪一侧镜。
+原生镜转折观察器与冷读校验均先按装配给出的观测面绑定同粒子的 P1 出口、负侧镜往返和 P2 入射，
+再接受后续低场穿面。同一步内的多个事件按插值时刻排序，不按面声明顺序。换位装配仍须独立原生验证；
+不沿用旧工作点的穿面序号。
+
+仍有调用的 staged 控制与恢复见 [SIMION 实施说明](SIMION.md)。组件的 `workpoint_controller_state.py` 和 `workpoint_decisions` 分别负责状态规划与数值判定；`applications.mr_workpoint_control --controller-request - --output -` 传递请求，PowerShell 核验身份、执行飞行并按原顺序保存检查点。现行观测准入归 `applications.mr_workpoint_observation`，科学检查点重建归 `applications.mr_workpoint_recovery`；两者复用同一准入边界。
+
+历史 `prepared_joint` 记录只由 `results.historical_joint_source` 核验，历史质心由 `applications.historical_centroid_analysis` 只读复核；两者不参与现行飞行或工作点决策。封存运行的源 z–能量–时间诊断走 `msplatform oa-mr-timing`，诊断不授予最终科学资格。
 
 ## 活动原生场与消费合同
 

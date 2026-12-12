@@ -164,7 +164,9 @@ def saved_comsol(*, parent_manifest: Path, sampling_plan: Path, budget: Path, ru
             parts = manifest_path.relative_to(store.root).parts
             if len(parts) < 6 or parts[:2] != ('assets', 'native_stage'):
                 raise ValueError('RF saved source Store identity differs')
-            asset = parts[3]
+            asset = store.asset_id_at_path(Path(*parts[:4]))
+            if asset is None:
+                raise ValueError('RF source has no registered Store asset')
             asset_path = guards.enter_context(store.claim_verified(asset))
             if asset_path != store.root.joinpath(*parts[:4]):
                 raise ValueError('RF saved source Store owner differs')
@@ -238,6 +240,7 @@ def _field_runtime(path: Path, budget: Mapping[str, Any]) -> dict[str, Any]:
 def execute_comsol_fields(session: Any, *, runtime: Mapping[str, Any], science_task: Path,
                           plan_source: Path, limits: Mapping[str, Any], source_id: str) -> dict[str, Any]:
     from msplatform.adapters.comsol.rf_stationary_field import run_field_operations
+    from msplatform.components.rf_multipole.source_validation import validate_source
     resolved_source = session.declare_file(session.input_dir / "stationary_resolved_design.json", "required_evidence")
     write_json_atomic(resolved_source, runtime["design_profile_resolution"]["resolved_design"])
     _owned_input(session, "stationary_sampling_plan", plan_source, "stationary_field_sampling_plan.json")
@@ -248,7 +251,8 @@ def execute_comsol_fields(session: Any, *, runtime: Mapping[str, Any], science_t
     model = session.declare_file(session.result_dir / "finite_3d_transport.mph", "solver_native_binary")
     try:
         native = run_field_operations(session, runtime=runtime, science_task=science_task,
-                                      points=points, authority=authority, samples=samples, limits=limits)
+                                      points=points, authority=authority, samples=samples, limits=limits,
+                                      source_validator=partial(validate_source, solver='comsol'))
         verify_record("stationary points projection after COMSOL verification", points)
         verify_record("stationary authority after COMSOL verification", authority)
         session.declare_file(session.result_dir / "stationary_field_samples.parquet", "required_evidence")
@@ -397,7 +401,9 @@ def simion_samples(*, request_path: Path, budget: Path, run_id: str, source_id: 
             parts = manifest_path.relative_to(store.root).parts
             if len(parts) < 6 or parts[:2] != ('assets', 'native_stage'):
                 raise ValueError('RF SIMION source Store identity differs')
-            asset = parts[3]
+            asset = store.asset_id_at_path(Path(*parts[:4]))
+            if asset is None:
+                raise ValueError('RF source has no registered Store asset')
             asset_path = guards.enter_context(store.claim_verified(asset))
             if asset_path != store.root.joinpath(*parts[:4]):
                 raise ValueError('RF SIMION source Store owner differs')

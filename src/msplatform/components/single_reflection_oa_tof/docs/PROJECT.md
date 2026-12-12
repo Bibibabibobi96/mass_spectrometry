@@ -22,7 +22,7 @@ msplatform results export-csv --kind oa-ideal-acceptance --table equations --ref
 
 2026-12-02：设计编译首个独立切面为 `compute.oa_design.OaDesignRequest` 与
 `compile_oa_design`：显式 baseline/catalog/overrides/mode/numerics 直接返回设计与 resolved geometry，
-不要求 proposal、campaign、Run 或供应商启动。物理依赖仍由组件 `design_compilation` 维护，
+不要求 proposal、campaign、Run 或供应商启动。物理依赖仍由组件 `assembly.models.oa_tof.design_compilation` 维护，
 几何/数值解析复用既有 resolver；本能力不自行持久化或授予 validated 资格。
 原 `compile_candidate_design.py` 独立模块与 CLI 已删除；已授权 proposal 检查作为现存
 `run_candidate` 的输入消费保留，并调用直接设计能力。radial 的纯 override 调用直接组件编译器，
@@ -1726,8 +1726,8 @@ The internal three-zone OA uses canonical OA construction and side-wall opening 
 
 ## 组件几何验证职责
 
-纯几何推导由 `msplatform.components.single_reflection_oa_tof.geometry_derivation.verify_geometry_derivation`
-持有；`verify_geometry_contract.ps1` 直接调用该函数并保持既有公式与工程舍入。旧
+纯几何推导由 `msplatform.assembly.models.oa_tof.accelerator_reflectron.verify_geometry_derivation`
+持有；`verify_oa_geometry.ps1` 直接调用该函数并保持既有公式与工程舍入。旧
 `prepare_formal_promotion` 只是自行授予总等级的transaction，已退役；历史已封存资产及身份不改。
 新正负例与输入不变验证3项通过（0.025秒），属于纯科学软件证据。
 

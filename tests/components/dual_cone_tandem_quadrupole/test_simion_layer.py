@@ -19,7 +19,7 @@ from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
 from msplatform.applications.sds_preparation import prepare_collisionless_inputs, prepare_uniform_inputs
 from msplatform.inputs.sds_preparation import C0InputPreparationRequest, SDSUniformInputPreparationRequest
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.adapters.simion.sds_runtime_source import validate_runtime_manifest
+from msplatform.applications.sds_runtime_source import validate_runtime_manifest
 from msplatform.analysis.dual_cone_trajectory import axial_reach_profile
 from msplatform.cli import main
 
@@ -128,7 +128,7 @@ class SavedFlySourcePreparationTests(unittest.TestCase):
                 prepare_saved_fly_files(root / "retired", **dict(values, materialize_geometry=False))
 
     def test_selected_raw_runtime_guard_preserves_exact_read_and_rejects_missing_or_tampered_wire(self):
-        from msplatform.adapters.simion.sds_runtime_source import guard_runtime_manifest
+        from msplatform.applications.sds_runtime_source import guard_runtime_manifest
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             runtime, path = root / "field.lua", root / "manifest.json"

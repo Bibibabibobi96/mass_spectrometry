@@ -2,6 +2,7 @@
 from __future__ import annotations
 import math
 from typing import Any
+from msplatform.components.multi_reflection_tof.workpoint_math import first_slow_turn_signature
 from msplatform.contracts.particle_physics import (
     kinetic_energy_ev,
 )
@@ -110,38 +111,6 @@ def _bunch_center_workpoint_validation(
     }
 
 
-def _first_slow_turn_signature(
-    events: list[dict[str, Any]], slow: dict[str, Any],
-) -> dict[str, Any]:
-    """Locate a measured local zero within its observed fast half-cycle."""
-    time = _finite(slow.get("t_us"), "first slow-turn time")
-    turns = [event for event in events if event.get("ion") == slow.get("ion")
-             and event.get("kind") == "fast_turn"]
-    before = [event for event in turns if _finite(event.get("t_us"), "fast-turn time") < time]
-    after = [event for event in turns if _finite(event.get("t_us"), "fast-turn time") > time]
-    if not before or not after:
-        return {"status": "unknown", "reason": "first slow turn lacks adjacent fast-turn states"}
-    left, right = before[-1], after[0]
-    numbers = [_finite(event.get("n"), "fast-turn number") for event in (left, right)]
-    central = [event for event in events if event.get("ion") == slow.get("ion")
-               and event.get("kind") == "central_plane_directional"
-               and left["t_us"] < _finite(event.get("t_us"), "central-plane time") < right["t_us"]]
-    if numbers[1] != numbers[0] + 1 or len(central) != 1:
-        return {"status": "unknown", "reason": "first slow-turn half-cycle is not uniquely observed"}
-    direction = _finite(central[0].get("direction_z"), "central-plane direction")
-    velocities = [_finite(event.get("vy_mm_us"), "adjacent fast-turn vy") for event in (left, right)]
-    if direction not in (-1, 1) or any(value == 0 for value in velocities):
-        return {"status": "unknown", "reason": "first slow-turn adjacent direction is unavailable"}
-    return {
-        "status": "observed",
-        "phase_key": {"fast_turn_numbers": numbers, "direction_z": direction,
-                      "sampled_vy_signs": [1 if value > 0 else -1 for value in velocities]},
-        "first_slow_turn": dict(slow),
-        "adjacent_fast_turns": [dict(left), dict(right)],
-        "central_plane": dict(central[0]),
-    }
-
-
 def _bunch_center_stripe_stage_validation(
     events: list[dict[str, Any]], trial: dict[str, Any], *, evaluate_prism, clean_action, source_state: ProjectPhaseSpaceState | None = None,
 ) -> dict[str, Any]:
@@ -187,7 +156,7 @@ def _bunch_center_stripe_stage_validation(
         measured = _bunch_center_workpoint_validation(prefix, trial,source_state=source_state,
             evaluate_prism=evaluate_prism, clean_action=clean_action)
         return dict(measured, stage_only=True, full_workpoint_qualified=False,
-                    first_slow_turn_signature=_first_slow_turn_signature(prefix, slow))
+                    first_slow_turn_signature=first_slow_turn_signature(prefix, slow))
     except ModelContractError as error:
         return {"status": "incomplete", "particle_id": 1, "reason": str(error),
                 "stage_only": True, "full_workpoint_qualified": False}

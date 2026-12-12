@@ -10,16 +10,7 @@ import math
 from typing import Any, Callable, Mapping
 
 from msplatform.contracts.machine_contracts import ModelContractError
-
-
-def validate_scalar_grid_pitch_mm(grid: dict[str, Any]) -> list[float]:
-    """Require current scalar-grid spacing [dx, dy, dz] in mm; no scalar fallback."""
-    pitch = grid.get("pitch_mm")
-    if not isinstance(pitch, list) or len(pitch) != 3 or any(
-            isinstance(v, bool) or not isinstance(v, (int, float))
-            or not math.isfinite(v) or v <= 0 for v in pitch):
-        raise ValueError("pitch_mm must be [dx, dy, dz] with finite positive numeric spacing")
-    return [float(v) for v in pitch]
+from msplatform.contracts.native_grid import validate_scalar_grid_pitch_mm
 
 
 def ideal_sheet_projection(assembly: dict[str, Any], grid: dict[str, Any]) -> list[dict[str, Any]]:

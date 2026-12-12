@@ -63,7 +63,7 @@ def _component_views(operation: str, arguments: Mapping[str, Any], validated: An
         source = "actual_validated_component_baseline" if validated is not None else "requested_but_rejected_baseline"
         return [{"component_id": baseline.get("project_id"), "project_id": baseline.get("project_id"),
                  "variant_id": None, "model_id": baseline.get("model_id"), "identity_source": source,
-                 "implementation": "msplatform.adapters.comsol." + ("ei_model" if operation == "build_ei_model" else "wehnelt_model")}]
+                 "implementation": "msplatform.applications.electron_source_models." + operation}]
     if operation == "solve_axisymmetric_gas_flow" and isinstance(validated, Mapping):
         return [{"component_id": validated["project_id"], "project_id": validated["project_id"],
                  "variant_id": None, "model_id": validated["model_id"],

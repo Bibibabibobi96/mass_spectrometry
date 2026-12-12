@@ -1,12 +1,6 @@
-"""Wehnelt build-only request and public operation over its three native stages."""
-from __future__ import annotations
+"""Native COMSOL resources for the Wehnelt unsolved model."""
 
-from typing import Any, Mapping
-
-from msplatform.components.transverse_helical_filament_wehnelt_electron_gun import build_request
-from msplatform.execution.context import ExecutionContext
-from msplatform.results.artifacts import OpenedArtifact
-from .model_execution import UnsolvedModelSpec, build_unsolved_model
+from .model_execution import UnsolvedModelSpec
 
 NATIVE_MODEL = UnsolvedModelSpec(run_label="wehnelt-model",
     matlab_resources=("build_wehnelt_model.m", "phase1_geometry_coil_transverse.m",
@@ -17,17 +11,3 @@ NATIVE_MODEL = UnsolvedModelSpec(run_label="wehnelt-model",
     build_function="build_wehnelt_model", verify_function="verify_wehnelt_model",
     model_relative_paths=("comsol/ElectronGun_CoilT.mph", "comsol/ElectronGun_CoilT_ES.mph",
         "comsol/transverse_helical_filament_wehnelt_electron_gun__model.mph"))
-
-
-def build_wehnelt_model(baseline: Mapping[str, Any], modes: Mapping[str, Any], *, mode_id: str,
-                        evidence_particle_count: int, context: ExecutionContext, artifact_store=None) -> OpenedArtifact:
-    """Build the original three-stage chain and cold-reopen its unsolved CPT model.
-
-    Particle count configures the saved inlet only. This operation performs no
-    particle realization, field solution, current estimate or scientific qualification.
-    """
-    resolved = build_request.resolve_wehnelt_build_request(baseline, modes, mode_id=mode_id,
-                                            evidence_particle_count=evidence_particle_count)
-    return build_unsolved_model(resolved, baseline, modes, action_name="build_wehnelt_model",
-                                spec=NATIVE_MODEL, context=context,
-                                **({'artifact_store': artifact_store} if artifact_store is not None else {}))

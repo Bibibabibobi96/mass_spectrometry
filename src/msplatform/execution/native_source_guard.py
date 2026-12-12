@@ -146,13 +146,14 @@ def registered_store_stage(store, manifest_record):
     if (len(parts) != 7 or parts[:2] != ('assets', 'native_stage') or parts[4] != 'runs'
             or parts[6] != 'run_manifest.json'):
         raise ValueError('Store source requires its exact registered Store stage manifest')
+    identity = store_manifest_asset(store, path)
     with store._db() as db:
-        row = db.execute('SELECT path,state,work,records,failure FROM assets WHERE id=?', (parts[3],)).fetchone()
+        row = db.execute('SELECT path,state,work,records,failure FROM assets WHERE id=?', (identity,)).fetchone()
         registered = db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?', (parts[5],)).fetchone()
-    if (row is None or registered != (parts[3],) or row[0] != Path(*parts[:4]).as_posix()
+    if (row is None or registered != (identity,) or row[0] != Path(*parts[:4]).as_posix()
             or not row[2].startswith('inplace:')):
         raise ValueError('Store source stage has no exact registered writer identity')
-    return path, parts[3], row
+    return path, identity, row
 
 
 def _group_binding_operations(db, bound, proof, *, expected_operation_ids=None):
@@ -224,12 +225,13 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
     parts = path.relative_to(store.root).parts
     if len(parts) < 6:
         raise ValueError('failed Store stage path differs')
+    identity = store_manifest_asset(store, path)
     if registered_stage is None:
         with store._db() as db:
-            row = db.execute('SELECT path,state,records,work,failure FROM assets WHERE id=?', (parts[3],)).fetchone()
+            row = db.execute('SELECT path,state,records,work,failure FROM assets WHERE id=?', (identity,)).fetchone()
     else:
         registered_path, asset_id, registered_row = registered_stage
-        if registered_path != path or asset_id != parts[3]:
+        if registered_path != path or asset_id != identity:
             raise ValueError('registered stage proof differs from selected manifest')
         # Registration has work before records; the guard's native row uses the reverse.
         row = (registered_row[0], registered_row[1], registered_row[3], registered_row[2], registered_row[4])
@@ -251,10 +253,10 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
         if ready:
             if deferred_inputs or claim_id_sink is not None:
                 claim_id, claimed, claim_records = stack.enter_context(
-                    store.claim_token_with_records(parts[3], verify=not deferred_inputs))
+                    store.claim_token_with_records(identity, verify=not deferred_inputs))
                 if claimed != asset or claim_records != sealed:
                     raise ValueError('ready Store stage claim identity differs')
-            elif stack.enter_context(store.claim_verified(parts[3])) != asset:
+            elif stack.enter_context(store.claim_verified(identity)) != asset:
                 raise ValueError('ready Store stage claim identity differs')
         held = set()
         def hold(record, *, read_content=True):
@@ -319,7 +321,9 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
             historical_reason = str(completion.get('exception') or status)
             if row[4] != reason and (version != 1 or row[4] != historical_reason):
                 raise ValueError('stage writer completion differs')
-        if ready or scientific:
+        adaptive = ("adaptive_operation_plan" in completion
+                    or (path.parent / "inputs/adaptive_operations.json").exists())
+        if ready or scientific or adaptive:
             from msplatform.contracts.stage_wire import request_stage_action
             request_record = inputs.get('execution_request')
             request = load_json_object(hold(request_record))
@@ -353,8 +357,18 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
                     or writer.get('resource_releases') != [] or summary.get('status') != status
                     or any(config.get(name) != manifest.get(name) for name in ('run_id', 'project', 'mode'))):
                 raise ValueError('scientific stage request, configuration or writer proof differs')
-        expected_ids = tuple(request.get('expected_operation_ids', ())) if ready else tuple(
-            item['operation_id'] for item in operations)
+        if ready or adaptive:
+            from msplatform.execution.run_session import effective_stage_operation_ids
+
+            def held_plan(record):
+                matches = [item for item in manifest['outputs'] if same_identity(item, record)]
+                if len(matches) != 1:
+                    raise ValueError('Adaptive operation plan is not an exact sealed manifest output')
+                return hold(record)
+
+            expected_ids = effective_stage_operation_ids(path.parent, request, completion, read_record=held_plan)
+        else:
+            expected_ids = tuple(item['operation_id'] for item in operations)
         if ready and (len(expected_ids) != len(set(expected_ids))
                 or set(expected_ids) != {item['operation_id'] for item in operations}
                 or any(item['observation'].get('returncode') != 0 for item in operations)):
@@ -531,7 +545,7 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
         parts = resolved.relative_to(store.root).parts
         if len(parts) < 6 or parts[:2] != ("assets", "native_stage") or resolved.name != "run_manifest.json":
             raise ValueError("native Store source path differs")
-        identity = parts[3]
+        identity = store_manifest_asset(store, resolved)
         with ExitStack() as stack:
             asset_root = stack.enter_context(store.claim_verified(identity))
             if asset_root != store.root.joinpath(*parts[:4]) or not resolved.is_relative_to(asset_root):
@@ -766,9 +780,12 @@ def store_manifest_asset(store: Any, manifest_path: Path) -> str | None:
         parts = manifest_path.resolve().relative_to(store.root).parts
     except ValueError:
         return None
-    if len(parts) < 6 or parts[:2] != ("assets", "native_stage") or parts[4] != "runs":
+    if len(parts) != 7 or parts[:2] != ("assets", "native_stage") or parts[4] != "runs" or parts[6] != "run_manifest.json":
         raise ValueError("Store source identity differs")
-    return parts[3]
+    identity = store.asset_id_at_path(Path(*parts[:4]))
+    if identity is None:
+        raise ValueError("Store source identity differs: asset directory is not registered")
+    return identity
 
 
 @contextmanager

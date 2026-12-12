@@ -251,12 +251,15 @@ function Write-RunManifest {
     [string[]]$Software=@(),
     [string]$Manifest='',
     [string[]]$Outputs=@(),
+    [string]$PublicationCode='',
     [switch]$PassThru,
     $FrozenPythonPackage=$null
   )
+  # Optional entry code comes only from the owning script, never the run config.
+  if(-not$PublicationCode){$PublicationCode='from msplatform.execution.manifest_publication import main; main()'}
   Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
     $bootstrap=Get-RunPythonBootstrap -RepoRoot $RepoRoot -FrozenPythonPackage $FrozenPythonPackage
-    $arguments=@('-I','-B','-c',($bootstrap+'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)'),'--run-config',$RunConfig,'--status',$Status)
+    $arguments=@('-I','-B','-c',($bootstrap+$PublicationCode),'--run-config',$RunConfig,'--status',$Status)
     if(-not[string]::IsNullOrWhiteSpace($Manifest)){$arguments+=@('--manifest',$Manifest)}
     foreach($item in $Software){$arguments+=@('--software',$item)}
     # CreateProcessW limits the command line to 32,767 UTF-16 characters.
@@ -292,6 +295,7 @@ function Write-VerifiedRunManifest {
     [string[]]$Software=@(),
     [string]$Manifest='',
     [string[]]$Outputs=@(),
+    [string]$PublicationCode='',
     $FrozenPythonPackage=$null
   )
   if([string]::IsNullOrWhiteSpace($Manifest)){
@@ -300,7 +304,7 @@ function Write-VerifiedRunManifest {
   try{
     Write-RunManifest -Python $Python -RepoRoot $RepoRoot -RunConfig $RunConfig `
       -Status $Status -Software $Software -Manifest $Manifest -Outputs $Outputs -PassThru `
-      -FrozenPythonPackage $FrozenPythonPackage
+      -PublicationCode $PublicationCode -FrozenPythonPackage $FrozenPythonPackage
   }catch{
     throw "Could not publish verified $Status run manifest: $($_.Exception.Message)"
   }
@@ -349,42 +353,6 @@ function Remove-RunExecutionAlias {
     [Parameter(Mandatory)][string]$TargetDirectory
   )
   return Remove-ManagedExecutionAlias @PSBoundParameters
-}
-
-function Apply-RunArtifactRetention {
-  [CmdletBinding()]
-  param(
-    [Parameter(Mandatory)][string]$Python,
-    [Parameter(Mandatory)][string]$RepoRoot,
-    [Parameter(Mandatory)][string]$RunConfig,
-    [string[]]$PreservePaths=@(),
-    [string[]]$RemovePaths=@(),
-    [switch]$FailedRun,
-    [string[]]$RecoveryInputs=@(),
-    [switch]$Resume,
-    [Nullable[long]]$MaximumRunBytes=$null
-  )
-  $arguments=@('apply','--run-config',$RunConfig)
-  foreach($path in $PreservePaths){
-    if(-not[string]::IsNullOrWhiteSpace($path)){
-      $arguments+=@('--preserve-path',$path)
-    }
-  }
-  foreach($path in $RemovePaths){
-    if(-not[string]::IsNullOrWhiteSpace($path)){
-      $arguments+=@('--remove-path',$path)
-    }
-  }
-  if($FailedRun){$arguments+='--failed-run'}
-  foreach($path in $RecoveryInputs){$arguments+=@('--recovery-input',$path)}
-  if($Resume){$arguments+='--resume'}
-  if($null-ne$MaximumRunBytes){$arguments+=@('--maximum-run-bytes',[string]$MaximumRunBytes)}
-  $output=Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
-    & $Python -c 'from msplatform.execution.artifact_retention import main; from msplatform.adapters.simion import native_completion; from msplatform.execution.retention import classify_file; main(classifier=classify_file, completion_api=lambda: native_completion)' @arguments
-    if($LASTEXITCODE-ne 0){throw 'Run artifact retention failed.'}
-  }
-  Write-Verbose ($output -join [Environment]::NewLine)
-  return Join-Path (Split-Path -Parent $RunConfig) 'retention_actions.json'
 }
 
 function Save-RunEnvironment {

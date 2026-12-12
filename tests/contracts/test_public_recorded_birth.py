@@ -189,8 +189,10 @@ class PublicRecordedBirthTests(unittest.TestCase):
         from types import SimpleNamespace
         from msplatform.applications.native_tracing import _native_owner_evidence
         with tempfile.TemporaryDirectory() as directory:
-            store=SimpleNamespace(root=Path(directory)/'store')
-            stage=store.root/'assets/native_stage/ab/0123456789abcdef/runs/actual/run_manifest.json'
+            asset_directory=Path('assets/native_stage/ab/asset-0042')
+            store=SimpleNamespace(root=Path(directory)/'store',
+                asset_id_at_path=lambda path: '0123456789abcdef' if path==asset_directory else None)
+            stage=store.root/asset_directory/'runs/actual/run_manifest.json'
             artifact=SimpleNamespace(reference={'manifest':{'path':str(stage),'bytes':1,'sha256':'A'*64},'product_id':'fields'})
             evidence=_native_owner_evidence(store,artifact)
             self.assertEqual(evidence['kind'],'artifact_store_native_stage')
@@ -274,11 +276,19 @@ class PublicRecordedBirthTests(unittest.TestCase):
         study={'numerics':{'tracing':{'end_policy':{'maximum_particle_age_us':100.}}}}
         recipe={**study,'recording':{'observation_times_us':[1.0], 'plane_observations':[]},
                 'gas_environment':{'status':'vacuum'}}
-        _, observations=_flight_request(recipe,instrument,{'rows':[{'particle_id':1}]})
-        self.assertEqual(observations['plane_observations'],[])
+        particles = {'rows': [{'particle_id': 1}]}
+        for role, publication in (
+            ('canonical_birth_source_request', None),
+            ('canonical_recorded_birth_request', 'original_birth_si_v1'),
+        ):
+            with self.subTest(role=role):
+                recipe['resolved_release'] = {'role': role}
+                propagation, observations = _flight_request(recipe, instrument, particles)
+                self.assertEqual(observations['plane_observations'], [])
+                self.assertEqual(propagation.get('publication_contract'), publication)
         recipe['recording'].pop('plane_observations')
-        with self.assertRaisesRegex(ValueError,'requires explicit plane observations'):
-            _flight_request(recipe,instrument,{'rows':[{'particle_id':1}]})
+        with self.assertRaisesRegex(ValueError, 'requires explicit plane observations'):
+            _flight_request(recipe, instrument, particles)
 
     def test_frozen_recorded_birth_public_preflight_and_tamper_refusal(self):
         with tempfile.TemporaryDirectory() as directory:

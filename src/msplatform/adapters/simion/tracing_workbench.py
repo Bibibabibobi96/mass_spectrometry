@@ -72,6 +72,7 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
     root=Path(run_directory)
     joint=compiled.frontend_geometry.get('role')=='simion_rf_ip_geometry'
     static_world=compiled.frontend_geometry.get('role')=='simion_neutral_world_collision_geometry'
+    from msplatform.adapters.simion.field_binding import field_domains, read_native_surface_mode
     from msplatform.adapters.simion.rf_fields import _mirror_oa
     mirror_oa = _mirror_oa(compiled.frontend_geometry)
     names=['world'] if static_world else ['parent'] if joint else compiled.frontend_geometry['composition_plan']['scope']['instance_ids']
@@ -94,13 +95,12 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
             if (not {'carrier_record','witness_record'} <= set(asset)
                     or set(asset)-{'carrier_record','surface_record','witness_record','state_record'}):
                 raise ValueError('static operating field requires exact operating and surface evidence records')
-            from msplatform.adapters.simion.rf_fields import _static_surface_mode, _field_domains
             surface=asset.get('surface_record'); carrier=Path(asset['carrier_record']['path'])
             mode='present'
             if 'state_record' in asset:
-                domain=_field_domains(compiled.frontend_geometry)['world']
+                domain=field_domains(compiled.frontend_geometry)['world']
                 grid=dict(domain['dimensions'], **{'d'+axis+'_mm':domain['cell_mm_xyz'][axis] for axis in 'xyz'})
-                mode=_static_surface_mode(asset['state_record'],surface,grid)
+                mode=read_native_surface_mode(asset['state_record'],surface,grid)
             elif surface is None:
                 raise ValueError('static surface state or fractional surface is required')
             if (carrier.suffix.lower()!='.pa' or (surface is not None and carrier.with_suffix('.pa-surf') != Path(surface['path']))
@@ -115,10 +115,9 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
                 raise ValueError('static operating voltage map differs from native electrodes')
             text+='spec.instances['+str(index)+'].operating_voltages='+lua_value(values)+'\n'
         elif mirror_oa:
-            from msplatform.adapters.simion.rf_fields import _static_surface_mode, _field_domains
-            domain = _field_domains(compiled.frontend_geometry)[name]
+            domain = field_domains(compiled.frontend_geometry)[name]
             grid = dict(domain['dimensions'], **{'d'+axis+'_mm':domain['cell_mm_xyz'][axis] for axis in 'xyz'})
-            if _static_surface_mode(asset.get('state_record'), None, grid) != 'empty':
+            if read_native_surface_mode(asset.get('state_record'), None, grid) != 'empty':
                 raise ValueError('mirror OA tracing requires verified empty surface')
             carrier = Path(asset['carrier_record']['path'])
             surface = None
@@ -254,17 +253,53 @@ def _plan_neutral_multi_tracing_workbench(compiled, *, admission, run_directory,
     return NativeStagePlan(materials,(dict(source_record=seed_record,destination=str(seed)),),ops,(str(output),*bootstraps))
 
 
+def plan_world_collision_carrier(*, gem, grid, physical_samples, run_directory, native_work_directory,
+                                 native_path_resource, x_mirror=False, retain_definition=False):
+    """Rasterize mounted solids and retain only the standalone collision carrier."""
+    from msplatform.adapters.simion.native_plan_primitives import native_ascii_path, operation
+
+    root = native_ascii_path(run_directory)
+    path_resource = native_ascii_path(native_path_resource)
+    gem_path, spec_path = root / "inputs/world_collision.gem", root / "inputs/world_collision.lua"
+    scratch = native_ascii_path(native_work_directory)
+    raw = (root / "simion/collision/definition" if retain_definition else scratch) / "world.pa#"
+    wire = scratch / "world_surface.csv"
+    carrier = root / "simion/collision/world.pa"
+    witness = root / "results/world_surface.parquet"
+    state = root / "results/world_surface_state.json"
+    raw_surface, surface = raw.with_suffix(".pa-surf"), carrier.with_suffix(".pa-surf")
+    spec = dict(schema_version=1, role="simion_frontend_raw_geometry", domain_id="world",
+                gem=str(gem_path), output=str(raw), grid=grid, physical_samples=physical_samples,
+                mirror_x=x_mirror, fractional_surface=str(raw_surface), surface_witnesses=str(wire),
+                surface_state=str(state))
+    raster = operation("raster_world_collision", "prepare",
+        ["lua", str(native_resource_path("build_frontend_geometry.lua")), str(spec_path)],
+        [str(raw), str(wire), str(state)], "BUILD_GEOMETRY=PASS ROLE=world")
+    convert = operation("build_world_collision", "prepare",
+        ["lua", str(native_resource_path("raw_collision_pa.lua")), "build", str(raw), str(carrier),
+         str(path_resource), str(state), "-", *(["x"] if x_mirror else [])],
+        [str(carrier)], "RAW_COLLISION_BUILD=PASS")
+    raster["optional_surface"] = str(raw_surface)
+    convert["optional_surface"] = str(surface)
+    return NativeStagePlan({str(gem_path): gem, str(spec_path): "return " + lua_value(spec) + "\n"},
+                           (), (raster, convert), (str(carrier), str(witness), str(state)))
+
+
 def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, source_identity,
-        cold_probes, run_directory, program, native_source_rows, native_path_resource):
-    """Plan an explicit background/OA/TOF collision workbench, never solve or Fly.
+        cold_probes, run_directory, program, native_source_rows, native_path_resource,
+        native_carrier_paths: Mapping[str, Path | str] | None = None):
+    """Plan a pulse workbench with either one world carrier or split carriers.
 
     Rows carry manifest-bound collision PA, surface state/offsets and witness
     records. The solved OFF/ON arrays belong to the Program binding, not slots.
+    The owner can supply disposable native paths for specific collision roles;
+    only the vendor spelling changes, never the canonical borrowed records.
     Cold probes describe raw native slot selection only; they do not prove the
     Program's instance_adjust active-window selection during particle flight.
     """
     import copy
     import math
+    from msplatform.adapters.simion.native_plan_primitives import native_ascii_path
     from msplatform.io.manifest_records import validate_file_record
     if not program or not native_source_rows:
         raise ValueError('assembly pulse tracing requires Program and original births')
@@ -273,20 +308,34 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
         raise ValueError('assembly pulse workbench requires an absolute run directory')
     identities = {name: validate_file_record(value, name) for name, value in
                   [('geometry', geometry_identity), ('source', source_identity)]}
-    if not isinstance(instances, list) or len(instances) != 3:
-        raise ValueError('assembly pulse requires exactly background, oa and tof slots')
+    if not isinstance(instances, list) or len(instances) not in (1, 3):
+        raise ValueError('assembly pulse requires a world slot or background, oa and tof slots')
+    count = len(instances)
+    roles = ('world',) if count == 1 else ('background', 'oa', 'tof')
+    if native_carrier_paths is None:
+        native_carrier_paths = {}
+    elif not isinstance(native_carrier_paths, Mapping) or set(native_carrier_paths) - set(roles):
+        raise ValueError('native collision carrier paths must name declared roles')
     def vector(value):
         return isinstance(value, list) and len(value) == 3 and all(
             type(v) in (int, float) and math.isfinite(v) for v in value)
     rows = copy.deepcopy(instances)
     boxes = []
-    for index, (role, row) in enumerate(zip(('background', 'oa', 'tof'), rows), 1):
+    for index, (role, row) in enumerate(zip(roles, rows, strict=True), 1):
         if row.get('role') != role:
-            raise ValueError('assembly pulse role order must be background, oa, tof')
+            raise ValueError('assembly pulse collision roles differ from declared slot order')
         record = validate_file_record(row['source_record'], role)
-        if Path(record['path']).suffix.lower() != '.pa' or not Path(record['path']).is_absolute():
+        canonical = Path(record['path'])
+        if canonical.suffix.lower() != '.pa' or not canonical.is_absolute():
             raise ValueError('assembly collision carrier requires an absolute standalone .pa')
-        row.update(path=record['path'], instance_index=index, priority_number=index)
+        native = canonical
+        if role in native_carrier_paths:
+            native = native_ascii_path(native_carrier_paths[role])
+            if ('..' in native.parts or native.name != canonical.name
+                    or not native.is_file() or native.resolve(strict=True) != canonical.resolve(strict=True)):
+                raise ValueError('native collision carrier path differs from its canonical file')
+        row.update(path=str(native) if role in native_carrier_paths else record['path'],
+                   instance_index=index, priority_number=index)
         grid = row['grid']
         if (set(grid) != {'nx', 'ny', 'nz', 'dx_mm', 'dy_mm', 'dz_mm'}
                 or any(type(grid[k]) is not int or grid[k] < 3 for k in ('nx','ny','nz'))
@@ -298,15 +347,27 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
                 or not vector([pose[k] for k in ('x_mm','y_mm','z_mm')])
                 or any(pose[k] != 0 for k in ('az_deg','el_deg','rt_deg')) or pose['scale'] != 1):
             raise ValueError('assembly pulse collision slots require world-aligned unscaled placement')
+        mirrored = count == 1 and row.get('x_mirror') is True
+        if mirrored and pose['x_mm'] != 0:
+            raise ValueError('mirrored collision carrier must use the instrument symmetry plane')
+        if count == 3 and row.get('x_mirror'):
+            raise ValueError('split collision carriers do not use the world mirror')
         row['rotation'] = [[1,0,0],[0,1,0],[0,0,1]]
         witness = validate_file_record(row['witness_record'], role+' witnesses')
         state = validate_file_record(row['state_record'], role+' surface state')
+        native_surface = native.with_suffix('.pa-surf')
         row.update(surface_witnesses=witness['path'], surface_state=state['path'],
-                   fractional_surface=str(Path(record['path']).with_suffix('.pa-surf')))
+                   fractional_surface=str(native_surface))
         if row.get('surface_record') is not None:
             surface = validate_file_record(row['surface_record'], role+' surface')
-            if Path(surface['path']).resolve() != Path(row['fractional_surface']).resolve():
+            canonical_surface = canonical.with_suffix('.pa-surf')
+            if Path(surface['path']).resolve() != canonical_surface.resolve():
                 raise ValueError('collision fractional surface must be the adjacent companion')
+            if role in native_carrier_paths and (Path(surface['path']).name != native_surface.name
+                    or not native_surface.is_file() or native_surface.resolve(strict=True) != canonical_surface.resolve(strict=True)):
+                raise ValueError('native collision fractional surface differs from its canonical file')
+        elif role in native_carrier_paths and (native_surface.exists() or native_surface.is_symlink()):
+            raise ValueError('native collision fractional surface has no canonical record')
         if not row.get('physical_samples'):
             raise ValueError('collision carrier requires exact physical node samples')
         for sample in row['physical_samples']:
@@ -323,20 +384,22 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
         for axis, (lower, upper) in enumerate(box):
             origin = pose[('x_mm','y_mm','z_mm')[axis]]
             end = origin+(grid[('nx','ny','nz')[axis]]-1)*grid[('dx_mm','dy_mm','dz_mm')[axis]]
+            if mirrored and axis == 0:
+                origin = -end
             if lower < origin or upper > end:
                 raise ValueError('active box outside collision PA')
         boxes.append(box)
     for box in boxes[1:]:
         if any(a[0]<b[0] or a[1]>b[1] for a,b in zip(box,boxes[0])):
             raise ValueError('local active box outside background')
-    if all(max(a[0],b[0]) <= min(a[1],b[1]) for a,b in zip(boxes[1],boxes[2])):
+    if count == 3 and all(max(a[0],b[0]) <= min(a[1],b[1]) for a,b in zip(boxes[1],boxes[2])):
         raise ValueError('ambiguous overlapping local active boxes')
     if not isinstance(cold_probes,list) or not cold_probes:
         raise ValueError('explicit raw-domain cold probes required')
     covered = set()
     for probe in cold_probes:
         if (probe.get('scope') not in ('raw_domain','disjoint_interior') or not vector(probe.get('point_mm'))
-                or type(probe.get('expected_instance')) is not int or probe['expected_instance'] not in (1,2,3)
+                or type(probe.get('expected_instance')) is not int or not 1 <= probe['expected_instance'] <= count
                 or type(probe.get('expected_electrode')) is not bool or not probe.get('label')):
             raise ValueError('cold probes require raw static instance and electrode expectations')
         selected = rows[probe['expected_instance']-1]
@@ -345,6 +408,8 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
             for axis, key in enumerate(('x_mm','y_mm','z_mm')):
                 lo = row['placement'][key]
                 hi = lo+(row['grid'][('nx','ny','nz')[axis]]-1)*row['grid'][('dx_mm','dy_mm','dz_mm')[axis]]
+                if row.get('x_mirror') is True and axis == 0:
+                    lo = -hi
                 if not (lo < point[axis] < hi if strict else lo <= point[axis] <= hi):
                     return False
             return True
@@ -354,12 +419,15 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
                 in_raw(other) for other in rows[probe['expected_instance']:]):
             raise ValueError('cold disjoint interior probe overlaps a higher-priority raw domain')
         covered.add((probe['scope'],probe['expected_instance']))
-    if any((scope,index) not in covered for scope in ('raw_domain','disjoint_interior') for index in (1,2,3)):
+    if count == 3 and any((scope,index) not in covered for scope in ('raw_domain','disjoint_interior')
+                          for index in range(1, count + 1)):
         raise ValueError('cold probes must cover all raw domains and disjoint interiors')
-    seed = root/'inputs/structural_seed/3_instance_seed.iob'
+    if count == 1 and {probe['expected_electrode'] for probe in cold_probes} != {False, True}:
+        raise ValueError('world carrier cold probes require one metal and one vacuum witness')
+    seed = root/'inputs/structural_seed'/f'{count}_instance_seed.iob'
     output = root/'simion/tracing/instrument.iob'
     spec_path = root/'inputs/tracing_iob.lua'
-    bootstraps = tuple(str(seed.parent/f'iob_seed_placeholder_{i:02d}.pa0') for i in range(1,4))
+    bootstraps = tuple(str(seed.parent/f'iob_seed_placeholder_{i:02d}.pa0') for i in range(1, count + 1))
     spec = dict(schema_version=1, role='assembly_pulse_tracing_iob', instances=rows,
                 input_identities=identities, cold_static_probes=copy.deepcopy(cold_probes),
                 seed_iob=str(seed), output_iob=str(output), response_fields=[], bootstrap_paths=list(bootstraps))
@@ -371,7 +439,7 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
         outputs=[str(output),*bootstraps] if mode=='build' else [],success_marker=marker)
         for name,mode,marker in [('build_tracing_iob','build','ASSEMBLY_PULSE_TRACING_IOB=PASS'),
                                 ('verify_tracing_iob','verify','ASSEMBLY_PULSE_TRACING_IOB_REOPEN=PASS')])
-    return NativeStagePlan(materials,(dict(source_record=file_record(structural_seed_path(3),'required_evidence'),
+    return NativeStagePlan(materials,(dict(source_record=file_record(structural_seed_path(count),'required_evidence'),
         destination=str(seed)),),operations,(str(output),*bootstraps))
 
 def plan_assembly_pulse_collision_carriers(*, background_geometry: Mapping[str, Any],

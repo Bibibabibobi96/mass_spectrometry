@@ -34,7 +34,7 @@ def model(*, amplitude=None, placement=None):
     electric = copy.deepcopy(request()["science"]["electric_field"])
     if amplitude is not None:
         electric["stage_1"]["rf_amplitude_v_zero_to_peak_per_group"] = amplitude
-    return projection.plan_model_stage(geometry(), electric_field=electric, clock=CLOCK, physics=RF_PHYSICS,
+    return native_operations.plan_model_stage(geometry(), electric_field=electric, clock=CLOCK, physics=RF_PHYSICS,
                                    placement=placement)["projection"]
 
 
@@ -205,6 +205,32 @@ class IndependentStageTests(unittest.TestCase):
         import importlib.util
         self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
 
+    def test_fresh_and_cold_application_admit_the_same_physical_drive(self):
+        from msplatform.applications import dual_cone_native
+
+        electric = request()['science']['electric_field']
+        options = dict(clock=CLOCK, physics=RF_PHYSICS)
+        recorded = dual_cone_native.plan_model_stage(geometry(), electric_field=electric, **options)['projection']
+        self.assertEqual(dual_cone_native.require_model_projection(recorded), recorded)
+
+        invalid = copy.deepcopy(electric)
+        invalid['stage_1']['frequency_hz'] = 0
+        with self.assertRaisesRegex(ValueError, 'RF frequency/amplitude'):
+            dual_cone_native.plan_model_stage(geometry(), electric_field=invalid, **options)
+        # Reproject and rehash all linked adapter rows, not just the input field.
+        forged = projection.plan_model_stage(geometry(), electric_field=invalid, **options)['projection']
+        with self.assertRaisesRegex(ValueError, 'RF frequency/amplitude'):
+            dual_cone_native.require_model_projection(forged)
+
+        for update, error in (({'stage_1': None}, 'explicit stage'),
+                              ({'stage_1': dict(electric['stage_1'], electrode_group_ids=None)}, 'must be an object')):
+            malformed = electric | update
+            with self.subTest(update=update):
+                with self.assertRaisesRegex(ValueError, error):
+                    dual_cone_native.plan_model_stage(geometry(), electric_field=malformed, **options)
+                with self.assertRaisesRegex(ValueError, error):
+                    dual_cone_native.require_model_projection(dict(recorded, electric_field=malformed))
+
     def test_geometry_and_model_need_no_gas_sds_source_or_trajectory(self):
         values = request()
         numerics = {name: values["numerics"][name] for name in ("schema_version", "role", "pa", "workbench")}
@@ -229,7 +255,7 @@ class IndependentStageTests(unittest.TestCase):
         self.assertEqual(result["sampled_particles"], 0)
         self.assertEqual(result["fly_calls"], 0)
         self.assertEqual(result["refine_calls"], 0)
-        prepared = projection.plan_model_stage(
+        prepared = native_operations.plan_model_stage(
             result["projection"], electric_field=values["science"]["electric_field"], clock=CLOCK, physics=RF_PHYSICS
         )
         self.assertEqual(prepared["sampled_particles"], 0)
@@ -458,7 +484,7 @@ class StageOwnerGraphTests(unittest.TestCase):
                     values = request()
                     graph = projection.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])
                 elif name == "model":
-                    graph = projection.plan_model_stage(
+                    graph = native_operations.plan_model_stage(
                         geometry(),
                         electric_field=request()["science"]["electric_field"],
                         clock=CLOCK,

@@ -14,7 +14,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from msplatform.applications.reflectron_response import compile_response_fit, plan_response_axis_sampling, fit_sampled_axis, sample_response_axis, plan_compensated_reflectron
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, model_geometry
+from msplatform.adapters.simion.prepared_model import model_geometry
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
 from tests.contracts import test_split_scalar_binding as split_fixture
@@ -203,7 +204,7 @@ class ReflectronResponseBindingTests(unittest.TestCase):
             fit[f"baseline_stage{stage}_ring_voltages_V"] = values
             fit[f"stage{stage}_ring_voltages_V"] = [values[0] + 1, *values[1:]]
         compensated_drive = compile_compensated_drive(original["drive"], instance_id="tof", fit=fit)
-        new_model = compile_prepared_model(model_geometry(self.model), original["components_resolved"], split_facts=model_split_facts(self.model),
+        new_model = compile_admitted_prepared_model(model_geometry(self.model), original["components_resolved"], split_facts=model_split_facts(self.model),
                                             drive=compensated_drive, physics=original["physics"])
         fake_assets = {"reflectron": {"carrier_record": {"path": "fixture-only.pa"}}}
         options = dict(original_model=self.model, compensated_model=new_model,
@@ -484,7 +485,7 @@ dofile(""" + lua_value(str(native_resource_path("export_axis_basis.lua"))) + ")\
             for index in range(1, count + 1):
                 drive["groups"][tof_id][f"reflectron_stage{stage}_ring_{index}"]["voltage_v"] = (
                     first + (last - first) * index / (count + 1))
-        self.model = compile_prepared_model(model_geometry(self.model), document["components_resolved"], split_facts=model_split_facts(self.model),
+        self.model = compile_admitted_prepared_model(model_geometry(self.model), document["components_resolved"], split_facts=model_split_facts(self.model),
                                             drive=drive, physics=document["physics"])
         model_path = self.paths["compiled_model"]
         model_path.write_text(json.dumps(self.model.document), encoding="utf-8")
@@ -501,7 +502,7 @@ dofile(""" + lua_value(str(native_resource_path("export_axis_basis.lua"))) + ")\
         tof_id = document["geometry"]["frontend_geometry"]["tof_instance_id"]
         drive = copy.deepcopy(document["drive"])
         drive["groups"][tof_id]["reflectron_stage1_ring_1"]["voltage_v"] += 1.0
-        self.model = compile_prepared_model(model_geometry(self.model), document["components_resolved"], split_facts=model_split_facts(self.model),
+        self.model = compile_admitted_prepared_model(model_geometry(self.model), document["components_resolved"], split_facts=model_split_facts(self.model),
                                             drive=drive, physics=document["physics"])
         model_path = self.paths["compiled_model"]
         model_path.write_text(json.dumps(self.model.document), encoding="utf-8")

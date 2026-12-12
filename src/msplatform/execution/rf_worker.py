@@ -61,7 +61,9 @@ def _claim_store_sources(store: ArtifactStore, paths: Sequence[Path], stack: Exi
         parts = resolved.relative_to(store.root).parts
         if len(parts) < 6:
             raise ValueError("RF Store source identity differs")
-        asset_id = parts[3]
+        asset_id = store.asset_id_at_path(Path(*parts[:4]))
+        if asset_id is None:
+            raise ValueError('RF source has no registered Store asset')
         claimed = stack.enter_context(store.claim_verified(asset_id))
         if not resolved.is_relative_to(claimed):
             raise ValueError("RF Store source claim differs")

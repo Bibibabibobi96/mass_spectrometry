@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from msplatform.applications.dual_cone_native import plan_model_stage
 from types import SimpleNamespace
 from msplatform.io.manifest_records import file_record
 
@@ -23,7 +24,7 @@ class TransportPlanTests(unittest.TestCase):
         from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import CLOCK, record
         from tests.contracts.test_support.dual_cone_transport import write_published_gas_fixture
         geometry = projection.plan_geometry_stage(resolved=values['resolved'], numerics=values['numerics'])['projection']
-        model = projection.plan_model_stage(geometry, electric_field=values['science']['electric_field'], clock=CLOCK, physics=RF_PHYSICS)['projection']
+        model = plan_model_stage(geometry, electric_field=values['science']['electric_field'], clock=CLOCK, physics=RF_PHYSICS)['projection']
         refinement = projection.transport_refinement(values['numerics'])
         gas = write_published_gas_fixture(root / 'gas', cover_transport_domain=True)
         plan = plan_saved_fly_inputs(model, gas_field_reference=gas['reference'], source_spec=values['source_spec'],
@@ -134,7 +135,7 @@ class TransportPlanTests(unittest.TestCase):
             impl = {name: record(root,name) for name in ("simion","refiner","auditor")}
             def basis():
                 geometry = projection.plan_geometry_stage(resolved=values["resolved"],numerics=values["numerics"])["projection"]
-                model = projection.plan_model_stage(geometry,electric_field=values["science"]["electric_field"],clock=CLOCK,physics=RF_PHYSICS)["projection"]
+                model = plan_model_stage(geometry,electric_field=values["science"]["electric_field"],clock=CLOCK,physics=RF_PHYSICS)["projection"]
                 return projection.plan_fields_stage(model,numerics=values["numerics"],raw_records=raw,implementation_records=impl)["spatial_identity"]
             before = basis()
             values["source_spec"]["sampling"]["seed"] = 999

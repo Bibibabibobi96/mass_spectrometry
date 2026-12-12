@@ -13,7 +13,6 @@ from unittest.mock import patch
 from msplatform.io.manifest_records import file_record
 from msplatform.applications.mr_replacement_field import compile_materializable_fields
 from msplatform.adapters.simion.mr_geometry import ordinary_pa_file_bytes
-from msplatform.components.ion_processor import assembly_geometry as assembly_workflow
 from tests.test_support.ip_mr_seed_capture import (
     load_capture, inert_source_documents, materialize_inert_preparation_fixture,
 )
@@ -43,19 +42,6 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(copied['status'],'prepared_unvalidated_seed')
         self.assertEqual(copied['fixture_provenance']['role'],'inert_captured_preparation_contract_fixture')
 
-    def test_current_seed_helper_preserves_measured_workpoint_without_old_publisher(self):
-        self.assertAlmostEqual(assembly_workflow.derive_lift_seed(self.source,self.request),4480.043790844389)
-        source = copy.deepcopy(self.source)
-        source['native_operating_point']['lift_v'] = 4480.043790844389
-        request = copy.deepcopy(self.request)
-        request['policies']['energy_adjustment'] = 'preserve_measured_workpoint'
-        self.assertEqual(assembly_workflow.derive_lift_seed(source,request),4480.043790844389)
-
-    def test_current_seed_helper_refuses_nonpositive_target(self):
-        self.request['target']['axial_energy_per_charge_v'] = -1
-        with self.assertRaises(ValueError):
-            assembly_workflow.derive_lift_seed(self.source,self.request)
-
     def test_inert_fixture_refuses_current_author_or_output_replacement(self):
         altered = copy.deepcopy(self.source)
         altered['baseline']['geometry']['lp_length_mm'] = 60
@@ -70,37 +56,6 @@ class AssemblyTests(unittest.TestCase):
             path = self.root / name
             path.write_text(json.dumps(value), encoding="utf-8")
             return path
-
-    def test_lift_seed_rejects_unknown_energy_adjustment_policy(self):
-            self.request["policies"]["energy_adjustment"] = "unknown"
-            with self.assertRaisesRegex(ValueError, "energy adjustment policy"):
-                assembly_workflow.derive_lift_seed(self.source, self.request)
-
-    def test_box_and_circular_hole_pose(self):
-            r = [[0, 0, -1], [1, 0, 0], [0, -1, 0]]
-            t = [0, -225, 9.8]
-            hole = {
-                "shape": "cylinder_x",
-                "x_min_mm": 29.4,
-                "x_max_mm": 30.1,
-                "center_y_mm": 0,
-                "center_z_mm": 0,
-                "radius_mm": 1,
-            }
-            actual = assembly_workflow.transform_shape(hole, r, t)
-            self.assertEqual(actual["endpoints_mm"], [[0, -195.6, 9.8], [0, -194.9, 9.8]])
-            self.assertEqual(actual["radius_mm"], 1)
-            box = assembly_workflow.transform_shape({"shape": "box", "min_mm": [166, 1.9, -0.4], "max_mm": [174, 3.6, 0.4]}, r, t)
-            self.assertEqual(box["min_mm"][:2], [-0.4, -59])
-            self.assertAlmostEqual(box["min_mm"][2], 6.2)
-
-    def test_invalid_rotation_rejected(self):
-            with self.assertRaises(ValueError):
-                assembly_workflow.transform_shape(
-                    {"shape": "box", "min_mm": [0, 0, 0], "max_mm": [1, 1, 1]},
-                    [[0.7, 0, 0.7], [0, 1, 0], [-0.7, 0, 0.7]],
-                    [0, 0, 0],
-                )
 
     def materializable_request(self):
             ref = Path(self.request["field_assembly_reference"]["numerical_plan"]["path"])

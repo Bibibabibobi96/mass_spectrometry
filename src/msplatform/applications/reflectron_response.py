@@ -174,7 +174,10 @@ def sample_response_axis(
                 parts = manifest_path.relative_to(artifact_store.root).parts
                 if len(parts) < 6 or parts[:2] != ("assets", "native_stage"):
                     raise ValueError("field source Store identity is invalid")
-                required_assets = (parts[3],)
+                asset_id = artifact_store.asset_id_at_path(Path(*parts[:4]))
+                if asset_id is None:
+                    raise ValueError('field source has no registered Store asset')
+                required_assets = (asset_id,)
             key = canonical_json_sha256(dict(action="sample_reflectron_responses", binding=binding,
                                              maximum_x_mm=maximum_x_mm, exporter=file_record(exporter, "required_evidence")))
             with standalone_native_store(artifact_store, task_key=key,
@@ -290,7 +293,7 @@ def plan_compensated_reflectron(field: OpenedArtifact, *, original_model: Compil
     """
     from msplatform.analysis.reflectron_compensation import compile_compensated_drive
     from msplatform.applications.field_admission import require_downstream_reuse
-    from msplatform.adapters.simion.prepared_model import compile_prepared_model
+    from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 
     if (not isinstance(fit.get('fit'), Mapping)
             or fit['fit'].get('regularization') != regularization):
@@ -302,7 +305,7 @@ def plan_compensated_reflectron(field: OpenedArtifact, *, original_model: Compil
     frontend = original["geometry"]["frontend_geometry"]
     instance = frontend["tof_instance_id"]
     drive = compile_compensated_drive(original["drive"], instance_id=instance, fit=fit)
-    expected = compile_prepared_model(model_geometry(original_model), original["components_resolved"],
+    expected = compile_admitted_prepared_model(model_geometry(original_model), original["components_resolved"],
                                       drive=drive, physics=original["physics"],
                                       split_facts=split_geometry_facts_if_selected(dict(composition_plan=frontend["composition_plan"], components_resolved=original["components_resolved"])))
     if require_prepared_model(compensated_model) != require_prepared_model(expected):

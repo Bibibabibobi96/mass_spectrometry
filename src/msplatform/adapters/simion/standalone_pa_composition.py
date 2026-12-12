@@ -201,6 +201,9 @@ def compose_standalone_pa(
     if not math.isfinite(maximum) or not math.isfinite(2 * maximum):
         raise ValueError('composition encoded voltage range overflows float64')
     output_header = replace(base_header, max_voltage=maximum)
+    # The first active response can be the base itself (e.g. paired MR mirrors).
+    # Keep multiply-then-add order, but decode that immutable block only once.
+    base_coefficient = active.pop(0)[1] if active and active[0][0] == base_path else None
     blocks = 0
     with ExitStack() as stack:
         base = stack.enter_context(base_path.open('rb'))
@@ -216,6 +219,9 @@ def compose_standalone_pa(
         while remaining:
             count = min(chunk_nodes, remaining)
             values, flags = _read_block(base, count, base_header)
+            if base_coefficient is not None:
+                with np.errstate(over='ignore', invalid='ignore'):
+                    values += values * base_coefficient
             for stream, coefficient, header in streams:
                 delta, response_flags = _read_block(stream, count, header)
                 if not np.array_equal(flags, response_flags):

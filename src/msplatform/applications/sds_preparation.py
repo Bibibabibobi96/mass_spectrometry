@@ -13,7 +13,7 @@ from msplatform.adapters.simion.particle_source_wire import render_standard_beam
 from msplatform.adapters.simion import dual_cone_geometry, dual_cone_grid
 from msplatform.adapters.simion.dual_cone_geometry import render_gem
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.adapters.simion.sds_runtime_source import _load, validate_runtime_manifest
+from msplatform.applications.sds_runtime_source import _load, validate_runtime_manifest
 import json
 import math
 from pathlib import Path
@@ -542,7 +542,8 @@ def prepare_saved_fly_files(
     this call and native consumption. No raw-runtime, GEM, cache or solver option
     is admitted here.
     """
-    from msplatform.adapters.simion.dual_cone_model_projection import require_model_projection, plan_geometry_stage
+    from msplatform.adapters.simion.dual_cone_model_projection import plan_geometry_stage
+    from msplatform.applications.dual_cone_native import require_model_projection
     from msplatform.components.dual_cone_tandem_quadrupole.gas_environment import (
         resolve_dual_cone_conditions, project_dual_cone_transport_science, project_dual_cone_flow_science,
         require_sds_positive_ion,

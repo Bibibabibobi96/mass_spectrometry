@@ -37,7 +37,8 @@ def resolve_private_pa_builder(path: Path, store_root: Path, identity: dict, fil
     if (path.parent.name != 'inputs' or len(parts) != 6 or parts[:2] != ('assets', 'native_stage')
             or parts[4] != 'runs'):
         raise _identity.PAFamilyCacheError('private PA descriptor is outside its stage inputs')
-    config = json.loads((run / 'run_config.json').read_text(encoding='utf-8-sig'))
+    config_path = run / 'run_config.json'
+    config = json.loads(config_path.read_text(encoding='utf-8-sig'))
     document = json.loads(path.read_text(encoding='utf-8-sig'))
     if (config.get('run_id') != run.name or str(path) not in config.get('inputs', {}).values()
             or set(document) != {'schema_version', 'role', 'run_id', 'builders'}
@@ -55,8 +56,18 @@ def resolve_private_pa_builder(path: Path, store_root: Path, identity: dict, fil
     except ValueError as exc:
         raise _identity.PAFamilyCacheError('private PA builder belongs to a different Store') from exc
     if (len(relative) != 4 or relative[:2] != ('assets', 'simion_pa_family')
-            or relative[3] != item['asset_id'] or item['filenames'] != list(filenames)):
+            or not isinstance(item['asset_id'], str) or not item['asset_id']
+            or item['filenames'] != list(filenames)):
         raise _identity.PAFamilyCacheError('private PA builder selection differs')
+    # A private worker must not open the Store. The parent's exact descriptor
+    # and this transaction's original producer binding jointly establish identity.
+    transaction = _load_store_transaction(directory / _records.TRANSACTION_NAME,
+        cache_key=key, identity=identity, filenames=filenames)
+    producer = transaction.get('producer') or {}
+    if (transaction['owner'] != item['asset_id']
+            or producer.get('run_config_path') != str(config_path)
+            or producer.get('run_config_sha256') != file_sha256(config_path)):
+        raise _identity.PAFamilyCacheError('private PA builder owner or producer differs')
     return item['asset_id'], directory
 
 
@@ -226,6 +237,14 @@ def probe_store_pa_family_cache(store, identity: Mapping[str, Any], filenames: S
             return _records.CacheProbe(_records.CacheDisposition.CORRUPT, key, directory, str(exc))
         return _records.CacheProbe(_records.CacheDisposition.HIT, key, directory)
 
+def require_no_pending_pa_family_builder(store, identity, filenames):
+    """Refuse an exact unfinished scientific slot before expensive endpoint preparation."""
+    with store._db() as db:
+        pending = db.execute("SELECT 1 FROM assets WHERE key=? AND state='publishing' LIMIT 1",
+                             (_records.pa_family_store_key(identity, filenames),)).fetchone()
+    if pending is not None:
+        raise _identity.PAFamilyCacheError('Exact PA family builder is unfinished; stopped recovery is separate')
+
 def publish_store_pa_family_cache(store, identity: Mapping[str, Any], source_directory: str | Path, filenames: Sequence[str], verification_evidence: str | Path, *, pin_reason: str | None=None) -> _records.StoreCachePublication:
     """Publish one complete verified family through the Store's atomic asset owner."""
     source = Path(source_directory)
@@ -300,7 +319,10 @@ def validate_ready_pa_publication(store, held: ExitStack, before: Mapping[str, A
         raise _identity.PAFamilyCacheError('PA generation belongs to a different Store') from exc
     if len(parts) != 5 or parts[:2] != ('assets', 'simion_pa_family') or parts[4] != 'generation':
         raise _identity.PAFamilyCacheError('PA generation has no exact Store asset path')
-    directory, sealed = held.enter_context(store.claim_with_records(parts[3]))
+    asset_id = store.asset_id_at_path(Path(*parts[:4]))
+    if asset_id is None:
+        raise _identity.PAFamilyCacheError('PA generation has no registered Store owner')
+    directory, sealed = held.enter_context(store.claim_with_records(asset_id))
     if (directory != store.root.joinpath(*parts[:4])
             or (directory / 'generation').resolve() != generation):
         raise _identity.PAFamilyCacheError('PA generation claim differs')
@@ -763,7 +785,7 @@ def advance_private_pa_family(directory: Path, asset_id: str, identity: Mapping[
                               retained_inventory_recovery=None, published_pin_reason=None):
     """Advance only parent-selected private files; never publish or open a Store."""
     directory = Path(directory).resolve(strict=True)
-    if directory.name != asset_id or directory.parent.parent.name != 'simion_pa_family':
+    if directory.parent.parent.name != 'simion_pa_family':
         raise _identity.PAFamilyCacheError('private PA builder path identity differs')
     names = _records._family_names(filenames)
     receipt = None if response_receipt is None else _records._normalize_response_receipt(response_receipt, names)
@@ -890,6 +912,240 @@ def publish_held_pa_family(store, *, asset_id: str, claim_id: str, directory: Pa
         store.pin(asset_id)
     return progress
 
+def pa_family_file_records(directory: Path, inventory, roles: Mapping[str, str]) -> dict[str, dict]:
+    """Project selected frozen inventory entries to typed launch records without rehashing."""
+    rows = {row['name']: row for row in validate_direct_inventory(inventory)}
+    if (not isinstance(roles, Mapping) or not roles or set(roles) - rows.keys()
+            or any(role not in ('required_evidence', 'solver_native_binary') for role in roles.values())):
+        raise _identity.PAFamilyCacheError('PA family requires explicit roles for selected inventory members')
+    root = Path(directory).absolute()
+    if root.resolve(strict=True) != root:
+        raise _identity.PAFamilyCacheError('PA family member root is not canonical')
+    records = {}
+    for name, row in rows.items():
+        if name not in roles:
+            continue
+        path = root / name
+        info = path.lstat()
+        if (path.resolve(strict=True) != path or path.is_symlink() or not stat.S_ISREG(info.st_mode)
+                or getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0)
+                or info.st_size != row['bytes'] or info.st_mode & stat.S_IWRITE):
+            raise _identity.PAFamilyCacheError('PA family member is not sealed in place')
+        records[name] = dict(path=str(path), exists=True, bytes=row['bytes'], sha256=row['sha256'],
+                             retention_role=roles[name])
+    return records
+
+
+@contextmanager
+def hold_private_pa_verification_payload(store, *, asset_id, claim_id, directory, identity, filenames,
+                                         session, inventory_sha256, build_operation_id, roles):
+    """Guard the stopped builder's exact inventory through its independent native reopen."""
+    from msplatform.io.file_identity import guarded_file_identity
+
+    names = _records._family_names(filenames)
+    directory = Path(directory).absolute()
+    cache_key = _identity.canonical_pa_family_cache_key(identity)
+    transaction = _load_store_transaction(directory / _records.TRANSACTION_NAME,
+        cache_key=cache_key, identity=identity, filenames=names)
+    status = store.asset_status(asset_id)
+    if (status is None or status['path'] != directory or status['state'] != 'publishing'
+            or transaction['owner'] != asset_id or transaction['status'] != 'building'
+            or transaction['producer'] != {'run_config_path': str(session.run_config.resolve()),
+                                           'run_config_sha256': file_sha256(session.run_config)}
+            or not transaction['files'] or transaction['inventory_sha256'] != inventory_sha256
+            or set(roles) != set(names)):
+        raise _identity.PAFamilyCacheError('PA verifier Store owner and frozen inventory differ')
+    _validate_held_pa_operation(store, claim_id, session, build_operation_id, require_success=True)
+    # _validate_held_pa_operation authenticates process and claim; also bind
+    # that claim to this exact asset instead of accepting another stage asset.
+    with store._db() as db:
+        owner = db.execute('SELECT asset_id FROM claims WHERE id=?', (claim_id,)).fetchone()
+    if owner != (asset_id,):
+        raise _identity.PAFamilyCacheError('PA verifier claim selects another asset')
+    payload = directory / 'payload'
+    if {path.name for path in payload.iterdir()} != set(names):
+        raise _identity.PAFamilyCacheError('PA verifier payload differs from its frozen inventory')
+    records = pa_family_file_records(payload, transaction['files'], roles)
+    with ExitStack() as held:
+        for record in records.values():
+            held.enter_context(guarded_file_identity(record['path'], expected_bytes=record['bytes'],
+                                                     expected_sha256=record['sha256']))
+        yield records
+
+
+def _require_stopped_regional_build(store, claim_id, stage_claim, manifest):
+    """Bind the original successful build to this family claim and stopped run."""
+    from msplatform.execution.native_source_guard import select_stage_terminal_record
+    from msplatform.storage.native_control_evidence import validate_native_completion
+
+    path = Path(manifest['run_config']['path']).resolve(strict=True).parent
+    completion_record = select_stage_terminal_record(manifest['outputs'], path, 'execution_completion.json')
+    completion = json.loads(Path(completion_record['path']).read_text(encoding='utf-8-sig'))
+    writer = completion['writer_completion']
+    builds = [item for item in writer['operations'] if item['operation_id'] == 'build_regional_family']
+    if len(builds) != 1 or builds[0]['observation'].get('returncode') != 0:
+        raise _identity.PAFamilyCacheError('Stopped regional family lacks its successful build')
+    with store._db() as db:
+        rows = db.execute('''SELECT b.operation_id,b.worker_pid,b.worker_started,b.host_token,b.host_state_path,
+            b.host_file_id,b.completion,b.state FROM native_bindings b JOIN native_binding_controls c
+            ON c.binding_id=b.id JOIN native_binding_controls stage ON stage.binding_id=b.id
+            WHERE c.control_id=? AND stage.control_id=? AND stage.kind='stage_writer'
+            AND b.operation_id=?''', (claim_id, stage_claim, 'build_regional_family')).fetchall()
+    if len(rows) != 1 or rows[0][7] != 'complete' or not rows[0][6]:
+        raise _identity.PAFamilyCacheError('Stopped regional build has no completed family binding')
+    row = rows[0]
+    proof = json.loads(row[6])
+    validate_native_completion(dict(operation_id=row[0], worker_pid=row[1], worker_started=row[2],
+        host_token=row[3], host_state_path=row[4], host_file_id=json.loads(row[5])), proof)
+    observed = proof['operations'][0]
+    releases = [item for item in writer['resource_releases']
+                if item['release_id'] == builds[0]['resource_release_id']]
+    if (observed['observation'] != builds[0]['observation'] or len(releases) != 1
+            or proof['resource_releases'][0]['completion_receipt']['host_release']
+            != releases[0]['completion_receipt']['host_release']):
+        raise _identity.PAFamilyCacheError('Stopped regional build binding differs from its stage receipt')
+
+
+@contextmanager
+def hold_stopped_regional_pa_verification(store, *, previous, identity, filenames,
+                                         inventory_sha256, session, roles):
+    """Reopen one stopped regional builder under its original Store claim.
+
+    The caller runs exactly one verify_regional_family operation using the
+    yielded frozen records. Successful exit publishes the existing family.
+    Failure before publication retains the stopped builder and its producer.
+    """
+    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.execution.native_artifact_controls import current_native_artifact_scope, native_stage_writer_for_process
+    from msplatform.execution.native_source_guard import guard_stopped_store_evidence, registered_store_stage
+    from msplatform.execution.pa_producer_handoffs import guard_pa_stopped_source
+    from msplatform.io.file_identity import guarded_file_identity
+
+    if not isinstance(previous, dict) or set(previous) != {'manifest', 'snapshot', 'transaction_path'}:
+        raise _identity.PAFamilyCacheError('Regional verification requires the exact stopped producer')
+    names = _records._family_names(filenames)
+    key = _identity.canonical_pa_family_cache_key(identity)
+    store_key = _records.pa_family_store_key(identity, names)
+    scope = current_native_artifact_scope()
+    if (scope is None or scope['store'] is not store
+            or tuple(session.expected_operation_ids) != ('verify_regional_family',)
+            or not scope['claim_ids']):
+        raise _identity.PAFamilyCacheError('Regional verification requires its own protected Store stage')
+    writer = native_stage_writer_for_process(scope, run_id=session.run_id, run_directory=session.artifact_run_dir)
+    if writer is None:
+        raise _identity.PAFamilyCacheError('Regional verification requires its own protected Store stage')
+    stage_claim = writer[1]
+    stage_directory = Path(session._store_stage_directory).resolve(strict=True)
+    with store._db() as db:
+        stage = db.execute('''SELECT a.path FROM assets a JOIN claims c ON c.asset_id=a.id
+            WHERE c.id=? AND a.state='publishing' AND a.work=?''',
+            (stage_claim, 'inplace:' + stage_claim)).fetchone()
+    if (stage_claim not in store._active_control_ids or stage is None
+            or not stage[0].startswith('assets/native_stage/')
+            or stage_directory != store.root / stage[0]):
+        raise _identity.PAFamilyCacheError('Regional verification stage writer differs')
+
+    with ExitStack() as held:
+        held.enter_context(guard_stopped_store_evidence(store, previous['manifest']))
+        with guard_pa_stopped_source(store, previous['manifest'], previous['snapshot'],
+                transaction_path=Path(previous['transaction_path']), expected_cache_key=key,
+                select_transaction=lambda path: select_store_pa_producer_transaction(store, path)) as (manifest, document):
+            if (manifest['run_id'] == session.run_id or document['status'] != 'building'
+                    or not document['files'] or document['inventory_sha256'] != inventory_sha256
+                    or document['identity'] != _identity._canonical_identity(identity)
+                    or document['filenames'] != list(names) or set(roles) != set(names)):
+                raise _identity.PAFamilyCacheError('Stopped regional family identity or inventory differs')
+            asset_id = document['owner']
+            claim_id, directory, seal = held.enter_context(
+                store.adopt_inplace_asset(asset_id, expected_key=store_key))
+            if directory != Path(previous['transaction_path']).resolve(strict=True).parent:
+                raise _identity.PAFamilyCacheError('Stopped regional family claim selects another asset')
+            _, _, stopped = registered_store_stage(store, previous['manifest'])
+            _require_stopped_regional_build(store, claim_id, stopped[2][len('inplace:'):], manifest)
+            payload = directory / 'payload'
+            if {path.name for path in payload.iterdir()} != set(names):
+                raise _identity.PAFamilyCacheError('Stopped regional family payload differs from its inventory')
+            records = pa_family_file_records(payload, document['files'], roles)
+            with ExitStack() as files:
+                for record in records.values():
+                    files.enter_context(guarded_file_identity(record['path'], expected_bytes=record['bytes'],
+                                                              expected_sha256=record['sha256']))
+                session.add_inputs((('regional_predecessor_manifest', previous['manifest']),
+                                    ('regional_predecessor_snapshot', previous['snapshot'])))
+                yield dict(asset_id=asset_id, directory=directory, claim_id=claim_id, records=records)
+                _validate_held_pa_operation(store, claim_id, session, 'verify_regional_family', require_success=True)
+                log = session.canonical_path(session.log_dir / 'operation_0001.stdout.log').resolve(strict=True)
+                verifier = native_resource_path('assemble_native_fast_adjust_family.lua').resolve(strict=True)
+                marker = 'SIMION_REGIONAL_FAST_ADJUST_REOPEN=PASS ' + inventory_sha256
+                if (not log.is_relative_to(session.artifact_run_dir.resolve() / 'logs')
+                        or log.read_text(encoding='utf-8-sig').splitlines().count(marker) != 1):
+                    raise _identity.PAFamilyCacheError('PA family has no exact independent native reopen')
+                evidence = dict(schema_version=1, role=_records.VERIFICATION_EVIDENCE_ROLE, status='pass',
+                    cache_key=key, inventory_sha256=inventory_sha256, solver_release='SIMION 2020',
+                    verifier_path=str(verifier), verifier_sha256=file_sha256(verifier),
+                    verification_output_path=str(log), verification_output_sha256=file_sha256(log))
+                session.close_immutable_inputs(paths=[payload / name for name in names])
+        current = _load_store_transaction(directory / _records.TRANSACTION_NAME,
+            cache_key=key, identity=identity, filenames=names)
+        if current != document:
+            raise _identity.PAFamilyCacheError('Stopped regional family changed during verification')
+        progress = _advance_private_pa_family(asset_id, directory, identity, names, receipt=None,
+            verification_evidence=evidence, member_recovery=None, retained_inventory_recovery=None,
+            published_pin_reason=None)
+        if progress.action_required != 'complete' or not progress.generation_sha256:
+            raise _identity.PAFamilyCacheError('Regional family transaction did not finish independent verification')
+        seal()
+        status = store.asset_status(asset_id)
+        if status['path'] != directory or status['state'] != 'ready':
+            raise _identity.PAFamilyCacheError('Regional family seal did not publish its exact asset')
+
+
+def seal_held_regional_pa_family(store, *, asset_id, claim_id, directory, seal,
+                                identity, filenames, session, inventory_sha256, verifier):
+    """Seal only the native regional builder and exact independent cold read that it owns."""
+    from msplatform.adapters.simion.resources import native_resource_path
+
+    names = _records._family_names(filenames)
+    key = _identity.canonical_pa_family_cache_key(identity)
+    document = _load_store_transaction(Path(directory) / _records.TRANSACTION_NAME,
+        cache_key=key, identity=identity, filenames=names)
+    with store._db() as db:
+        owner = db.execute("""SELECT a.path FROM assets a JOIN claims c ON c.asset_id=a.id
+            WHERE a.id=? AND c.id=? AND a.state='publishing' AND a.work=?""",
+            (asset_id, claim_id, 'inplace:' + claim_id)).fetchone()
+    if (owner is None or directory != store.root / owner[0] or document['owner'] != asset_id
+            or document['producer'] != {'run_config_path': str(session.run_config.resolve()),
+                                        'run_config_sha256': file_sha256(session.run_config)}
+            or document['inventory_sha256'] != inventory_sha256):
+        raise _identity.PAFamilyCacheError('PA family seal differs from its stopped builder and inventory')
+    for operation in ('build_regional_family', 'verify_regional_family'):
+        _validate_held_pa_operation(store, claim_id, session, operation, require_success=True)
+    log = session.canonical_path(session.log_dir / 'operation_0002.stdout.log').resolve(strict=True)
+    code = Path(verifier).resolve(strict=True)
+    marker = 'SIMION_REGIONAL_FAST_ADJUST_REOPEN=PASS ' + inventory_sha256
+    if (not log.is_relative_to(session.artifact_run_dir.resolve() / 'logs')
+            or code != native_resource_path('assemble_native_fast_adjust_family.lua').resolve()
+            or log.read_text(encoding='utf-8-sig').splitlines().count(marker) != 1):
+        raise _identity.PAFamilyCacheError('PA family has no exact independent native reopen')
+    evidence = dict(schema_version=1, role=_records.VERIFICATION_EVIDENCE_ROLE, status='pass',
+        cache_key=key, inventory_sha256=inventory_sha256, solver_release='SIMION 2020',
+        verifier_path=str(code), verifier_sha256=file_sha256(code),
+        verification_output_path=str(log), verification_output_sha256=file_sha256(log))
+    # Windows denies directory rename while even one payload handle is open.
+    # The Store claim remains held; advance verifies the complete frozen bytes again.
+    session.close_immutable_inputs(paths=[Path(directory) / 'payload' / name for name in names])
+    progress = _advance_private_pa_family(asset_id, directory, identity, names, receipt=None,
+        verification_evidence=evidence, member_recovery=None, retained_inventory_recovery=None,
+        published_pin_reason=None)
+    if progress.action_required != 'complete' or not progress.generation_sha256:
+        raise _identity.PAFamilyCacheError('PA family transaction did not finish independent verification')
+    seal()
+    status = store.asset_status(asset_id)
+    if status['path'] != directory or status['state'] != 'ready':
+        raise _identity.PAFamilyCacheError('PA family seal did not publish its exact asset')
+    return progress
+
+
 def advance_store_pa_family_transaction(store, identity: Mapping[str, Any], filenames: Sequence[str], *, verification_evidence: Mapping[str, Any] | None=None, response_receipt: Mapping[str, Any] | None=None, member_recovery: Mapping[str, Any] | None=None, retained_inventory_recovery: Mapping[str, Any] | None=None, publication_metadata_correction: Mapping[str, Any] | None=None, published_pin_reason: str | None=None) -> _records.TransactionAdvance:
     """Advance a resumable PA build while Store remains the sole lifecycle owner."""
     names = _records._family_names(filenames)
@@ -946,19 +1202,34 @@ def hold_store_pa_family_generation(store, cache_key: str, generation_sha256: st
     with store._db() as db:
         rows = db.execute("SELECT id FROM assets WHERE state='ready' AND path LIKE 'assets/simion_pa_family/%'").fetchall()
     for (asset_id,) in rows:
-        with store.claim(asset_id) as asset:
+        with store.claim_with_records(asset_id) as (asset, sealed):
             directory = _store_asset_generation(asset)
+            manifest_path = directory / _records.MANIFEST_NAME
             try:
-                manifest = json.loads((directory / _records.MANIFEST_NAME).read_text(encoding='utf-8-sig'))
-            except (OSError, json.JSONDecodeError):
+                raw = manifest_path.read_bytes()
+                manifest = json.loads(raw.decode('utf-8-sig'))
+            except (OSError, UnicodeError, json.JSONDecodeError):
                 continue
-            if manifest.get('cache_key') == cache_key and manifest.get('generation_sha256') == generation_sha256:
-                verified = _records.validate_store_pa_family_cache(
-                    directory, identity=manifest['identity'], expected_filenames=manifest['filenames'],
-                    verify_payload=verify_payload,
-                )
-                yield asset_id, directory, verified
-                return
+            if not isinstance(manifest, dict) or (manifest.get('cache_key'), manifest.get('generation_sha256')) != (
+                    cache_key, generation_sha256):
+                continue
+            def matches_catalog(name, size, digest):
+                key = (directory / name).relative_to(asset).as_posix()
+                record = sealed.get(key)
+                return (isinstance(record, dict) and record.get('bytes') == size
+                        and str(record.get('sha256', '')).upper() == digest.upper())
+
+            if not matches_catalog(_records.MANIFEST_NAME, len(raw), hashlib.sha256(raw).hexdigest()):
+                raise _identity.PAFamilyCacheError('Store PA generation manifest differs from its sealed catalog')
+            verified = _records.validate_store_pa_family_cache(
+                directory, identity=manifest['identity'], expected_filenames=manifest['filenames'],
+                verify_payload=verify_payload,
+            )
+            if verified != manifest or any(
+                    not matches_catalog(row['name'], row['bytes'], row['sha256']) for row in verified['files']):
+                raise _identity.PAFamilyCacheError('Store PA generation members differ from their sealed catalog')
+            yield asset_id, directory, verified
+            return
     raise _identity.PAFamilyCacheError('Store PA generation is missing or modified')
 
 
@@ -1001,7 +1272,9 @@ def hold_private_pa_builders(session, store, plan, *, handoff=None, frozen_recor
     if scope is None or owner is None or scope['store'] is not store or owner['store'] is not store:
         raise ValueError('private PA builders require the current protected Store stage')
     stage_claim = scope['claim_ids'][-1]
-    stage_asset = session._store_stage_directory.name
+    stage_asset = store.asset_id_at_path(session._store_stage_directory.relative_to(store.root))
+    if stage_asset is None:
+        raise ValueError('private PA builders require a registered Store stage')
     held, entries = [], []
     previous_by_key = {}
     for source in (handoff or {}).get('sources', []):

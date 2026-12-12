@@ -5,7 +5,7 @@ import json
 import unittest
 from pathlib import Path
 
-from msplatform.components.single_reflection_oa_tof.finite_interval_design_compiler import (
+from msplatform.assembly.models.oa_tof.finite_interval_design_compiler import (
     FINITE_INTERVAL_COMPILER_POLICY,
     compile_finite_interval_oatof_design,
 )
@@ -86,6 +86,15 @@ class FiniteIntervalDesignCompilerTests(unittest.TestCase):
             compile_finite_interval_oatof_design(
                 base_geometry(), invalid, prior_rebuild_plan={"reflectron_pa": False}
             )
+
+    def test_retired_component_design_modules_are_not_importable(self) -> None:
+        from importlib import import_module
+
+        for leaf in ("design_compilation", "finite_interval_design_compiler", "layout"):
+            module = "msplatform.components.single_reflection_oa_tof." + leaf
+            with self.subTest(module=module), self.assertRaises(ModuleNotFoundError) as error:
+                import_module(module)
+            self.assertEqual(error.exception.name, module)
 
     def test_numerical_policy_is_project_owned_and_named(self) -> None:
         self.assertEqual(

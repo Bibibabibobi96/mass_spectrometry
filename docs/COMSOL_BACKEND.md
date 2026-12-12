@@ -22,8 +22,13 @@
 `msplatform.assembly.resolve_assembly.assembly_geometry_members` is the provider-aware
 complete-member traversal used by CAD and the COMSOL projection. Component
 providers retain physical geometry; the traversal retains source references,
-scientific groups and explicit instance poses. STEP applies its own representation
-checks before resource admission, including in capability queries.
+scientific groups and explicit instance poses. COMSOL's application resolves the
+members; its technical projector accepts only that member list, frame and outer
+box. Frozen model/field admission independently repeats projection against the
+original geometry producer's sealed Assembly, rather than trusting a matching
+copy of the saved projection or the currently selected Assembly.
+STEP applies its own representation checks before resource admission, including
+in capability queries.
 
 The public `msplatform.applications.comsol_tracing.build_geometry`
 accepts an existing complete `Assembly`, an explicit numerical outer box and
@@ -104,7 +109,7 @@ GUI parity or continuous flight.
 
 ### Complete Assembly electrostatic model
 
-`msplatform.adapters.comsol.assembly_electrostatic_model.prepare_model` consumes a
+`msplatform.applications.comsol_tracing.prepare_model` consumes a
 verified published COMSOL `geometry_artifact`, an explicit request and an execution
 context. The request supplies one voltage per selected scientific group, relative
 permittivity, exterior potential, mesh automatic level and electrode `hmax`, and a
@@ -124,7 +129,7 @@ field convergence, particle flight or scientific qualification.
 
 ### Stationary workpoints and read-only recovery
 
-`msplatform.adapters.comsol.assembly_field_solution.solve_stationary` consumes
+`msplatform.applications.comsol_tracing.solve_stationary` consumes
 that verified unsolved model, explicit `{"kind": "comsol_stationary_default"}`
 solver numerics and a `solve_assembly_stationary` engineering policy. Its existing
 owner requests one Compute and an independent cold reopen. It saves a separate
@@ -133,8 +138,8 @@ saves the final solution MPH. Both files currently remain retained; the declared
 capacity must include both. A failure preserves actual existing models and small
 reports as unqualified evidence under the original failed status.
 
-`recover_stationary(failed_manifest_record, selected_output=output_record,
-context=context)` accepts an explicitly selected, manifest-bound computed model
+The adapter operation `msplatform.adapters.comsol.assembly_field_solution.recover_stationary`
+accepts an explicitly selected, manifest-bound computed model
 from a stopped failed producer. It requires a verified prepared source, successful
 Compute writer and confirmed subsequent writer exits and releases. A new managed
 run cold-verifies the saved physics, selections, study, solution and dataset with

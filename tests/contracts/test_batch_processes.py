@@ -37,6 +37,52 @@ class BatchBridgeErrorTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name=='nt' and shutil.which('pwsh'),'Windows PowerShell required')
 class BatchProcessTests(unittest.TestCase):
+    def test_cold_observation_only_returns_native_owner_metrics_and_actual_single_exit(self):
+        for exit_code in (0, 7):
+            with self.subTest(exit=exit_code), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                context = ExecutionContext(workspace=root, python_executable=Path(sys.executable),
+                    powershell_executable=Path(shutil.which('pwsh')), tools={}, host_state_path=root / 'ledger.sqlite',
+                    policy_path=resource_path('host_resource_policy.json'))
+                plan = plan_simion_dispatch(dict(solver='SIMION', field_kind='electrostatic', particle_count=12,
+                    independent_particles=True), [])
+                unit = plan['waves'][0]['batches'][0]
+                spec = dict(operation_id='first', executable=Path(sys._base_executable),
+                    arguments=['-I', '-B', '-c',
+                               'import os,time,sys;print(os.getpid(),flush=True);time.sleep(2);sys.exit(int(sys.argv[1]))',
+                               str(exit_code)],
+                    working_directory=root, stdout_path=root / 'first.out', stderr_path=root / 'first.err',
+                    receipt_path=root / 'first.receipt.json', environment={}, scheduler_batch=unit)
+                options = dict(dispatch_plan=plan, run_directory=root, usage_path=root / 'wave.json', role='SIMION',
+                    stage='flight', run_id='inert-cold-observation', observed_operation_id='first', observation_only=True)
+                clear = {name: '' for name in ('MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN',
+                    'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID', 'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE')}
+                with patch.dict(os.environ, clear), patch('msplatform.execution.processes.subprocess.Popen') as launch:
+                    wrong = dict(spec, scheduler_batch=dict(unit, count=unit['count']+1))
+                    with self.assertRaisesRegex(ValueError, 'planned first batch'):
+                        run_observed_process_group(context, specifications=[wrong], **options)
+                    launch.assert_not_called()
+                with patch.dict(os.environ, clear):
+                    if exit_code:
+                        with self.assertRaises(ProcessExecutionError) as caught:
+                            run_observed_process_group(context, specifications=[spec], **options)
+                        receipt = caught.exception.receipt
+                        self.assertNotIn('initial_observation', receipt)
+                    else:
+                        receipt = run_observed_process_group(context, specifications=[spec], **options)
+                        evidence = receipt['initial_observation']
+                        self.assertEqual(evidence['operation_id'], 'first')
+                        self.assertGreater(evidence['observed_peak_process_tree_managed_memory_bytes'], 0)
+                        self.assertLessEqual(evidence['available_memory_bytes'], evidence['total_physical_memory_bytes'])
+                        self.assertGreaterEqual(evidence['observed_process_cpu_percent'], 0)
+                        self.assertGreaterEqual(evidence['observed_background_cpu_percent'], 0)
+                self.assertEqual(receipt['observations']['first']['exit_code'], exit_code)
+                self.assertEqual(receipt['observations']['first']['root_process_id'], int(spec['stdout_path'].read_text()))
+                self.assertEqual(len(receipt['attempts']), 1)
+                self.assertEqual(receipt['host_release']['result']['status'], 'released')
+                runtime_plan = json.loads((root / 'wave.dispatch.json').read_text())
+                self.assertEqual(runtime_plan, plan)  # No recovery CLI or plan rewrite for the cold prefix.
+
     def _inert_payload_code(self):
         # Test-only publication rendezvous;600s expiry is failure, never readiness.
         return r'''import sys,time,json,os,hashlib

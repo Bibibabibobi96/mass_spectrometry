@@ -91,12 +91,25 @@ def _native_birth_deadlines(rows, mother, policy):
 def plan_assembly_pulse_trace(*, particles, geometry, drive, clock_records, propagation, observations, numerics):
     """Plan one complete original-birth flight on the frozen Assembly clock."""
     _, species = _native_birth_rows_and_species(particles)
-    if not species or drive['pulse']['mode'] != 'timed':
-        raise ValueError('Assembly pulse trace requires nonempty original births and a timed pulse')
+    pulse = drive.get('pulse')
+    steady = pulse is None
+    if not species or (steady and any(group['kind'] != 'static' for groups in drive['groups'].values()
+                                      for group in groups.values())) or (not steady and pulse['mode'] != 'timed'):
+        raise ValueError('Assembly trace requires original births and a steady drive or a timed pulse')
     if (propagation['scope'] != 'continuous_assembly' or propagation['stop'] is not None
             or propagation['consumed_plane_events']):
         raise ValueError('Assembly pulse trace requires continuous original births without relaunch')
-    if set(observations) != {'plane_observations', 'observation_times_us'}:
+    pilot = observations.get('assembly_pulse_pilot')
+    expected = {'plane_observations', 'observation_times_us'}
+    if pilot is not None:
+        if steady:
+            raise ValueError('A steady Assembly drive does not have a pulse pilot')
+        expected.add('assembly_pulse_pilot')
+        from msplatform.contracts.pulse import field_reference_drive
+        if set(pilot) != {'candidate_times_us', 'width_us'} or observations['plane_observations'] or observations['observation_times_us'] != pilot['candidate_times_us']:
+            raise ValueError('Assembly held-OFF pilot must record only its explicit candidate times')
+        field_reference_drive({'pulse': dict(mode='discover', **pilot)})
+    if set(observations) != expected:
         raise ValueError('Assembly pulse trace requires explicit recording without field interventions')
     rows, mother, source_clock = _birth_states(particles, geometry)
     if any(row['source_component_id'] != geometry['birth_instance_id'] for row in rows):
@@ -106,15 +119,21 @@ def plan_assembly_pulse_trace(*, particles, geometry, drive, clock_records, prop
     native, provenance = project_source_states(rows, mother=mother, clock=clock, state_kind='source_birth',
         clock_records=clock_records)
     deadlines, horizon = _native_birth_deadlines(rows, mother, propagation['end_policy'])
-    flight_input = dict(numerics, maximum_flight_us=horizon, pulse=drive['pulse'])
+    flight_input = dict(numerics, maximum_flight_us=horizon,
+                        pulse={'mode': 'held_off'} if steady or pilot is not None else pulse)
     if observations['observation_times_us']:
         flight_input['observation_times_us'] = observations['observation_times_us']
     flight = validate_native_flight(flight_input, requires_rf=False)
-    flight.update(tracing_kind='assembly_pulse', detector_instance=geometry['detector_instance'])
+    detector = geometry.get('detector_instance')
+    if detector is None and any(row.get('schema_version') == 2 for row in observations['plane_observations']):
+        raise ValueError('detector observation requires its native instance')
+    flight.update(tracing_kind='assembly_pulse', detector_instance=detector)
+    if pilot is not None:
+        flight['actual_observation_endpoints'] = True
     return dict(rows=rows, native_source_rows=native, source_provenance=provenance, species=species,
         absolute_deadlines_us_by_particle_id=deadlines, flight=flight, observations=copy.deepcopy(observations),
-        expected_operation_ids=('export_background_collision_carrier', 'export_oa_collision_carrier', 'export_tof_collision_carrier',
-                                'build_tracing_iob', 'verify_tracing_iob', 'fly'))
+        numerics=numerics, unit_size=None, expected_operation_ids=('build_tracing_iob', 'verify_tracing_iob', 'fly'),
+        operation_dependencies={'verify_tracing_iob': ['build_tracing_iob'], 'fly': ['verify_tracing_iob']})
 
 
 def _split_tracing_contract(geometry: Mapping, propagation: Mapping, observations: Mapping) -> int:
@@ -166,7 +185,7 @@ def plan_tracing_execution(model, **options):
 
 
 def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propagation: Mapping,
-                            observations: Mapping, numerics: Mapping, unit_size=None,
+                            observations: Mapping, numerics: Mapping, unit_size=None, batch_counts=(),
                             reused_unit_keys=(), field_manifest_record=None, field_product_id=None, birth_source_authority=None, hs1_request=None, ip_mr_field_reference=None, neutral_sampled_field_reference=None, focus_testplane_record=None,
                             birth_authority_validator: Callable[..., dict] | None = None,
                             discovery_resolver: Callable[..., dict] | None = None,
@@ -243,10 +262,10 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
     focus_authority = observations.get('oa_focus_authority') if isinstance(observations, Mapping) else None
     focus = focus_authority is not None
     if publication is not None:
-        valid_publication = (publication == 'original_birth_si_v1' and joint_ip) or (publication == 'oa_focus_original_birth_si_v1' and focus and raw_geometry.get('role') == 'simion_independent_oa_geometry')
+        valid_publication = (publication == 'original_birth_si_v1' and (joint_ip or ip_mr)) or (publication == 'oa_focus_original_birth_si_v1' and focus and raw_geometry.get('role') == 'simion_independent_oa_geometry')
         if (not valid_publication or propagation.get('scope') != 'continuous_assembly' or propagation.get('stop') is not None
                 or propagation.get('consumed_plane_events') != []):
-            raise ValueError('RF鈥揑P SI publication requires one continuous original-birth cohort')
+            raise ValueError('SI publication requires one continuous original-birth cohort')
         expected.add('publication_contract')
     if independent_component:
         expected.add('dynamics')
@@ -260,7 +279,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
             or set(observations)-{'plane_observations','observation_times_us','native_field_observation','field_intervention','pulse_discovery','oa_focus_authority','oa_focus_field_mode'} or not isinstance(observations['plane_observations'],list)):
         raise ValueError('tracing observations require the explicit existing plane definitions')
     if publication is not None and not focus and observations['plane_observations'] != []:
-        raise ValueError('RF鈥揑P SI publication currently requires explicit empty plane observations')
+        raise ValueError('SI publication currently requires explicit empty plane observations')
     if 'field_intervention' in observations:
         from msplatform.contracts.field_intervention import _case
         case = observations['field_intervention']
@@ -338,7 +357,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
                 or provenance.get('execution_particle_ids') != ids
                 or [row.get('particle_id') for row in provenance.get('mother_records', [])] != ids
                 or any(row['instrument_time_us'] != row['particle_birth_time_us'] for row in rows)):
-            raise ValueError('RF鈥揑P SI publication requires the complete original-birth mother')
+            raise ValueError('SI publication requires the complete original-birth mother')
     if particles.get('role') == 'canonical_recorded_birth_realization':
         provenance['recorded_birth_source'] = copy.deepcopy(particles['recorded_source'])
     if birth_source_authority is not None:
@@ -406,7 +425,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
         return focus_runtime['planes']
     result = dict(source_realization=copy.deepcopy(particles),
         schema_version=1,role='simion_tracing_plan',model_identity_sha256=document['model_identity_sha256'],
-        execution_profile='explicit_one_complete_cohort_unit_v1' if unit_size is None else 'explicit_fixed_ordinal_tracing_units_v1',
+        execution_profile='explicit_one_complete_cohort_unit_v1' if unit_size is None and not batch_counts else 'explicit_fixed_ordinal_tracing_units_v1',
         rows=rows,native_source_rows=native,source_provenance=provenance,
         absolute_deadlines_us_by_particle_id=deadlines,flight=flight,propagation=copy.deepcopy(dict(propagation)),
         observations=copy.deepcopy(dict(observations)),numerics=copy.deepcopy(dict(numerics)),
@@ -436,7 +455,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
             raise ValueError('RF-IP HS1 requires sequential particle processing')
         result['hs1_identity'] = hs1['identity']
     from msplatform.adapters.simion.tracing_units import partition_tracing_units
-    result.update(partition_tracing_units(result,unit_size=unit_size,reused_unit_keys=reused_unit_keys))
+    result.update(partition_tracing_units(result,unit_size=unit_size,batch_counts=batch_counts,reused_unit_keys=reused_unit_keys))
     result['field_manifest_identity'] = ({key:field_manifest_record[key] for key in ('bytes','sha256')}
                                          if field_manifest_record is not None else None)
     result['native_requested'] = bool(result['expected_operation_ids'])

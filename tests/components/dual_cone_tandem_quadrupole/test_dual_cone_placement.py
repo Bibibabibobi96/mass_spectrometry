@@ -11,6 +11,7 @@ import unittest
 from tests.contracts.test_support.dual_cone_transport import CONFIG, LUA, native_request, request
 from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import CLOCK, geometry
 from msplatform.adapters.simion import dual_cone_model_projection as projection
+from msplatform.applications.dual_cone_native import plan_model_stage
 from msplatform.applications.sds_preparation import _materialize_gas_source
 from msplatform.adapters.simion.dual_cone_input_files import _render_run_config
 from msplatform.assembly.dual_cone_source_placement import source_placement
@@ -140,8 +141,8 @@ print('INSTALLS='..installs..' SEEDS='..#seeds)
         _, original = native_instance_pose(values['resolved'], values['numerics'])
         self.assertEqual([original[key] for key in ('x_mm','y_mm','z_mm','az_deg','el_deg','rt_deg')], [0]*6)
         arguments = dict(electric_field=values['science']['electric_field'], clock=CLOCK, physics=RF_PHYSICS)
-        unplaced = projection.plan_model_stage(geometry(), **arguments)['projection']
-        model = projection.plan_model_stage(geometry(), placement=selected, **arguments)['projection']
+        unplaced = plan_model_stage(geometry(), **arguments)['projection']
+        model = plan_model_stage(geometry(), placement=selected, **arguments)['projection']
         self.assertNotEqual(unplaced['identity_sha256'], model['identity_sha256'])
         self.assertEqual(unplaced['geometry'], model['geometry'])
         self.assertEqual(projection.require_model_projection(model), model)

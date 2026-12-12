@@ -56,7 +56,8 @@ from msplatform.components.multi_reflection_tof.prism_handoff import (
     converging_prism_energy_observation,
     evaluate_prism_handoff,
 )
-from msplatform.assembly.models.oa_mr_observations import _bunch_center_workpoint_validation, _bunch_center_stripe_stage_validation, _first_slow_turn_signature, _bunch_center_prism_handoff_validation, _static_return_diagnostic, _termination_diagnostic
+from msplatform.components.multi_reflection_tof.workpoint_math import first_slow_turn_signature
+from msplatform.assembly.models.oa_mr_observations import _bunch_center_workpoint_validation, _bunch_center_stripe_stage_validation, _bunch_center_prism_handoff_validation, _static_return_diagnostic, _termination_diagnostic
 from msplatform.adapters.simion.oa_mr_trial import _single_center_source_fly2
 from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
     native_stripe_geometry_projection_sha256,
@@ -1183,22 +1184,22 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             event("central_plane_directional", 398.874459585, n=26, direction_z=1),
             event("fast_turn", 406.236412222, n=26, vy_mm_us=-.0807654235719),
         ]
-        old = _first_slow_turn_signature(events, events[1])
+        old = first_slow_turn_signature(events, events[1])
         new_events = [
             event("fast_turn", 391.514142497, n=25, vy_mm_us=.0190441613963),
             events[4],
             event("central_plane_directional", 398.87600478, n=26, direction_z=1),
             event("fast_turn", 406.238005895, n=26, vy_mm_us=-.0616823620562),
         ]
-        new = _first_slow_turn_signature(new_events, events[4])
+        new = first_slow_turn_signature(new_events, events[4])
         self.assertEqual(old["phase_key"], {"fast_turn_numbers": [24, 25],
                          "direction_z": -1, "sampled_vy_signs": [1, 1]})
         self.assertEqual(new["phase_key"], {"fast_turn_numbers": [25, 26],
                          "direction_z": 1, "sampled_vy_signs": [1, -1]})
         self.assertEqual(old["first_slow_turn"], events[1])
         extra = events + [event("slow_turn", 410., n=8)]
-        self.assertEqual(_first_slow_turn_signature(extra, events[1]), old)
-        self.assertEqual(_first_slow_turn_signature(events[:2], events[1])["status"], "unknown")
+        self.assertEqual(first_slow_turn_signature(extra, events[1]), old)
+        self.assertEqual(first_slow_turn_signature(events[:2], events[1])["status"], "unknown")
 
     def test_bunch_center_particle_reuses_the_four_workpoint_residuals(self) -> None:
         def state(kind: str, time: float, y: float, z: float, vy: float, vz: float, **extra):

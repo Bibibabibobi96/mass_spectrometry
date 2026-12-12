@@ -7,6 +7,13 @@ if([string]::IsNullOrWhiteSpace($hostToken)){throw 'Inert model launcher require
 $context=$HostContextJson | ConvertFrom-Json
 $control=Get-Content -Raw -LiteralPath (Join-Path $context.workspace 'inert-control.json') | ConvertFrom-Json
 $op=[IO.Path]::GetFileNameWithoutExtension($TaskScript)
+foreach($dir in ('comsol_tmp','comsol_recovery','comsol_configuration/org.eclipse.core.runtime')){
+    $private=Join-Path $RunDir $dir
+    New-Item -ItemType Directory -Path $private -Force | Out-Null
+    'private synthetic vendor files' | Set-Content -LiteralPath (Join-Path $private 'private-comsol-sentinel') -Encoding utf8NoBOM
+}
+'synthetic owned diagnostic' | Set-Content -LiteralPath "$ReportPath.launcher.attempt1.stdout.log" -Encoding utf8NoBOM
+
 $root=Split-Path -Parent (Split-Path -Parent $TaskScript)
 $request=Get-Content -Raw -LiteralPath (Join-Path $root 'inputs/electrostatic_request.json') | ConvertFrom-Json
 $baseline=Get-Content -Raw -LiteralPath (Join-Path $root 'inputs/geometry/reopen_geometry.json') | ConvertFrom-Json

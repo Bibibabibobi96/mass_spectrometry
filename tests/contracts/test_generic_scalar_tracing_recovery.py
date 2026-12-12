@@ -89,7 +89,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
         typed_basis = any(Path(path).suffix == '.h5' for path in expected_paths)
         private_by_run = {}
         def check(session, records):
-            expected_claims={Path(ref['manifest']['path']).resolve().relative_to(store.root).parts[3] for ref in refs}
+            expected_claims={store.asset_id_at_path(Path(ref['manifest']['path']).resolve().relative_to(store.root).parents[2]) for ref in refs}
             with store._db() as db:
                 actual_claims={row[0] for row in db.execute('SELECT asset_id FROM claims')}
             self.assertTrue(expected_claims <= actual_claims)
@@ -104,10 +104,11 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
                 previous = private_by_run.setdefault(session.run_id, private_pas)
                 self.assertEqual(previous, private_pas)
             from msplatform.adapters.simion import generic_geometry
-            from msplatform.adapters.simion import mr_geometry
+            from msplatform.adapters.simion import gem_primitives
             from msplatform.components import cad_geometry
             from msplatform.adapters.cadquery import geometry as cadquery_geometry
-            for module in (generic_geometry, mr_geometry, cad_geometry, cadquery_geometry):
+            self.assertFalse(any(Path(path).name in {'mr_geometry.py', 'msplatform_adapters_simion_mr_geometry.py'} for path in actual))
+            for module in (generic_geometry, gem_primitives, cad_geometry, cadquery_geometry):
                 self.assertIn(selected_source_paths.get(module.__name__, str(Path(module.__file__).resolve())), actual)
                 copy_name = module.__name__.replace('.', '_') + '.py'
                 self.assertTrue(any(Path(path).name == copy_name and 'native_sources' in Path(path).parts for path in actual))
@@ -185,8 +186,8 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
         before = tracing_runs()
         def track(recovery=None):
             return operations.trace_particles(field, packet, propagation=propagation, observations=dict(plane_observations=[]),
-                                    numerics=numerics, context=context, unit_size=1, recovery_reference=recovery,
-                                    artifact_store=store)
+                                    numerics=numerics, context=context, recovery_reference=recovery,
+                                    artifact_store=store, **({'unit_size': 1} if recovery is None else {}))
         with patch.object(RunSession, 'run_process', new=single), patch.object(RunSession, 'run_process_group', new=group),\
              patch('msplatform.execution.simion_dispatch.plan_simion_dispatch', side_effect=dispatch),\
              patch('msplatform.execution.processes.resource_path', side_effect=lambda name: copied/name if name == 'batch_process_owner.ps1' else real_resource(name)):

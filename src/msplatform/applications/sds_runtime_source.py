@@ -1,4 +1,4 @@
-"""Read exact SDS runtime/source records; never select a new native run."""
+"""Admit exact dual-cone SDS runtime sources; never select a new native run."""
 from __future__ import annotations
 
 import json
@@ -7,6 +7,9 @@ import re
 from pathlib import Path
 from typing import Any
 
+from msplatform.components.dual_cone_tandem_quadrupole.gas_field import (
+    prepare_uniform_rear_gas_field, runtime_support_domain,
+)
 from msplatform.io.file_identity import file_sha256, guarded_file_identity
 from msplatform.io.manifest_records import validate_file_record, record_path, verify_record, file_record
 
@@ -95,7 +98,6 @@ def validate_runtime_manifest(path: Path, interface: dict[str, Any]) -> tuple[di
             return json.loads(Path(source_record[name]["path"]).read_text(encoding="utf-8-sig"))
         if source_document("interface_record") != interface:
             raise ValueError("uniform gas interface differs from selected authority")
-        from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_uniform_rear_gas_field
         rebuilt_uniform, rebuilt = prepare_uniform_rear_gas_field(source_document("spec_record"), interface=interface,
             environment_author=source_document("environment_record"), geometry=source_document("geometry_record"),
             environment_record=source_record["environment_record"], geometry_record=source_record["geometry_record"],
@@ -108,7 +110,6 @@ def validate_runtime_manifest(path: Path, interface: dict[str, Any]) -> tuple[di
         raise ValueError("gas-field domain does not cover the governed transport domain exactly")
     if manifest["interpolation_policy"] != interface["runtime_artifact_contract"]["sampling_policies"][source_kind]["interpolation_policy"]:
         raise ValueError("gas-field interpolation policy differs from the governed interface")
-    from msplatform.components.dual_cone_tandem_quadrupole.gas_field import runtime_support_domain
     support = runtime_support_domain(interface, source_kind)
     expected_support = dict(minimum_z_mm=support.minimum_z_mm, maximum_z_mm=support.maximum_z_mm,
         minimum_radius_mm=support.minimum_radius_mm, maximum_radius_mm=support.maximum_radius_mm)
@@ -135,9 +136,6 @@ def validate_runtime_manifest(path: Path, interface: dict[str, Any]) -> tuple[di
         if source != compile_gas_runtime(rebuilt_uniform):
             raise ValueError("uniform gas runtime differs from its resolved environment")
     return manifest, runtime
-
-
-
 
 
 @contextmanager

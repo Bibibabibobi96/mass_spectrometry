@@ -1,13 +1,12 @@
 """Admit sealed complete-cohort evidence and publish OA-MR timing or TE1 diagnostics."""
 from __future__ import annotations
 import argparse
-from collections import Counter
 import hashlib
 import json
 import math
 import sys
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Sequence
 import numpy as np
 from msplatform.results.mr_bunch_source import read_bunch_source_state_table
 from msplatform.io.strict_json import load_json_object, parse_json_object
@@ -162,7 +161,6 @@ def _collision_loss_diagnostic(
                 "status": "unavailable__collision_geometry_not_frozen",
                 "collision_component_histogram": {}, "electrode_id_histogram": {},
                 "collision_particles": [], "dominant_collision_component": None,
-                "p2_collision_surface_histogram": {},
             }
         trial = _load_object(
             trial_path,
@@ -177,7 +175,6 @@ def _collision_loss_diagnostic(
                     "reason": "original collision geometry and complete frozen OA authority are unavailable",
                     "collision_component_histogram": {}, "electrode_id_histogram": {},
                     "collision_particles": [], "dominant_collision_component": None,
-                    "p2_collision_surface_histogram": {},
                 }
             reviewed = _load_object(
                 run_dir / "simion" / "simion_prototype_contract.json",
@@ -200,18 +197,6 @@ def _collision_loss_diagnostic(
         result = collision_diagnostics(
             [event for matches in selected_events.values() for event in matches], geometry,
         )
-    p2_surfaces = Counter()
-    tolerance = 0.250000001
-    for particle in result["collision_particles"]:
-        if particle["component"] != "p2_central_prism_ground_shield":
-            continue
-        if abs(abs(float(particle["z_mm"])) - 97.0) <= tolerance:
-            p2_surfaces["stripe_side_y_end_lip"] += 1
-        elif abs(abs(float(particle["x_mm"])) - 2.0) <= tolerance:
-            p2_surfaces["beam_channel_x_sidewall"] += 1
-        else:
-            p2_surfaces["other"] += 1
-    result["p2_collision_surface_histogram"] = dict(sorted(p2_surfaces.items()))
     return result
 
 
@@ -262,6 +247,35 @@ def _detector_plane_initial_z_slope(path: Path) -> float:
     return slope
 
 
+def derive_mirror_te1_voltage_delta(
+    mirror_voltages_v: Sequence[float], jacobian: Sequence[Sequence[float]],
+    gamma_gradient: Sequence[float], *, fine_fraction: float,
+) -> list[float]:
+    """Compute the fine, gamma-orthogonal B–E voltage direction at this mirror point."""
+    base = _timing._finite_vector(list(mirror_voltages_v), 5, "mirror voltages")
+    if not isinstance(jacobian, (list, tuple)) or len(jacobian) != 3:
+        raise ModelContractError("mirror correction lacks a 3-by-4 Jacobian")
+    rows = [_timing._finite_vector(list(row) if isinstance(row, tuple) else row, 4, "mirror slope Jacobian row") for row in jacobian]
+    gamma = _timing._finite_vector(
+        list(gamma_gradient) if isinstance(gamma_gradient, tuple) else gamma_gradient, 4,
+        "mirror gamma gradient",
+    )
+    if not math.isfinite(fine_fraction) or not 0.0 < fine_fraction < 1.0:
+        raise ModelContractError("fine relative voltage step must be between zero and one")
+    if any(voltage == 0.0 for voltage in base[1:]):
+        raise ModelContractError("TE1 requires nonzero active mirror voltages")
+    system = np.asarray([*rows, gamma], dtype=float)
+    if np.linalg.matrix_rank(system) != 4:
+        raise ModelContractError("mirror TE1 Jacobian is not full rank")
+    direction = np.linalg.solve(system, np.asarray([1.0, 1.0, 1.0, 0.0]))
+    relative = np.abs(direction / np.asarray(base[1:], dtype=float))
+    scale = fine_fraction / float(np.max(relative))
+    delta = direction * scale
+    if delta[int(np.argmax(np.abs(delta / np.asarray(base[1:]))))] > 0.0:
+        delta *= -1.0
+    return delta.tolist()
+
+
 def build_te1_reference_from_mirror_jacobian(
     *, mirror_point_path: Path, mirror_correction_path: Path,
     contract_path: Path, output_path: Path,
@@ -272,13 +286,6 @@ def build_te1_reference_from_mirror_jacobian(
     contract = _load_object(contract_path, "MR-TOF contract")
     base = _timing._finite_vector(point.get("mirror_voltages_v"), 5, "mirror voltages")
     jacobian = correction.get("updated_local_slope_jacobian_per_v2")
-    if not isinstance(jacobian, list) or len(jacobian) != 3:
-        raise ModelContractError("mirror correction lacks a 3-by-4 Jacobian")
-    rows = [_timing._finite_vector(row, 4, "mirror slope Jacobian row") for row in jacobian]
-    gamma = _timing._finite_vector(
-        correction.get("updated_fine_gamma_gradient_per_v"), 4,
-        "mirror gamma gradient",
-    )
     try:
         fine_fraction = float(
             contract["downstream_fixed_grid_workpoint_profile"]
@@ -286,17 +293,10 @@ def build_te1_reference_from_mirror_jacobian(
         )
     except (KeyError, TypeError, ValueError) as error:
         raise ModelContractError("fine relative voltage step is invalid") from error
-    if not math.isfinite(fine_fraction) or not 0.0 < fine_fraction < 1.0:
-        raise ModelContractError("fine relative voltage step must be between zero and one")
-    system = np.asarray([*rows, gamma], dtype=float)
-    if np.linalg.matrix_rank(system) != 4:
-        raise ModelContractError("mirror TE1 Jacobian is not full rank")
-    direction = np.linalg.solve(system, np.asarray([1.0, 1.0, 1.0, 0.0]))
-    relative = np.abs(direction / np.asarray(base[1:], dtype=float))
-    scale = fine_fraction / float(np.max(relative))
-    delta = direction * scale
-    if delta[int(np.argmax(np.abs(delta / np.asarray(base[1:]))))] > 0.0:
-        delta *= -1.0
+    delta = derive_mirror_te1_voltage_delta(
+        base, jacobian, correction.get("updated_fine_gamma_gradient_per_v"),
+        fine_fraction=fine_fraction,
+    )
     target = [0.0, *(base[index + 1] + float(delta[index]) for index in range(4))]
     result = {
         "schema_version": 1,
@@ -307,7 +307,7 @@ def build_te1_reference_from_mirror_jacobian(
         "coordinate": 1.0,
         "base_mirror_voltages_v": base,
         "target_mirror_voltages_v": target,
-        "voltage_delta_v": delta.tolist(),
+        "voltage_delta_v": delta,
         "derivation": {
             "method": "current_mirror_l0_common_slope__gamma_orthogonal_jacobian_solve",
             "relative_voltage_step": fine_fraction,
@@ -451,6 +451,22 @@ def materialize_te1_fine_probe(
     )
 
 
+def detector_plane_secant(first_coordinate: float, second_coordinate: float,
+                          first_slope: float, second_slope: float) -> float:
+    """Find the continuous detector-plane slope zero from two measured points."""
+    if not all(math.isfinite(value) for value in (first_coordinate, second_coordinate)):
+        raise ModelContractError("TE1 diagnostic coordinates must be finite")
+    if first_coordinate == second_coordinate:
+        raise ModelContractError("TE1 diagnostic coordinates must differ")
+    slope_delta = second_slope - first_slope
+    if slope_delta == 0.0:
+        raise ModelContractError("detector-plane dt/dz slopes must differ")
+    root = first_coordinate - first_slope * (second_coordinate - first_coordinate) / slope_delta
+    if not math.isfinite(root):
+        raise ModelContractError("TE1 detector-plane root coordinate is not finite")
+    return root
+
+
 def materialize_te1_variation_from_diagnostics(
     *, reference_path: Path, first_diagnostic_path: Path, first_coordinate: float,
     second_diagnostic_path: Path, second_coordinate: float, output_path: Path,
@@ -460,22 +476,11 @@ def materialize_te1_variation_from_diagnostics(
 ) -> dict[str, Any]:
     """Fit detector-plane dt/dz=0 and write one continuous schema-1 TE1 variation."""
     coordinates = (float(first_coordinate), float(second_coordinate))
-    if not all(math.isfinite(value) for value in coordinates):
-        raise ModelContractError("TE1 diagnostic coordinates must be finite")
-    if coordinates[0] == coordinates[1]:
-        raise ModelContractError("TE1 diagnostic coordinates must differ")
     slopes = (
         _detector_plane_initial_z_slope(first_diagnostic_path),
         _detector_plane_initial_z_slope(second_diagnostic_path),
     )
-    slope_delta = slopes[1] - slopes[0]
-    if slope_delta == 0.0:
-        raise ModelContractError("detector-plane dt/dz slopes must differ")
-    unconstrained_root_coordinate = coordinates[0] - slopes[0] * (
-        coordinates[1] - coordinates[0]
-    ) / slope_delta
-    if not math.isfinite(unconstrained_root_coordinate):
-        raise ModelContractError("TE1 detector-plane root coordinate is not finite")
+    unconstrained_root_coordinate = detector_plane_secant(*coordinates, *slopes)
     if contract_path is None:
         raise ModelContractError(
             "TE1 detector-plane root requires the relative voltage trust-region contract"

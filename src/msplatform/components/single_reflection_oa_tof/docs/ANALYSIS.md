@@ -36,7 +36,7 @@ run ID、seed、冻结路径和候选override只属于run instance，不能写�
 | 三区加速器局部状态、精确时间与导数 | [`独立三区实现`](../../../../../src/msplatform/components/orthogonal_accelerator/three_zone_ideal_theory.py) | [`独立三区理论`](../../orthogonal_accelerator/docs/theory/three_zone_accelerator_ideal_theory.md) |
 | 双级反射器闭式解 | [纵向模型](../../../assembly/models/oa_tof/accelerator_reflectron.py) | [双级反射器理论](theory/dual_stage_reflectron.md) |
 | 加速器与反射器纵向耦合 | [纵向模型](../../../assembly/models/oa_tof/accelerator_reflectron.py) | [加速器与反射器耦合](theory/oatof_oaaccelerator_coupling.md) |
-| 有限时间区间整机设计 | [有限区间编译](../finite_interval_design_compiler.py) | 复用加速器与反射器理论，输出几何、电压和受影响的重建项目 |
+| 有限时间区间整机设计 | [有限区间编译](../../../assembly/models/oa_tof/finite_interval_design_compiler.py) | 复用加速器与反射器理论，输出几何、电压和受影响的重建项目 |
 | Arm 8 轴上解析闭合 | `msplatform oa-axial-ideal-closure` | 复用纵向耦合与公共峰指标 |
 | 显式设计计算 | `msplatform.compute.oa_design.compile_oa_design` | 读取显式 baseline、变量目录、覆盖值、模式和数值策略 |
 | 已授权提案的设计输入 | `msplatform.applications.oa_design.compile_approved_design` | 校验设计请求与优化包络，调用同一设计计算能力 |
@@ -66,7 +66,7 @@ separate evidence boundaries.
 后续场和粒子计算各自提交明确请求并由 Store 记录。
 
 跨项目finite-interval布局只能把四个物理相空间量、源宽和一级长度作为request传给项目公共
-`compile_finite_interval_oatof_design` API。加速器电压与轴向平移、源几何、线性导数、耦合反射器、
+`msplatform.assembly.models.oa_tof.finite_interval_design_compiler.compile_finite_interval_oatof_design` API。加速器电压与轴向平移、源几何、线性导数、耦合反射器、
 shield边界和rebuild plan均由该函数一次性闭合。API严格拒绝profile路径、run、checkpoint、cohort、
 粒子数等integration provenance；这些事实只能由integration写入自己的layout derivation。数值政策
 唯一登记在同模块`FINITE_INTERVAL_COMPILER_POLICY`，消费者不得另传默认值。

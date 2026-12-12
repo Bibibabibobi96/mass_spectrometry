@@ -23,6 +23,8 @@ class SimionInputPreparationTests(unittest.TestCase):
         self.template = (files("msplatform.adapters.simion") / "resources/oatof_ideal_grounded.lua").read_text(encoding="utf-8")
 
     def test_two_direct_designs_preserve_exact_existing_rendered_bytes_without_native(self):
+        # HDF5 dependency initialization may query the Windows version, not launch a solver.
+        importlib.import_module("h5py")
         for width in (self.contract["geometry_mm"]["accelerator_ring_width"], 6.):
             with self.subTest(width=width), tempfile.TemporaryDirectory() as directory:
                 contract = copy.deepcopy(self.contract)

@@ -12,11 +12,11 @@ from unittest.mock import patch
 from msplatform import assembly, components
 from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.applications.scalar_world_tracing import compile_scalar_inputs
 from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
-from msplatform.adapters.simion.prepared_model import compile_prepared_model
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 
 
 class ScalarWorkflowTests(unittest.TestCase):
@@ -39,7 +39,7 @@ class ScalarWorkflowTests(unittest.TestCase):
         native_geometry=compile_assembly_geometry(native_instrument,numerics=simion['numerics']['geometry'], split_facts=native_facts)
         drive=copy.deepcopy(simion['drive']);drive.pop('clock_authority')
         drive['clock'].update(simion['resolved_release']['clock'])
-        self.model=compile_prepared_model(native_geometry,native_instrument.components_resolved,drive=drive,physics=simion['physics'], split_facts=native_facts)
+        self.model=compile_admitted_prepared_model(native_geometry,native_instrument.components_resolved,drive=drive,physics=simion['physics'], split_facts=native_facts)
         snapshot = {"composition_plan": self.instrument.composition_plan,
                     "components_resolved": self.instrument.components_resolved,
                     "components_source": self.instrument.components_source}

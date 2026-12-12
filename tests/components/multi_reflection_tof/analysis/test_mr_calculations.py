@@ -58,7 +58,7 @@ class MrRequestAdmissionTests(unittest.TestCase):
         family_report, screen_report = {'family': 'seeded'}, {'qualification': 'diagnostic'}
         store = object()
         with (ExitStack() as held,
-              patch('msplatform.applications.mr_field_execution.hold_sampled_mirror_response_pair',
+              patch('msplatform.applications.mr_condition_sources.hold_sampled_mirror_response_pair',
                     return_value=(source_records, [], held_potential, held_axis, held_slice)) as open_responses,
               patch('msplatform.applications.mr_condition_sources.registered_native_manifest_record',
                     return_value=exact_record),
@@ -212,106 +212,24 @@ class MrRequestAdmissionTests(unittest.TestCase):
                         calculate(request, context=object(), artifact_store=object())
                 submit.assert_not_called()
 
-    def test_target_composition_import_does_not_load_scientific_workflow(self):
-        import subprocess
-        code = """
-import importlib.abc, sys
-class NoWorkflow(importlib.abc.MetaPathFinder):
-    def find_spec(self,fullname,path=None,target=None):
-        if fullname=='msplatform.workflows' or fullname.startswith('msplatform.workflows.'):
-            raise AssertionError('target composition imported workflow: '+fullname)
-sys.meta_path.insert(0,NoWorkflow())
-from msplatform.compute.mr_analysis import compose_target_operating_point
-assert compose_target_operating_point.__module__=='msplatform.compute.mr_analysis'
-assert 'numpy' not in sys.modules and 'scipy' not in sys.modules
-print('MR_TARGET_COLD_IMPORT=PASS')
-"""
-        result = subprocess.run([sys.executable, '-B', '-c', code], cwd=Path(__file__).resolve().parents[4], capture_output=True,
-            text=True, encoding='utf8', timeout=15, check=False)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('MR_TARGET_COLD_IMPORT=PASS', result.stdout)
+    def test_retired_mr_target_cli_is_rejected_without_removing_independent_operations(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
 
-    def test_target_composition_hands_exact_manifest_to_stripe_without_outer_owner(self):
-        from msplatform.compute.mr_analysis import compose_target_operating_point
-        from msplatform.io.manifest_records import file_record
+        from msplatform.cli import main
 
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            mirror = root / "mirror.json"
-            accelerator = root / "oa.json"
-            contract = root / "contract.json"
-            mirror.write_text("{}", encoding="utf-8")
-            accelerator.write_text("{}", encoding="utf-8")
-            contract.write_text(json.dumps({"nominal": {"target_drift_period_ratio": 24.5}}), encoding="utf-8")
-            exact = root / "exact"
-            stripe = root / "stripe"
-            exact.mkdir()
-            stripe.mkdir()
-            for run in (exact, stripe):
-                (run / "run_manifest.json").write_text("{}", encoding="utf-8")
-            (exact / "summary.json").write_text(
-                json.dumps(
-                    {
-                        "selected_operating_point": {
-                            "calculated_td_over_t0": 24.5,
-                            "energy_per_charge_v": 4000.0,
-                            "mirror_voltages_v": [0, -1, -2, 3, 4],
-                        }
-                    }
-                ),
-                encoding="utf-8",
-            )
-            (stripe / "summary.json").write_text(
-                json.dumps(
-                    {
-                        "qualification": "solver_neutral_nominal_initialization__P1_P2_and_finite_3d_pending",
-                        "selected_seed": {"stripe_biases_v": [-26.0, 0.0]},
-                        "next_gate": "native_flight",
-                    }
-                ),
-                encoding="utf-8",
-            )
-            before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
-            context = object()
-            store = object()
-            calls = []
+        stderr = StringIO()
+        with redirect_stderr(stderr), self.assertRaises(SystemExit) as failure:
+            main(["mr-target-operating-point", "--help"])
+        self.assertEqual(failure.exception.code, 2)
+        self.assertIn("invalid choice: 'mr-target-operating-point'", stderr.getvalue())
 
-            def calculate(request, **execution):
-                calls.append((request, execution))
-                self.assertIs(execution["context"], context)
-                self.assertIs(execution["artifact_store"], store)
-                run = exact if isinstance(request, ExactKOperatingPointRequest) else stripe
-                return {"manifest": file_record(run / "run_manifest.json"), "store_run_id": run.name + "-store"}
-
-            options = dict(
-                mirror_manifest=mirror,
-                accelerator_contract=accelerator,
-                accelerator_geometry_profile_id="profile",
-                contract=contract,
-                chain_stamp="20261128_120000",
-                context=context,
-                artifact_store=store,
-            )
-            with patch("msplatform.compute.api.calculate", side_effect=calculate):
-                result = compose_target_operating_point(**options)
-            self.assertEqual(len(calls), 2)
-            self.assertIsInstance(calls[0][0], ExactKOperatingPointRequest)
-            self.assertIsInstance(calls[1][0], StripeOperatingSeedRequest)
-            self.assertEqual(calls[1][0].exact_k_manifest, exact / "run_manifest.json")
-            self.assertEqual(calls[0][1]["run_id"], "20261128_120000__analysis__python__mirror-exact-k-operating-point")
-            self.assertEqual(
-                calls[1][1]["run_id"], "20261128_120000__analysis__python__dual-stripe-exact-k-operating-seed"
-            )
-            self.assertEqual(result["target_half_oscillation_count"], 49)
-            self.assertEqual(result["stripe_biases_v"], [-26.0, 0.0])
-            self.assertEqual({path: path.read_bytes() for path in root.rglob("*") if path.is_file()}, before)
-            for error in (RuntimeError("STOP_FIRST_CALCULATION"), KeyboardInterrupt("CANCEL_FIRST_CALCULATION")):
-                with (
-                    patch("msplatform.compute.api.calculate", side_effect=error) as submit,
-                    self.assertRaises(type(error)),
-                ):
-                    compose_target_operating_point(**options)
-                self.assertEqual(submit.call_count, 1)
+        for command in ("mr-exact-k", "mr-stripe-seed", "mr-condition-grid", "mr-recorded-event-report"):
+            with self.subTest(command=command), redirect_stdout(StringIO()) as help_text:
+                with self.assertRaises(SystemExit) as parsed:
+                    main([command, "--help"])
+                self.assertEqual(parsed.exception.code, 0)
+                self.assertIn(command, help_text.getvalue())
 
 
 @unittest.skipUnless(os.name == "nt" and PWSH, "Windows PowerShell 7 required")
@@ -780,6 +698,169 @@ class MrCalculationStoreTests(unittest.TestCase):
         self.assertEqual({path: path.read_bytes() for path in before}, before)
         with self.store._db() as database:
             self.assertEqual(database.execute("SELECT count(*) FROM runs").fetchone()[0], 0)
+
+class MrOperatingRequestCustodyTests(unittest.TestCase):
+    def test_exact_request_and_policy_are_reused_and_changed_inputs_form_new_identity(self):
+        from msplatform.applications.mr_operating_point import hold_operating_point_request
+        from msplatform.inputs.mr_operations import MrOperatingPointRequest
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = ArtifactStore(root / 'store')
+            assets = []
+            for kind in ('assembly', 'conditions'):
+                work = store.new_work()
+                (work / 'input.json').write_text(json.dumps({'kind': kind}), encoding='utf-8')
+                assets.append(store.put_asset('test_input', kind, work, retention='preserve'))
+            policy = root / 'policy.json'
+            policy_bytes = b'{"schema_version":1,"role":"execution_stage_policy","stages":{}}\n'
+            policy.write_bytes(policy_bytes)
+            context = SimpleNamespace(stage_policy_path=policy, environment=None)
+            request = MrOperatingPointRequest(assembly_asset_id=assets[0], conditions_asset_id=assets[1],
+                oa={'source_run_id': None, 'request': None}, mirror_field={'x': [1, 2]},
+                mirror_fit={'tolerance': 0.01}, transport={'clock': 'original'},
+                prism_fit={'maximum_trials': 20}, stripe_maximum_trials=3, detector_fit={'limit': 1.0})
+            with hold_operating_point_request(store, request=request, context=context, source_revision='abc') as first:
+                run_id, stamp, loaded, frozen_policy, overrides, revision = first
+                self.assertEqual(loaded, request)
+                self.assertEqual(frozen_policy.read_bytes(), policy_bytes)
+                self.assertEqual((overrides, revision), ({}, 'abc'))
+                self.assertRegex(stamp, r'^\d{8}_\d{6}$')
+                with self.assertRaises((TimeoutError, OSError)):
+                    with hold_operating_point_request(store, request=request, context=context, source_revision='abc'):
+                        self.fail('same contract admitted concurrent writers')
+                from concurrent.futures import ThreadPoolExecutor
+                def compete():
+                    with hold_operating_point_request(store, request=request, context=context, source_revision='abc'):
+                        return 'unexpectedly admitted'
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    with self.assertRaises((TimeoutError, OSError)):
+                        pool.submit(compete).result()
+            with hold_operating_point_request(store, request=request, context=context, source_revision='abc') as again:
+                self.assertEqual(again[:2], (run_id, stamp))
+            with hold_operating_point_request(store, resume_run_id=run_id) as recovered:
+                self.assertEqual((recovered[0], recovered[1], recovered[2]), (run_id, stamp, request))
+            self.assertEqual(len(store.list_runs(scope='mrtof', operation='operating-request')), 1)
+            altered = replace(request, prism_fit={'maximum_trials': 19})
+            with hold_operating_point_request(store, request=altered, context=context, source_revision='abc') as changed:
+                self.assertNotEqual(changed[0], run_id)
+            policy.write_bytes(policy_bytes + b' ')
+            with hold_operating_point_request(store, request=request, context=context, source_revision='abc') as changed:
+                self.assertNotEqual(changed[0], run_id)
+            external = root / 'explicit-input.json'
+            external.write_text('{"input":1}', encoding='utf-8')
+            path_request = replace(request, transport={'input': external})
+            with hold_operating_point_request(store, request=path_request, context=context) as selected:
+                path_run = selected[0]
+                self.assertEqual(selected[2].transport['input'], str(external.resolve()))
+            external.write_text('{"input":2}', encoding='utf-8')
+            with self.assertRaises((ValueError, OSError)):
+                with hold_operating_point_request(store, resume_run_id=path_run):
+                    pass
+            queued, _ = store.begin_run(scope='mrtof', operation='operating-request')
+            with self.assertRaisesRegex(ValueError, 'stopped successful'):
+                with hold_operating_point_request(store, resume_run_id=queued):
+                    pass
+
+    def test_legacy_anchor_binds_only_its_explicit_new_children_and_preserves_old_run(self):
+        from contextlib import contextmanager
+        from msplatform.applications import mr_operating_point as operating
+        from msplatform.inputs.mr_operations import MrOperatingPointRequest
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = ArtifactStore(root / 'store')
+            assets = []
+            for kind in ('assembly', 'conditions'):
+                work = store.new_work()
+                (work / 'input').write_text(kind, encoding='utf-8')
+                assets.append(store.put_asset('test_input', kind, work, retention='preserve'))
+            design = operating.Design(*assets)
+            parent_id, parent_work = store.begin_run(scope='mrtof', operation='operating-point')
+            with store.run_writer(parent_id):
+                store.mark_running(parent_id)
+                (parent_work / 'summary.json').write_text(json.dumps({
+                    'role': 'mr_operating_point', 'schema_version': 1, 'step': 'drift_period',
+                    'assembly_asset_id': assets[0], 'conditions_asset_id': assets[1], 'previous_run_id': None,
+                }), encoding='utf-8')
+                store.publish_run(parent_work, run_id=parent_id, required_assets=tuple(assets))
+            anchor_id, anchor_work = store.begin_run(scope='mrtof', operation='operating-point')
+            with store.run_writer(anchor_id):
+                store.mark_running(anchor_id)
+                (anchor_work / 'first_prism.json').write_text('{}', encoding='utf-8')
+                operating.publish_workpoint(store, anchor_work, design, operating.Step.FIRST_PRISM,
+                    operating.Workpoint(parent_id, design, operating.Step.DRIFT_PERIOD, None),
+                    run_id=anchor_id, required_assets=())
+            anchor = operating.Workpoint(anchor_id, design, operating.Step.FIRST_PRISM, parent_id)
+            @contextmanager
+            def hold(_store, run):
+                if run == anchor_id:
+                    yield anchor
+                elif run == parent_id:
+                    yield operating.Workpoint(run, design, operating.Step.DRIFT_PERIOD, None)
+                else:
+                    summary = json.loads((store.inspect_run(run) / 'summary.json').read_text(encoding='utf-8'))
+                    yield operating.Workpoint(run, design, operating.Step(summary['step']), summary['previous_run_id'])
+
+            policy = root / 'policy.json'
+            policy.write_text('{"schema_version":1,"role":"execution_stage_policy","stages":{}}', encoding='utf-8')
+            context = SimpleNamespace(stage_policy_path=policy, environment=None)
+            request = MrOperatingPointRequest(resume=anchor_id,
+                prism_fit={'maximum_trials': 20}, stripe_maximum_trials=3, detector_fit={'limit': 1})
+            old_summary = (store.inspect_run(anchor_id) / 'summary.json').read_bytes()
+            with patch.object(operating, 'hold_published_workpoint', side_effect=hold):
+                with self.assertRaisesRegex(ValueError, 'changed consumed input: transport'):
+                    with operating.hold_operating_point_request(store,
+                            request=replace(request, transport={'clock': 'unverified'}), context=context):
+                        pass
+                with operating.hold_operating_point_request(store, request=request, context=context) as result:
+                    contract = result[0]
+                    child, work = store.begin_run(scope='mrtof', operation='operating-point')
+                    with store.run_writer(child):
+                        store.mark_running(child)
+                        (work / 'second_prism.json').write_text('{}', encoding='utf-8')
+                        operating.publish_workpoint(store, work, design, operating.Step.SECOND_PRISM, anchor,
+                            run_id=child, required_assets=(), request_run_id=contract)
+                with operating.hold_operating_point_request(store, resume_run_id=child) as resumed:
+                    self.assertEqual((resumed[0], resumed[2]), (contract, request))
+                with self.assertRaisesRegex(ValueError, 'changed consumed input: prism_fit'):
+                    with operating.hold_operating_point_request(store,
+                            request=replace(request, resume=child, prism_fit={'maximum_trials': 19}), context=context):
+                        pass
+                revised = replace(request, resume=child, detector_fit={'limit': 2})
+                with operating.hold_operating_point_request(store, request=revised, context=context) as changed:
+                    self.assertNotEqual(changed[0], contract)
+                    grandchild, work = store.begin_run(scope='mrtof', operation='operating-point')
+                    with store.run_writer(grandchild):
+                        store.mark_running(grandchild)
+                        (work / 'stripe_focus.json').write_text('{}', encoding='utf-8')
+                        operating.publish_workpoint(store, work, design, operating.Step.STRIPE_FOCUS,
+                            operating.Workpoint(child, design, operating.Step.SECOND_PRISM, anchor_id),
+                            run_id=grandchild, required_assets=(), request_run_id=changed[0])
+                with operating.hold_operating_point_request(store, resume_run_id=grandchild) as resumed:
+                    self.assertEqual(resumed[2], revised)
+                with operating.hold_operating_point_request(store, resume_run_id=anchor_id) as recovered:
+                    self.assertEqual(recovered[0], contract)
+                with operating.hold_operating_point_request(store, resume_run_id=contract) as recovered:
+                    self.assertEqual(recovered[2], request)
+                with operating.hold_operating_point_request(store,
+                        request=replace(request, detector_fit={'limit': 3}), context=context):
+                    pass
+                with self.assertRaisesRegex(ValueError, 'no unique sealed authored request'):
+                    with operating.hold_operating_point_request(store, resume_run_id=anchor_id):
+                        pass
+                with self.assertRaises(KeyError):
+                    with operating.hold_operating_point_request(ArtifactStore(root / 'foreign'), resume_run_id=child):
+                        pass
+                child_summary = store.inspect_run(child) / 'summary.json'
+                original = child_summary.read_bytes()
+                child_summary.write_bytes(original + b' ')
+                with self.assertRaisesRegex(ValueError, 'modified'):
+                    with operating.hold_operating_point_request(store, resume_run_id=child):
+                        pass
+                child_summary.write_bytes(original)
+            self.assertEqual((store.inspect_run(anchor_id) / 'summary.json').read_bytes(), old_summary)
+
 
 if __name__ == "__main__":
     unittest.main()

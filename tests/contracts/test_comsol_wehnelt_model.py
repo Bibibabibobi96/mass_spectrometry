@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 
 from msplatform import cli
 from msplatform.adapters.comsol import model_execution, wehnelt_model
+from msplatform.applications import electron_source_models
 from tests.contracts.test_support.comsol_model import InertComsolSession
 
 PROJECT = Path(__file__).resolve().parents[2] / "src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun"
@@ -39,7 +40,7 @@ class WehneltModelTests(unittest.TestCase):
 
     def test_three_saved_stages_use_same_owner_transport_and_separate_cold_process(self):
         with tempfile.TemporaryDirectory() as directory:
-            session = InertComsolSession(Path(directory), model_relative_paths=wehnelt_model.NATIVE_MODEL.model_relative_paths)
+            session = InertComsolSession(Path(directory) / "run", model_relative_paths=wehnelt_model.NATIVE_MODEL.model_relative_paths)
             resolved = build_request.resolve_wehnelt_build_request(*inputs(),
                 mode_id="build_only_smoke", evidence_particle_count=3)
             result = model_execution.execute_unsolved_model(session, resolved=resolved,
@@ -72,7 +73,7 @@ class WehneltModelTests(unittest.TestCase):
             product = Mock(reference={"product_id": "model"})
             with patch("msplatform.execution.context.load_environment", return_value=context) as load, \
                     patch("msplatform.storage.ArtifactStore") as store_type, \
-                    patch.object(wehnelt_model, "build_wehnelt_model", return_value=product) as operation, \
+                    patch.object(electron_source_models, "build_wehnelt_model", return_value=product) as operation, \
                     patch("builtins.print"):
                 status = cli.main([
                     "wehnelt-build-only",
@@ -100,7 +101,7 @@ class WehneltModelTests(unittest.TestCase):
             modes_path.write_text(json.dumps(inputs()[1]), encoding="utf-8")
             with patch("msplatform.execution.context.load_environment", return_value=object()), \
                     patch("msplatform.storage.ArtifactStore") as store_type, \
-                    patch.object(wehnelt_model, "build_wehnelt_model") as operation:
+                    patch.object(electron_source_models, "build_wehnelt_model") as operation:
                 with self.assertRaises(SystemExit) as caught:
                     cli.main([
                         "wehnelt-build-only", "--baseline", str(baseline_path), "--numerical-modes", str(modes_path),
@@ -116,7 +117,7 @@ class WehneltModelTests(unittest.TestCase):
     def test_readback_cannot_rewrite_intermediate_stage_or_accept_solved_data(self):
         for failure, message in (("tamper_stage", "changed"), ("solved", "unsolved")):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
-                session = InertComsolSession(Path(directory),
+                session = InertComsolSession(Path(directory) / "run",
                     model_relative_paths=wehnelt_model.NATIVE_MODEL.model_relative_paths, failure=failure)
                 resolved = build_request.resolve_wehnelt_build_request(*inputs(),
                     mode_id="build_only_smoke", evidence_particle_count=3)

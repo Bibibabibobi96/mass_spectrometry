@@ -31,7 +31,8 @@ def _admit_current_prepared_model(path: Path) -> dict[str, Any]:
     Its digest alone is not authority for the embedded geometry or drive.
     """
     from msplatform.adapters.simion.model_types import CompiledPreparedModel, CompiledSimionGeometry
-    from msplatform.adapters.simion.prepared_model import compile_prepared_model, require_prepared_model
+    from msplatform.adapters.simion.prepared_model import require_prepared_model
+    from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
     from msplatform.adapters.simion.frontend import frontend_electrode_maps
     from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 
@@ -44,7 +45,7 @@ def _admit_current_prepared_model(path: Path) -> dict[str, Any]:
     facts = admit_split_geometry_facts(dict(composition_plan=frontend['composition_plan'],
                                            components_resolved=components))
     compiled = CompiledSimionGeometry(**{**geometry, 'downstream_specs': tuple(geometry['downstream_specs'])})
-    rebuilt = compile_prepared_model(compiled, components,
+    rebuilt = compile_admitted_prepared_model(compiled, components,
         drive=document['drive'], physics=document['physics'], split_facts=facts)
     if rebuilt.document != document:
         raise ValueError('prepared model differs from its admitted geometry and drive')

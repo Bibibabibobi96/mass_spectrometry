@@ -83,6 +83,7 @@ try {
             [Parameter(ValueFromPipeline)][string]$InputObject)
       if('--output-list-json'-in$NativeArguments){
         $script:writerList=ConvertFrom-Json -InputObject $InputObject -NoEnumerate
+        $script:writerCode=$NativeArguments[3]
       }
       & $leaseFixturePythonExe -c $script:leaseFixtureCode
       $global:LASTEXITCODE=$LASTEXITCODE
@@ -92,6 +93,10 @@ try {
     Assert-Equal $writerResult.Count 1 'Successful manifest writer stdout shape changed.'
     Assert-Equal $writerResult[0] 'RUN_MANIFEST=PASS PATH=fixture.json' 'Successful manifest writer protocol changed.'
     Assert-Equal $script:writerList.Count 0 'Empty outputs must be a JSON array.'
+    if($script:writerCode.Contains('msplatform.adapters')){throw 'Generic publication imported a solver adapter.'}
+    $ownerCode='from msplatform.execution.manifest_publication import main as owner_main; owner_main()'
+    Write-VerifiedRunManifest -Python Invoke-LeaseFixturePython -RepoRoot $repoRoot -RunConfig unused.json -Status checkpoint -Manifest fixture.json -PublicationCode $ownerCode|Out-Null
+    if(-not$script:writerCode.EndsWith($ownerCode)){throw 'Publication lost the explicit owner entry.'}
     $script:leaseFixtureCode='import sys;print("writer diagnostic stdout");print("specific writer stderr",file=sys.stderr);sys.exit(31)'
     try{Write-RunManifest -Python Invoke-LeaseFixturePython -RepoRoot $repoRoot -RunConfig unused.json -Status checkpoint|Out-Null}catch{$message=$_.Exception.Message}
     foreach($part in @('status checkpoint','exit_code=31','stdout=writer diagnostic stdout','stderr=specific writer stderr')){

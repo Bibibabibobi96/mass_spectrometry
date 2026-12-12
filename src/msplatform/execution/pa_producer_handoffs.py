@@ -77,10 +77,9 @@ def guard_pa_stopped_source(store, manifest_record: dict, snapshot_record: dict,
             raise ValueError('PA transaction belongs to a different Store') from error
         if len(parts) != 5 or parts[:2] != ('assets', 'simion_pa_family') or parts[4] != 'transaction.json':
             raise ValueError('PA transaction is not an in-place Store family')
-        with store._db() as db:
-            row = db.execute("SELECT path,state FROM assets WHERE id=?", (parts[3],)).fetchone()
-        if (row is None or row[0] != '/'.join(parts[:4]) or row[1] != 'publishing'
-                or snapshot.get('owner') != parts[3]):
+        asset_id = store.asset_id_at_path(Path(*parts[:4]))
+        if (asset_id is None or snapshot.get('owner') != asset_id
+                or store.asset_status(asset_id)['state'] != 'publishing'):
             raise ValueError('PA transaction asset ownership differs')
         with guarded_file_identity(Path(config['path']), expected_bytes=config['bytes'],
                                    expected_sha256=config['sha256']), guarded_file_identity(transaction_path):

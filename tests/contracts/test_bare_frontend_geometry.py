@@ -82,6 +82,8 @@ class BareFrontendGeometryTests(unittest.TestCase):
             resolve_component(request)
 
     def test_cold_actual_compiler_never_imports_root_modules(self):
+        import numpy
+
         instrument,numerics,witness = canonical_bare_assembly_fixture()
         payload = dict(requests={n:witness['current_component_requests'][k]
                                 for n,k in (('multipole','multipole'),('oa','two_zone'))},
@@ -92,10 +94,10 @@ class BareFrontendGeometryTests(unittest.TestCase):
             root = Path(__file__).resolve().parents[2]
             code = """import sys,json,importlib.util
 from pathlib import Path
-sys.path[:0]=[sys.argv[1],sys.argv[2]]
+sys.path[:0]=sys.argv[2:]
 from msplatform import assembly,components
 from msplatform.applications.capability_planning import compile_admitted_simion_geometry
-request=json.loads(Path(sys.argv[3]).read_text(encoding='utf-8'))
+request=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
 parts={name:components.resolve_component(value) for name,value in request['requests'].items()}
 compiled=compile_admitted_simion_geometry(assembly.assemble(request['composition'],parts),numerics=request['numerics'])
 assert compiled.frontend_gems['parent'] and compiled.frontend_geometry['role']=='simion_rf_oa_geometry'
@@ -104,8 +106,12 @@ assert importlib.util.find_spec('msplatform.adapters.simion.bare_frontend_geomet
 assert not any(x.split('.')[0] in {'common','projects','integrations'} for x in sys.modules)
 print('COLD_CURRENT_ASSEMBLY=PASS')
 """
-            result = subprocess.run([sys.executable,'-I','-S','-B','-c',code,str(root/'src'),
-                sysconfig.get_path('purelib'),str(path)],cwd=directory,capture_output=True,
+            # The locked dependencies can be installed outside the interpreter's purelib.
+            # Admit the directory already supplying NumPy, without inheriting PYTHONPATH or .pth files.
+            dependency_roots = dict.fromkeys((str(Path(numpy.__file__).resolve().parents[1]),
+                                              sysconfig.get_path('purelib')))
+            result = subprocess.run([sys.executable,'-I','-S','-B','-c',code,str(path),
+                str(root/'src'), *dependency_roots],cwd=directory,capture_output=True,
                 text=True,encoding='utf-8',timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             self.assertIn('COLD_CURRENT_ASSEMBLY=PASS',result.stdout)

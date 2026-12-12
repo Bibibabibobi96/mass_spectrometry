@@ -85,7 +85,7 @@ def publish_ideal_run(store, *, source_records, author_record, author_name: str,
     if decision_record is not None:
         held_records.append(decision_record)
     with guarded_input_records(held_records) as verify:
-        run_id, work = store.begin_run() if run_id is None else store.begin_run(run_id=run_id)
+        run_id, work = store.begin_run(run_id=run_id, scope="orthogonal-accelerator-single-reflection-tof", operation="ideal-tracing")
         with store.run_writer(run_id):
             try:
                 with store.reserve(budget):

@@ -149,7 +149,7 @@ def _budget(value):
 def _publish_comparisons(store, budget_bytes, records, *, axis=None, trajectory=None, vector=False,
                          particle_ids=(), source_diagnostic=None, source_flight=None):
     """One Store publication for either explicit science or authenticated recorded exports."""
-    run_id, work = store.begin_run()
+    run_id, work = store.begin_run(scope="orthogonal-accelerator-single-reflection-tof", operation="cross-solver-reanalysis")
     with store.run_writer(run_id):
         try:
             with store.reserve(budget_bytes) as reservation:

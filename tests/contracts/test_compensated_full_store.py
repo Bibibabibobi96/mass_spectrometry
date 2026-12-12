@@ -184,7 +184,7 @@ class CompensatedFullStoreTests(unittest.TestCase):
                         required_output_paths=[str(path)],retention_preserve_paths=[],manifest_extra_fields={
                         'products':{'axis':{'schema_version':2,'kind':'axis_response_samples','status':'complete',
                                             'metadata':metadata,'data':{'axis_parquet':record}}}})
-                source_asset=Path(source_ref['manifest']['path']).relative_to(store.root).parts[3]
+                source_asset=store.asset_id_at_path(Path(source_ref['manifest']['path']).relative_to(store.root).parents[2])
                 with owner.standalone_native_store(store,task_key='inert_axis',budget=128*1024*1024,
                                                    required_assets=(source_asset,)):
                     axis_run=owner.run_managed_stage(context,**base,run_id='20261127_121111__test__python__synthetic-axis',
@@ -307,7 +307,7 @@ class CompensatedFullStoreTests(unittest.TestCase):
             self.assertEqual(product.metadata['downstream_native_operations'],0)
             self.assertTrue(product.metadata['downstream_reused'])
             self.assertEqual(product.data_path('reflectron_carrier').read_bytes(),b'INERT_COMPOSED')
-            expected_assets={Path(ref['manifest']['path']).relative_to(store.root).parts[3] for ref in (source_ref,axis.reference)}
+            expected_assets={store.asset_id_at_path(Path(ref['manifest']['path']).relative_to(store.root).parents[2]) for ref in (source_ref,axis.reference)}
             with store._db() as db:
                 retained={row[0] for row in db.execute('SELECT asset_id FROM refs WHERE run_id=?',(public['run_id'],))}
             self.assertTrue(expected_assets <= retained)

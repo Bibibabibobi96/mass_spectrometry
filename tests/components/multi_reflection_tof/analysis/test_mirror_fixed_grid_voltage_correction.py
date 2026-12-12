@@ -33,6 +33,67 @@ RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/applications/reso
 
 
 class FixedGridVoltageCorrectionTests(unittest.TestCase):
+    def test_sampled_mirror_sensitivities_use_the_held_drift_branch_and_authored_stencils(self):
+        from msplatform.components.multi_reflection_tof.fixed_grid_voltage_correction import sampled_mirror_sensitivities
+        from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
+            AxisFieldResponseBasis, GROUPS, first_mirror_turns, normalized_slopes,
+        )
+        from msplatform.components.multi_reflection_tof.mirror_sampled_l1 import ResponseBasis
+        from msplatform.components.multi_reflection_tof.physical_model import derive_mirror_voltage_bounds
+        from msplatform.inputs.mr_physical_model import read_current_physical_model
+
+        model_path = RUNNER.parents[2] / "components/multi_reflection_tof/config/mr_physical_model_v2.json"
+        contract = read_current_physical_model(model_path.resolve()).document
+        req = contract["mirror"]["theory_requirements"]
+        low, high = derive_mirror_voltage_bounds(contract, selected_center_v=4000.)
+        voltage = np.array([(a + b) / 2 for a, b in zip(low, high, strict=True)])
+        z = np.linspace(-300., 300., 31)
+        ez = np.zeros((len(z), 4))
+        ez[:, 3] = -z
+        axis = AxisFieldResponseBasis(z, ez, 1e4)
+        sample = ResponseBasis(np.array([-5., 5.]), z, np.zeros((2, len(z), 4)),
+            np.zeros((2, len(z), 4, 3)), np.zeros((2, len(z)), dtype=bool),
+            1e4, req["real_3d_l0_voltage_family_profile"]["axis_probe_y_mm"])
+        energies = (3900., 4000., 4100.)
+        turns = [first_mirror_turns(axis.potential(voltage), energy) for energy in energies]
+        fit = dict(energies_v=energies, derivative_step_v=.75, jacobian_relative_step=1e-5,
+                   bounds=dict(zip(GROUPS, zip(low, high, strict=True), strict=True)))
+        controls = dict(voltages_v=voltage, fit_options=fit, turning_points_mm=turns,
+                        turning_bands_mm=((-250., -35.), (35., 250.)))
+        observed = []
+        coefficient = np.array([1e-6, 2e-6, 3e-6, 4e-6])
+
+        def gamma(basis, volts, **probes):
+            self.assertIs(basis, sample)
+            self.assertEqual(volts[0], 0.)
+            self.assertEqual(probes["nominal_energy_v"], 4000.)
+            self.assertEqual(probes["largest_scale"], max(req["l1_screen_profile"]["probe_convergence_scale_factors"]))
+            observed.append(np.array(volts[1:]))
+            return dict(objective_mean_trace_half=float(np.dot(coefficient, volts[1:])),
+                        directional_stability_margin=[.6, .7])
+
+        with patch("msplatform.components.multi_reflection_tof.mirror_sampled_l1._gamma_sample", side_effect=gamma):
+            result = sampled_mirror_sensitivities(contract, axis, sample, **controls)
+        self.assertEqual(len(observed), 9)
+        np.testing.assert_array_equal(observed[0], voltage)
+        np.testing.assert_array_equal(np.array(observed[2::2]) - np.array(observed[1::2]), np.eye(4))
+        np.testing.assert_allclose(result["gamma_trace_half_gradient_per_v"], coefficient, rtol=1e-9)
+        np.testing.assert_allclose(result["slope_jacobian_per_v2"], np.column_stack([
+            (np.array(normalized_slopes(axis, voltage + d, energies, .75))
+             - np.array(normalized_slopes(axis, voltage - d, energies, .75))) / (2 * d[i])
+            for i, d in enumerate(np.diag(1e-5 * np.maximum(np.abs(voltage), 1.)))]), rtol=1e-12)
+        with self.assertRaisesRegex(ModelContractError, "matching axial and transverse"):
+            sampled_mirror_sensitivities(contract, axis, None, **controls)
+        with self.assertRaisesRegex(ModelContractError, "selected drift turns"):
+            sampled_mirror_sensitivities(contract, axis, sample, **dict(controls,
+                turning_points_mm=[(left - .25, right) for left, right in turns]))
+        with self.assertRaisesRegex(ModelContractError, "authored voltage rails"):
+            sampled_mirror_sensitivities(contract, axis, sample, **dict(controls, voltages_v=low))
+        with (patch("msplatform.components.multi_reflection_tof.mirror_sampled_l1._gamma_sample",
+                    return_value=dict(objective_mean_trace_half=0., directional_stability_margin=[0., .7])),
+              self.assertRaisesRegex(ModelContractError, "transverse stability margin")):
+            sampled_mirror_sensitivities(contract, axis, sample, **controls)
+
     def test_retired_standalone_modules_are_unavailable(self) -> None:
         for name in ("mirror_fixed_grid_voltage_correction", "mirror_fixed_grid_voltage_point"):
             with self.subTest(name=name):

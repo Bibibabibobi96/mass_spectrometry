@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import unittest
 
-from msplatform.components.single_reflection_oa_tof.geometry_derivation import verify_geometry_derivation
+from msplatform.assembly.models.oa_tof.accelerator_reflectron import verify_geometry_derivation
 
 
 class GeometryDerivationTests(unittest.TestCase):

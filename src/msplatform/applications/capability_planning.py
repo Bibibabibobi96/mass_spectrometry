@@ -50,16 +50,33 @@ def compile_admitted_simion_geometry(instrument, *, numerics, split_facts=None):
         canonical = fresh.composition_plan
         return independent(dict(composition_plan=canonical, components_resolved=components),
                            numerics=copy.deepcopy(dict(numerics)), canonical_plan=canonical)
-    if len(selected) == 2 and families == {'rf_multipole_ion_optics', 'ion_processor'}:
-        from msplatform.adapters.simion.ip_compiler import compile_ip_assembly_geometry as render
-    elif len(selected) == 2 and families == {'rf_multipole_ion_optics', 'orthogonal_accelerator'}:
-        from msplatform.adapters.simion.rf_oa_compiler import compile_rf_oa_geometry as render
-    else:
+    rf_ip = families == {'rf_multipole_ion_optics', 'ion_processor'}
+    if len(selected) != 2 or not (rf_ip or families == {'rf_multipole_ion_optics', 'orthogonal_accelerator'}):
         return compile_assembly_geometry(instrument, numerics=numerics, split_facts=split_facts)
     # Revalidate provider sources, exact interfaces and the canonical parent layout before translating.
     fresh = Assembly(plan, instrument.components)
-    return render(plan=fresh.composition_plan, components=fresh.components_resolved,
+    inputs = dict(plan=fresh.composition_plan, components=fresh.components_resolved,
                   sources=fresh.components_source, numerics=copy.deepcopy(dict(numerics)))
+    if rf_ip:
+        from msplatform.assembly.connection import resolve_rf_ip_connection
+        from msplatform.adapters.simion.ip_compiler import compile_ip_assembly_geometry
+
+        return compile_ip_assembly_geometry(**inputs, rf_ip=resolve_rf_ip_connection(inputs['plan']))
+    from functools import partial
+    from msplatform.assembly.connection import resolve_rf_oa_connection
+    from msplatform.adapters.simion.rf_oa_compiler import compile_rf_oa_geometry
+    from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
+    from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
+    from msplatform.components.rf_multipole.geometry_members import contains_point
+
+    rf, oa = resolve_rf_oa_connection(inputs['plan'])
+    if set(inputs['components']) != {rf, oa}:
+        raise ValueError("joint geometry requires exactly one RF and one OA")
+    rf_design = inputs['components'][rf]
+    topology = build_electrode_topology(rf_design)
+    return compile_rf_oa_geometry(**inputs, rf=rf, oa=oa, topology=topology,
+        members=iter_geometry_members(inputs['components'][oa]),
+        rf_contains=partial(contains_point, rf_design, admitted_topology=topology))
 
 
 def _plan_geometry_build(compiled, *, run_directory, seed_record, native_path_resource):
@@ -129,7 +146,7 @@ def select_native_capability_plan(operation: str, result: dict):
         validator, scope = _plan_geometry_build, "actual_native_geometry_operation_plan_not_built"
         result["execution_prerequisites"] = ["actual_seed_and_native_resource_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
     elif operation == "build_comsol_geometry":
-        from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
+        from msplatform.applications.comsol_tracing import resolve_geometry_request
         validator, scope = resolve_geometry_request, "canonical_assembly_geometry_request_not_built"
         result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_and_MATLAB", "native_save_and_fresh_reopen"]
         result["limitations"] = ["geometry_only_no_fields_or_scientific_qualification"]

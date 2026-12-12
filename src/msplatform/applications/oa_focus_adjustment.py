@@ -300,7 +300,7 @@ def publish_focus_adjustment_step(*, store, base_analysis_run_id: str, analysis_
                     or provenance.get('base_analysis_run_id')!=base_analysis_run_id):
                 raise ValueError('previous focus adjustment belongs to another source')
         decision=advance_focus_adjustment(store=store,state=state,analysis_run_id=analysis_run_id)
-        run_id,work=store.begin_run()
+        run_id,work=store.begin_run(scope="orthogonal-accelerator-single-reflection-tof", operation="focus-adjustment")
         with store.run_writer(run_id):
             try:
                 with store.reserve(budget_bytes) as reservation:

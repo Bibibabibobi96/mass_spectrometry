@@ -56,7 +56,7 @@ if ([string]$contract.coordinate_convention.frame_id -ne 'oatof_global') {
 }
 $python = [IO.Path]::GetFullPath($PythonExe)
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw "Explicit Python runtime missing: $python" }
-$derivationCode = 'import json,sys;from pathlib import Path;from msplatform.components.single_reflection_oa_tof.geometry_derivation import verify_geometry_derivation;result=verify_geometry_derivation(json.loads(Path(sys.argv[1]).read_bytes()));print("GEOMETRY_DERIVATION_STATUS="+result["status"])'
+$derivationCode = 'import json,sys;from pathlib import Path;from msplatform.assembly.models.oa_tof.accelerator_reflectron import verify_geometry_derivation;result=verify_geometry_derivation(json.loads(Path(sys.argv[1]).read_bytes()));print("GEOMETRY_DERIVATION_STATUS="+result["status"])'
 $derivationOutput = & $python -I -B -c $derivationCode $baselinePath
 if ($LASTEXITCODE -ne 0 -or $derivationOutput -notcontains 'GEOMETRY_DERIVATION_STATUS=PASS') {
   throw 'Physics-input to engineering-geometry derivation gate failed.'

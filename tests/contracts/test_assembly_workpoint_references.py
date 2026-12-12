@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -135,7 +136,7 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
         from types import SimpleNamespace
         from msplatform.applications import assembly_fields, native_tracing, simion_operations
         from msplatform.io.file_identity import canonical_json_sha256
-        from msplatform.io.manifest_records import file_record, verify_record
+        from msplatform.io.manifest_records import file_record
 
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -189,7 +190,6 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                 report['local_operating_workpoints' if local else 'field_only_workpoints'] = [
                     {'workpoint': name, **record} for name, record in own_points.items()]
                 art.data_path('workpoints').write_text(json.dumps(report), encoding='utf-8')
-                art.data_records['workpoints'] = file_record(art.data_path('workpoints'))
                 if not local:
                     points = own_points
 
@@ -208,13 +208,12 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                 calls.append(('build', spec['role']))
                 return geom[spec['role']]
 
-            def trace(_request, _particles, *, geometry_sources, field_sources, **_kwargs):
+            carrier = object()
+
+            def trace(_request, _particles, *, geometry_sources, field_sources, carriers, **_kwargs):
+                self.assertIs(carriers, carrier)
                 self.assertEqual(geometry_sources, geom)
                 self.assertEqual(field_sources, field)
-                for artifact in (*geometry_sources.values(), *field_sources.values()):
-                    for label, record in artifact.data_records.items():
-                        verify_record(label, record)
-                simion_operations.validate_assembly_workpoint_sources(_request, compiled, geometry_sources, field_sources)
                 calls.append(('trace', 'all'))
                 return 'trajectory'
 
@@ -223,7 +222,7 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                     role: {'geometry': {'reference': geom[role].reference}, 'fields': {'reference': field[role].reference}}
                     for role in roles}}
                 return native_tracing._run_simion_assembly_pulse_stages(
-                    inputs, None, (), context=None, invoke=lambda action: action(),
+                    inputs, None, (), context=SimpleNamespace(tools={'simion': root/'simion.exe'}), invoke=lambda action: action(),
                     stage_cache=lambda _name, _key, _kind, produce: (produce(), {}),
                     implementation={}, resources=root)
 
@@ -237,18 +236,20 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                     (simion_operations, 'build_geometry', build),
                     (simion_operations, 'solve_assembly_local', solve),
                     (simion_operations, 'solve_assembly_background', lambda *args, **kwargs: self.fail('background solved')),
+                    (simion_operations, 'prepare_assembly_collision_carriers', lambda **_: carrier),
                     (simion_operations, 'trace_assembly_pulse', trace),
                 ]:
                     stack.enter_context(patch.object(module, name, side_effect=side_effect))
                 stack.enter_context(patch('msplatform.results.artifacts.open_artifact', side_effect=resolve))
+                stack.enter_context(patch('msplatform.applications.simion_tracing_execution.assembly_collision_carrier_identity',
+                                          return_value={'identity': 'collision-fixture'}))
                 self.assertEqual(run(('background', 'oa'))[0], 'trajectory')
                 self.assertEqual(calls, [('build', 'tof'), ('solve', 'tof'), ('trace', 'all')])
                 calls.clear()
                 self.assertEqual(run(('background', 'oa', 'tof'))[0], 'trajectory')
                 self.assertEqual(calls, [('trace', 'all')])
 
-                # The old receipt remains unchanged when only the consuming
-                # cohort and its full physical author hash differ.
+                # Only a complete, unchanged family is reusable with different births.
                 inputs['release'] = {'particle_count': 4}
                 inputs['physical_input']['sha256'] = 'D' * 64
                 calls.clear()
@@ -271,7 +272,7 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                     target[key] = saved
                     self.assertEqual(calls, [])
 
-                def seal_parent_workpoints(value):
+                def set_parent_workpoints(value):
                     item = field['oa']
                     path = item.data_path('workpoints')
                     report = json.loads(path.read_bytes())
@@ -280,13 +281,12 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                     path.write_text(json.dumps(report), encoding='utf-8')
                     item.data_records['workpoints'] = file_record(path)
 
-                seal_parent_workpoints({'off': {'record': field['tof'].data_records['off']}})
+                set_parent_workpoints({'off': {'record': field['tof'].data_records['off']}})
                 with self.assertRaisesRegex(ValueError, 'selected background workpoints'):
                     run(('background', 'oa', 'tof'))
-                seal_parent_workpoints(points)
+                set_parent_workpoints(points)
                 self.assertEqual(calls, [])
                 inputs['physical_input']['sha256'] = 'A' * 64
-
                 for role, field_name, expected in (
                     ('background', 'source_identity', 'original frozen physical source'),
                     ('oa', 'parent_workpoints', 'selected background workpoints'),
@@ -304,3 +304,98 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                         report['identity'][field_name] = parent
                         report['identity_sha256'] = field[role].metadata['field_identity_sha256'] = canonical_json_sha256(report['identity'])
                         report_path.write_text(json.dumps(report), encoding='utf-8')
+
+
+    @unittest.skipUnless(os.name == "nt", "Windows immutable file sharing is required")
+    def test_assembly_trace_consumes_only_its_live_store_admission(self):
+        import sys
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+
+        from msplatform.applications import simion_operations
+        from msplatform.execution.manifest_publication import build_run_manifest
+        from msplatform.execution.owner import managed_native_store
+        from msplatform.io.manifest_records import file_record
+        from msplatform.storage import ArtifactStore
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            store = ArtifactStore(root / 'store')
+            (root / 'artifacts').mkdir()
+            roles = ('background', 'oa', 'tof')
+            kinds = {**{f'geometry_{role}': 'geometry_artifact' for role in roles},
+                     **{f'fields_{role}': 'field_bundle' for role in roles},
+                     'collision_carriers': 'geometry_artifact', 'pilot': 'trajectory_result'}
+            with store.inplace_asset('native_stage', 'pulse-sources') as (_, asset, _, seal):
+                run = asset / 'runs/20261210_010203__test__python__trace-source'
+                run.mkdir(parents=True)
+                config = run / 'run_config.json'
+                config.write_text(json.dumps(dict(schema_version=1, run_id=run.name, project='fixture',
+                                                  mode='software', inputs={})), encoding='utf-8')
+                members = {key: run / f'{key}.dat' for key in kinds}
+                for path in members.values():
+                    path.write_bytes(b'original')
+                manifest = build_run_manifest(config, 'success', output_paths=list(members.values()))
+                manifest['products'] = {key: dict(schema_version=1, kind=kind, status='complete', metadata={},
+                    data={'data': next(row for row in manifest['outputs'] if Path(row['path']) == members[key])})
+                    for key, kind in kinds.items()}
+                path = run / 'run_manifest.json'
+                path.write_text(json.dumps(manifest), encoding='utf-8')
+                seal()
+            refs = {name: {'manifest': file_record(path), 'product_id': name} for name in kinds}
+            clock = file_record(config)
+            kwargs = dict(geometry_sources={role: refs[f'geometry_{role}'] for role in roles},
+                field_sources={role: refs[f'fields_{role}'] for role in roles},
+                carriers=refs['collision_carriers'], selected_pilot=refs['pilot'], propagation={}, observations={},
+                clock_records=dict(clock_authority=clock, instrument_epoch=clock),
+                context=SimpleNamespace(workspace=root, tools={'simion': Path(sys.executable)}))
+            request = SimpleNamespace(to_dict=lambda: {'physical_input': {'sha256': 'fixture'}})
+            seen = []
+            class ReachedScientificAdmission(Exception):
+                pass
+
+            def inspect_held(_inputs, _compiled, geometry, fields):
+                items = [*geometry.values(), *fields.values()]
+                self.assertEqual([item.product_id for item in items], list(kinds)[:6])
+                for item in items:
+                    payload = item.data_locations['data']
+                    self.assertEqual(payload.read_bytes(), b'original')
+                    with self.assertRaises(PermissionError):
+                        payload.unlink()
+                seen.append(True)
+                raise ReachedScientificAdmission
+
+            open_artifact = simion_operations.artifact_reader.open_artifact
+
+            def guard_open(*args, **kwargs):
+                self.assertEqual(sys._getframe(1).f_code.co_name, 'guard_native_source',
+                                 'eager duplicate artifact open')
+                return open_artifact(*args, **kwargs)
+
+            with (
+                ExitStack() as held,
+                managed_native_store(store, task_key='fixture', lifetime=held, account=lambda path: None),
+                patch('msplatform.applications.assembly_fields._request_assembly',
+                      return_value=SimpleNamespace(composition_plan={})),
+                patch('msplatform.applications.assembly_fields.compile_simion_pulse_assembly', return_value=({}, {})),
+                patch('msplatform.execution.stage_policy.read_stage_policy',
+                      return_value=({'limits': {'transient_run_directory_bytes': 4096}}, {})),
+                patch('msplatform.adapters.simion.model_execution._clock_reference'),
+                patch.object(simion_operations, 'drive_with_frozen_clock', return_value={}),
+                patch.object(simion_operations, 'validate_assembly_workpoint_sources', side_effect=inspect_held),
+                patch.object(simion_operations.artifact_reader, 'open_artifact', guard_open),
+                patch('msplatform.execution.owner.run_managed_stage') as dispatch,
+            ):
+                with self.assertRaises(ReachedScientificAdmission):
+                    simion_operations.trace_assembly_pulse(request, (), **kwargs)
+                bad = dict(kwargs, carriers=refs['fields_tof'])
+                with self.assertRaisesRegex(ValueError, 'wrong kind'):
+                    simion_operations.trace_assembly_pulse(request, (), **bad)
+                with self.assertRaisesRegex(ValueError, 'must use the parent Store'):
+                    simion_operations.trace_assembly_pulse(
+                        request, (), **kwargs, artifact_store=ArtifactStore(root / 'other'))
+                members['fields_tof'].write_bytes(b'modified')  # same length; guards from the prior call have closed
+                with self.assertRaisesRegex(ValueError, 'published asset is incomplete or modified'):
+                    simion_operations.trace_assembly_pulse(request, (), **kwargs)
+                dispatch.assert_not_called()
+            self.assertEqual(seen, [True])

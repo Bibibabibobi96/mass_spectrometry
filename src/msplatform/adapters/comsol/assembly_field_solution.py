@@ -41,39 +41,6 @@ def _stationary_save_optimization(runtime: Mapping[str, Any]) -> str:
     return value
 
 
-def solve_stationary(model: Mapping[str, Any] | OpenedArtifact, *, solver_numerics: Mapping[str, Any],
-                     context: ExecutionContext, request: Mapping[str, Any] | None = None,
-                     artifact_store=None) -> OpenedArtifact:
-    """Solve a prepared model or a new voltage workpoint on a saved solution."""
-    from contextlib import nullcontext
-    from uuid import uuid4
-    from msplatform.execution.native_source_guard import guard_native_source
-    from msplatform.execution.owner import current_managed_native_store, standalone_native_store
-    from msplatform.execution.stage_policy import read_stage_policy
-    from msplatform.contracts.machine_contracts import ContractError
-    if solver_numerics != {'kind': 'comsol_stationary_default'}:
-        raise ValueError('explicit comsol_stationary_default solver numerics required')
-    parent = current_managed_native_store()
-    if artifact_store is None and parent is None:
-        raise ContractError('COMSOL stationary solve requires an explicit ArtifactStore or protected parent scope')
-    store = artifact_store if artifact_store is not None else parent['store']
-    if parent is not None and parent['store'] is not store:
-        raise ContractError('COMSOL stationary solve must use the parent Store')
-    reference = model.reference if isinstance(model, OpenedArtifact) else model
-    kind = 'field_solution' if request is not None else 'prepared_model'
-    source_assets = set()
-    with guard_native_source(reference, expected_kind=kind,
-                             expected_artifact_root=context.workspace / 'artifacts', artifact_store=store,
-                             asset_ids=source_assets) as source:
-        stage, authority = read_stage_policy(context, 'solve_assembly_stationary', required_roles=('solver_native_binary',))
-        scope = (standalone_native_store(store, task_key='standalone-field:' + uuid4().hex,
-                    budget=stage['limits']['transient_run_directory_bytes'], required_assets=tuple(sorted(source_assets)))
-                 if parent is None else nullcontext())
-        with scope:
-            return _solve_stationary_guarded(source, solver_numerics=solver_numerics, context=context,
-                                             request=request, stage=stage, authority=authority)
-
-
 def _solve_stationary_guarded(source, *, solver_numerics, context, request, stage, authority):
     from datetime import datetime
     from functools import partial
@@ -90,8 +57,6 @@ def _solve_stationary_guarded(source, *, solver_numerics, context, request, stag
     if solver_numerics != {'kind': 'comsol_stationary_default'}:
         raise ValueError('explicit comsol_stationary_default solver numerics required')
     reuse = request is not None
-    from msplatform.adapters.comsol.assembly_native_scope import require_supported_artifact
-    require_supported_artifact(source)
     metadata = source.metadata
     expected_scope = 'single_stationary_workpoint' if reuse else 'assembly_electrostatic_unsolved'
     expected_status = 'solved' if reuse else 'not_solved'
@@ -140,7 +105,7 @@ def execute_stationary(session: RunSession, *, source: OpenedArtifact, manifest_
     """Freeze the verified model, run one solve, then independently reopen it."""
     import json
     from msplatform.adapters.comsol.native_execution import (
-        declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
+        freeze_native_sources, matlab_text, require_launcher_completion, run_private_comsol_process,
     )
     from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -209,6 +174,7 @@ def execute_stationary(session: RunSession, *, source: OpenedArtifact, manifest_
     host = json.dumps({name: str(getattr(session.context, name)) for name in
                        ('workspace', 'python_executable', 'host_state_path', 'policy_path')})
     baseline = json.loads(paths['reopen_geometry'].read_text(encoding='utf-8-sig'))
+    scratch = session.native_work_directory()
     reports, saved, first = {}, [], None
     try:
         for operation, mode in (('solve_stationary', 'compute'), ('reopen_solution', 'reopen')):
@@ -216,8 +182,8 @@ def execute_stationary(session: RunSession, *, source: OpenedArtifact, manifest_
             bootstrap = session.declare_file(session.log_dir / (operation + '.bootstrap.log'), 'required_evidence')
             completion = session.declare_file(session.log_dir / (operation + '.launcher.json'), 'required_evidence')
             task = session.declare_file(session.input_dir / (operation + '.m'), 'required_evidence')
-            runtime = session.run_dir / 'comsol_runtime' / operation
-            runtime.mkdir(parents=True)
+            runtime = scratch / operation
+            runtime.mkdir()
             compute_report = session.result_dir / 'solve_stationary.json'
             call = 'solve_assembly_stationary(' + ','.join(map(matlab_text, (paths['projection'], paths['request'],
                 paths['reopen_geometry'], paths['model'], output, raw_output, compute_report, mode, old_request_path if reuse else '', save_optimization))) + ')'
@@ -232,20 +198,9 @@ def execute_stationary(session: RunSession, *, source: OpenedArtifact, manifest_
                 '-ComsolLauncherPath', str(session.context.tools['comsol_launcher']), '-MatlabRootPath',
                 str(session.context.tools['matlab_root']), '-TaskScript', str(task), '-ReportPath', str(bootstrap),
                 '-StartupAttempts', '1', '-RunId', session.run_id, '-RunDir', str(runtime), '-CompletionPath', str(completion)]
-            primary = None
-            try:
-                session.run_process(operation, executable=session.context.powershell_executable, arguments=args,
-                    role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
-            except BaseException as error:
-                primary = error
-                raise
-            finally:
-                try:
-                    declare_runtime_files(session, runtime, bootstrap=bootstrap)
-                except BaseException as error:
-                    if primary is None:
-                        raise
-                    primary.add_note('COMSOL diagnostic preservation failed: ' + repr(error))
+            run_private_comsol_process(session, operation, completion=completion, bootstrap=bootstrap,
+                                        executable=session.context.powershell_executable, arguments=args,
+                                        role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
             for record in guards:
                 verify_record('stationary immutable input', record)
             for name in names:
@@ -271,7 +226,10 @@ def execute_stationary(session: RunSession, *, source: OpenedArtifact, manifest_
                        **{name: frozen_records[name] for name in
                           ('request', 'projection', 'descriptor', 'geometry_validation', 'reopen_geometry')},
                        **{name: file_record(path, 'required_evidence') for name, path in reports.items()})
-        outputs = [output, raw_output, *reports.values()]
+        # Keep the pre-readback checkpoint on failure; the independently reopened
+        # final model is the sole successful product. The Store retires private work.
+        raw_output.rename(scratch / raw_output.name)
+        outputs = [output, *reports.values()]
         metadata = dict(backend='comsol', scope='single_stationary_workpoint', field_status='solved',
                         source_status='not_requested', scientific_qualification='not_granted',
                         native_reopen_verified=True, solution=first['solution'], mph_save_optimization=save_optimization,
@@ -494,7 +452,7 @@ def _recover_stationary_guarded(failed_manifest, *, selected_output, context, st
 
 def _execute_recovery(session, *, source, failed_manifest, selected_output, numeric_record, names, projection, limits, reuse=False, new_request_record=None, compute_report_record=None, upstream_record=None):
     import json
-    from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
+    from msplatform.adapters.comsol.native_execution import freeze_native_sources, matlab_text, require_launcher_completion, run_private_comsol_process
     from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import file_record, verify_record, record_path
     launcher, sources = freeze_native_sources(session, ('comsolstartup.m', 'solve_assembly_stationary.m', 'read_assembly_stationary_solution.m', 'verify_assembly_electrostatic_bindings.m', 'read_comsol_mesh_size_controls.m', *(('assembly_mesh_identity.m',) if reuse else ())))
@@ -558,24 +516,17 @@ def _execute_recovery(session, *, source, failed_manifest, selected_output, nume
     bootstrap = session.declare_file(session.log_dir / 'reopen_solution.bootstrap.log', 'required_evidence')
     completion = session.declare_file(session.log_dir / 'reopen_solution.launcher.json', 'required_evidence')
     task = session.declare_file(session.input_dir / 'reopen_solution.m', 'required_evidence')
-    runtime = session.run_dir / 'comsol_runtime' / 'reopen_solution'; runtime.mkdir(parents=True)
+    runtime = session.native_work_directory() / 'reopen_solution'
+    runtime.mkdir()
     matlab = launcher.parent.parent / 'matlab'
     call = 'solve_assembly_stationary(' + ','.join(map(matlab_text, (paths['projection'], paths['request'], paths['reopen_geometry'], paths['model'], selected_path, selected_path, report, 'recover'))) + (',' + matlab_text(old_request_path) if reuse else '') + ')'
     task.write_text('addpath(' + matlab_text(matlab) + ');\nresult=' + call + ';\nfid=fopen(' + matlab_text(report) + ",'w','n','UTF-8'); assert(fid>=0); c=onCleanup(@() fclose(fid)); fprintf(fid,'%s',jsonencode(result));\n", encoding='utf-8', newline='\n')
     host = json.dumps({name: str(getattr(session.context, name)) for name in ('workspace','python_executable','host_state_path','policy_path')})
     args = ['-NoProfile','-File',str(launcher),'-HostContextJson',host,'-WorkingDirectory',str(session.run_dir),'-ComsolLauncherPath',str(session.context.tools['comsol_launcher']),'-MatlabRootPath',str(session.context.tools['matlab_root']),'-TaskScript',str(task),'-ReportPath',str(bootstrap),'-StartupAttempts','1','-RunId',session.run_id,'-RunDir',str(runtime),'-CompletionPath',str(completion)]
     guards = [*sources, *frozen, failed_manifest, selected_output, source_manifest, file_record(task, 'required_evidence')]
-    primary = None
-    try:
-        session.run_process('reopen_solution', executable=session.context.powershell_executable, arguments=args, role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
-    except BaseException as error:
-        primary = error; raise
-    finally:
-        try:
-            declare_runtime_files(session, runtime, bootstrap=bootstrap)
-        except BaseException as error:
-            if primary is None: raise
-            primary.add_note('Recovery diagnostic preservation failed: ' + repr(error))
+    run_private_comsol_process(session, 'reopen_solution', completion=completion, bootstrap=bootstrap,
+                                executable=session.context.powershell_executable, arguments=args,
+                                role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
     for record in guards: verify_record('recovery immutable input', record)
     require_launcher_completion(completion, session.run_id)
     if 'STATUS=PASS' not in bootstrap.read_text(encoding='utf-8-sig'): raise ValueError('COMSOL recovery bootstrap failed')

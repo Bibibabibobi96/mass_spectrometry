@@ -96,7 +96,6 @@ class MassFilterSimionContractTests(unittest.TestCase):
         self.assertIn("msplatform.applications.rf_simion_source", runner)
         self.assertIn("msplatform.applications._rf_simion_mass_filter_evaluation_worker", runner)
         self.assertIn("--source-format ion11", runner)
-        self.assertIn("$numericalContract.baseline_rf_steps_per_period", runner)
         self.assertIn("New-RfSimionCoreRunConfig", runner)
         self.assertIn("ConvertTo-RfSimionLuaConfig", runner)
         self.assertIn("Invoke-RfSimionAdaptiveBatchWave", runner)

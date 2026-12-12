@@ -1,9 +1,155 @@
 """Resolve one explicit orthogonal-accelerator/MR mechanical assembly pose."""
 from __future__ import annotations
+import copy
 import math
-from msplatform.assembly.resolve_assembly import derive_assembly_scope
+from functools import partial
+from msplatform.assembly.resolve_assembly import compile_assembly_layout, derive_assembly_scope
 from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform, relative_transform
 from msplatform.contracts.machine_contracts import ModelContractError
+
+def _validate_oa_mr_mechanics(oa, mr, components, poses, *, oa_members, sources=None):
+    upstream_members = oa_members(components[oa])
+    if upstream_members != oa_members(components[mr]["accelerator_component_geometry"]):
+        raise ValueError("selected canonical OA mechanics differ from MR matching authority")
+    expected = sources[mr].get("accelerator_to_mr") if sources is not None else None
+    if expected is not None:
+        relative = relative_transform(
+            RigidTransform.from_contract(poses[oa]), RigidTransform.from_contract(poses[mr]))
+        declared = RigidTransform.from_contract(expected)
+        if (relative.from_frame_id != declared.from_frame_id or relative.to_frame_id != declared.to_frame_id
+                or any(not math.isclose(a, b, rel_tol=0, abs_tol=1e-12) for left, right in
+                       zip(relative.rotation, declared.rotation, strict=True) for a, b in zip(left, right, strict=True))
+                or any(not math.isclose(a, b, rel_tol=0, abs_tol=1e-12) for a, b in
+                       zip(relative.translation_mm, declared.translation_mm, strict=True))):
+            raise ValueError("MR frozen OA relative pose differs from actual assembly")
+    return upstream_members
+
+
+def validate_selected_oa_mr_connections(plan, components, sources, poses):
+    """Check only actual selected OA-to-MR mechanical connections."""
+    selected = set(plan["scope"]["instance_ids"])
+    selected_edges = set(plan["scope"]["connection_ids"])
+    interfaces = plan["components"]
+    links = {}
+    for edge in plan["composition"]["connections"]:
+        if edge["connection_id"] not in selected_edges:
+            continue
+        source, target = edge["upstream"], edge["downstream"]
+        oa, mr = source["instance_id"], target["instance_id"]
+        if (oa in selected and mr in selected and source["port_id"] == "axial_exit"
+                and target["port_id"] == "accelerator_entry"
+                and interfaces[oa]["component_id"] == "orthogonal_accelerator"
+                and interfaces[mr]["component_id"] == "multi_reflection_tof"):
+            if mr in links:
+                raise ValueError("MR accelerator connection is ambiguous")
+            links[mr] = oa
+    if links:
+        from msplatform.components.registry import component_descriptor
+        member_provider = component_descriptor("orthogonal_accelerator").members
+        for mr, oa in links.items():
+            _validate_oa_mr_mechanics(oa, mr, components, poses,
+                oa_members=partial(member_provider, interface=interfaces[oa]), sources=sources)
+
+
+def resolve_mr_assembly_geometry(plan, components, *, oa_members, sources=None):
+    """Admit the selected OA or IP chain, actual mating ports and physical poses."""
+    selected = plan["scope"]["instance_ids"]
+    groups = {name: plan["components"][name]["component_id"] for name in selected}
+    oa = [
+        name for name, project in groups.items() if project == "orthogonal_accelerator"
+    ]
+    ip = [name for name, project in groups.items() if project == 'ion_processor']
+    rf = [name for name, project in groups.items() if project == 'rf_multipole_ion_optics']
+    mr = [
+        name
+        for name, project in groups.items()
+        if project == "multi_reflection_tof"
+    ]
+    if (len(mr) != 1 or not ((len(selected),len(oa),len(ip),len(rf))
+                              in ((2,1,0,0),(2,0,1,0),(3,0,1,1)))):
+        raise ValueError(
+            "OA–MR geometry requires exactly one canonical OA and one complete MR; mixed IP is unsupported"
+        )
+    is_ip = bool(ip)
+    upstream_id, mr_id = (ip if is_ip else oa)[0], mr[0]
+    edges = [
+        e
+        for e in plan["composition"]["connections"]
+        if e["connection_id"] in plan["scope"]["connection_ids"]
+        and e["upstream"] == {"instance_id": upstream_id, "port_id": "extraction_exit" if is_ip else "axial_exit"}
+        and e["downstream"] == {"instance_id": mr_id, "port_id": "accelerator_entry"}
+    ]
+    if len(edges) != 1:
+        raise ValueError(
+            "exactly one selected OA axial-exit to MR entry connection required"
+        )
+    if rf:
+        rf_edges = [e for e in plan['composition']['connections']
+                    if e['connection_id'] in plan['scope']['connection_ids']
+                    and e['upstream'] == {'instance_id':rf[0],'port_id':'mechanical_exit'}
+                    and e['downstream'] == {'instance_id':upstream_id,'port_id':'guide_inlet'}]
+        if len(rf_edges) != 1:
+            raise ValueError('exactly one selected RF mechanical-exit to IP inlet connection required')
+    if is_ip:
+        selected_edges = [e for e in plan['composition']['connections'] if e['connection_id'] in plan['scope']['connection_ids']]
+        if (len(selected_edges) != (2 if rf else 1)
+                or any(e['coupling_mode'] != 'monolithic_joint_solve' for e in selected_edges)):
+            raise ValueError('IP–MR geometry requires exactly the selected continuous mechanical connections')
+    poses = {
+        item["instance_id"]: copy.deepcopy(item["transform"])
+        for item in plan["composition"]["instances"]
+        if item["instance_id"] in selected
+    }
+    upstream_members = None
+    if not is_ip:
+        upstream_members = _validate_oa_mr_mechanics(
+            upstream_id, mr_id, components, poses, oa_members=oa_members, sources=sources)
+    return upstream_id, mr_id, rf[0] if rf else None, is_ip, poses, upstream_members
+
+
+def _oa_mr_connection(plan):
+    components = plan["components"]
+    selected = set(plan["scope"]["instance_ids"])
+    edges = [
+        edge for edge in plan["composition"]["connections"]
+        if edge["connection_id"] in plan["scope"]["connection_ids"]
+        and edge["upstream"]["instance_id"] in selected
+        and edge["downstream"]["instance_id"] in selected
+        and components[edge["upstream"]["instance_id"]]["component_id"] == "orthogonal_accelerator"
+        and edge["upstream"]["port_id"] == "axial_exit"
+        and components[edge["downstream"]["instance_id"]]["component_id"] == "multi_reflection_tof"
+        and edge["downstream"]["port_id"] == "accelerator_entry"
+    ]
+    if len(edges) != 1:
+        raise ModelContractError("composition scope requires one OA axial-exit to MR entry connection")
+    return edges[0]
+
+def place_measured_oa_mount(source, pose):
+    """Recompile a complete OA–MR parent after a measured translation."""
+    # The direct provider consumes a full parent plan, never a pre-clipped scope.
+    if source.get("local_scope") is not None:
+        raise ModelContractError("measured OA mount requires a full parent assembly")
+    composition = copy.deepcopy(source["composition"])
+    edge_id = _oa_mr_connection(source)["connection_id"]
+    edge = next(edge for edge in composition["connections"] if edge["connection_id"] == edge_id)
+    mount = next(member for member in composition["instances"]
+                 if member["instance_id"] == edge["upstream"]["instance_id"])
+    original = RigidTransform.from_contract(mount["transform"])
+    measured = RigidTransform.from_contract(pose)
+    if (measured.from_frame_id, measured.to_frame_id, measured.rotation) != (
+            original.from_frame_id, original.to_frame_id, original.rotation):
+        raise ModelContractError("OA focusing must preserve its authored mount frames and orientation")
+    mount["transform"] = measured.to_contract()
+    check = next(check for check in source["connection_checks"] if check["connection_id"] == edge_id)
+    normal = check["upstream_outward_normal"]
+    separation = [down - up - (after - before)
+                  for down, up, after, before in zip(check["downstream_center_mm"],
+                      check["upstream_center_mm"], measured.translation_mm, original.translation_mm, strict=True)]
+    edge["gap_mm"] = sum(delta * axis for delta, axis in zip(separation, normal, strict=True))
+    edge["transverse_offset_mm"] = [delta - edge["gap_mm"] * axis
+                                     for delta, axis in zip(separation, normal, strict=True)]
+    return compile_assembly_layout(composition, source["components"])
+
 
 def resolve_oa_mr_direct_pose(
     provider_plan: dict[str, object], composition_plan: dict[str, object], *,
@@ -20,19 +166,7 @@ def resolve_oa_mr_direct_pose(
     resolved_plan = derive_assembly_scope(composition_plan, local_scope=local_scope)
     components = resolved_plan["components"]
     selected = set(resolved_plan["scope"]["instance_ids"])
-    edges = [
-        edge for edge in resolved_plan["composition"]["connections"]
-        if edge["connection_id"] in resolved_plan["scope"]["connection_ids"]
-        and edge["upstream"]["instance_id"] in selected
-        and edge["downstream"]["instance_id"] in selected
-        and components[edge["upstream"]["instance_id"]]["component_id"] == "orthogonal_accelerator"
-        and edge["upstream"]["port_id"] == "axial_exit"
-        and components[edge["downstream"]["instance_id"]]["component_id"] == "multi_reflection_tof"
-        and edge["downstream"]["port_id"] == "accelerator_entry"
-    ]
-    if len(edges) != 1:
-        raise ModelContractError("composition scope requires one OA axial-exit to MR entry connection")
-    edge = edges[0]
+    edge = _oa_mr_connection(resolved_plan)
     oa_id, mr_id = edge["upstream"]["instance_id"], edge["downstream"]["instance_id"]
     instances = {item["instance_id"]: item for item in resolved_plan["composition"]["instances"]}
     oa_pose, mr_pose = (RigidTransform.from_contract(instances[key]["transform"]) for key in (oa_id, mr_id))

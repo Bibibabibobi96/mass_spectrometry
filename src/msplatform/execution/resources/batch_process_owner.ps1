@@ -4,6 +4,12 @@ $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $request=[Console]::In.ReadToEnd()|ConvertFrom-Json -AsHashtable
+$observationOnly=$request.ContainsKey('observation_only')
+if($observationOnly-and($request.observation_only-isnot[bool]-or-not$request.observation_only-or
+  $request.role-cne'SIMION'-or@($request.specifications).Count-ne1-or-not$request.observed_operation_id-or
+  $request.specifications[0].operation_id-cne$request.observed_operation_id)){
+  throw 'Observation-only requires one exact cold SIMION operation.'
+}
 . (Join-Path $PSScriptRoot 'host_execution_lease.ps1') -HostContext $request.context
 . (Join-Path $PSScriptRoot 'simion_dispatch_support.ps1')
 $lease=$null;$failure=$null;$release=$null;$wave=$null
@@ -100,6 +106,11 @@ try{
       environment=$row.environment;scheduler_batch=[pscustomobject]$row.scheduler_batch;
       receipt_path=$row.receipt_path;retain_process_handle=$true;on_started=$onStarted}
   })
+  if($observationOnly){
+    $specifications[0]|Add-Member -NotePropertyName prepare -NotePropertyValue ({
+      if($started.Count){throw 'The cold SIMION observation must not be launched again.'}
+    }.GetNewClosure())
+  }
   $prepare={param($observed) [pscustomobject]@{pending=@($specifications|Where-Object{
     $null-eq$observed-or[string]$_.name-cne[string]$observed.process_record.name})}}.GetNewClosure()
   $arguments=@{DispatchPlanPath=$request.dispatch_plan_path;RunDir=$request.run_directory;
@@ -108,16 +119,22 @@ try{
     $first=@($specifications|Where-Object{$_.name-ceq$request.observed_operation_id})
     if($first.Count-ne1){throw 'Observed batch does not uniquely match a declared operation.'}
     $arguments.FirstSpecification=$first[0]
-    $arguments.Replan={param($observed)
-      $args=@('-I','-B','-m','msplatform.execution.simion_dispatch','--recovered-missing-plan',$request.dispatch_plan_path,
-        '--output',$request.dispatch_plan_path,'--observed-initial-peak-bytes',[string]$observed.observed_peak_process_tree_managed_memory_bytes,
-        '--observed-initial-cpu-percent',[string]$observed.observed_process_cpu_percent,
-        '--observed-background-cpu-percent',[string]$observed.observed_background_cpu_percent,
-        '--available-memory-bytes',[string]$observed.available_memory_bytes,'--total-physical-memory-bytes',[string]$observed.total_physical_memory_bytes)
-      if($observed.completed_naturally){$args+='--first-batch-completed'}
-      & $request.context.python_executable @args
-      if($LASTEXITCODE-ne0){throw 'Actual initial observation could not replan the frozen missing partition.'}
-    }.GetNewClosure()
+    if($observationOnly){
+      # The caller can only declare a tail after this sole observed process
+      # has genuinely exited. Reuse the same phase to drain its live handle.
+      $arguments.Replan={}
+    }else{
+      $arguments.Replan={param($observed)
+        $args=@('-I','-B','-m','msplatform.execution.simion_dispatch','--recovered-missing-plan',$request.dispatch_plan_path,
+          '--output',$request.dispatch_plan_path,'--observed-initial-peak-bytes',[string]$observed.observed_peak_process_tree_managed_memory_bytes,
+          '--observed-initial-cpu-percent',[string]$observed.observed_process_cpu_percent,
+          '--observed-background-cpu-percent',[string]$observed.observed_background_cpu_percent,
+          '--available-memory-bytes',[string]$observed.available_memory_bytes,'--total-physical-memory-bytes',[string]$observed.total_physical_memory_bytes)
+        if($observed.completed_naturally){$args+='--first-batch-completed'}
+        & $request.context.python_executable @args
+        if($LASTEXITCODE-ne0){throw 'Actual initial observation could not replan the frozen missing partition.'}
+      }.GetNewClosure()
+    }
   }
   $wave=Invoke-SimionBatchPhase @arguments
   if($wave.resource_budget_exceeded-or@($wave.processes|Where-Object{[int]$_.exit_code-ne0}).Count){throw 'Observed batch wave failed.'}
@@ -173,6 +190,18 @@ if($null-ne$failure){
 }
 $notStarted=@($request.specifications|Where-Object{-not$observations.ContainsKey([string]$_.operation_id)}|ForEach-Object{$_.operation_id})
 $envelope=@{observations=$observations;attempts=$attempts.ToArray();not_started=$notStarted;error=$errorRecord;host_release=$release}
+if($observationOnly-and$null-ne$wave-and$null-ne$wave.observation){
+  $observed=$wave.observation
+  $envelope.initial_observation=@{
+    operation_id=[string]$observed.process_record.name
+    observed_peak_process_tree_managed_memory_bytes=[math]::Max(
+      [int64]$observed.observed_peak_process_tree_managed_memory_bytes,[int64]$observed.process_record.peak_managed_memory_bytes)
+    observed_process_cpu_percent=$observed.observed_process_cpu_percent
+    observed_background_cpu_percent=$observed.observed_background_cpu_percent
+    available_memory_bytes=$observed.available_memory_bytes
+    total_physical_memory_bytes=$observed.total_physical_memory_bytes
+  }
+}
 if($null-ne$native-and$bindingId){
   Write-NativeControlJson $native.receipt @{nonce=$native.nonce;binding_id=$bindingId;receipt=$envelope}
 }

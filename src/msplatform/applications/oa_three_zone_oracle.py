@@ -51,7 +51,7 @@ def evaluate_three_zone_oracle(request: OaThreeZoneOracleRequest, *, artifact_st
         from msplatform.contracts import particle_physics
         if particle_physics.REFERENCE_DATASET_SHA256.lower() != sources['msplatform/physics/data/reference.json']['sha256'].lower():
             raise ValueError('loaded physics constants differ from the selected source dataset')
-        run_id, work = artifact_store.begin_run()
+        run_id, work = artifact_store.begin_run(scope="orthogonal-accelerator", operation="three-zone-design")
         with artifact_store.run_writer(run_id):
             try:
                 with artifact_store.reserve(request.budget_bytes):

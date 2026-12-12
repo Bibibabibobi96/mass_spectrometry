@@ -52,6 +52,8 @@ def _tracing_native_source_paths(plan):
     resources['tracing_collection.py'] = sources / 'tracing_collection.py'
     if plan['flight'].get('tracing_kind') not in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
         resources['results/flight_census.py'] = package / 'results/flight_census.py'
+        resources['applications/prepared_model_admission.py'] = package / 'applications/prepared_model_admission.py'
+        resources['adapters/simion/prepared_model.py'] = sources / 'prepared_model.py'
     resources['adapters/simion/tracing_observations.py'] = sources / 'tracing_observations.py'
     if plan['observations'].get('native_field_observation') is not None:
         resources['adapters/simion/tracing_field_observation.py'] = sources / 'tracing_field_observation.py'
@@ -64,6 +66,14 @@ def tracing_applicability(plan):
     Clock record locations are transportation; their full remaining identities
     are retained. Every other selected source/policy field is included exactly.
     """
+    if 'assembly_recovery_identity' in plan:
+        from msplatform.io.file_identity import canonical_json_sha256
+        return canonical_json_sha256(dict(
+            assembly=plan['assembly_recovery_identity'], flight=plan['flight'],
+            observations=plan['observations'], rows=plan['rows'],
+            ranges=[unit['source_row_range'] for unit in plan['units']],
+        ))
+
     resources = {key:hashlib.sha256(path.read_bytes()).hexdigest()
                  for key,path in _tracing_native_source_paths(plan).items()}
     package = Path(__file__).resolve().parents[1]
@@ -102,7 +112,13 @@ def tracing_applicability(plan):
                 package / 'applications/collision_sources.py',
                 package / 'adapters/simion/collision_conversion.py',
                 package / 'applications/ip_mr_scalar_sources.py',
-                package / 'adapters/comsol/ip_mr_scalar_basis.py',
+                package / 'assembly/models/oa_mr.py',
+                package / 'applications/prepared_model_admission.py',
+                package / 'adapters/simion/prepared_model.py',
+                package / 'assembly/ip_mr_scalar_basis.py',
+                package / 'adapters/comsol/assembly_geometry.py',
+                package / 'applications/comsol_tracing.py',
+                package / 'adapters/comsol/assembly_electrostatic_model.py',
             )
         else:
             scalar_sources = (
@@ -173,7 +189,7 @@ def tracing_applicability(plan):
     return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,allow_nan=False,separators=(',',':')).encode()).hexdigest()
 
 
-def inspect_tracing_recovery(plan, recovery_reference):
+def inspect_tracing_recovery(plan, recovery_reference, *, restore_partition=False):
     """Read only a directly bound terminal manifest; never search ancestors."""
     from msplatform.applications.simion_tracing_execution import collect_tracing_logs
 
@@ -183,10 +199,32 @@ def inspect_tracing_recovery(plan, recovery_reference):
         raise ValueError('tracing recovery requires the canonical run_manifest.json record')
     hashes, manifest = _whole_unit_artifact_hashes(manifest_path.parent)
     index_record = _tracing_unit_index_record(manifest)
-    index = _read_tracing_unit_index(index_record)
     path = Path(index_record['path']).resolve()
-    if hashlib.sha256(path.read_bytes()).hexdigest().upper() != hashes[path]:
+    if restore_partition and (manifest.get('status') not in {'success', 'failed', 'interrupted'}
+            or path.parent != manifest_path.parent / 'logs'):
+        raise ValueError('restoring a partition requires the direct stopped predecessor and its own tracing index')
+    if hashlib.sha256(path.read_bytes()).hexdigest().upper() != hashes.get(path):
         raise ValueError('tracing unit index hash differs')
+    index = _read_tracing_unit_index(index_record)
+    batch_counts = ()
+    if restore_partition:
+        from msplatform.adapters.simion.tracing_units import partition_tracing_units
+
+        count = len(plan['rows'])
+        ranges = []
+        next_row = 1
+        for row in index['units']:
+            span = row.get('source_row_range') if isinstance(row, dict) else None
+            if (not isinstance(span, list) or len(span) != 2
+                    or any(type(value) is not int for value in span)
+                    or span[0] != next_row or not span[0] <= span[1] <= count):
+                raise ValueError('tracing predecessor partition must cover contiguous original ordinals exactly')
+            ranges.append(span[1] - span[0] + 1)
+            next_row = span[1] + 1
+        if next_row != count + 1:
+            raise ValueError('tracing predecessor partition does not cover the complete original cohort')
+        batch_counts = tuple(ranges) if len(ranges) > 1 else ()
+        plan = dict(plan, **partition_tracing_units(plan, batch_counts=batch_counts))
     if (index.get('applicability_sha256') != tracing_applicability(plan)
             or [row['key'] for row in index['units']] != [unit['key'] for unit in plan['units']]):
         raise ValueError('tracing predecessor scientific applicability or partition differs')
@@ -197,11 +235,14 @@ def inspect_tracing_recovery(plan, recovery_reference):
         if hashes.get(Path(record['path']).resolve()) != record['sha256'].upper():
             raise ValueError('tracing predecessor immutable input is not manifest-bound')
         verify_record('tracing predecessor immutable input',record)
-    reused = []
-    for row,unit in zip(index['units'],plan['units'],strict=True):
-        if (row['source_row_range'] != unit['source_row_range'] or row['expected_particle_ids'] != unit['expected_particle_ids']
+    for row, unit in zip(index['units'], plan['units'], strict=True):
+        identifiers = row.get('expected_particle_ids')
+        if (row.get('source_row_range') != unit['source_row_range']
+                or identifiers != unit['expected_particle_ids'] or any(type(pid) is not int for pid in identifiers)
                 or type(row.get('complete')) is not bool):
             raise ValueError('tracing predecessor ordinal/ID/completion facts differ')
+    reused = []
+    for row, unit in zip(index['units'], plan['units'], strict=True):
         if not row['complete']:
             continue  # Do not read or reinterpret partial native output.
         for name in ('stdout_record','process_record'):
@@ -211,7 +252,7 @@ def inspect_tracing_recovery(plan, recovery_reference):
         _validate_completed_unit(row,plan,unit,collect=collect_tracing_logs)
         reused.append(unit['key'])
     return dict(reused_unit_keys=reused,index=index,index_path=str(path),manifest=manifest,
-                predecessor_run_dir=str(manifest_path.parent))
+                predecessor_run_dir=str(manifest_path.parent), batch_counts=batch_counts)
 
 
 def prepare_tracing_recovery(plan, recovery_reference, *, output_dir):

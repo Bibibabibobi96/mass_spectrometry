@@ -108,7 +108,7 @@ def _ip_physical_samples(ip_design: dict, ip_map: dict, ip_translation: tuple, b
     return samples
 
 def compile_ip_assembly_geometry(*, plan: Mapping, components: Mapping, sources: Mapping,
-                                 numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
+                                 numerics: Mapping[str, Any], rf_ip: tuple[str, str]) -> CompiledSimionGeometry:
     """Render one admitted RF and one complete IP with explicit parent-domain numerics.
 
     Only identity IP orientation and the existing RF-to-IP native orientation
@@ -116,11 +116,9 @@ def compile_ip_assembly_geometry(*, plan: Mapping, components: Mapping, sources:
     uses the legacy IP fill operators; it makes no field or trajectory claim.
     """
     names = plan["scope"]["instance_ids"]
-    rf = [n for n in names if plan["components"][n]["component_id"] == "rf_multipole_ion_optics"]
-    ip = [n for n in names if plan["components"][n]["component_id"] == "ion_processor"]
-    if len(names) != 2 or len(rf) != 1 or len(ip) != 1 or set(names) != set(components):
-        raise ValueError("IP geometry requires exactly one complete RF and one IP")
-    rf, ip = rf[0], ip[0]
+    rf, ip = rf_ip
+    if set(names) != {rf, ip} or set(components) != {rf, ip}:
+        raise ValueError("admitted instance IDs differ from the native geometry inputs")
     if not isinstance(numerics, Mapping) or set(numerics) != {"parent_domain", "boundary", "representation", "electrode_group_native_ids"}:
         raise ValueError("IP geometry requires explicit domain, boundary, representation and mappings")
     if numerics["boundary"] != "grounded_pa_faces" or numerics["representation"] != "fractional_legacy_within":
@@ -130,9 +128,6 @@ def compile_ip_assembly_geometry(*, plan: Mapping, components: Mapping, sources:
         raise ValueError("parent_domain requires explicit cell_mm_xyz and pa_bounds_mm")
     cells = normalize_cell_mm_xyz(domain["cell_mm_xyz"])
     box, dimensions = _numerical_box(domain["pa_bounds_mm"], cells)
-    edges = plan["composition"]["connections"]
-    if len(edges) != 1 or edges[0]["upstream"] != dict(instance_id=rf, port_id="mechanical_exit") or edges[0]["downstream"] != dict(instance_id=ip, port_id="guide_inlet") or edges[0]["coupling_mode"] != "monolithic_joint_solve":
-        raise ValueError("RF–IP requires the actual continuous mechanical connection")
     poses = {row["instance_id"]: RigidTransform.from_contract(row["transform"]) for row in plan["composition"]["instances"]}
     identity = ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.))
     if poses[ip].rotation != identity or poses[rf].rotation != RF_Z_TO_FRONTEND_X_ROTATION:

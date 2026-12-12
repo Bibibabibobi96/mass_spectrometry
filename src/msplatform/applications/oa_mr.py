@@ -311,13 +311,13 @@ def _lower_typed_scalar_runtime(session: RunSession, binding: Mapping[str, Any],
     return descriptor_record, tuple(private_records)
 
 
-def _confirm_private_scalar_stop(session: RunSession, descriptor: Mapping[str, Any]) -> None:
-    receipt = Path(descriptor["path"]).with_name("writers_stopped.json")
-    expected = dict(schema_version=1, role="oa_mr_private_scalar_writers_stopped",
-                    run_id=session.run_id, transport_sha256=descriptor["sha256"])
+def _confirm_private_stop(session: RunSession, work: Path, descriptor: Mapping[str, Any] | None) -> None:
+    receipt = work / "writers_stopped.json"
+    expected = dict(schema_version=1, role="oa_mr_private_writers_stopped",
+                    run_id=session.run_id, transport_sha256=descriptor["sha256"] if descriptor else "")
     try:
         if receipt.is_symlink() or _read(receipt) != expected or not session.writers_stopped:
-            raise ValueError("OA–MR private scalar stopped receipt does not match the launched controller")
+            raise ValueError("OA–MR private stopped receipt does not match the launched controller")
     except BaseException:
         if session.writers_stopped:
             session.mark_native_work_writer_uncertain(True)
@@ -441,7 +441,9 @@ def _execute(session: RunSession, *, artifact_store: Any, request: Mapping[str, 
             session.add_input('oa_accelerator_admission', admission_record)
             arguments.extend(('-AcceleratorAdmissionPath', str(admission_path),
                               '-AcceleratorAdmissionSha256', admission_record['sha256']))
+        native_work = session.native_work_directory()
         environment = {
+            "MASS_SPECTROMETRY_OA_MR_PRIVATE_WORK": str(native_work),
             "MASS_SPECTROMETRY_OA_MR_CAPACITY_JSON": json.dumps(session.capacity_session, default=str),
             "MASS_SPECTROMETRY_OA_MR_ARTIFACT_STORE_ROOT": str(artifact_store.root),
             "MASS_SPECTROMETRY_OA_MR_RETENTION_JSON": json.dumps(retention),
@@ -465,19 +467,17 @@ def _execute(session: RunSession, *, artifact_store: Any, request: Mapping[str, 
                     role="SIMION", stage="mrtof_flight",
                     limits={"transient_run_directory_bytes": committed_new_bytes},
                     environment=environment,
-                    **({"run_in_native_work": True} if private_descriptor is not None else {}),
+                    run_in_native_work=True,
                     immutable_input_records=(request_record, controller_record, transport_record, wire_record,
                         frozen_request, frozen_controller, frozen_transport, frozen_wire,
                         *(record for record in (binding_record, admission_record) if record is not None)))
             except BaseException as process_error:
-                if private_descriptor is not None:
-                    try:
-                        _confirm_private_scalar_stop(session, private_descriptor)
-                    except BaseException as stop_error:
-                        process_error.add_note("OA–MR private scalar work retained: " + repr(stop_error))
+                try:
+                    _confirm_private_stop(session, native_work, private_descriptor)
+                except BaseException as stop_error:
+                    process_error.add_note("OA–MR private work retained: " + repr(stop_error))
                 raise
-            if private_descriptor is not None:
-                _confirm_private_scalar_stop(session, private_descriptor)
+            _confirm_private_stop(session, native_work, private_descriptor)
         if receipt["observation"]["exit_code"] != 0:
             raise RuntimeError("OA–MR scientific controller failed; see its frozen summary and logs")
         summary_path = session.artifact_run_dir / "summary.json"

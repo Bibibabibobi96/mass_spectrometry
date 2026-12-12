@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.applications import mr_field_execution as owner
+from msplatform.applications.mr_condition_sources import hold_sampled_mirror_response_pair
 from msplatform.inputs.mr_operations import MirrorResponseBasisRequest
 
 
@@ -374,9 +375,11 @@ dofile(exporter)
             screen_shim = """
 from pathlib import Path
 import sys
-from msplatform.applications import mr_analysis as a, mr_field_execution as owner
-def inert(held, store, *, response_manifest):
-    _, _, axis, _, transverse = owner.hold_sampled_mirror_response_pair(held, store, response_manifest)
+from msplatform.applications import mr_analysis as a
+from msplatform.applications.mr_condition_sources import hold_sampled_mirror_response_pair
+def inert(held, store, *, response_manifest, workers):
+    assert workers == 4
+    _, _, axis, _, transverse = hold_sampled_mirror_response_pair(held, store, response_manifest)
     assert axis.z_mm.tolist() == list(range(6)) and not transverse.electrode_mask.any()
     row = dict(e_slice_index=0,e_voltage_v=52.,mirror_voltages_v=[0.,1.,2.,3.,52.],
                normalized_period_slopes_per_v=[0.,0.,0.],reduced_periods_mm_per_sqrt_v=[2.,2.,2.],
@@ -388,7 +391,7 @@ def inert(held, store, *, response_manifest):
         controlled_software_fixture=True, field_consistent_endpoints=[dict(row,source_index=0,
         field_consistent_endpoint_status='gamma_preflight_failed',gamma_preflight_error='INERT_ONLY')],bracket_count=0)
 a.screen_sampled_mirror_voltages = inert
-raise SystemExit(a._sampled_mirror_screen_worker(sys.argv[1],sys.argv[2],int(sys.argv[3])))
+raise SystemExit(a._sampled_mirror_screen_worker(sys.argv[1],sys.argv[2],int(sys.argv[3]),int(sys.argv[4])))
 """
             def observed(session, operation, **kw):
                 operations.append(operation)
@@ -412,7 +415,7 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
 """
                     kw['arguments'] = ['-I','-B','-c',wire]
                 elif operation == 'screen_sampled_mirror_voltages':
-                    kw['arguments'] = ['-I','-B','-c',screen_shim,*kw['arguments'][-3:]]
+                    kw['arguments'] = ['-I','-B','-c',screen_shim,*kw['arguments'][-4:]]
                 else:
                     self.fail(f'unexpected provider or vendor operation: {operation}')
                 return real_process(session, operation, **kw)
@@ -423,6 +426,15 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
                     artifact_store=store, approved_native=True, committed_new_bytes=budget,
                     run_id='20261208_175810__test__python__inert-response')
                 response_path = Path(sample['manifest']['path'])
+                source_request = load_json_object(response_path.parent / 'inputs/execution_request.json')
+                action = source_request['action']
+                self.assertEqual(Path(action['source_entrypoint']['path']), Path(owner.__file__).resolve())
+                self.assertEqual(action['source_entrypoint']['sha256'], action['entrypoint']['sha256'])
+                from msplatform.applications import mr_condition_sources
+                shared = Path(mr_condition_sources.__file__).resolve()
+                custody, = (record for record in source_request['capacity']['commitment_inputs']
+                            if Path(record['path']) == shared)
+                self.assertEqual(custody['sha256'], file_record(shared)['sha256'])
                 screen_request = SampledMirrorVoltageScreenRequest(response_path)
                 screen = calculate(screen_request, context=ctx, artifact_store=store,
                     run_id='20261208_175811__test__python__inert-screen')
@@ -581,8 +593,10 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
 
             @contextmanager
             def held_author_inputs(records):
-                expected = [source_inputs[key] for key in ("sampling_plan", "physical_model", "numerical_contract")]
-                self.assertEqual(records, expected)
+                names = ("sampling_plan", "physical_model", "numerical_contract")
+                if "oa_focus_manifest" in source_inputs:
+                    names += ("oa_component_contract", "oa_provider_plan", "composition_plan")
+                self.assertEqual(records, [source_inputs[key] for key in names])
                 for record in records:
                     self.assertEqual(record, file_record(Path(record["path"]), "required_evidence"))
                 yield
@@ -590,18 +604,45 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
             with (patch('msplatform.applications.mr_condition_sources.registered_native_manifest_record',
                         side_effect=lambda _, path: registered[path]),
                   patch('msplatform.applications.mr_condition_sources.enter_native_stage', side_effect=enter),
-                  patch('msplatform.io.manifest_records.guarded_input_records', side_effect=held_author_inputs),
+                  patch('msplatform.applications.mr_condition_sources.guarded_input_records', side_effect=held_author_inputs),
                   ExitStack() as held):
-                sources, regional, potential, axial, transverse = owner.hold_sampled_mirror_response_pair(
+                sources, regional, potential, axial, transverse = hold_sampled_mirror_response_pair(
                     held, object(), manifest_path)
                 self.assertEqual(sources, source_inputs)
                 self.assertEqual(regional, ownership)
+                with self.assertRaisesRegex(ValueError, 'sealed OA focus hold'):
+                    hold_sampled_mirror_response_pair(held, object(), manifest_path, hold_focus=lambda *args: None)
+                focused_store = object()
+                source_inputs['oa_focus_manifest'] = manifest_record
+                with self.assertRaisesRegex(ValueError, 'sealed OA focus hold'):
+                    hold_sampled_mirror_response_pair(held, focused_store, manifest_path)
+                focus_names = ('oa_component_contract', 'oa_provider_plan', 'composition_plan')
+                for name in focus_names:
+                    path = authored / (name + '.json')
+                    path.write_text('{}', encoding='utf-8')
+                    source_inputs[name] = file_record(path, 'required_evidence')
+
+                def hold_focus(stack, store, records):
+                    self.assertIs(stack, held)
+                    self.assertIs(store, focused_store)
+                    self.assertEqual(records['oa_focus_manifest'], manifest_record)
+                    self.assertNotIn('exact_k_manifest', records)
+                    return None, manifest_record
+
+                _, focused_regions, *_ = hold_sampled_mirror_response_pair(
+                    held, focused_store, manifest_path, hold_focus=hold_focus)
+                self.assertEqual(focused_regions, ownership)
+                with self.assertRaisesRegex(ValueError, 'differs from the OA focus workpoint'):
+                    hold_sampled_mirror_response_pair(held, focused_store, manifest_path,
+                                                      hold_focus=lambda *_: (None, exact_record))
+                for name in ('oa_focus_manifest', *focus_names):
+                    source_inputs.pop(name)
                 self.assertEqual(transverse.probe_y_mm, 280.)
                 np.testing.assert_array_equal(potential.response_v, transverse.potential_v[1])
                 np.testing.assert_array_equal(axial.ez_response_v_per_mm, transverse.field_v_per_mm[1, ..., 2])
                 registered[exact_record["path"]] = dict(exact_record, sha256="0" * 64)
                 with self.assertRaisesRegex(ValueError, "exact-K Store generation"):
-                    owner.hold_sampled_mirror_response_pair(held, object(), manifest_path)
+                    hold_sampled_mirror_response_pair(held, object(), manifest_path)
                 registered[exact_record["path"]] = exact_record
                 old_plan_record = source_inputs["sampling_plan"]
                 bound_plan = Path(old_plan_record["path"])
@@ -611,32 +652,32 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
                 bound_plan.write_text(json.dumps(misaligned), encoding="utf-8")
                 source_inputs["sampling_plan"] = file_record(bound_plan, "required_evidence")
                 with self.assertRaisesRegex(ValueError, "coordinates differ from the frozen physical lattice"):
-                    owner.hold_sampled_mirror_response_pair(held, object(), manifest_path)
+                    hold_sampled_mirror_response_pair(held, object(), manifest_path)
                 bound_plan.write_bytes(original)
                 source_inputs["sampling_plan"] = old_plan_record
                 detached = manifest['outputs'].pop()
                 with self.assertRaisesRegex(ValueError, 'not uniquely bound'):
-                    owner.hold_sampled_mirror_response_pair(held, object(), manifest_path)
+                    hold_sampled_mirror_response_pair(held, object(), manifest_path)
                 manifest['outputs'].append(detached)
                 summary['outputs']['axis'] = summary['outputs']['field']
                 with self.assertRaisesRegex(ValueError, 'canonical Parquet'):
-                    owner.hold_sampled_mirror_response_pair(held, object(), manifest_path)
+                    hold_sampled_mirror_response_pair(held, object(), manifest_path)
                 summary.pop('regional_ownership')
                 with self.assertRaisesRegex(ValueError, 'explicitly regional'):
-                    owner.hold_sampled_mirror_response_pair(held, object(), manifest_path)
+                    hold_sampled_mirror_response_pair(held, object(), manifest_path)
 
     def test_field_native_duration_is_projected_from_the_same_simion_contract(self):
         caps=dict(wall_clock_seconds_by_solver={'simion':45},transient_run_directory_bytes=4,
             process_tree_working_set_bytes=3,minimum_system_available_memory_bytes=2,
             compact_final_retained_bytes=1,automatic_retry_count=0)
-        plain=owner._mirror_provider_process_limits(caps)
+        plain=owner._simion_field_process_limits(caps)
         self.assertEqual(plain['wall_clock_seconds'],45)
         self.assertNotIn('wall_clock_seconds_by_solver',plain)
         self.assertEqual(caps['wall_clock_seconds_by_solver'],{'simion':45})
         for bad in (plain,dict(caps,wall_clock_seconds_by_solver={'comsol':45}),
                     dict(caps,wall_clock_seconds_by_solver={'simion':0})):
             with self.assertRaisesRegex(ValueError,'bounded'):
-                owner._mirror_provider_process_limits(bad)
+                owner._simion_field_process_limits(bad)
 
     def test_explicit_member_reuse_runs_only_missing_groups_and_keeps_source_assets(self):
         from msplatform.execution.native_artifact_controls import (

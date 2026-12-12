@@ -1,6 +1,6 @@
 """Shared physical voltage source parsing retains the original lookup contract."""
 import unittest
-from msplatform.contracts.electrode_sources import physical_voltage_value
+from msplatform.contracts.electrode_sources import physical_voltage_value, require_grounded_potential
 
 
 class ElectrodeSourceTests(unittest.TestCase):
@@ -16,3 +16,13 @@ class ElectrodeSourceTests(unittest.TestCase):
         for value in (True, False, float('nan'), float('inf'), float('-inf'), '1'):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'voltage source is not finite'):
                 physical_voltage_value({'v': value}, '/v')
+    def test_voltage_contract_rejects_every_nonzero_or_nonfinite_value(self) -> None:
+        for value in (0, 0.0, -0.0):
+            with self.subTest(value=value):
+                result = require_grounded_potential(value, "shield")
+                self.assertIs(type(result), float)
+                self.assertEqual(result, 0.0)
+        for value in (3.0, -1e-15, float("nan"), float("inf"), False, True, "0", None):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, r"^shield must be exactly 0 V \(grounded\)$"):
+                    require_grounded_potential(value, "shield")

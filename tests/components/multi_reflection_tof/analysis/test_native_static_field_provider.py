@@ -1641,12 +1641,20 @@ class RefinedPayloadPublicationTest(unittest.TestCase):
             p.main()
 
     def test_binding_publication_records_complete_new_refine_validation(self):
-        with patch.object(p, "field_binding_spec", return_value={"role": "fixture_binding"}):
-            self.invoke_binding()
+        grid = dict(box_mm=[0, 0, 0, .1, .1, .1], pitch_mm=[.1]*3, dimensions=[2]*3)
+        self.plan.update(role="mrtof_geometry_transport_field_plan", collision_instances=[],
+                         fly_authorized=False, qualification_passed=False, window_labels=["window_0"],
+                         levels=dict(parent=grid, window_0=dict(grid, name="local",
+                             active_box_mm=grid["box_mm"], parent_label="parent")))
+        Path(str(self.payload_path("parent")) + "-surf").write_bytes(b"fixture sidecar")
+        self.invoke_binding()
         receipt = json.loads((self.root / "results/pa_payload_validation.json").read_text())
         self.assertEqual(set(receipt["levels"]), {"parent", "window_0"})
         self.assertTrue(all(row["finite_nodes"] == row["expected_nodes"] == 8 for row in receipt["levels"].values()))
-        self.assertTrue((self.root / "results/field_binding.json").is_file())
+        binding = json.loads((self.root / "results/field_binding.json").read_text())
+        self.assertEqual(binding["role"], "mrtof_native_scalar_field_binding")
+        self.assertTrue(binding["parent"]["surface_path"].endswith("c0_static.pa-surf"))
+        self.assertIsNone(binding["refinement_windows"][0]["surface_path"])
 
     def test_invalid_new_refine_blocks_binding_publication(self):
         for value in (float('nan'), float('inf'), -float('inf'), -101., 301.):

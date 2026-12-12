@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -39,18 +40,23 @@ class InertSession(RunSession):
         self.calls.append((operation_id, kwargs))
         if self.mode == "process_failure":
             raise RuntimeError("inert observed process failure")
-        request_path = Path(kwargs["arguments"][-1])
+        request_path, projection_sha = kwargs["arguments"][-2:]
+        request_path = Path(request_path)
         if self.mode == "worker_escape":
             request = json.loads(request_path.read_text(encoding="utf-8"))
             request["step_path"] = str(self.run_dir.parent / "escaped.step")
             request_path.write_text(json.dumps(request), encoding="utf-8")
-        elif self.mode == "worker_bool_schema":
+        elif self.mode in {"worker_bool_schema", "worker_v1_schema"}:
             request = json.loads(request_path.read_text(encoding="utf-8"))
-            request["schema_version"] = True
+            request["schema_version"] = True if self.mode == "worker_bool_schema" else 1
+            request_path.write_text(json.dumps(request), encoding="utf-8")
+        elif self.mode == "worker_projection_edit":
+            request = json.loads(request_path.read_text(encoding="utf-8"))
+            request["projection"]["names"][0] = "forged"
             request_path.write_text(json.dumps(request), encoding="utf-8")
         stream = io.StringIO()
         with contextlib.redirect_stdout(stream):
-            export_worker(request_path)
+            export_worker(request_path, projection_sha)
         (self.log_dir / "operation_0001.stdout.log").write_text(
             "" if self.mode == "missing_marker" else stream.getvalue(), encoding="utf-8")
         if self.mode in {"missing_step", "missing_report"}:
@@ -88,17 +94,32 @@ def inert_export(projection, *, destination):
 
 
 def inert_projection(snapshot, *, representation, options):
+    from msplatform.adapters.cadquery.step import step_export_filename
+
     return dict(representation=representation, step_options=options,
-                local_component=snapshot.get("cad_target") == "component")
+                filename=step_export_filename(options), root_name=options.get("name", "mass_spectrometry"),
+                members=[dict(instance_id="one", member_id="body")], names={("one", "body"): "one.body"},
+                local_component=snapshot.get("cad_target") == "component", neutral_members={},
+                parent_instance_ids=["one"], selected_instance_ids=["one"], node_names={"one": "component.one"})
+
+
+def execute_projected_test_export(root, snapshot, *, representation, options, neutral_sources=None):
+    from msplatform.applications.cad_projection import resolve_step_projection
+
+    projection = resolve_step_projection(snapshot, representation=representation, options=options)
+    return execute_cad_export(InertSession(root), snapshot=snapshot, projection=projection,
+        representation=representation, options=options, neutral_sources=neutral_sources, limits={"timeout_seconds": 20})
 
 
 class CadExecutionTests(unittest.TestCase):
     def execute(self, session, snapshot=None):
-        with patch("msplatform.adapters.cadquery.step.export_assembly_step", side_effect=inert_export) as exporter, \
-             patch("msplatform.applications.cad_projection.resolve_step_projection", side_effect=inert_projection):
-            result = execute_cad_export(session, snapshot=snapshot if snapshot is not None else {"explicit_complete_test_snapshot": "transport_only"},
-                representation="physical_solids", options={"write_pcurves": False, "precision_mode": 0},
-                limits={"timeout_seconds": 20})
+        if snapshot is None:
+            snapshot = {"explicit_complete_test_snapshot": "transport_only"}
+        options = {"write_pcurves": False, "precision_mode": 0}
+        projection = inert_projection(snapshot, representation="physical_solids", options=options)
+        with patch("msplatform.adapters.cadquery.step.export_assembly_step", side_effect=inert_export) as exporter:
+            result = execute_cad_export(session, snapshot=snapshot, projection=projection,
+                representation="physical_solids", options=options, limits={"timeout_seconds": 20})
         return result, exporter
 
     def test_action_freezes_inputs_uses_one_installed_worker_and_returns_owner_contract(self):
@@ -115,6 +136,8 @@ class CadExecutionTests(unittest.TestCase):
             self.assertEqual(call["executable"], Path(sys.executable))
             self.assertEqual(call["arguments"][:2], ["-c", WORKER_CODE])
             self.assertNotIn("environment", call)
+            self.assertEqual({Path(record["path"]).name for record in call["immutable_input_records"]},
+                             {"cad_assembly.json", "cad_options.json", "cad_export_request.json"})
             product = result["manifest_extra_fields"]["products"]["cad_geometry"]
             self.assertEqual(product["kind"], "cad_geometry")
             self.assertEqual(product["status"], "complete")
@@ -128,14 +151,88 @@ class CadExecutionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "undeclared file"):
                 session.classify_file(undeclared)
 
+    def test_public_export_runs_in_fresh_child_without_frontend_provider_or_resolver(self):
+        from msplatform.components.catalog import resolve_component
+        from msplatform.compute.api import calculate
+        from msplatform.compute.cad import CadExportRequest
+        from tests.contracts.test_support.registered_component import ensure_registered
+
+        ensure_registered()
+        target = resolve_component({"provider_id": "toy_registered", "design": {"width_mm": 3}})
+        bootstrap = '''
+import importlib.abc
+import sys
+class NoFrontend(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in {"cadquery", "msplatform.applications.cad_projection"}:
+            raise AssertionError("CAD child must not import frontend or real CAD: " + fullname)
+assert "msplatform.components.registry" not in sys.modules
+sys.meta_path.insert(0, NoFrontend())
+from msplatform.adapters.cadquery import step
+from msplatform.components import catalog, registry
+assert "toy_registered" not in registry.registered_providers()
+def no_lookup(*args, **kwargs):
+    raise AssertionError("CAD child attempted a component provider lookup")
+catalog.provider_descriptor = registry.provider_descriptor = registry.component_descriptor = no_lookup
+def write_projection(projection, *, destination):
+    assert projection["names"] == {("toy_registered", "body"): "toy_registered.body"}
+    member, = projection["members"]
+    assert member["shape"]["parts"][0]["size_mm"] == [3, 3, 3]
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(b"INERT_TRANSPORT_NOT_STEP_OR_SCIENTIFIC_EVIDENCE")
+    return dict(schema_version=1, role="assembly_step_projection", representation=projection["representation"],
+                length_unit="mm", step_path=str(destination), options=projection["step_options"],
+                structure="component_member")
+step.export_assembly_step = write_projection
+'''
+        class FreshSession(InertSession):
+            def run_process(self, operation_id, **kwargs):
+                self.calls.append((operation_id, kwargs))
+                flag, code, request, expected = kwargs["arguments"]
+                if self.mode == "forged":
+                    document = json.loads(Path(request).read_text(encoding="utf-8"))
+                    document["projection"]["names"][0] = "plausible.forgery"
+                    Path(request).write_text(json.dumps(document), encoding="utf-8")
+                process = subprocess.run([str(kwargs["executable"]), "-B", flag, bootstrap + code, request, expected],
+                    cwd=self.run_dir, capture_output=True, timeout=30, check=False)
+                self.assert_process = process
+                if process.returncode:
+                    raise ValueError(process.stderr.decode("utf-8", errors="replace"))
+                (self.log_dir / "operation_0001.stdout.log").write_bytes(process.stdout)
+
+        options = dict(representation="physical_solids", write_pcurves=False, precision_mode=0)
+        for mode in ("success", "forged"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                session = FreshSession(root, mode)
+                sentinel = object()
+                result = {}
+                def own(*args, **kwargs):
+                    result.update(kwargs["action"](session))
+                    return {"manifest": {}}
+                stage = dict(limits={"transient_run_directory_bytes": 1024**2}, artifact_retention={})
+                with patch("msplatform.execution.owner.run_managed_stage", side_effect=own), \
+                     patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, {})), \
+                     patch("msplatform.results.artifacts.open_artifact", return_value=sentinel):
+                    request = CadExportRequest(target, "step", options)
+                    if mode == "success":
+                        self.assertIs(calculate(request, context=session.context, artifact_store=object()), sentinel)
+                        self.assertEqual(result["status"], "success")
+                    else:
+                        with self.assertRaisesRegex(ValueError, "CAD projection differs from its owner binding"):
+                            calculate(request, context=session.context, artifact_store=object())
+                        self.assertFalse(session.result_dir.exists())
+                self.assertEqual(len(session.calls), 1)
+
     def test_optional_export_name_is_frozen_and_worker_requires_exact_admitted_leaf(self):
         options = dict(write_pcurves=False,precision_mode=0,name="O'Brien RF")
         with tempfile.TemporaryDirectory() as directory:
             session = InertSession(Path(directory))
-            with patch('msplatform.adapters.cadquery.step.export_assembly_step', side_effect=inert_export), \
-                 patch("msplatform.applications.cad_projection.resolve_step_projection", side_effect=inert_projection):
-                result = execute_cad_export(session, snapshot={'transport':'inert'},representation='physical_solids',
-                    options=options,limits={'timeout_seconds':20})
+            snapshot = {'transport': 'inert'}
+            projection = inert_projection(snapshot, representation='physical_solids', options=options)
+            with patch('msplatform.adapters.cadquery.step.export_assembly_step', side_effect=inert_export):
+                result = execute_cad_export(session, snapshot=snapshot, projection=projection,
+                    representation='physical_solids', options=options, limits={'timeout_seconds':20})
             step = session.result_dir/(options['name']+'.step')
             self.assertIn(str(step), result['output_paths'])
             self.assertFalse((session.result_dir/'assembly.step').exists())
@@ -149,17 +246,17 @@ class CadExecutionTests(unittest.TestCase):
             request_path.write_text(json.dumps(request),encoding='utf-8')
             with patch('msplatform.adapters.cadquery.step.export_assembly_step') as exporter:
                 with self.assertRaisesRegex(ValueError,'owned destination'):
-                    export_worker(request_path)
+                    export_worker(request_path, session.calls[0][1]["arguments"][-1])
                 exporter.assert_not_called()
         with tempfile.TemporaryDirectory() as directory:
             session = InertSession(Path(directory))
             with self.assertRaisesRegex(ValueError,'filename stem'):
-                execute_cad_export(session,snapshot={},representation='physical_solids',
+                execute_cad_export(session,snapshot={},projection={},representation='physical_solids',
                     options=dict(options,name='../escape'),limits={})
             self.assertFalse(session.input_dir.exists())
             self.assertEqual(session.calls,[])
             with self.assertRaisesRegex(ValueError,'English/ASCII'):
-                execute_cad_export(session,snapshot={},representation='physical_solids',
+                execute_cad_export(session,snapshot={},projection={},representation='physical_solids',
                     options=dict(options,name='质谱'),limits={})
             self.assertFalse(session.input_dir.exists())
             self.assertEqual(session.calls,[])
@@ -180,7 +277,7 @@ class CadExecutionTests(unittest.TestCase):
 
     def test_partial_marker_missing_outputs_tampering_and_worker_boundary_fail_closed(self):
         for mode in ("missing_marker", "missing_step", "missing_report", "tampered_step", "tampered_input",
-                     "bool_report_schema", "worker_escape", "worker_bool_schema", "process_failure"):
+                     "bool_report_schema", "worker_escape", "worker_bool_schema", "worker_v1_schema", "worker_projection_edit", "process_failure"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 session = InertSession(Path(directory), mode)
                 exception = (AssertionError if mode in {"tampered_step", "tampered_input"} else

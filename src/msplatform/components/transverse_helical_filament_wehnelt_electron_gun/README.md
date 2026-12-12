@@ -24,7 +24,7 @@ CLI 验证科学输入，再用 `ExecutionContext` 和 `ArtifactStore` 提交同
 The three stage implementations and contract helpers have one canonical owner in
 [`msplatform.adapters.comsol/matlab`](../../adapters/comsol/matlab). The MATLAB
 `build_wehnelt_model(resolvedContractPath, runDirectory)` wrapper retains the original intermediate MPH
-chain. The Python `msplatform.adapters.comsol.wehnelt_model.build_wehnelt_model(baseline, modes, mode_id=...,
+chain. The Python `msplatform.applications.electron_source_models.build_wehnelt_model(baseline, modes, mode_id=...,
 evidence_particle_count=..., context=..., artifact_store=...)` operation freezes and protects its actual
 inputs through the existing managed owner, builds all three stages and independently cold-reopens the final
 model. The inlet count configures the unsolved model and does not create a particle realization. Parameters,

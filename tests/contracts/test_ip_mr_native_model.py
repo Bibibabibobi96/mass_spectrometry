@@ -9,7 +9,8 @@ from pathlib import Path
 from tests.contracts.test_support.dual_cone_transport import HARNESS
 from tests.contracts import test_ip_mr_model as fixture_models
 from tests.contracts.test_simion_rf_prepared_model import assets_at
-from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model, render_model_configuration, require_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, render_model_configuration, require_prepared_model
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.adapters.simion.lua_serialization import lua_value
@@ -26,7 +27,7 @@ class IpMrNativeModelTests(unittest.TestCase):
         for fixture in self.fixtures:
             with self.subTest(count=len(fixture.compiled.frontend_gems)), tempfile.TemporaryDirectory() as directory:
                 root=Path(directory).resolve();geometry=fixture.compiled
-                model=compile_prepared_model(geometry,geometry.components_resolved,drive=fixture.drive,physics=RF_IP_PHYSICS)
+                model=compile_admitted_prepared_model(geometry,geometry.components_resolved,drive=fixture.drive,physics=RF_IP_PHYSICS)
                 assets=assets_at(root/'source',geometry);count=len(geometry.frontend_gems)
                 plan=plan_model_preparation(model,geometry_assets=assets,run_directory=root/'run',
                     seed_record=file_record(structural_seed_path(count),'required_evidence'),
@@ -55,7 +56,7 @@ class IpMrNativeModelTests(unittest.TestCase):
         for fixture in self.fixtures:
             with self.subTest(count=len(fixture.compiled.frontend_gems)), tempfile.TemporaryDirectory() as directory:
                 root=Path(directory); geometry=fixture.compiled
-                model=compile_prepared_model(geometry,geometry.components_resolved,drive=fixture.drive,physics=RF_IP_PHYSICS)
+                model=compile_admitted_prepared_model(geometry,geometry.components_resolved,drive=fixture.drive,physics=RF_IP_PHYSICS)
                 config=root/'model.lua';config.write_text(render_model_configuration(model),encoding='utf8')
                 seed=root/'seed.iob';seed.write_bytes(b'INERT_SEED')
                 control=root/'empty.fly2';control.write_text('particles{coordinates=0,}')
