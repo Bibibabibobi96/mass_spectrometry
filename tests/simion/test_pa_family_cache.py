@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -979,6 +980,206 @@ class StoreTransactionTests(unittest.TestCase):
         )
         self.assertEqual(published.action_required, "complete")
         self.assertEqual((published.generation_directory / "field.response1.pa").read_bytes(), b"good")
+
+
+class StoppedRegionalBuildEvidenceTests(unittest.TestCase):
+    def test_build_binding_requires_same_stage_family_process_and_release(self):
+        import sqlite3
+        from contextlib import closing
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            run = root / 'runs' / 'previous'
+            (run / 'results').mkdir(parents=True)
+            config = run / 'run_config.json'
+            config.write_text('{}', encoding='utf-8')
+            host = root / 'host.sqlite3'
+            with closing(sqlite3.connect(host)) as db, db:
+                db.execute('CREATE TABLE state (id INTEGER, document TEXT)')
+                db.execute('INSERT INTO state VALUES (?,?)', (1, json.dumps({'schema_version': 1, 'records': []})))
+            host_info = host.stat()
+            release = {'inherited': False, 'token': 'host-token',
+                       'result': {'status': 'released', 'token': 'host-token'}, 'error': None}
+            operation = {'operation_id': 'build_regional_family',
+                         'observation': {'exit_confirmed': True, 'returncode': 0, 'process_id': 123,
+                                         'process_started_at_utc_ticks': 100},
+                         'resource_release_id': 'release'}
+            release_row = {'release_id': 'release', 'completion_receipt': {'host_release': release}}
+            proof = {'writers_stopped': True, 'operations': [operation], 'resource_releases': [release_row]}
+            completion = run / 'results' / 'execution_completion.json'
+            completion.write_text(json.dumps({'writer_completion': proof}), encoding='utf-8')
+            manifest = {'run_id': 'previous', 'run_config': {'path': str(config)},
+                        'outputs': [{'path': str(completion)}]}
+            catalog = root / 'catalog.sqlite3'
+            with closing(sqlite3.connect(catalog)) as db, db:
+                db.execute('''CREATE TABLE native_bindings(id TEXT, operation_id TEXT, worker_pid INTEGER,
+                    worker_started TEXT, host_token TEXT, host_state_path TEXT, host_file_id TEXT,
+                    completion TEXT, state TEXT)''')
+                db.execute('CREATE TABLE native_binding_controls(binding_id TEXT, control_id TEXT, kind TEXT)')
+                db.execute('INSERT INTO native_bindings VALUES (?,?,?,?,?,?,?,?,?)',
+                    ('binding', 'build_regional_family', 123, '100', 'host-token', str(host),
+                     json.dumps([host_info.st_dev, host_info.st_ino]), json.dumps(proof), 'complete'))
+                db.executemany('INSERT INTO native_binding_controls VALUES (?,?,?)',
+                    [('binding', 'family-claim', 'claim'), ('binding', 'stage-claim', 'stage_writer')])
+
+            class FixtureStore:
+                def _db(self):
+                    return closing(sqlite3.connect(catalog))
+
+            store_owner._require_stopped_regional_build(FixtureStore(), 'family-claim', 'stage-claim', manifest)
+            for family, stage in [('wrong-family', 'stage-claim'), ('family-claim', 'wrong-stage')]:
+                with self.subTest(family=family, stage=stage), self.assertRaises(PAFamilyCacheError):
+                    store_owner._require_stopped_regional_build(FixtureStore(), family, stage, manifest)
+            operation['observation']['returncode'] = 1
+            completion.write_text(json.dumps({'writer_completion': proof}), encoding='utf-8')
+            with self.assertRaisesRegex(PAFamilyCacheError, 'successful build'):
+                store_owner._require_stopped_regional_build(FixtureStore(), 'family-claim', 'stage-claim', manifest)
+            operation['observation']['returncode'] = 0
+            operation['observation']['process_id'] = 124
+            completion.write_text(json.dumps({'writer_completion': proof}), encoding='utf-8')
+            with self.assertRaisesRegex(PAFamilyCacheError, 'binding differs'):
+                store_owner._require_stopped_regional_build(FixtureStore(), 'family-claim', 'stage-claim', manifest)
+
+    @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell required')
+    def test_stopped_inventory_reopens_under_original_claim(self):
+        from dataclasses import replace
+        from msplatform.execution.completion import no_particle_batch_completion_api
+        from msplatform.execution.native_artifact_controls import protect_native_source_claims
+        from msplatform.execution.owner import current_managed_native_store, run_managed_stage
+        from tests.contracts.test_execution_runtime import NormalOwnerTests
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            helper = NormalOwnerTests()
+            policy = root / 'capacity.json'
+            policy.write_text(json.dumps(helper._policy()), encoding='utf-8')
+            context = replace(helper._context(root), capacity_policy_path=policy)
+            context.workspace.mkdir(parents=True)
+            names = ('raw.pa0', 'basis.pa1')
+            roles = {name: 'solver_native_binary' for name in names}
+            family = identity()
+            cache_key = canonical_pa_family_cache_key(family)
+            plan = {'components': [dict(cacheable=True, role='regional_fast_adjust', identity=family,
+                                         cache_key=cache_key, expected_files=names)]}
+            observed = {}
+
+            def initial(session):
+                store = current_managed_native_store()['store']
+                _, builders, _ = store_owner.hold_private_pa_builders(session, store, plan)
+                item, = builders
+                with protect_native_source_claims(store, (item['claim_id'],)):
+                    session.run_process('build_regional_family', executable=Path(sys.executable),
+                        arguments=['-c', 'print("inert regional build")'], role='GATE',
+                        stage='software_tests', limits=None)
+                    payload = item['directory'] / 'payload'
+                    for name in names:
+                        (payload / name).write_bytes(('inert ' + name).encode())
+                    pending = store_owner.advance_private_pa_family(item['directory'], item['asset_id'], family, names)
+                    observed.update(asset_id=item['asset_id'], inventory=pending.inventory_sha256,
+                                    transaction=item['directory'] / pa_records.TRANSACTION_NAME)
+                    try:
+                        session.run_process('verify_regional_family', executable=Path(sys.executable),
+                            arguments=['-c', 'raise SystemExit(7)'], role='GATE',
+                            stage='software_tests', limits=None)
+                    except BaseException as failure:
+                        snapshot = store_owner.snapshot_stopped_pa_builder(store, asset_id=item['asset_id'],
+                            claim_id=item['claim_id'], directory=item['directory'], identity=family,
+                            filenames=names, session=session, operation_id='verify_regional_family')
+                        failure.failure_output_paths = [str(snapshot)]
+                        raise
+
+            args = helper._arguments(root, initial)
+            store = args['artifact_store']
+            args.update(run_id='20261212_100000__test__python__regional-old',
+                expected_operation_ids=('build_regional_family', 'verify_regional_family'),
+                operation_dependencies={'verify_regional_family': ['build_regional_family']},
+                action_record=file_record(Path(__file__), 'required_evidence'),
+                completion_api=no_particle_batch_completion_api)
+            with self.assertRaises(Exception):
+                run_managed_stage(context, **args)
+            manifest_path = next(store.root.glob('assets/native_stage/*/*/runs/*/run_manifest.json'))
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+            snapshot = next(item for item in manifest['outputs']
+                            if Path(item['path']).name.startswith('pa_transaction_'))
+            previous = {'manifest': file_record(manifest_path, 'required_evidence'), 'snapshot': snapshot,
+                        'transaction_path': str(observed['transaction'])}
+            old_manifest, old_snapshot = manifest_path.read_bytes(), Path(snapshot['path']).read_bytes()
+            old_transaction = json.loads(observed['transaction'].read_text(encoding='utf-8'))
+            original_files = {name: (observed['transaction'].parent / 'payload' / name).read_bytes() for name in names}
+
+            def reopen(session, *, fail=False):
+                for bad_previous, bad_family, bad_inventory in (
+                    (previous, family, '0' * 64),
+                    ({**previous, 'snapshot': {**snapshot, 'sha256': '0' * 64}}, family, observed['inventory']),
+                    (previous, {**family, 'mesh': {'mm_per_gu': [2, 1, 1]}}, observed['inventory']),
+                ):
+                    with self.assertRaises((ValueError, PAFamilyCacheError)):
+                        with store_owner.hold_stopped_regional_pa_verification(store, previous=bad_previous,
+                                identity=bad_family, filenames=names, inventory_sha256=bad_inventory,
+                                session=session, roles=roles):
+                            self.fail('mismatched source entered the verifier')
+                store_key = pa_records.pa_family_store_key(family, names)
+                with store.adopt_inplace_asset(observed['asset_id'], expected_key=store_key):
+                    with self.assertRaises((ValueError, OSError, TimeoutError)):
+                        with store_owner.hold_stopped_regional_pa_verification(store, previous=previous,
+                                identity=family, filenames=names, inventory_sha256=observed['inventory'],
+                                session=session, roles=roles):
+                            self.fail('held builder entered a second verifier')
+                payload_file = observed['transaction'].parent / 'payload' / names[0]
+                payload_file.chmod(stat.S_IREAD | stat.S_IWRITE)
+                payload_file.write_bytes(b'x' * len(original_files[names[0]]))
+                payload_file.chmod(stat.S_IREAD)
+                try:
+                    with self.assertRaises((ValueError, OSError, PAFamilyCacheError)):
+                        with store_owner.hold_stopped_regional_pa_verification(store, previous=previous,
+                                identity=family, filenames=names, inventory_sha256=observed['inventory'],
+                                session=session, roles=roles):
+                            self.fail('changed payload entered the verifier')
+                finally:
+                    payload_file.chmod(stat.S_IREAD | stat.S_IWRITE)
+                    payload_file.write_bytes(original_files[names[0]])
+                    payload_file.chmod(stat.S_IREAD)
+                with store_owner.hold_stopped_regional_pa_verification(store, previous=previous,
+                        identity=family, filenames=names, inventory_sha256=observed['inventory'],
+                        session=session, roles=roles) as source:
+                    self.assertEqual(source['asset_id'], observed['asset_id'])
+                    with protect_native_source_claims(store, (source['claim_id'],)):
+                        command = ('raise SystemExit(7)' if fail else
+                                   'print(' + repr('SIMION_REGIONAL_FAST_ADJUST_REOPEN=PASS '
+                                                   + observed['inventory']) + ')')
+                        session.run_process('verify_regional_family', executable=Path(sys.executable),
+                            arguments=['-c', command],
+                            role='GATE', stage='software_tests', limits=None,
+                            immutable_input_records=list(source['records'].values()))
+                output = session.declare_file(session.result_dir / 'reopened.json', 'required_evidence')
+                output.write_text('{}', encoding='utf-8')
+                return dict(status='success', summary={}, output_paths=[str(output)],
+                            required_output_paths=[str(output)], retention_preserve_paths=[], manifest_extra_fields={})
+
+            successor = dict(args, action=reopen, run_id='20261212_100001__test__python__regional-reopen',
+                             expected_operation_ids=('verify_regional_family',), operation_dependencies={})
+            from functools import partial
+            with self.assertRaises(Exception):
+                run_managed_stage(context, **dict(successor, action=partial(reopen, fail=True)))
+            failed_run = next(store.root.glob('assets/native_stage/*/*/runs/'
+                '20261212_100001__test__python__regional-reopen'))
+            failed_completion = json.loads((failed_run / 'results/execution_completion.json').read_text(encoding='utf-8'))
+            self.assertEqual(failed_completion['status'], 'failed')
+            self.assertEqual(failed_completion['writer_completion']['operations'][0]['observation']['returncode'], 7)
+            self.assertTrue(json.loads((failed_run / 'summary.json').read_text(encoding='utf-8'))['writers_stopped'])
+            self.assertEqual(store.asset_status(observed['asset_id'])['state'], 'publishing')
+            self.assertEqual(json.loads(observed['transaction'].read_text(encoding='utf-8')), old_transaction)
+            successor['run_id'] = '20261212_100002__test__python__regional-reopen'
+            result = run_managed_stage(context, **successor)
+            self.assertEqual(result['status'], 'success')
+            self.assertEqual(manifest_path.read_bytes(), old_manifest)
+            self.assertEqual(Path(snapshot['path']).read_bytes(), old_snapshot)
+            final = json.loads(observed['transaction'].read_text(encoding='utf-8'))
+            self.assertEqual(final['producer'], old_transaction['producer'])
+            self.assertEqual(final['files'], old_transaction['files'])
+            self.assertEqual(store.asset_status(observed['asset_id'])['state'], 'ready')
+            for name in names:
+                self.assertEqual((observed['transaction'].parent / 'generation' / name).read_bytes(), original_files[name])
 
 
 if __name__ == "__main__":

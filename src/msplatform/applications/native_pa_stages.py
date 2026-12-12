@@ -226,9 +226,162 @@ def run_store_corridor_action(*, store, kind: str, request_path: Path, workspace
         )
 
 
+def _resume_regional_fast_adjust_family(held, context, *, store, stopped_source, identity,
+                                        names, roles, regions, baseline_manifest, vectors, axes,
+                                        admit, stage, policy, assembler, scalar, binary, code,
+                                        required_generation):
+    """Verify one explicit stopped regional inventory without rebuilding it."""
+    from datetime import datetime
+    from uuid import uuid4
+    from msplatform.adapters.simion.lua_serialization import lua_value
+    from msplatform.execution.completion import no_particle_batch_completion_api
+    from msplatform.execution.native_artifact_controls import protect_native_source_claims
+    from msplatform.execution.native_source_guard import guard_stopped_store_evidence
+    from msplatform.execution.owner import run_managed_stage, standalone_native_store
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.file_identity import canonical_json_sha256, guarded_file_identity
+
+    fields = {'manifest', 'snapshot', 'transaction_path', 'inventory_sha256',
+              'endpoints', 'original_builder_identity', 'current_builder_identity'}
+    if not isinstance(stopped_source, Mapping) or set(stopped_source) != fields:
+        raise PAFamilyCacheError('Regional continuation requires the explicit stopped source and code identities')
+    current_code = {Path(record['path']).name: record['sha256'] for record in code}
+    if stopped_source['current_builder_identity'] != current_code:
+        raise PAFamilyCacheError('Regional continuation current builder code differs from its approval')
+
+    previous = {key: stopped_source[key] for key in ('manifest', 'snapshot', 'transaction_path')}
+    origin, verify = held.enter_context(guard_stopped_store_evidence(store, previous['manifest']))
+    verify([previous['snapshot']], outputs_only=True)
+    snapshot = json.loads(Path(previous['snapshot']['path']).read_text(encoding='utf-8-sig'))
+    producer = snapshot.get('producer')
+    recorded_config = origin.get('run_config', {})
+    if (not isinstance(producer, Mapping) or producer.get('run_config_path') != recorded_config.get('path')
+            or producer.get('run_config_sha256') != recorded_config.get('sha256')
+            or snapshot.get('status') != 'building' or not snapshot.get('files')
+            or snapshot.get('inventory_sha256') != stopped_source['inventory_sha256']
+            or canonical_json_sha256(snapshot['files']) != stopped_source['inventory_sha256']
+            or snapshot.get('filenames') != list(_records._family_names(names))):
+        raise PAFamilyCacheError('Stopped regional producer or its frozen inventory differs')
+
+    old_identity = snapshot.get('identity')
+    if (not isinstance(old_identity, Mapping) or not isinstance(old_identity.get('builder_identity'), Mapping)
+            or stopped_source['original_builder_identity'] != old_identity['builder_identity']):
+        raise PAFamilyCacheError('Stopped regional family lacks its original builder identity')
+    expected_identity = dict(identity, builder_identity=old_identity['builder_identity'])
+    if expected_identity != old_identity:
+        raise PAFamilyCacheError('Stopped regional physical inputs or native identity differ')
+    old_code = {}
+    for record in origin.get('inputs', {}).values():
+        if not isinstance(record, Mapping) or not isinstance(record.get('path'), str):
+            continue
+        name = Path(record['path']).name
+        if name in old_identity['builder_identity']:
+            if name in old_code or record.get('sha256') != old_identity['builder_identity'][name]:
+                raise PAFamilyCacheError('Stopped regional builder source identity differs')
+            old_code[name] = record
+    if set(old_code) != set(current_code):
+        raise PAFamilyCacheError('Stopped regional builder source closure is incomplete')
+    for record in old_code.values():
+        held.enter_context(guarded_file_identity(record['path'], expected_bytes=record['bytes'],
+                                                 expected_sha256=record['sha256']))
+
+    endpoints = tuple(admit(record, rows) for record, rows in stopped_source['endpoints'])
+    sources = [(baseline_manifest, regions), *endpoints]
+    manifests = [record for record, _ in sources]
+    if len(endpoints) != len(axes) or len({record['sha256'] for record in manifests}) != len(manifests):
+        raise PAFamilyCacheError('Regional continuation requires the original distinct endpoint producers')
+    expected_sources = dict(manifests=manifests,
+        scalar_records=[[row['scalar_pa'] for row in rows] for _, rows in sources])
+
+    def require_sources(path):
+        if json.loads(Path(path).read_text(encoding='utf-8-sig')) != expected_sources:
+            raise PAFamilyCacheError('Stopped regional field producers differ from the frozen source records')
+
+    key = _records.canonical_pa_family_cache_key(old_identity)
+    if key != snapshot.get('cache_key'):
+        raise PAFamilyCacheError('Stopped regional cache identity differs')
+
+    def require_published(selected):
+        manifest = _records.validate_store_pa_family_cache(selected.generation_directory, identity=old_identity,
+                                                            expected_filenames=names, verify_payload=False)
+        if (selected.generation_directory.parent != Path(previous['transaction_path']).resolve().parent
+                or store.asset_id_at_path(selected.generation_directory.parent.relative_to(store.root)) != snapshot.get('owner')
+                or manifest['files'] != snapshot['files']
+                or manifest['verification']['inventory_sha256'] != stopped_source['inventory_sha256']
+                or manifest['verification']['verifier_sha256'] != current_code[Path(assembler).name]
+                or (required_generation is not None and manifest['generation_sha256'] != required_generation)):
+            raise PAFamilyCacheError('Published regional family differs from its explicit stopped source')
+        source_record, = (row for row in manifest['files'] if row['name'] == 'basis_sources.json')
+        source_path = selected.generation_directory / source_record['name']
+        with guarded_file_identity(source_path, expected_bytes=source_record['bytes'],
+                                   expected_sha256=source_record['sha256']):
+            require_sources(source_path)
+        return manifest['generation_sha256']
+
+    selected = _store.probe_store_pa_family_cache(store, old_identity, names)
+    if selected.disposition is _records.CacheDisposition.HIT:
+        return key, require_published(selected)
+    if selected.disposition is not _records.CacheDisposition.MISS or required_generation is not None:
+        raise PAFamilyCacheError('Stopped regional family is corrupt or its published generation is unavailable')
+
+    budget = 16 * 1024**2
+    limits = stage['limits']
+    if budget > min(limits['transient_run_directory_bytes'], limits['compact_final_retained_bytes']):
+        raise PAFamilyCacheError('Regional verification exceeds the native stage budget')
+    done = {}
+
+    def action(session):
+        with _store.hold_stopped_regional_pa_verification(store, previous=previous, identity=old_identity,
+                filenames=names, inventory_sha256=stopped_source['inventory_sha256'], session=session,
+                roles=roles) as source:
+            records = source['records']
+            require_sources(records['basis_sources.json']['path'])
+            specs = [dict(label=row['label'], stem=str(source['directory'] / 'payload' / row['label']),
+                **{name: row['grid'][name] for name in ('dimensions', 'pitch_mm', 'origin_mm')},
+                sources=[rows[index]['scalar_pa']['path'] for _, rows in sources])
+                for index, row in enumerate(regions)]
+            control = session.declare_file(session.input_dir / 'verify_regional_family.lua', 'required_evidence')
+            control.write_text('return ' + lua_value(dict(levels=specs, scalar_adapter=str(scalar),
+                response_count=len(vectors), inventory_sha256=stopped_source['inventory_sha256'])), encoding='ascii')
+            immutable = [binary, *code, *old_code.values(), *records.values(), file_record(control, 'required_evidence'),
+                         *(row[name] for _, rows in sources for row in rows
+                           for name in ('scalar_pa', 'surface', 'geometry_authority') if row[name] is not None)]
+            immutable = list({record['path']: record for record in immutable}.values())
+            with protect_native_source_claims(store, (source['claim_id'],)):
+                session.run_process('verify_regional_family', executable=context.tools['simion'], role='SIMION',
+                    stage='prepare', arguments=['--nogui', '--noprompt', 'lua', str(assembler), '--regional-reopen',
+                    str(control)], limits=limits, immutable_input_records=immutable, run_in_native_work=True)
+        owner['required_source_assets'].add(source['asset_id'])
+        selected = _store.probe_store_pa_family_cache(store, old_identity, names)
+        if selected.disposition is not _records.CacheDisposition.HIT:
+            raise PAFamilyCacheError('Verified regional family was not published')
+        done['digest'] = require_published(selected)
+        output = session.declare_file(session.result_dir / 'regional_fast_adjust.json', 'required_evidence')
+        write_json_atomic(output, dict(cache_key=key, generation_sha256=done['digest']))
+        return dict(status='success', summary={}, output_paths=[str(output)],
+                    required_output_paths=[str(output)], retention_preserve_paths=[], manifest_extra_fields={})
+
+    with standalone_native_store(store, task_key='regional-fast-adjust-verification', budget=budget) as owner:
+        result = run_managed_stage(context, artifact_store=store,
+            descriptor=dict(project='platform', mode='regional_fast_adjust_verification', software=['SIMION']),
+            run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__regional-verify-' + uuid4().hex[:8],
+            payload=dict(identity=old_identity, inventory_sha256=stopped_source['inventory_sha256'],
+                         previous=previous, current_builder_identity=current_code),
+            committed_new_bytes=budget, commitment_inputs=[policy, *code, *old_code.values()],
+            source_references=[dict(manifest_record=record) for record in manifests],
+            retention=stage['artifact_retention'], expected_operation_ids=('verify_regional_family',),
+            operation_dependencies={}, action=action, action_record=code[2],
+            completion_api=no_particle_batch_completion_api, use_short_execution_path=True)
+        owner['reported_status'] = result['status']
+        if result['status'] != 'success':
+            raise PAFamilyCacheError('Regional verification did not finish')
+    return key, done['digest']
+
+
 def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_identity,
                                      boundary_policy, phase, axis_ids, voltages, baseline,
-                                     load_endpoints, stage, policy, required_generation=None):
+                                     load_endpoints, stage, policy, required_generation=None,
+                                     stopped_source=None):
     """Build or claim candidate-independent regional fields using the shared owner."""
     from datetime import datetime
     from uuid import uuid4
@@ -304,6 +457,21 @@ def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_
         if row['surface'] is not None:
             roles[label + '.pa-surf'] = 'solver_native_binary'
     names = tuple(roles)
+    if stopped_source is not None:
+        key, digest = _resume_regional_fast_adjust_family(
+            held, context, store=store, stopped_source=stopped_source, identity=identity,
+            names=names, roles=roles, regions=regions, baseline_manifest=baseline_manifest,
+            vectors=vectors, axes=axes, admit=admit, stage=stage, policy=policy,
+            assembler=assembler, scalar=scalar, binary=binary, code=code,
+            required_generation=required_generation)
+        asset, directory, generation = held.enter_context(_store.hold_store_pa_family_generation(
+            store, key, digest, verify_payload=False))
+        records = _store.pa_family_file_records(directory, generation['files'], roles)
+        return dict(asset_id=asset, cache_key=key, generation_sha256=digest, regions=tuple(dict(
+            label=row['label'], scalar_pa=records[row['label'] + '.pa0'],
+            surface=records.get(row['label'] + '.pa-surf'), boundary=row['scalar_pa'],
+            members=tuple(records[row['label'] + f'.pa{i}'] for i in range(1, len(vectors) + 1)))
+            for row in regions))
     probe = _store.probe_store_pa_family_cache(store, identity, names)
     key = probe.cache_key
     def ready_digest(selected):

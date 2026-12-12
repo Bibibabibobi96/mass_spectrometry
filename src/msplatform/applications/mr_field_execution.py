@@ -700,7 +700,7 @@ def _hold_registered_transport_field(held, store, *, request):
 
 def _hold_steady_prism_voltage_family(held, context, *, store, first, field_request, drive,
                                       oa_instance, oa_electrodes, focused_input_asset, seed, bounds,
-                                      profile, required_generation):
+                                      profile, required_generation, stopped_source=None):
     """Reuse the actual steady P1 field as the fixed conductor baseline."""
     from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
     from msplatform.applications.mr_condition_sources import enter_native_stage, registered_native_manifest_record
@@ -768,6 +768,8 @@ def _hold_steady_prism_voltage_family(held, context, *, store, first, field_requ
                 record, binding = existing
                 yield record, rows(binding)
                 continue
+            if stopped_source is not None:
+                raise ValueError('Regional PA verification needs the originally registered endpoint field')
             path = solve_transport_fields(context, artifact_store=store, focused_input_asset=focused_input_asset,
                 field_request=request, drive=drive, oa_instance=oa_instance, oa_electrodes=oa_electrodes,
                 approved_native=True)['steady']
@@ -780,7 +782,9 @@ def _hold_steady_prism_voltage_family(held, context, *, store, first, field_requ
         geometry_identity={key:value for key,value in canonical.items() if key != 'analyzer_voltages_v'},
         boundary_policy=dict(parent='grounded_enclosure', local='x_mirror_five_faces', refine=plan['refine_options']),
         phase='steady', axis_ids=tuple(map(str, indices)), voltages=vectors, baseline=(base_record, baseline_rows),
-        load_endpoints=load_endpoints, stage=stage, policy=policy, required_generation=required_generation)
+        load_endpoints=load_endpoints, stage=stage, policy=policy, required_generation=required_generation,
+        **({'stopped_source': dict(stopped_source, endpoints=tuple(load_endpoints()))}
+           if stopped_source is not None else {}))
     return bank, base_record, field, canonical, vectors
 
 
