@@ -1,4 +1,5 @@
 from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass, replace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -102,14 +103,24 @@ class OperatingPointTests(unittest.TestCase):
         result = solve_operating_point(calls, calls.hold_workpoint, resume=accepted,
             publish_ingress=lambda design: self.fail("resume must not repeat the Assembly ingress"))
         self.assertEqual(result.step, Step.DETECTOR_FOCUS)
-        self.assertEqual(calls.calls, list(Step)[1:])
+        self.assertEqual(calls.calls, [step for step in Step if step is not Step.DETECTOR_MEASUREMENT][1:])
 
     def test_native_entry_recovers_exact_sources_from_drift_and_finishes_only_remaining_steps(self):
         from unittest.mock import patch
 
         from msplatform.applications import mr_field_execution as fields, mr_operating_point as operating
 
+        request_id = "1" * 32
+
         class Store:
+            def native_run_status(self, run_id):
+                self.assert_correct_trial(run_id)
+                return None
+
+            assert_correct_trial = staticmethod(
+                lambda run: self.assertIn(run, {f"20261212_000000__sim__simion__{stage}-{request_id}-{trial}"
+                                                for stage, trial in (("stripe", 1), ("te1", 1), ("te1", 2), ("te1", 3))}))
+
             def inspect_run(self, run_id):
                 self.assert_correct_run(run_id)
                 return Path(folder)
@@ -142,17 +153,20 @@ class OperatingPointTests(unittest.TestCase):
             return saved.tune_first_prism(self.design, drift)
 
         def prism(_context, *, first_prism, **inputs):
+            self.assertEqual(inputs["maximum_trials"], 1)
+            self.assertNotIn("angle_tolerance_degrees", inputs)
             self.assertIs(inputs["source_record"], birth)
             return saved.tune_second_prism(self.design, first_prism)
 
-        def stripes(_store, start, trial, *, maximum_trials, request_run_id):
-            self.assertEqual(maximum_trials, 20)
-            self.assertEqual(request_run_id, 'contract')
+        def stripes(_store, start, trial, *, maximum_trials, request_run_id, acceptance_tolerances):
+            self.assertEqual(maximum_trials, 1)
+            self.assertIsNone(acceptance_tolerances)
+            self.assertEqual(request_run_id, request_id)
             self.assertEqual(trial((1., 2.)), "native-trace")
             return saved.focus_stripes(self.design, start)
 
         detector_slopes = {0.: .25}
-        detector_calls, detector_publications = [], []
+        detector_calls, detector_publications, measured_coordinates = [], [], []
 
         def detector(_store, start, trial, **inputs):
             self.assertEqual(inputs["reference_particle_id"], 7)
@@ -163,11 +177,22 @@ class OperatingPointTests(unittest.TestCase):
 
         def publish_detector(_store, start, *, trajectory_reference, te1_coordinate, maximum_abs_slope_us_per_mm,
                              request_run_id):
-            self.assertEqual(request_run_id, 'contract')
+            self.assertEqual(request_run_id, request_id)
             self.assertEqual(trajectory_reference, ("native-trace", te1_coordinate))
             operating._require_detector_focus(detector_slopes[te1_coordinate], maximum_abs_slope_us_per_mm)
             detector_publications.append(te1_coordinate)
             return saved.focus_detector(self.design, start)
+
+        def publish_terminal(_store, start, *, trajectory_reference, te1_coordinate,
+                             request_run_id, maximum_abs_slope_us_per_mm=None):
+            if maximum_abs_slope_us_per_mm is not None:
+                return publish_detector(_store, start, trajectory_reference=trajectory_reference,
+                    te1_coordinate=te1_coordinate, maximum_abs_slope_us_per_mm=maximum_abs_slope_us_per_mm,
+                    request_run_id=request_run_id)
+            self.assertEqual(request_run_id, request_id)
+            self.assertEqual(trajectory_reference, ('native-trace', te1_coordinate))
+            measured_coordinates.append(te1_coordinate)
+            return saved._record(Step.DETECTOR_MEASUREMENT, self.design, start)
 
         with (
             TemporaryDirectory() as folder,
@@ -177,15 +202,15 @@ class OperatingPointTests(unittest.TestCase):
             patch.object(fields, "fit_prism_transport", side_effect=prism),
             patch.object(operating, "fit_stripe_workpoint", side_effect=stripes),
             patch.object(operating, "measure_detector_focus", side_effect=detector),
-            patch.object(operating, "publish_detector_workpoint", side_effect=publish_detector),
+            patch.object(operating, "publish_detector_workpoint", side_effect=publish_terminal),
         ):
             (Path(folder) / "drift_period.json").write_text('{"reference_particle_id":7}', encoding="utf-8")
             request = MrOperatingPointRequest(
-                resume=drift_id, transport={"field_request": {}}, prism_fit={}, stripe_maximum_trials=20,
+                resume=drift_id, transport={"field_request": {}},
                 detector_fit={"te1_coordinate": 0., "half_span_mm": .23, "maximum_abs_slope_us_per_mm": .4})
             def continue_request(author):
                 return fields._continue_operating_point(author, artifact_store=Store(), context=None,
-                    source_revision=None, request_run_id='contract', stamp='20261212_000000', resume=author.resume)
+                    source_revision=None, request_run_id=request_id, stamp='20261212_000000', resume=author.resume)
 
             result = continue_request(request)
             self.assertEqual(result.step, Step.DETECTOR_FOCUS)
@@ -196,21 +221,48 @@ class OperatingPointTests(unittest.TestCase):
             self.assertEqual(detector_publications, [0.])
 
             stripe_id = saved.runs[result.run_id].previous_run_id
-            for probe, slopes, expected, error in (
-                (-.5, {0.: 1., -.5: -.6, -.3125: .2}, [0., -.5, -.3125], None),
-                (-.5, {0.: 1., -.5: -.2}, [0., -.5], None),
-                (0., {0.: 1.}, [0.], "authored nonzero signed TE1 probe"),
-                (1., {0.: 1., 1.: .75}, [0., 1.], "within one fine step"),
-                (-.5, {0.: 1., -.5: -.6, -.3125: .5}, [0., -.5, -.3125], "measured detector slope"),
+            detector_calls.clear()
+            measured_request = MrOperatingPointRequest(resume=stripe_id, transport=request.transport,
+                detector_fit={"te1_coordinate": 0., "half_span_mm": .23})
+            measured = continue_request(measured_request)
+            self.assertEqual(measured.step, Step.DETECTOR_MEASUREMENT)
+            self.assertEqual(detector_calls, [0.])
+            self.assertEqual(detector_publications, [0.])
+            self.assertEqual(continue_request(replace(measured_request, resume=measured.run_id)), measured)
+            self.assertEqual(detector_calls, [0.])
+            with self.assertRaisesRegex(ValueError, "saved Stripe workpoint"):
+                continue_request(replace(request, resume=measured.run_id))
+            with self.assertRaisesRegex(ValueError, "requires an explicit TE1 coordinate"):
+                continue_request(replace(measured_request, detector_fit=dict(measured_request.detector_fit,
+                    te1_coordinate=None)))
+
+            detector_calls.clear()
+            detector_slopes.update({0.: 1., -.5: -.2})
+            multi_measurement = replace(measured_request, detector_fit={
+                **measured_request.detector_fit, "te1_coordinate": -.5, "maximum_trials": 2})
+            self.assertEqual(continue_request(multi_measurement).step, Step.DETECTOR_MEASUREMENT)
+            self.assertEqual(detector_calls, [0., -.5])
+            self.assertEqual(measured_coordinates, [0., -.5])
+
+            for cap, probe, slopes, expected, error in (
+                (None, -.5, {0.: 1.}, [0.], "measured detector slope"),
+                (2, -.5, {0.: 1., -.5: -.6}, [0., -.5], "measured detector slope"),
+                (3, -.5, {0.: 1., -.5: -.6, -.3125: .2}, [0., -.5, -.3125], None),
+                (3, -.5, {0.: 1., -.5: -.2}, [0., -.5], None),
+                (3, 0., {0.: 1.}, [0.], "authored nonzero signed TE1 probe"),
+                (3, 1., {0.: 1., 1.: .75}, [0., 1.], "within one fine step"),
+                (3, -.5, {0.: 1., -.5: -.6, -.3125: .5}, [0., -.5, -.3125], "measured detector slope"),
             ):
                 with self.subTest(probe=probe, slopes=slopes):
                     detector_slopes.clear()
                     detector_slopes.update(slopes)
                     detector_calls.clear()
                     detector_publications.clear()
+                    configured = dict(request.detector_fit, te1_coordinate=probe)
+                    if cap is not None:
+                        configured["maximum_trials"] = cap
                     next_request = MrOperatingPointRequest(
-                        resume=stripe_id, transport=request.transport,
-                        detector_fit={**request.detector_fit, "te1_coordinate": probe})
+                        resume=stripe_id, transport=request.transport, detector_fit=configured)
                     if error is None:
                         focused = continue_request(next_request)
                         self.assertEqual(focused.step, Step.DETECTOR_FOCUS)
@@ -669,8 +721,8 @@ class OperatingPointTests(unittest.TestCase):
                 options = dict(run_id=mirror_run, seed_voltages_v=(1., 0., 0., 0.),
                     energy_offsets_v=(-100., 100.),
                     voltage_bounds_v=dict(zip(GROUPS, ((.5, 1.5), *[(-1., 1.)] * 3), strict=True)),
-                    slope_step_v=1., slope_tolerance_per_v=1e-8, margin_mm=.01,
-                    jacobian_relative_step=1e-4, least_squares_relative_tolerance=1e-8, maximum_evaluations=10)
+                    slope_step_v=1., margin_mm=.01,
+                    jacobian_relative_step=1e-4, least_squares_relative_tolerance=1e-8)
                 with self.assertRaisesRegex(ValueError, "same Store"):
                     publish_sampled_mirror_workpoint(cold, work, point, response_run="absent", **options)
                 reader.assert_not_called()
@@ -682,6 +734,8 @@ class OperatingPointTests(unittest.TestCase):
                 mirror_root = cold.inspect_run(mirror_run)
                 result = json.loads((mirror_root / "mirror.json").read_text(encoding="utf-8"))
                 self.assertAlmostEqual(result["reduced_period_mm_per_sqrt_v"], pi / sqrt(.32))
+                self.assertEqual(result["qualification"], "measured_only")
+                self.assertEqual(result["trial_count"], 1)
                 manifest = json.loads((mirror_root / "run_manifest.json").read_text(encoding="utf-8"))
                 self.assertEqual(set(manifest["required_assets"]), {response_asset, *assets[:2]})
             geometry_resolver = "msplatform.applications.mr_operating_point._resolve_refinement_geometry"
@@ -1092,6 +1146,7 @@ class OperatingPointTests(unittest.TestCase):
                         self.fail("a different particle's turning event was accepted")
                 turn["particle_id"] = 9
                 observation["positive_mirror_turn_y_mm"] = 8
+                turn["position_m"][1] = .008
                 with self.assertRaisesRegex(ValueError, "does not meet positive_mirror_turn_y_mm"):
                     with hold_published_workpoint(cold, second):
                         self.fail("a rejected fit was accepted")
@@ -1099,6 +1154,86 @@ class OperatingPointTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "matching P2 entry evidence"):
                     with hold_published_workpoint(cold, run):
                         self.fail("unrelated drift was accepted")
+
+    def test_measured_second_prism_cold_binding_rejects_qualification_and_foreign_births(self):
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from msplatform.applications import mr_operating_point as mr
+        from msplatform.storage import ArtifactStore
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            store = ArtifactStore(root / "store")
+            ids = []
+            for name in ("assembly", "conditions", "native"):
+                work = store.new_work()
+                (work / "fixture.json").write_text("{}", encoding="utf-8")
+                ids.append(store.put_asset(name, name, work))
+            design = Design(*ids[:2])
+            p1_id, work = store.begin_run(scope="mrtof")
+            p1 = Workpoint(p1_id, design, Step.FIRST_PRISM, "drift")
+            with store.run_writer(p1_id):
+                store.mark_running(p1_id)
+                mr.publish_workpoint(store, work, design, Step.FIRST_PRISM,
+                    Workpoint("drift", design, Step.DRIFT_PERIOD, "mirror"), run_id=p1_id, required_assets=())
+            policy = root / "policy.json"
+            policy.write_text('{"schema_version":1,"role":"execution_stage_policy","stages":{}}',
+                              encoding="utf-8")
+            context = SimpleNamespace(stage_policy_path=policy, environment=None)
+            original = object()
+            hold = mr._hold_workpoint_result
+
+            def held_point(owner, run, **options):
+                return nullcontext((p1, original)) if run == p1_id else hold(owner, run, **options)
+
+            with patch.object(mr, "_hold_workpoint_result", side_effect=held_point):
+                with mr.hold_operating_point_request(store, context=context, request=MrOperatingPointRequest(
+                        resume=p1_id, prism_fit={"maximum_trials": 20})) as producer:
+                    producer_id, stamp, *_ = producer
+                fit = {"measured_trial": {"producer_request_id": producer_id, "ordinal": 20}}
+                with self.assertRaisesRegex(ValueError, "no fit criteria"):
+                    mr.measured_prism_trial(dict(fit, angle_tolerance_degrees=.01))
+                with mr.hold_operating_point_request(store, context=context,
+                        request=MrOperatingPointRequest(resume=p1_id, prism_fit=fit)) as consumer:
+                    request_id = consumer[0]
+                    stage = f"{stamp}__sim__simion__p2-{producer_id}-20"
+                    reference = {"manifest": {"path": str(root / stage / "run_manifest.json")}, "product_id": "trajectory"}
+                    family = {"cache_key": "cache", "generation_sha256": "generation"}
+                    receipt = root / "native.json"
+                    receipt.write_text(json.dumps({"payload": {"continuation_trial_run_id": stage,
+                                                               "regional_voltage_family": family}}), encoding="utf-8")
+                    manifest = {"inputs": {"execution_request": {"path": str(receipt)}}}
+                    measured = SimpleNamespace(reference=reference, metadata={"regional_voltage_family": family})
+                    births = [{"particle_id": 1}]
+                    data = {"initial_states": births, "metadata": {"frame_id": "instrument", "clock": "same-clock"}}
+                    with (patch("msplatform.applications.mr_condition_sources.enter_native_stage",
+                                return_value=(None, manifest, None, None, None)),
+                          patch("msplatform.applications.pa_family_store.hold_store_pa_family_generation",
+                                return_value=nullcontext(None)) as generation,
+                          patch.object(mr, "hold_first_prism_trajectory", return_value=(measured, ids[2])),
+                          patch.object(mr, "_read_prism_particle_data", return_value=data) as decoded,
+                          patch.object(mr, "_check_fitted_transport") as check):
+                        run = mr.publish_second_prism_workpoint(store, p1, trajectory_reference=reference,
+                            targets={}, tolerances=None, request_run_id=request_id)
+                        cold = ArtifactStore(root / "store")
+                        with mr.hold_published_workpoint(cold, run) as point:
+                            self.assertEqual(point, Workpoint(run, design, Step.SECOND_PRISM, p1_id))
+                        record = json.loads((cold.inspect_run(run) / "second_prism.json").read_text(encoding="utf-8"))
+                        self.assertEqual(record["qualification"], "measured_only")
+                        self.assertIsNone(record["tolerances"])
+                        self.assertEqual(generation.call_count, 2)
+                        self.assertTrue(check.call_args.kwargs["require_stripe_entry"])
+                        with self.assertRaisesRegex(ValueError, "cannot satisfy a qualification request"):
+                            mr.publish_second_prism_workpoint(store, p1, trajectory_reference=reference,
+                                targets={}, tolerances={"x": 1}, request_run_id=request_id)
+                        with self.assertRaisesRegex(ValueError, "cannot satisfy a qualification request"):
+                            mr.publish_second_prism_workpoint(store, p1, trajectory_reference=reference,
+                                targets={}, tolerances=None)
+                        decoded.side_effect = [data, dict(data, initial_states=[{"particle_id": 2}])]
+                        with ExitStack() as held, self.assertRaisesRegex(ValueError, "original P1 births"):
+                            mr._check_prism_result_policy(held, cold, request_id, p1, measured, original, None)
 
     def test_detector_mirror_direction_uses_selected_drift_and_original_response(self):
         from types import SimpleNamespace
@@ -1209,6 +1344,31 @@ class OperatingPointTests(unittest.TestCase):
                                        half_span_mm=.50, te1_coordinate=-.5)
             self.assertEqual(read.call_count, 2)
 
+    def test_mirror_trial_budget_counts_distinct_samples_and_never_qualifies_without_a_limit(self):
+        from unittest.mock import patch
+        import numpy as np
+        from msplatform.components.multi_reflection_tof import mirror_sampled_axis as axis
+
+        z = np.arange(-240., 241.)
+        field = axis.AxisFieldResponseBasis(z, np.column_stack((-6400. * z, *(0. * z for _ in range(3)))), 10000.)
+        controls = dict(e_voltage_v=0., start_bcd_v=(1., 0., 0.),
+            energies_v=(4000., 4100., 4200.), derivative_step_v=1.,
+            bounds=dict(zip(axis.GROUPS, ((.5, 1.5), *[(-1., 1.)] * 3), strict=True)),
+            jacobian_relative_step=1e-4, least_squares_relative_tolerance=1e-8,
+            maximum_function_evaluations=10)
+        once = axis.solve_fixed_e_l0_member(field, slope_gate_per_v=None, maximum_trials=1, **controls)
+        self.assertEqual(once["mirror_voltages_v"], [0., 1., 0., 0., 0.])
+        self.assertFalse(once["l0_feasible"])
+        self.assertEqual(once["function_evaluations"], 1)
+        accepted = axis.solve_fixed_e_l0_member(field, slope_gate_per_v=1e-8, maximum_trials=8, **controls)
+        self.assertTrue(accepted["l0_feasible"])
+        self.assertEqual(accepted["function_evaluations"], 1)
+        limited = axis.solve_fixed_e_l0_member(field, slope_gate_per_v=None, maximum_trials=2, **controls)
+        self.assertEqual(limited["function_evaluations"], 2)
+        with patch.object(axis, "normalized_slopes", side_effect=axis.ModelContractError("no turns")):
+            with self.assertRaisesRegex(axis.ModelContractError, "no valid sampled field measurement"):
+                axis.solve_fixed_e_l0_member(field, slope_gate_per_v=None, maximum_trials=1, **controls)
+
     def test_stripe_fit_remeasures_with_authored_axes_phase_and_budget(self):
         from msplatform.applications.mr_operating_point import _select_stripe_trial
 
@@ -1233,10 +1393,11 @@ class OperatingPointTests(unittest.TestCase):
                 first_slow_turn_signature=dict(status="observed", phase_key=dict(
                     direction_z=1 if changed_phase and len(calls) > 1 else -1))))
 
-        trial = _select_stripe_trial(model, controls, (-200., 200.), measure, maximum_trials=20)
+        trial = _select_stripe_trial(model, controls, (-200., 200.), measure,
+                                     maximum_trials=4, maximum_corrections=1)
         self.assertEqual(trial["stripe_biases_v"], [-202., 203.])
         self.assertEqual(tuple(trial["stripe_biases_v"]), calls[-1])
-        self.assertEqual(len(set(calls)), len(calls))
+        self.assertEqual(len(set(calls)), 4)
         calls.clear()
         with self.assertRaisesRegex(ValueError, "changed or did not observe"):
             _select_stripe_trial(model, controls, (-200., 200.),
@@ -1250,9 +1411,57 @@ class OperatingPointTests(unittest.TestCase):
         calls.clear()
         with self.assertRaisesRegex(ValueError, "inactive S2"):
             _select_stripe_trial(model, controls, (-200., 1.), measure, maximum_trials=20)
-        result = _select_stripe_trial(model, controls, (-200., 0.), measure, maximum_trials=20)
+        result = _select_stripe_trial(model, controls, (-200., 0.), measure,
+                                      maximum_trials=3, maximum_corrections=1)
         self.assertAlmostEqual(result["stripe_biases_v"][0], -202.)
+        self.assertEqual(len(calls), 3)
         self.assertTrue(all(pair[1] == 0. for pair in calls))
+        calls.clear()
+        accepted = _select_stripe_trial(model, controls, (-202., 0.), measure,
+                                        maximum_trials=3, maximum_corrections=1)
+        self.assertEqual(accepted["stripe_biases_v"], [-202., 0.])
+        self.assertEqual(calls, [(-202., 0.)])
+        calls.clear()
+        # The seed meets the model's tolerances, but no acceptance was authored.
+        observed = _select_stripe_trial(model, controls, (-201.997, 0.), measure,
+                                       maximum_trials=3, maximum_corrections=1, measured_only=True)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(observed["stripe_biases_v"], list(calls[-1]))
+        self.assertNotEqual(calls[-1], calls[0])
+
+    def test_stripe_passing_probe_advances_without_a_correction(self):
+        from msplatform.applications.mr_operating_point import _select_stripe_trial
+
+        profile = dict(active_stripe_axes=["stripe_1_voltage_v"],
+            jacobian_relative_step_tiers=dict(coarse=.08, medium=.04, fine=.02,
+                medium_maximum_scaled_residual=10., fine_maximum_scaled_residual=3.),
+            automatic_iteration=dict(maximum_iterations=8, damping_factor=.2, minimum_step_linf_v=1e-6,
+                acceptance_tolerances=dict(Stripe_slow_turn_y_minus_L_mm=1.,
+                    Stripe_target_phase_y_minus_origin_mm=1.)))
+        model = dict(downstream_fixed_grid_workpoint_profile=profile)
+        controls = dict(lower_bounds_v=[100., 0.], upper_bounds_v=[101., 0.], parameter_scales_v=[1., 1.])
+        calls = []
+
+        def measure(pair):
+            calls.append(pair)
+            s1, _ = pair
+            residual = 2. if s1 == 100. else .95 if s1 == 101. else 1.01
+            return dict(stripe_biases_v=list(pair), observation=dict(
+                Stripe_slow_turn_y_minus_L_mm=residual, Stripe_target_phase_y_minus_origin_mm=0.,
+                first_slow_turn_signature=dict(status="observed", phase_key=dict(direction_z=-1))))
+
+        selected = _select_stripe_trial(model, controls, (100., 0.), measure, maximum_trials=3)
+        self.assertEqual(selected["stripe_biases_v"], [101., 0.])
+        self.assertEqual(calls, [(100., 0.), (101., 0.)])
+        calls.clear()
+        selected = _select_stripe_trial(model, controls, (100., 0.), measure, maximum_trials=3, maximum_corrections=1)
+        self.assertEqual(selected["stripe_biases_v"], [101., 0.])
+        self.assertEqual(calls, [(100., 0.), (101., 0.)])
+
+        calls.clear()
+        with self.assertRaisesRegex(ValueError, "authored correction limit"):
+            _select_stripe_trial(model, controls, (100., 0.), measure, maximum_trials=3, maximum_corrections=0)
+        self.assertEqual(calls, [(100., 0.)])
 
     def test_detector_workpoint_resumes_only_from_a_measured_in_limit_trial(self):
         from unittest.mock import patch
@@ -1294,6 +1503,99 @@ class OperatingPointTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "differs from its native selected trial"):
                     with mr.hold_published_workpoint(reopened, run):
                         self.fail("a different detector measurement became a completed workpoint")
+
+    def test_measurement_trial_recovers_sealed_native_before_trying_again(self):
+        from unittest.mock import Mock, patch
+        from msplatform.applications import mr_field_execution as fields
+
+        request_id = "1" * 32
+        stamp = "20261212_140000"
+        store, launch = object(), Mock()
+        sealed = {"manifest": object(), "product_id": "trajectory"}
+        with patch.object(fields, "_recover_prism_continuation_trial", return_value=sealed) as recover:
+            self.assertEqual(fields._run_or_recover_transport_trial(store, request_id, stamp, 'te1', 1, launch),
+                             {"trajectory": sealed})
+            trial_id = recover.call_args.args[-1]
+            self.assertIn(f"te1-{request_id}-1", trial_id)
+            launch.assert_not_called()
+        with patch.object(fields, "_recover_prism_continuation_trial", return_value=None):
+            fields._run_or_recover_transport_trial(store, request_id, stamp, 'te1', 1, launch)
+            launch.assert_called_once_with(trial_id)
+        launch.reset_mock()
+        with (patch.object(fields, "_recover_prism_continuation_trial",
+                           side_effect=ValueError("native trial not stopped")),
+              self.assertRaisesRegex(ValueError, "not stopped")):
+            fields._run_or_recover_transport_trial(store, request_id, stamp, 'te1', 1, launch)
+        launch.assert_not_called()
+
+    def test_detector_measurement_is_a_distinct_cold_resumable_store_result(self):
+        from unittest.mock import patch
+
+        from msplatform.applications import mr_field_execution as fields, mr_operating_point as mr
+        from msplatform.storage import ArtifactStore
+
+        @dataclass(frozen=True)
+        class Context:
+            stage_policy_path: Path
+            environment: dict | None = None
+            _environment_json: str | None = None
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            store = ArtifactStore(root / "store")
+            assets = []
+            for name in ("geometry", "conditions", "detector"):
+                work = store.new_work()
+                (work / "fixture.json").write_text("{}", encoding="utf-8")
+                assets.append(store.put_asset(name, name, work))
+            design = Design(*assets[:2])
+            p2 = Workpoint("p2", design, Step.SECOND_PRISM, "p1")
+            stripe_id, work = store.begin_run(scope="mrtof", operation="operating-point")
+            with store.run_writer(stripe_id):
+                store.mark_running(stripe_id)
+                mr.publish_workpoint(store, work, design, Step.STRIPE_FOCUS, p2,
+                                     run_id=stripe_id, required_assets=())
+            stripe = Workpoint(stripe_id, design, Step.STRIPE_FOCUS, p2.run_id)
+            policy = root / "policy.json"
+            policy.write_text('{"schema_version":1,"role":"execution_stage_policy","stages":{}}',
+                              encoding="utf-8")
+            context = Context(policy)
+            author = MrOperatingPointRequest(resume=stripe_id, detector_fit={
+                "te1_coordinate": 0., "half_span_mm": .23})
+            reference = {"manifest": "stopped native detector trial"}
+            observation = dict(trajectory=reference, trajectory_asset_id=assets[2],
+                               detector_slope_us_per_mm=-.2, mirror_voltages_v=[0., 1., 2., 3., 4.])
+            hold = mr._hold_workpoint_result
+
+            def open_result(owner, run, **options):
+                return nullcontext((stripe, object())) if run == stripe_id else hold(owner, run, **options)
+
+            with (patch.object(mr, "_hold_workpoint_result", side_effect=open_result),
+                  patch.object(mr, "_read_prism_particle_data"),
+                  patch.object(mr, "_read_detector_trial", side_effect=lambda *a, **k: (dict(observation), object())),
+                  patch.object(fields, "trace_prism_transport") as fly):
+                with mr.hold_operating_point_request(store, request=author, context=context) as frozen:
+                    request_id = frozen[0]
+                    with self.assertRaisesRegex(ValueError, "conflicts with its sealed"):
+                        mr.publish_detector_workpoint(store, stripe, trajectory_reference=reference,
+                            te1_coordinate=0., maximum_abs_slope_us_per_mm=.3, request_run_id=request_id)
+                    run = mr.publish_detector_workpoint(store, stripe, trajectory_reference=reference,
+                                                        te1_coordinate=0., request_run_id=request_id)
+                cold = ArtifactStore(root / "store")
+                expected = dict(run_id=run, previous_run_id=stripe_id, step="detector_measurement")
+                for selector in (run, request_id):
+                    self.assertEqual(calculate(MrOperatingPointRequest(resume=selector), context=context,
+                                               artifact_store=cold, approved_native=True), expected)
+                result = cold.inspect_run(run)
+                measured = json.loads((result / "detector_measurement.json").read_text(encoding="utf-8"))
+                self.assertEqual(measured["detector_slope_us_per_mm"], -.2)
+                self.assertNotIn("maximum_abs_slope_us_per_mm", measured)
+                self.assertFalse((result / "detector_focus.json").exists())
+                observation["detector_slope_us_per_mm"] = -.1
+                with self.assertRaisesRegex(ValueError, "differs from its native selected trial"):
+                    calculate(MrOperatingPointRequest(resume=run), context=context,
+                              artifact_store=cold, approved_native=True)
+                fly.assert_not_called()
 
     def test_stripe_publication_retains_one_selected_trial_and_rechecks_it_on_cold_open(self):
         from unittest.mock import patch
@@ -1344,6 +1646,19 @@ class OperatingPointTests(unittest.TestCase):
                     (folder / "run_manifest.json").read_text(encoding="utf-8"))["required_assets"]))
                 self.assertEqual(verify.call_count, 3)
                 self.assertEqual(load_inputs.call_count, 2)  # Once on produce, once on cold open.
+                frozen = json.loads((folder / "stripe_focus.json").read_text(encoding="utf-8"))
+                self.assertEqual(frozen["qualification"], "measured_only")
+                self.assertIsNone(frozen["acceptance_tolerances"])
+                qualified = mr.fit_stripe_workpoint(store, p2, measure, maximum_trials=1,
+                    acceptance_tolerances=dict(Stripe_slow_turn_y_minus_L_mm=.08,
+                                               Stripe_target_phase_y_minus_origin_mm=.08))
+                with mr.hold_published_workpoint(reopened, qualified):
+                    criteria = json.loads((reopened.inspect_run(qualified) / "stripe_focus.json").read_text())
+                    self.assertEqual(criteria["qualification"], "qualified")
+                with self.assertRaisesRegex(ValueError, "authored correction limit"):
+                    mr.fit_stripe_workpoint(store, p2, measure, maximum_trials=1, maximum_corrections=0,
+                        acceptance_tolerances=dict(Stripe_slow_turn_y_minus_L_mm=.01,
+                                                   Stripe_target_phase_y_minus_origin_mm=.01))
                 measured["observation"]["Stripe_slow_turn_y_minus_L_mm"] = .2
                 with self.assertRaisesRegex(ValueError, "differs from its native selected trial"):
                     with mr.hold_published_workpoint(reopened, run):
@@ -1361,12 +1676,12 @@ class OperatingPointTests(unittest.TestCase):
 
     def test_from_start_each_step_supplies_its_direct_successor(self):
         end = self.solve()
-        self.assertEqual(self.calculations.calls, list(Step))
+        self.assertEqual(self.calculations.calls, [step for step in Step if step is not Step.DETECTOR_MEASUREMENT])
         history = []
         while end:
             history.append(end.step)
             end = self.calculations.runs.get(end.previous_run_id)
-        self.assertEqual(history, list(reversed(Step)))
+        self.assertEqual(history, list(reversed([step for step in Step if step is not Step.DETECTOR_MEASUREMENT])))
         self.assertEqual(self.calculations.held, set())
 
     def test_resume_after_interruption_runs_only_missing_steps(self):
@@ -1375,13 +1690,13 @@ class OperatingPointTests(unittest.TestCase):
             self.solve()
         self.assertEqual(self.calculations.held, set())
         retained = list(self.calculations.runs)
-        self.assertEqual([self.calculations.runs[k].step for k in retained], list(Step)[:4])
+        self.assertEqual([self.calculations.runs[k].step for k in retained], [step for step in Step if step is not Step.DETECTOR_MEASUREMENT][:4])
         self.calculations.interrupt_at = None
         self.calculations.calls.clear()
         note, = failure.exception.__notes__
         self.assertEqual(note, f"MR resume run_id: {retained[-1]}")
         end = self.solve(resume=note.removeprefix("MR resume run_id: "))
-        self.assertEqual(self.calculations.calls, list(Step)[4:])
+        self.assertEqual(self.calculations.calls, [step for step in Step if step is not Step.DETECTOR_MEASUREMENT][4:])
         self.assertEqual(end.step, Step.DETECTOR_FOCUS)
         self.calculations.calls.clear()
         self.assertEqual(self.solve(resume=end.run_id), end)
@@ -1396,7 +1711,7 @@ class OperatingPointTests(unittest.TestCase):
                     self.solve(design=changed, resume=a.run_id)
                 self.assertEqual(self.calculations.calls, [])
                 self.assertEqual(self.solve(design=changed).design, changed)
-                self.assertEqual(self.calculations.calls, list(Step))
+                self.assertEqual(self.calculations.calls, [step for step in Step if step is not Step.DETECTOR_MEASUREMENT])
 
     def test_an_output_with_wrong_role_cannot_start_the_next_stage(self):
         self.calculations.wrong_role_at = Step.MIRROR

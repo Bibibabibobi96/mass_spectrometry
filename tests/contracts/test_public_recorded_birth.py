@@ -276,11 +276,19 @@ class PublicRecordedBirthTests(unittest.TestCase):
         study={'numerics':{'tracing':{'end_policy':{'maximum_particle_age_us':100.}}}}
         recipe={**study,'recording':{'observation_times_us':[1.0], 'plane_observations':[]},
                 'gas_environment':{'status':'vacuum'}}
-        _, observations=_flight_request(recipe,instrument,{'rows':[{'particle_id':1}]})
-        self.assertEqual(observations['plane_observations'],[])
+        particles = {'rows': [{'particle_id': 1}]}
+        for role, publication in (
+            ('canonical_birth_source_request', None),
+            ('canonical_recorded_birth_request', 'original_birth_si_v1'),
+        ):
+            with self.subTest(role=role):
+                recipe['resolved_release'] = {'role': role}
+                propagation, observations = _flight_request(recipe, instrument, particles)
+                self.assertEqual(observations['plane_observations'], [])
+                self.assertEqual(propagation.get('publication_contract'), publication)
         recipe['recording'].pop('plane_observations')
-        with self.assertRaisesRegex(ValueError,'requires explicit plane observations'):
-            _flight_request(recipe,instrument,{'rows':[{'particle_id':1}]})
+        with self.assertRaisesRegex(ValueError, 'requires explicit plane observations'):
+            _flight_request(recipe, instrument, particles)
 
     def test_frozen_recorded_birth_public_preflight_and_tamper_refusal(self):
         with tempfile.TemporaryDirectory() as directory:

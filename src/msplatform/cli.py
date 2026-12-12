@@ -639,12 +639,6 @@ def _add_mr_request_parsers(commands):
         action.add_argument("--reserve-bytes", type=int)
         action.add_argument("--output", type=Path, help="optionally save the calculation receipt")
         action.set_defaults(handler=_run_mr_request)
-    target = commands.add_parser("mr-target-operating-point", help="calculate exact K and then its Stripe seed")
-    target.add_argument("--request", type=Path, required=True)
-    target.add_argument("--host-context", type=Path, required=True)
-    target.add_argument("--artifact-root", type=Path, required=True)
-    target.add_argument("--output", type=Path)
-    target.set_defaults(handler=_run_mr_target)
     grid = commands.add_parser("mr-condition-grid", help="calculate explicitly selected ordered MR conditions")
     for field in ("conditions", "condition-context", "composition-plan", "host-context", "artifact-root"):
         grid.add_argument("--" + field, type=Path, required=True)
@@ -660,31 +654,6 @@ def _add_mr_request_parsers(commands):
     events.add_argument("--recorded-source-key", required=True, help="exact source member of the recorded manifest")
     events.add_argument("--output", type=Path, required=True)
     events.set_defaults(handler=_run_mr_event_report)
-
-
-def _run_mr_target(args) -> int:
-    from msplatform.execution.context import execution_context_from_record
-    from msplatform.execution.recorded_file_removal import write_json_atomic
-    from msplatform.io.strict_json import load_json_object
-    from msplatform.storage import ArtifactStore
-    from msplatform.compute.mr_analysis import compose_target_operating_point
-
-    document = load_json_object(args.request)
-    expected = {"mirror_manifest", "accelerator_contract", "accelerator_geometry_profile_id"}
-    if not expected <= document.keys() or document.keys() - (expected | {"contract", "chain_stamp"}):
-        raise ValueError("target operating point requires mirror and accelerator sources and their profile")
-    for key in ("mirror_manifest", "accelerator_contract", "contract"):
-        if document.get(key) is not None:
-            if not isinstance(document[key], str):
-                raise ValueError(f"target operating point requires a path for {key}")
-            document[key] = Path(document[key])
-    result = compose_target_operating_point(**document,
-        context=execution_context_from_record(args.host_context),
-        artifact_store=ArtifactStore(args.artifact_root.absolute()))
-    if args.output is not None:
-        write_json_atomic(args.output, result)
-    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
-    return 0
 
 
 def _run_simion_layout_registration(args) -> int:

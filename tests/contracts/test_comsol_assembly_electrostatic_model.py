@@ -103,8 +103,9 @@ class ExplicitRequestTests(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as temporary:
             source, _ = _supported_geometry(Path(temporary))
-            with patch.object(mod,'open_artifact',return_value=source), patch.object(mod,'run_managed_stage') as owner:
-                with self.assertRaises(ValueError): mod.prepare_model(None,request={},context=None)
+            with patch.object(mod, 'run_managed_stage') as owner:
+                with self.assertRaises(ValueError):
+                    mod._prepare_model_guarded(source, request={}, context=None, stage={}, authority={})
                 owner.assert_not_called()
 
     def test_valid_public_dispatch_uses_existing_managed_owner(self):
@@ -116,7 +117,7 @@ class ExplicitRequestTests(unittest.TestCase):
             context=SimpleNamespace(tools={'comsol_launcher':executable,'matlab_root':matlab})
             stage={'limits':{'transient_run_directory_bytes':123},'artifact_retention':{}}
             final=object()
-            with patch.object(mod,'open_artifact',return_value=final), patch.object(mod,'read_stage_policy',return_value=(stage,{})), patch.object(mod,'file_record',return_value={}), patch.object(mod,'run_managed_stage',return_value={'manifest':{'path':'result.json'}}) as owner:
+            with patch.object(mod,'open_artifact',return_value=final), patch.object(mod,'file_record',return_value={}), patch.object(mod,'run_managed_stage',return_value={'manifest':{'path':'result.json'}}) as owner:
                 with self.assertRaisesRegex(ValueError, 'COMSOL model requires explicit available tool: matlab$'):
                     mod._prepare_model_guarded(source, request=request, context=context, stage=stage, authority={})
                 owner.assert_not_called()

@@ -418,7 +418,7 @@ GUI 重载通过只证明装配可检查，不能代替场精度、飞行或性�
 绑定实际 FLY2、逐批收据、日志及原 ID 覆盖，合法恢复不改写冻结输入。历史 measured-source 文件只供精确
 只读分析，不得成为新 source 或启动旧生产链。
 
-[单中心步长对照](../../../compute/mr_analysis.py)使用 `msplatform mr-timestep-convergence`。
+[单中心步长对照](../../../inputs/mr_operations.py)使用 `msplatform mr-timestep-convergence`。
 请求的 `run_manifests` 需要三份 success
 run 的几何、PA、电压、源、程序、脉冲和自然回程身份相同，仅最大 trajectory step 不同。
 分析报告目标 K、回程转折及 detector 的相空间差，不自行设置通过阈值。
@@ -441,7 +441,7 @@ GUI 重载及正式资格属于不同验证层，不能互相替代。
 | 中心工作点与探测器比较 | 由 [MR 工况执行](../../../applications/mr_condition_execution.py) 在同一 Store 调用 | 已接受中心工作点、common 源及同样本的基准与调焦比较 |
 | K/y 工况网格 | `msplatform mr-condition-grid` | 显式选择[工况表](../config/condition_grid.json)、装配和主机合同。对每项保留终态和来源，整批发布对比 |
 | 源 z／能量／末段时序分析 | MR 工况的诊断阶段 | 完整 success flight；标准绑定输出直接复用，历史缺件在同一 Store 阶段 内只读分析，无新飞行或第二 run owner |
-| 固定关断时钟冻结 | `msplatform mr-bunch-pulse-schedule` 或 [`BunchPulseScheduleRequest`](../../../compute/mr_analysis.py) | 根据同源完整静态 pilot 发布 schedule。真实脉冲执行另行验证 |
+| 固定关断时钟冻结 | `msplatform mr-bunch-pulse-schedule` 或 [`BunchPulseScheduleRequest`](../../../inputs/mr_operations.py) | 根据同源完整静态 pilot 发布 schedule。真实脉冲执行另行验证 |
 
 P/S 单步审计的五个 manifest 参数为 `-BaselineManifest`、`-Stripe1PerturbationManifest`、
 `-Stripe2PerturbationManifest`、`-Prism1PerturbationManifest`、`-Prism2PerturbationManifest`。
@@ -460,16 +460,10 @@ P/S 单步审计的五个 manifest 参数为 `-BaselineManifest`、`-Stripe1Pert
 活动任务的样本、TE1 范围及源参数见
 [OA真实源与束团证据](PROJECT.md#oa真实源与束团证据)，不从历史配置推定。
 
-解析电压链使用 `msplatform mr-target-operating-point` 串接镜 exact-K 与双 Stripe 反演。
-请求显式传 `mirror_manifest`、`accelerator_contract`、`accelerator_geometry_profile_id`，可另传
-`contract` 和 `chain_stamp`。`mr-mirror-family`、`mr-exact-k` 和 `mr-stripe-seed` 各自使用
-[同一公共计算入口](../../../compute/api.py)，其 run ID 和预算是独立执行参数。
-用 `msplatform recover-store-stage` 按原发布的 project、mode、资产与父 Run 身份完成恢复。
-
-```powershell
-msplatform mr-target-operating-point --request '<request.json>' `
-  --artifact-root '<ArtifactStore根>' --host-context '<host-context.json>'
-```
+完整工作点使用 [MR 工作点自动接续](PROJECT.md#当前状态) 的公共 Python 入口。
+首次提交冻结输入，重提交同一请求或给出原请求／已发布工作点编号即可接续。
+`mr-mirror-family`、`mr-exact-k` 和 `mr-stripe-seed` 仍可独立计算，不是完整工作流。
+用 `msplatform recover-store-stage` 按原发布的 project、mode、资产与父 Run 身份恢复单独阶段。
 
 P1/P2 分段射击在同一 Store 父作用域内依次调用 `applications.mr_prism_coverage.execute_coverage`
 和 `applications.mr_prism_continuation.execute_continuation`。两个应用冻结被选中的同一来源状态，使用

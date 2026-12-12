@@ -136,15 +136,20 @@ class OwnerActionFreezeTests(unittest.TestCase):
         config = self.root / 'legacy_config.json'
         request_path = self.root / 'legacy_request.json'
         config.write_text('{}', encoding='utf-8')
-        request_path.write_text('{}', encoding='utf-8')
+        request = {'schema_version': 1, 'role': 'run_artifact_workflow_request', 'package': {},
+                   'prepared': {'entrypoint': record}, 'capacity': {'commitment_inputs': []},
+                   'expected_operation_ids': []}
+        request_path.write_text(json.dumps(request), encoding='utf-8')
         completion = {'execution_request': file_record(request_path, 'required_evidence'),
                       'run_config': file_record(config, 'required_evidence')}
-        request = {'schema_version': 1, 'role': 'run_artifact_workflow_request', 'package': {},
-                   'prepared': {'entrypoint': record}, 'capacity': {'commitment_inputs': []}}
+        session = SimpleNamespace(artifact_run_dir=self.root, expected_operation_ids=(),
+                                  operations=[], resource_releases=[], writers_stopped=False)
         entry.write_text('changed', encoding='utf-8')
-        with patch.object(owner, '_writer_completion'):
-            with self.assertRaisesRegex(AssertionError, 'owner authority 0'):
-                owner._publish(SimpleNamespace(artifact_run_dir=self.root), request, completion, None)
+        with self.assertRaisesRegex(ValueError, 'Native writer completion is unknown'):
+            owner._publish(session, request, completion, None)
+        session.writers_stopped = True
+        with self.assertRaisesRegex(AssertionError, 'owner authority 0'):
+            owner._publish(session, request, completion, None)
 
     def test_copy_failure_preserves_original_error_before_action(self):
         from msplatform.execution.completion import no_particle_batch_completion_api

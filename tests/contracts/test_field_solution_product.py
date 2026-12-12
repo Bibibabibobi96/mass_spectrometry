@@ -126,10 +126,12 @@ class CurrentComsolFieldSolutionProducts(unittest.TestCase):
         from types import SimpleNamespace
         from msplatform.adapters.comsol import assembly_particle_tracing as pulse
         from msplatform.adapters.comsol import assembly_field_solution as stationary
-        from msplatform.adapters.comsol import native_execution
+        from msplatform.execution.run_session import RunSession
+        from msplatform.storage import ArtifactStore
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            store = ArtifactStore(root/'store')
             def write(path, value, role='required_evidence'):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(value if isinstance(value, bytes) else json.dumps(value).encode('utf8'))
@@ -156,17 +158,37 @@ class CurrentComsolFieldSolutionProducts(unittest.TestCase):
                             off_voltages_v=[0.], on_voltages_v=[1.], vacuum_domains=[1])
             selected = root/'basis/assembly-pulse-basis.mph'
             operations = []
-            def session_for(name, mode):
+            def session_for(name, mode, *, confirmed=True):
                 run = root/name
                 for folder in ('inputs', 'results', 'logs'): (run/folder).mkdir(parents=True)
                 context = SimpleNamespace(workspace=root, python_executable=root/'python', host_state_path=root/'host',
                     policy_path=root/'policy', powershell_executable=root/'pwsh',
                     tools=dict(comsol_launcher=root/'comsol', matlab_root=root/'matlab'))
-                session = SimpleNamespace(run_dir=run, input_dir=run/'inputs', result_dir=run/'results',
-                    log_dir=run/'logs', run_id=name, context=context, declare_file=lambda path, role: path,
-                    add_input=lambda name, record: None)
+                write(run/'run_config.json', {'inputs': {}})
+                session = RunSession(context=context, artifact_root=store.root, run_id=name,
+                    project='example', mode='test', package=dict(run_dir=str(run), artifact_run_dir=str(run)),
+                    capacity_session={'status': 'active'}, execution_request=run/'inputs/execution_request.json',
+                    result_path=run/'results/result.json')
+                session._store_managed = True
+                session._native_work_store = store
+
                 def native(operation, **kwargs):
                     operations.append(operation)
+                    arguments = kwargs['arguments']
+                    runtime = Path(arguments[arguments.index('-RunDir') + 1])
+                    self.assertTrue(runtime.is_dir())
+                    if name != 'basis-recovery':
+                        self.assertTrue(kwargs['run_in_native_work'])
+                        self.assertTrue(runtime.is_relative_to(session.native_work_directory()))
+                        self.assertFalse(runtime.is_relative_to(run))
+                    else:
+                        self.assertFalse(kwargs.get('run_in_native_work', False))
+                        self.assertTrue(runtime.is_relative_to(run/'comsol_runtime'))
+                    completion = Path(arguments[arguments.index('-CompletionPath') + 1])
+                    write(completion, dict(schema_version=1, role='comsol_launcher_completion', run_id=name,
+                        operations=[dict(operation_id='launcher-attempt-1', observation=dict(exit_confirmed=confirmed,
+                            returncode=0, process_id=1, process_started_at_utc_ticks=1))],
+                        host_release=dict(inherited=True, token='fixture-owner', result=None, error=None)))
                     if mode == 'stationary':
                         readback = solution('sol1'); readback.update(dataset_tag='assembly_field_solution',
                             solver_policy='comsol_stationary_default', solver_type='Stationary',
@@ -183,29 +205,29 @@ class CurrentComsolFieldSolutionProducts(unittest.TestCase):
                     (run/'logs'/(operation+'.bootstrap.log')).write_text('STATUS=PASS')
                 session.run_process = native
                 return session
-            launcher = root/'native/launcher.ps1'; launcher.parent.mkdir(); launcher.write_text('INERT')
-            with patch.object(native_execution, 'freeze_native_sources', return_value=(launcher, [])), \
-                 patch.object(native_execution, 'declare_runtime_files'), \
-                 patch.object(native_execution, 'require_launcher_completion'):
-                first_session = session_for('basis', 'basis')
-                first = pulse._execute_basis(first_session, source=source, off=off, on=on,
-                                             projection=projection, maximum_mesh_elements=10, limits={})
-                products = first['manifest_extra_fields']['products']
-                model = products['background']['data']['model']; before = Path(model['path']).read_bytes()
-                failed = write(root/'failed.json', {'status': 'failed'})
-                inputs = {name: products['background']['data'][name] for name in
-                          ('projection', 'descriptor', 'reopen_geometry', 'geometry_validation')}
-                inputs.update(off_request=file_record(first_session.input_dir/'off_request.json', 'required_evidence'),
-                              on_request=file_record(first_session.input_dir/'on_request.json', 'required_evidence'),
-                              prepared_manifest=prepared)
-                recovered = pulse._execute_basis_recovery(session_for('basis-recovery', 'basis'), source=source,
-                    inputs=inputs, model=model, report=products['background']['data']['solve_pulse_basis'],
-                    computed=computed, limits={}, failed_manifest=failed,
-                    captured_at="2026-12-03T00:00:00+00:00")
-                numerics = write(root/'numerics.json', {'kind': 'comsol_stationary_default'})
-                cold = stationary._execute_recovery(session_for('stationary-recovery', 'stationary'), source=source,
-                    failed_manifest=failed, selected_output=model, numeric_record=numerics,
-                    names=tuple(source_records), projection=projection, limits={})
+            first_session = session_for('basis', 'basis')
+            first = pulse._execute_basis(first_session, source=source, off=off, on=on,
+                                         projection=projection, maximum_mesh_elements=10, limits={})
+            products = first['manifest_extra_fields']['products']
+            model = products['background']['data']['model']; before = Path(model['path']).read_bytes()
+            failed = write(root/'failed.json', {'status': 'failed'})
+            inputs = {name: products['background']['data'][name] for name in
+                      ('projection', 'descriptor', 'reopen_geometry', 'geometry_validation')}
+            inputs.update(off_request=file_record(first_session.input_dir/'off_request.json', 'required_evidence'),
+                          on_request=file_record(first_session.input_dir/'on_request.json', 'required_evidence'),
+                          prepared_manifest=prepared)
+            recovery_session = session_for('basis-recovery', 'basis')
+            recovered = pulse._execute_basis_recovery(recovery_session, source=source,
+                inputs=inputs, model=model, report=products['background']['data']['solve_pulse_basis'],
+                computed=computed, limits={}, failed_manifest=failed,
+                captured_at="2026-12-03T00:00:00+00:00")
+            numerics = write(root/'numerics.json', {'kind': 'comsol_stationary_default'})
+            stationary_session = session_for('stationary-recovery', 'stationary')
+            cold = stationary._execute_recovery(stationary_session, source=source,
+                failed_manifest=failed, selected_output=model, numeric_record=numerics,
+                names=tuple(source_records), projection=projection, limits={})
+            for session in (first_session, recovery_session, stationary_session):
+                self.assertTrue(session.writers_stopped)
             for publication in (first, recovered, cold):
                 for product in publication['manifest_extra_fields']['products'].values():
                     self.assertEqual(product['schema_version'], 2)
@@ -215,3 +237,11 @@ class CurrentComsolFieldSolutionProducts(unittest.TestCase):
             self.assertEqual(cold['summary']['backend'], 'comsol')
             self.assertEqual(operations, ['solve_pulse_basis', 'reopen_pulse_basis', 'reopen_pulse_basis', 'reopen_solution'])
             self.assertEqual(Path(model['path']).read_bytes(), before)
+            unknown = session_for('unknown-writer', 'basis', confirmed=False)
+            with self.assertRaisesRegex(ValueError, 'Native writer observation lacks its actual process or bound release'):
+                pulse._execute_basis(unknown, source=source, off=off, on=on,
+                                     projection=projection, maximum_mesh_elements=10, limits={})
+            self.assertFalse(unknown.writers_stopped)
+            with self.assertRaisesRegex(ValueError, 'active or unconfirmed processes'):
+                unknown.discard_native_work()
+            self.assertTrue(unknown.native_work_directory().is_dir())

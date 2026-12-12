@@ -123,6 +123,19 @@ $workerRoot='@@SOURCE@@'
 . (Join-Path $workerRoot 'src/msplatform/execution/resources/rf_store_worker.ps1')
 $storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
 $package=New-RfStoreWorkerPackage -Request $storeRequest
+$owner=Get-Content -LiteralPath $package.run_config -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+$modeId=$resolved.design_profile_resolution.profile.PSObject.Properties['mode_id']
+$parameters=@{model_level='L3';runtime_profile_id=$RuntimeProfileId;design_profile_id=$DesignProfileId;
+    stop_stage=$resolved.stop_stage;operating_mode_id=$(if($modeId){$modeId.Value});operating_point_id=$null}
+if('@@SOLVER@@'-eq'simion'){
+    $parameters.case_set=$CaseSet
+    $parameters.transport_table_format='rf_transport_parquet_v1'
+}
+Write-RunJson -Atomic -Path $package.configuration_contribution -Value @{
+    role='multipole_resolved_@@SOLVER@@_run_config';schema_version=$owner.schema_version;
+    run_id=$owner.run_id;project=$owner.project;mode=$owner.mode;artifact_retention=$owner.artifact_retention;
+    project_root=$package.path_context.source_root;inputs=@{};parameters=$parameters;
+    provenance=@{software_fixture=$true}}
 Write-RfStoreWorkerCompletion -Request $storeRequest -Status success -Summary @{role='inert_rf_transport';run_id=$RunId} `
  -OutputPaths @() -RequiredOutputPaths @() -WriterCompletion @{operations=@();resource_releases=@()} -WritersStopped $true
 '@

@@ -13,6 +13,7 @@ from functools import partial
 from pathlib import Path
 import json
 import math
+import re
 from typing import TYPE_CHECKING, Protocol
 
 from msplatform.components.orthogonal_accelerator.accelerator_time_focus import (
@@ -152,6 +153,7 @@ class Step(str, Enum):
     SECOND_PRISM = "second_prism"
     STRIPE_FOCUS = "stripe_focus"
     DETECTOR_FOCUS = "detector_focus"
+    DETECTOR_MEASUREMENT = "detector_measurement"
 
 
 @dataclass(frozen=True)
@@ -297,13 +299,16 @@ def hold_operating_point_request(store, *, request=None, resume_run_id=None, con
                 consumed = {
                     Step.OA_FOCUS: ('oa',), Step.MIRROR: ('mirror_field', 'mirror_fit'),
                     Step.DRIFT_PERIOD: (), Step.FIRST_PRISM: ('transport',),
-                    Step.SECOND_PRISM: ('prism_fit',), Step.STRIPE_FOCUS: ('stripe_maximum_trials',),
-                    Step.DETECTOR_FOCUS: ('detector_fit',),
+                    Step.SECOND_PRISM: ('prism_fit',),
+                    Step.STRIPE_FOCUS: ('stripe_maximum_trials', 'stripe_maximum_corrections',
+                                        'stripe_acceptance_tolerances'),
+                    Step.DETECTOR_FOCUS: ('detector_fit',), Step.DETECTOR_MEASUREMENT: ('detector_fit',),
                 }
                 used = {name for stage in list(Step)[:list(Step).index(point.step) + 1] for name in consumed[stage]}
                 for name in ('oa', 'mirror_field', 'mirror_fit', 'transport', 'prism_fit',
-                             'stripe_maximum_trials', 'detector_fit'):
-                    old = previous_contract['request'][name] if previous_contract is not None else None
+                             'stripe_maximum_trials', 'detector_fit', 'stripe_maximum_corrections',
+                             'stripe_acceptance_tolerances'):
+                    old = previous_contract['request'].get(name) if previous_contract is not None else None
                     if name in used and wire[name] is not None and (previous_contract is None or wire[name] != old):
                         raise ValueError('MR anchor cannot verify changed consumed input: ' + name)
                     if wire[name] is None and previous_contract is not None:
@@ -340,6 +345,9 @@ def hold_operating_point_request(store, *, request=None, resume_run_id=None, con
                 elif isinstance(value, list):
                     for item in value:
                         guard_recorded_sources(item)
+            for optional in ('stripe_maximum_corrections', 'stripe_acceptance_tolerances'):
+                if wire[optional] is None:
+                    del wire[optional]
             guard_recorded_sources(wire)
             oa = wire['oa']
             source = None
@@ -619,9 +627,10 @@ def solve_mirror_seed(
 def publish_sampled_mirror_workpoint(
     store, work, oa: Workpoint, *, run_id: str, response_run: str,
     seed_voltages_v: Sequence[float], voltage_bounds_v: Mapping[str, Sequence[float]],
-    energy_offsets_v: tuple[float, float], slope_step_v: float, slope_tolerance_per_v: float,
+    energy_offsets_v: tuple[float, float], slope_step_v: float,
     margin_mm: float, jacobian_relative_step: float, least_squares_relative_tolerance: float,
-    maximum_evaluations: int, request_run_id: str | None = None,
+    slope_tolerance_per_v: float | None = None, maximum_trials: int = 1,
+    maximum_evaluations: int | None = None, request_run_id: str | None = None,
 ) -> str:
     """Fit directly against the stopped regional response published for this OA focus."""
     from msplatform.applications.mr_condition_sources import hold_sampled_mirror_response_pair
@@ -636,10 +645,17 @@ def publish_sampled_mirror_workpoint(
             raise ValueError("sampled mirror requires the sealed OA focus result")
         center = load_json_object(store.inspect_run(saved.run_id) / "oa_focus.json")["mirror_axial_energy_per_charge_v"]
     low, high = energy_offsets_v
-    if not all(math.isfinite(value) for value in (low, center, high, slope_step_v, slope_tolerance_per_v)):
-        raise ValueError("sampled mirror energies and tolerances must be finite")
-    if not (low < 0.0 < high and 0.0 < slope_step_v < center + low and slope_tolerance_per_v > 0.0):
-        raise ValueError("sampled mirror requires a positive bracket and slope tolerance")
+    if (not all(math.isfinite(value) for value in (low, center, high, slope_step_v))
+            or not (low < 0.0 < high and 0.0 < slope_step_v < center + low)):
+        raise ValueError("sampled mirror requires a finite positive energy bracket")
+    if (slope_tolerance_per_v is not None and
+            (type(slope_tolerance_per_v) not in (int, float)
+             or not 0.0 < slope_tolerance_per_v < math.inf)):
+        raise ValueError("sampled mirror slope criterion must be positive and finite")
+    if (type(maximum_trials) is not int or maximum_trials < 1
+            or (maximum_evaluations is not None and
+                (type(maximum_evaluations) is not int or maximum_evaluations < 1))):
+        raise ValueError("sampled mirror limits must be positive integers")
     energies = center + low, center, center + high
     seed = tuple(float(value) for value in seed_voltages_v)
     if len(seed) != len(GROUPS) or not all(math.isfinite(value) for value in seed):
@@ -658,16 +674,27 @@ def publish_sampled_mirror_workpoint(
         fit_options = dict(energies_v=energies, derivative_step_v=slope_step_v, bounds=voltage_bounds_v,
                            slope_gate_per_v=slope_tolerance_per_v, jacobian_relative_step=jacobian_relative_step,
                            least_squares_relative_tolerance=least_squares_relative_tolerance,
-                           maximum_function_evaluations=maximum_evaluations)
+                           maximum_function_evaluations=(maximum_trials if maximum_evaluations is None
+                                                         else maximum_evaluations),
+                           maximum_trials=maximum_trials)
         fitted = solve_fixed_e_l0_member(field, e_voltage_v=seed[-1], start_bcd_v=seed[:3], **fit_options)
-        if not fitted["l0_feasible"]:
-            raise ValueError("sampled mirror voltage fit did not satisfy the declared slope tolerance")
+        slopes = fitted["normalized_period_slopes_per_v"]
+        periods = fitted["reduced_periods_mm_per_sqrt_v"]
+        if (len(slopes) != 3 or any(slope is None or not math.isfinite(slope) for slope in slopes)
+                or len(periods) != 3 or any(not 0.0 < period < math.inf for period in periods)):
+            raise ValueError("sampled mirror requires valid slopes and periods on all three energy nodes")
+        if slope_tolerance_per_v is not None and not fitted["l0_feasible"]:
+            raise ValueError("sampled mirror voltage fit did not satisfy the declared slope tolerance: "
+                             f"trials {fitted['function_evaluations']}/{maximum_trials}, measured slopes "
+                             f"{slopes} 1/V, limit {slope_tolerance_per_v} 1/V")
         volts = fitted["mirror_voltages_v"][1:]
         bands = mirror_turning_bands(field, volts, energies, margin_mm=margin_mm, derivative_step_v=slope_step_v)
         write_json_atomic(work / "mirror.json", {
             "voltages_v": volts, "energies_per_charge_v": energies,
-            "normalized_period_slopes_per_v": fitted["normalized_period_slopes_per_v"],
-            "reduced_period_mm_per_sqrt_v": fitted["reduced_periods_mm_per_sqrt_v"][1],
+            "normalized_period_slopes_per_v": slopes,
+            "reduced_period_mm_per_sqrt_v": periods[1],
+            "qualification": "measured_only" if slope_tolerance_per_v is None else "qualified",
+            "trial_count": fitted["function_evaluations"],
             "turning_bands_mm": bands, "turning_margin_mm": margin_mm,
             "response_run": response_run, "fit_options": fit_options,
         })
@@ -1162,7 +1189,8 @@ def _measure_stripe_trial(trajectory, model, reference_particle_id, origin_targe
 _STRIPE_RESIDUALS = ("Stripe_slow_turn_y_minus_L_mm", "Stripe_target_phase_y_minus_origin_mm")
 
 
-def _select_stripe_trial(model, numerics, seed, run_trial, *, maximum_trials):
+def _select_stripe_trial(model, numerics, seed, run_trial, *, maximum_trials, maximum_corrections=None,
+                         acceptance_tolerances=None, measured_only=False):
     """Return only a remeasured accepted pair; field admission belongs to run_trial."""
     import numpy as np
 
@@ -1177,11 +1205,18 @@ def _select_stripe_trial(model, numerics, seed, run_trial, *, maximum_trials):
     axes = np.array(resolve_active_stripe_axes(profile), dtype=int)
     lower, upper, scale = (np.asarray(numerics[key], dtype=float)[:2][axes]
                            for key in ("lower_bounds_v", "upper_bounds_v", "parameter_scales_v"))
-    tolerance = np.asarray([loop["acceptance_tolerances"][name] for name in _STRIPE_RESIDUALS])
+    scaling = loop["acceptance_tolerances"] if acceptance_tolerances is None else acceptance_tolerances
+    tolerance = np.asarray([scaling[name] for name in _STRIPE_RESIDUALS])
     if np.any(~np.isfinite(tolerance)) or np.any(tolerance <= 0) or np.any(scale <= 0):
         raise ValueError("Stripe fitting requires positive finite scales and tolerances")
     samples = {}
     phase = None
+
+    def nonclosure(reason):
+        pair, (_, observed) = next(reversed(samples.items()))
+        return ValueError(f"{reason}: trials {len(samples)}/{maximum_trials}, "
+                          f"last Stripe voltage {pair} V, residuals {observed.tolist()} mm, "
+                          f"limits {tolerance.tolist()} mm")
 
     def measured(pair):
         nonlocal phase
@@ -1192,7 +1227,7 @@ def _select_stripe_trial(model, numerics, seed, run_trial, *, maximum_trials):
             raise ValueError("Stripe fitting trial is outside the authored voltage bounds")
         if key not in samples:
             if len(samples) >= maximum_trials:
-                raise ValueError("Stripe fitting exhausted the native trial budget")
+                raise nonclosure("Stripe fitting exhausted the native trial budget")
             trial = run_trial(key)
             sig = trial["observation"]["first_slow_turn_signature"]
             if (list(key) != trial["stripe_biases_v"] or sig.get("status") != "observed"
@@ -1205,12 +1240,25 @@ def _select_stripe_trial(model, numerics, seed, run_trial, *, maximum_trials):
             samples[key] = trial, residual
         return samples[key]
 
+    def can_measure(pair):
+        return tuple(pair) in samples or len(samples) < maximum_trials
+
+    def last_measurement():
+        return next(reversed(samples.values()))[0]
+
     point = np.asarray(seed, dtype=float)
-    for _ in range(loop["maximum_iterations"]):
+    correction_limit = loop["maximum_iterations"]
+    if maximum_corrections is not None:
+        if type(maximum_corrections) is not int or maximum_corrections < 0:
+            raise ValueError("Stripe maximum corrections must be a nonnegative integer")
+        correction_limit = min(correction_limit, maximum_corrections)
+    for _ in range(correction_limit):
         trial, residual = measured(point)
         error = float(np.max(np.abs(residual / tolerance)))
-        if error <= 1.0:
+        if not measured_only and error <= 1.0:
             return trial
+        if measured_only and len(samples) >= maximum_trials:
+            return last_measurement()
         relative = relative_voltage_step(profile, error)
         maximum = relative * np.maximum(np.abs(point[axes]), 1.0)
         columns = []
@@ -1218,31 +1266,47 @@ def _select_stripe_trial(model, numerics, seed, run_trial, *, maximum_trials):
             plus, minus = upper[index] - point[axis], point[axis] - lower[index]
             step = min(maximum[index], plus if plus >= minus else minus)
             if step <= 0:
+                if measured_only:
+                    return last_measurement()
                 raise ValueError("Stripe active voltage has no measurable stencil")
             step *= 1 if plus >= minus else -1
             sample = point.copy()
             sample[axis] += step
-            _, response = measured(sample)
+            if measured_only and not can_measure(sample):
+                return last_measurement()
+            sample_trial, response = measured(sample)
+            if not measured_only and np.max(np.abs(response / tolerance)) <= 1.0:
+                return sample_trial
             columns.append((response - residual) / step)
         jacobian = np.column_stack(columns)
         scaled = jacobian * scale / tolerance[:, None]
         if np.linalg.matrix_rank(scaled) != len(axes):
+            if measured_only:
+                return last_measurement()
             raise ValueError("Stripe voltages do not independently control the measured active response")
         raw, _, _ = scaled_two_coordinate_step(jacobian, residual, scale, tolerance)
         raw *= loop["damping_factor"]
         change, alpha = bounded_coordinate_step(point[axes], raw, maximum, lower, upper)
         if alpha <= 0 or np.max(np.abs(change)) < loop["minimum_step_linf_v"]:
+            if measured_only:
+                return last_measurement()
             raise ValueError("Stripe fitting cannot move within its authored bounds")
         proposed = point.copy()
         proposed[axes] += change
+        if measured_only and not can_measure(proposed):
+            return last_measurement()
         _, proposed_residual = measured(proposed)
-        if np.max(np.abs(proposed_residual / tolerance)) >= error:
+        if not measured_only and np.max(np.abs(proposed_residual / tolerance)) >= error:
             raise ValueError("Stripe measured correction did not improve both-axis scaled closure")
         point = proposed
     trial, residual = measured(point)
+    if measured_only:
+        return last_measurement()
     if np.max(np.abs(residual / tolerance)) <= 1.0:
         return trial
-    raise ValueError("Stripe fitting exceeded its iteration limit")
+    if maximum_corrections is not None and correction_limit == maximum_corrections:
+        raise nonclosure("Stripe fitting did not close within the authored correction limit")
+    raise nonclosure("Stripe fitting exceeded its iteration limit")
 
 
 @dataclass(frozen=True)
@@ -1324,17 +1388,19 @@ def _check_stripe_trial(held, store, inputs: _StripeInputs, reference, biases):
                 observation=observation, field_assets=field_assets), trajectory
 
 
-def _require_stripe_closure(model, trial):
+def _require_stripe_closure(trial, tolerances):
     observation = trial["observation"]
-    tolerances = model["downstream_fixed_grid_workpoint_profile"]["automatic_iteration"]["acceptance_tolerances"]
     if (observation["first_slow_turn_signature"]["status"] != "observed"
-            or any(not math.isfinite(observation[name]) or abs(observation[name]) > tolerances[name]
-                   for name in _STRIPE_RESIDUALS)):
+            or not observation["first_slow_turn_signature"].get("phase_key")
+            or any(not math.isfinite(observation[name]) or (tolerances is not None
+                   and (not math.isfinite(tolerances[name]) or tolerances[name] <= 0
+                        or abs(observation[name]) > tolerances[name])) for name in _STRIPE_RESIDUALS)):
         raise ValueError("Stripe trial did not measure the admitted slow-turn phase and both residuals")
 
 
 def fit_stripe_workpoint(store, second_prism: Workpoint, run_trial, *, maximum_trials: int,
-                         request_run_id: str | None = None) -> str:
+                         request_run_id: str | None = None, maximum_corrections: int | None = None,
+                         acceptance_tolerances=None) -> str:
     """Fit the active Stripe voltages from one sealed P2, then publish a measured checkpoint.
 
     The injected operation runs a trial at the given pair and returns its sealed
@@ -1354,16 +1420,20 @@ def fit_stripe_workpoint(store, second_prism: Workpoint, run_trial, *, maximum_t
                 return trial
 
         selected = _select_stripe_trial(inputs.model, inputs.numerics, inputs.seed, measure,
-                                        maximum_trials=maximum_trials)
+                                        maximum_trials=maximum_trials, maximum_corrections=maximum_corrections,
+                                        acceptance_tolerances=acceptance_tolerances,
+                                        measured_only=acceptance_tolerances is None)
         verified, _ = _check_stripe_trial(held, store, inputs, selected["trajectory"], selected["stripe_biases_v"])
         if selected != verified:
             raise ValueError("selected Stripe trial changed upon reopening")
-        _require_stripe_closure(inputs.model, verified)
+        _require_stripe_closure(verified, acceptance_tolerances)
         run, work = store.begin_run(scope="mrtof", operation="operating-point")
         with store.run_writer(run):
             store.mark_running(run)
             write_json_atomic(work / "stripe_focus.json", {
-                key: selected[key] for key in ("trajectory", "stripe_biases_v", "observation")
+                **{key: selected[key] for key in ("trajectory", "stripe_biases_v", "observation")},
+                "qualification": "measured_only" if acceptance_tolerances is None else "qualified",
+                "acceptance_tolerances": acceptance_tolerances,
             })
             return publish_workpoint(store, work, second_prism.design, Step.STRIPE_FOCUS, second_prism,
                                      run_id=run, required_assets=(selected["trajectory_asset_id"], *selected["field_assets"]),
@@ -1441,9 +1511,9 @@ def _detector_geometry(held, store, design, frame_id):
 
 
 def publish_detector_workpoint(store, stripe: Workpoint, *, trajectory_reference,
-                               te1_coordinate: float, maximum_abs_slope_us_per_mm: float,
+                               te1_coordinate: float, maximum_abs_slope_us_per_mm: float | None = None,
                                request_run_id: str | None = None) -> str:
-    """Publish a measured detector trial only within the explicitly supplied slope limit (µs/mm)."""
+    """Seal a detector observation, qualifying it only with an authored slope limit."""
     from msplatform.execution.recorded_file_removal import write_json_atomic
 
     with ExitStack() as held:
@@ -1454,22 +1524,60 @@ def publish_detector_workpoint(store, stripe: Workpoint, *, trajectory_reference
         measured, _ = _read_detector_trial(held, store, stripe, stripe_trace,
             _read_prism_particle_data(stripe_trace), trajectory_reference,
             detector_particles=None, te1_coordinate=te1_coordinate)
-        _require_detector_focus(measured["detector_slope_us_per_mm"], maximum_abs_slope_us_per_mm)
+        step = detector_terminal_step(store, request_run_id, te1_coordinate, maximum_abs_slope_us_per_mm)
+        if step is Step.DETECTOR_FOCUS:
+            _require_detector_focus(measured["detector_slope_us_per_mm"], maximum_abs_slope_us_per_mm)
         asset = measured.pop("trajectory_asset_id")
         run, work = store.begin_run(scope="mrtof", operation="operating-point")
         with store.run_writer(run):
             store.mark_running(run)
-            write_json_atomic(work / "detector_focus.json", dict(measured, te1_coordinate=te1_coordinate,
-                maximum_abs_slope_us_per_mm=maximum_abs_slope_us_per_mm))
-            return publish_workpoint(store, work, stripe.design, Step.DETECTOR_FOCUS, stripe,
+            record = dict(measured, te1_coordinate=te1_coordinate)
+            if step is Step.DETECTOR_FOCUS:
+                record["maximum_abs_slope_us_per_mm"] = maximum_abs_slope_us_per_mm
+            write_json_atomic(work / f"{step.value}.json", record)
+            return publish_workpoint(store, work, stripe.design, step, stripe,
                                      run_id=run, required_assets=(asset,), request_run_id=request_run_id)
+
+
+def detector_terminal_step(store, request_run_id, coordinate, slope_limit):
+    """A threshold-free result is allowed only by a matching sealed measurement request."""
+    if request_run_id is not None:
+        request = _read_operating_request(store, request_run_id)["identity"]["request"]["detector_fit"]
+        if detector_request_step(request) is Step.DETECTOR_MEASUREMENT:
+            probe = request["te1_coordinate"]
+            cap = request.get("maximum_trials", 1)
+            if (slope_limit is not None or (cap == 1 or probe == 0.) and coordinate != probe
+                    or cap == 2 and coordinate not in (0., probe)):
+                raise ValueError("detector result conflicts with its sealed measurement-only request")
+            return Step.DETECTOR_MEASUREMENT
+    if slope_limit is not None:
+        return Step.DETECTOR_FOCUS
+    raise ValueError("detector measurement requires a matching sealed measurement-only request")
+
+
+def detector_request_step(options):
+    """Resolve the mutually exclusive terminal result types before dispatch."""
+    if options is None:
+        return Step.DETECTOR_FOCUS
+    cap = options.get("maximum_trials", 1)
+    if type(cap) is not int or cap < 1:
+        raise ValueError("detector trial budget must be a positive integer")
+    if "maximum_abs_slope_us_per_mm" in options:
+        return Step.DETECTOR_FOCUS
+    coordinate = options.get("te1_coordinate")
+    span = options.get("half_span_mm")
+    if (set(options) - {"te1_coordinate", "half_span_mm", "maximum_trials"}
+            or type(coordinate) not in (int, float) or not -1. <= coordinate <= 1.
+            or type(span) not in (int, float) or not math.isfinite(span) or span <= 0.):
+        raise ValueError("detector measurement requires an explicit TE1 coordinate, birth half-span and no slope limit")
+    return Step.DETECTOR_MEASUREMENT
 
 
 def _require_detector_focus(slope, limit):
     if type(limit) not in (int, float) or not math.isfinite(limit) or limit <= 0.:
         raise ValueError("detector focus requires a positive declared slope limit")
     if not math.isfinite(slope) or abs(slope) > limit:
-        raise ValueError("measured detector slope exceeds the declared focus limit")
+        raise ValueError(f"measured detector slope exceeds the declared focus limit: {slope} us/mm, limit {limit} us/mm")
 
 
 def _prism_fit_angle_degrees(tangent_ratio):
@@ -1479,8 +1587,8 @@ def _prism_fit_angle_degrees(tangent_ratio):
     return math.degrees(math.atan(tangent_ratio))
 
 
-def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances, *, data=None):
-    """Validate the selected native observation against the two declared fit limits."""
+def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances, *, data=None, require_stripe_entry=False):
+    """Reproduce native P2 observations, then apply fit limits only if declared."""
     metadata = trajectory.metadata
     observation = metadata.get("post_prism_observation", {})
     angle_axis = "signed_low_field_angle_degrees"
@@ -1494,10 +1602,9 @@ def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances, *
         raise ValueError("fitted prism trajectory differs from the saved reference ion or frame")
     observed = (observation.get(axes[0]), _prism_fit_angle_degrees(observation.get("tangent_ratio_vy_over_vz")))
     for axis, value in zip(axes, observed, strict=True):
-        target, tolerance = targets.get(axis), tolerances.get(axis)
-        if (any(type(item) not in (int, float) or not math.isfinite(item) for item in (value, target, tolerance))
-                or tolerance <= 0 or not target - tolerance <= value <= target + tolerance):
-            raise ValueError(f"fitted prism trajectory does not meet {axis}")
+        target = targets.get(axis)
+        if any(type(item) not in (int, float) or not math.isfinite(item) for item in (value, target)):
+            raise ValueError(f"fitted prism trajectory does not record {axis}")
     if not 0 < targets[angle_axis] < 90:
         raise ValueError("fitted prism trajectory requires a positive signed direction")
     _applied_prism_biases(trajectory)
@@ -1514,8 +1621,96 @@ def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances, *
     measured = _post_prism_measurement(entry, reference[0], turns[0])
     if any(observation.get(key) != value for key, value in measured.items()):
         raise ValueError("fitted prism trace does not reproduce the recorded angle and positive-mirror turn")
-    if "stripe_geometric_entry_candidate" in observation:
+    if require_stripe_entry or "stripe_geometric_entry_candidate" in observation:
         _stripe_entry_from_trace(metadata, data)
+    if tolerances is not None:
+        for axis, value in zip(axes, observed, strict=True):
+            target, tolerance = targets[axis], tolerances.get(axis)
+            if (type(tolerance) not in (int, float) or not math.isfinite(tolerance)
+                    or tolerance <= 0 or not target - tolerance <= value <= target + tolerance):
+                raise ValueError(f"fitted prism trajectory does not meet {axis}")
+
+
+def measured_prism_trial(fit):
+    """Select an immutable producer trial only for an explicitly measurement-only request."""
+    if fit is None or "measured_trial" not in fit:
+        return None
+    trial = fit["measured_trial"]
+    if (set(fit) != {"measured_trial"} or not isinstance(trial, dict)
+            or set(trial) != {"producer_request_id", "ordinal"}
+            or not isinstance(trial["producer_request_id"], str)
+            or not re.fullmatch(r"[0-9a-f]{32}", trial["producer_request_id"])
+            or type(trial["ordinal"]) is not int or trial["ordinal"] < 1):
+        raise ValueError("measured P2 requires one sealed producer trial and no fit criteria")
+    return trial
+
+
+def measured_prism_producer(store, selection, first):
+    """Reopen the original sealed producer without altering its request or source revision."""
+    from msplatform.io.file_identity import file_sha256
+
+    document = _read_operating_request(store, selection["producer_request_id"])
+    identity = document["identity"]
+    from msplatform.io.strict_json import load_json_object
+
+    root = store.inspect_run(first.run_id)
+    anchor = {"run_id": first.run_id, "manifest_sha256": file_sha256(root / "run_manifest.json")}
+    same_author = load_json_object(root / "summary.json").get("request_run_id") == document["run_id"]
+    fit = identity["request"]["prism_fit"]
+    if fit is None:
+        fit = {}
+    if ((identity["anchor"] != anchor and not same_author)
+            or identity["assets"]["assembly"]["asset_id"] != first.design.assembly_asset_id
+            or identity["assets"]["conditions"]["asset_id"] != first.design.conditions_asset_id
+            or not isinstance(fit, dict) or type(fit.get("maximum_trials", 1)) is not int
+            or selection["ordinal"] > fit.get("maximum_trials", 1)):
+        raise ValueError("measured P2 producer differs from the original P1, design or trial budget")
+    return document
+
+
+def _check_prism_result_policy(held, store, request_run_id, first, trajectory, first_trajectory, tolerances):
+    from msplatform.applications.mr_condition_sources import enter_native_stage
+    from msplatform.applications.pa_family_store import hold_store_pa_family_generation
+    from msplatform.io.strict_json import load_json_object
+
+    fit = (_read_operating_request(store, request_run_id)["identity"]["request"]["prism_fit"]
+           if request_run_id is not None else None)
+    selection = measured_prism_trial(fit)
+    reference = trajectory.reference["manifest"] if tolerances is None else None
+    criteria = ("turn_y_tolerance_mm", "angle_tolerance_degrees")
+    no_criteria = request_run_id is not None and (
+        fit is None or (isinstance(fit, dict) and all(fit.get(key) is None for key in criteria)))
+    if tolerances is not None and no_criteria:
+        raise ValueError("measured P2 cannot satisfy a qualification request without authored criteria")
+    if tolerances is None and selection is None and no_criteria:
+        # A newly executed measurement is charged to its own sealed author.
+        ordinal = Path(reference["path"]).parent.name.rsplit("-", 1)[-1]
+        if ordinal.isdecimal() and ordinal == str(int(ordinal)) and int(ordinal) > 0:
+            selection = {"producer_request_id": request_run_id, "ordinal": int(ordinal)}
+    if (selection is None) != (tolerances is not None):
+        raise ValueError("measured P2 cannot satisfy a qualification request or omit its sealed producer")
+    if selection is None:
+        return
+    producer = measured_prism_producer(store, selection, first)
+    expected = f'{producer["stamp"]}__sim__simion__p2-{producer["run_id"]}-{selection["ordinal"]}'
+    if Path(reference["path"]).parent.name != expected:
+        raise ValueError("measured P2 is not its authored native trial")
+    _, manifest, _, _, _ = enter_native_stage(held, store, reference, mode="mr_prism_transport", ready=True)
+    payload = load_json_object(Path(manifest["inputs"]["execution_request"]["path"]))["payload"]
+    family = trajectory.metadata.get("regional_voltage_family")
+    if (payload.get("continuation_trial_run_id") != expected or family != payload.get("regional_voltage_family")
+            or (family is None and selection["producer_request_id"] != request_run_id)):
+        raise ValueError("measured P2 differs from its sealed native trial or field generation")
+    if family is not None:
+        if not isinstance(family, dict) or not family.get("generation_sha256"):
+            raise ValueError("measured P2 lacks its sealed regional generation")
+        held.enter_context(hold_store_pa_family_generation(
+            store, family["cache_key"], family["generation_sha256"], verify_payload=False))
+    actual, original = map(_read_prism_particle_data, (trajectory, first_trajectory))
+    if (actual["initial_states"] != original["initial_states"]
+            or actual["metadata"]["clock"] != original["metadata"]["clock"]
+            or actual["metadata"]["frame_id"] != original["metadata"]["frame_id"]):
+        raise ValueError("measured P2 differs from original P1 births, frame or clock")
 
 
 def publish_second_prism_workpoint(store, first_prism: Workpoint, *, trajectory_reference, targets, tolerances,
@@ -1529,12 +1724,16 @@ def publish_second_prism_workpoint(store, first_prism: Workpoint, *, trajectory_
             raise ValueError("fitted prism checkpoint requires its exact saved first prism")
         trajectory, asset = hold_first_prism_trajectory(
             held, store, trajectory_reference, drift_run=saved.previous_run_id)
-        _check_fitted_transport(trajectory, first_trajectory, targets, tolerances)
+        _check_prism_result_policy(held, store, request_run_id, saved, trajectory, first_trajectory, tolerances)
+        _check_fitted_transport(trajectory, first_trajectory, targets, tolerances,
+                                require_stripe_entry=tolerances is None)
         run, work = store.begin_run(scope="mrtof", operation="operating-point")
         with store.run_writer(run):
             store.mark_running(run)
-            write_json_atomic(work / "second_prism.json",
-                              dict(trajectory=trajectory_reference, targets=targets, tolerances=tolerances))
+            record = dict(trajectory=trajectory_reference, targets=targets, tolerances=tolerances)
+            if tolerances is None:
+                record["qualification"] = "measured_only"
+            write_json_atomic(work / "second_prism.json", record)
             return publish_workpoint(store, work, saved.design, Step.SECOND_PRISM, saved,
                                      run_id=run, required_assets=(asset,), request_run_id=request_run_id)
 
@@ -1569,6 +1768,19 @@ def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None
         if not summary["previous_run_id"] or record not in manifest["files"]:
             raise ValueError(f"{step.value} workpoint lacks its recorded result")
         data = load_json_object(root / record)
+        if step is Step.MIRROR and "qualification" in data:
+            options = data["fit_options"]
+            criterion = options["slope_gate_per_v"]
+            slopes = data["normalized_period_slopes_per_v"]
+            cap, count = options["maximum_trials"], data["trial_count"]
+            expected = "measured_only" if criterion is None else "qualified"
+            if (data["qualification"] != expected or type(cap) is not int or type(count) is not int
+                    or not 1 <= count <= cap or len(slopes) != 3
+                    or any(type(slope) not in (int, float) or not math.isfinite(slope) for slope in slopes)
+                    or not 0. < data["reduced_period_mm_per_sqrt_v"] < math.inf
+                    or criterion is not None and
+                    (not 0. < criterion < math.inf or max(map(abs, slopes)) > criterion)):
+                raise ValueError("mirror checkpoint has invalid measurements or qualification")
         response = store.native_run_status(data["response_run"])
         if response is None or response["state"] != "ready" or response["asset_id"] not in manifest["required_assets"]:
             raise ValueError(f"{step.value} workpoint lacks its retained regional response")
@@ -1595,34 +1807,57 @@ def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None
             if asset not in manifest["required_assets"]:
                 raise ValueError("prism workpoint does not retain its native trajectory")
             if step is Step.SECOND_PRISM:
-                _check_fitted_transport(trajectory, first_trajectory, record["targets"], record["tolerances"])
+                if (record.get("qualification") == "measured_only") != (record["tolerances"] is None):
+                    raise ValueError("P2 checkpoint qualification differs from its stored observation")
+                _check_prism_result_policy(held, store, summary.get("request_run_id"), parent,
+                                           trajectory, first_trajectory, record["tolerances"])
+                _check_fitted_transport(trajectory, first_trajectory, record["targets"], record["tolerances"],
+                                        require_stripe_entry=record["tolerances"] is None)
         elif step is Step.STRIPE_FOCUS:
             inputs = _hold_stripe_inputs(held, store, summary["previous_run_id"])
             if inputs.parent.design != design:
                 raise ValueError("Stripe workpoint design differs from its second prism")
             frozen = load_json_object(root / "stripe_focus.json")
-            if set(frozen) != {"trajectory", "stripe_biases_v", "observation"}:
+            base_fields = {"trajectory", "stripe_biases_v", "observation"}
+            if set(frozen) == base_fields:
+                tolerances = inputs.model["downstream_fixed_grid_workpoint_profile"]["automatic_iteration"]["acceptance_tolerances"]
+            elif set(frozen) == base_fields | {"qualification", "acceptance_tolerances"}:
+                tolerances = frozen["acceptance_tolerances"]
+                expected = "measured_only" if tolerances is None else "qualified"
+                if (frozen["qualification"] != expected or (tolerances is not None
+                        and (not isinstance(tolerances, dict) or set(tolerances) != set(_STRIPE_RESIDUALS)))):
+                    raise ValueError("Stripe workpoint qualification has no matching acceptance criteria")
+                if request_id := summary.get("request_run_id"):
+                    authored = _read_operating_request(store, request_id)["identity"]["request"]
+                    if authored.get("stripe_acceptance_tolerances") != tolerances:
+                        raise ValueError("Stripe workpoint acceptance differs from its frozen request")
+            else:
                 raise ValueError("Stripe workpoint lacks its exact measured trial")
             trial, trajectory = _check_stripe_trial(held, store, inputs,
                                                     frozen["trajectory"], frozen["stripe_biases_v"])
             if (not {trial["trajectory_asset_id"], *trial["field_assets"]} <= set(manifest["required_assets"])
                     or trial["observation"] != frozen["observation"]):
                 raise ValueError("Stripe workpoint differs from its native selected trial")
-            _require_stripe_closure(inputs.model, trial)
-        elif step is Step.DETECTOR_FOCUS:
+            _require_stripe_closure(trial, tolerances)
+        elif step in (Step.DETECTOR_FOCUS, Step.DETECTOR_MEASUREMENT):
             parent, stripe_trace = held.enter_context(_hold_workpoint_result(
                 store, summary["previous_run_id"], expected_step=Step.STRIPE_FOCUS))
             if parent.design != design:
                 raise ValueError("detector workpoint design differs from its Stripe workpoint")
-            frozen = load_json_object(root / "detector_focus.json")
+            frozen = load_json_object(root / f"{step.value}.json")
             coordinate = frozen.pop("te1_coordinate")
-            limit = frozen.pop("maximum_abs_slope_us_per_mm")
+            if step is Step.DETECTOR_MEASUREMENT and "maximum_abs_slope_us_per_mm" in frozen:
+                raise ValueError("detector measurement must not contain a qualification threshold")
+            limit = frozen.pop("maximum_abs_slope_us_per_mm", None)
+            if detector_terminal_step(store, summary.get("request_run_id"), coordinate, limit) is not step:
+                raise ValueError("detector record differs from its declared terminal step")
             measured, trajectory = _read_detector_trial(held, store, parent, stripe_trace,
                 _read_prism_particle_data(stripe_trace), frozen["trajectory"],
                 detector_particles=None, te1_coordinate=coordinate)
             if measured.pop("trajectory_asset_id") not in manifest["required_assets"] or measured != frozen:
                 raise ValueError("detector workpoint differs from its native selected trial")
-            _require_detector_focus(measured["detector_slope_us_per_mm"], limit)
+            if step is Step.DETECTOR_FOCUS:
+                _require_detector_focus(measured["detector_slope_us_per_mm"], limit)
         yield Workpoint(run, design, step, summary["previous_run_id"]), trajectory
 
 
@@ -1682,6 +1917,7 @@ def solve_operating_point(
     design: Design | None = None,
     resume: str | None = None,
     publish_ingress: Callable[[Design], str] | None = None,
+    detector_step: Step = Step.DETECTOR_FOCUS,
 ) -> Workpoint:
     """Continue one MR voltage search from a published ingress or later workpoint.
 
@@ -1695,7 +1931,7 @@ def solve_operating_point(
         (Step.FIRST_PRISM, calculations.tune_first_prism),
         (Step.SECOND_PRISM, calculations.tune_second_prism),
         (Step.STRIPE_FOCUS, calculations.focus_stripes),
-        (Step.DETECTOR_FOCUS, calculations.focus_detector),
+        (detector_step, calculations.focus_detector),
     )
     with ExitStack() as held:
         prior = held.enter_context(hold_workpoint(resume)) if resume is not None else None
@@ -1705,6 +1941,8 @@ def solve_operating_point(
             design = prior.design
             if not isinstance(prior.step, Step):
                 raise ValueError("saved MR workpoint has an unknown calculation step")
+            if prior.step in (Step.DETECTOR_FOCUS, Step.DETECTOR_MEASUREMENT) and prior.step is not detector_step:
+                raise ValueError("change the detector policy from the saved Stripe workpoint, not a detector result")
             position = (0 if prior.step is Step.OA_FOCUS else
                         next(i for i, (step, _) in enumerate(steps) if step is prior.step) + 1)
         else:

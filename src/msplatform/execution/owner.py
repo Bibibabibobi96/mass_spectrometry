@@ -404,14 +404,38 @@ def _verify_recovery_stage(store: Any, asset_id: str, *, project: str,
             request_version = stage_wire_version(request, "request")
             if stage_wire_version(completion, "completion") != request_version:
                 raise ValueError("Store recovery stage wire versions differ")
-            descriptor, _ = request_stage_action(request)
+            descriptor, action = request_stage_action(request)
             if (descriptor.get("run_id") != root.name
                     or request.get("paths", {}).get("artifact_root") != str(store.root)
-                    or request.get("expected_operation_ids") != [] or completion.get("run_id") != root.name
+                    or completion.get("run_id") != root.name
                     or completion.get("status") not in {"success", "failed", "interrupted"}
                     or (manifest is not None and manifest.get("status") != completion.get("status"))
                     or writer.get("operations") != [] or writer.get("resource_releases") != []):
                 raise ValueError("Store recovery cannot prove the native stage run binding")
+            if request.get("expected_operation_ids") != []:
+                from msplatform.io.manifest_records import record_path, require_completed_terminal_publication
+
+                # The managed session declares an operation's files before dispatch.
+                # A nonempty plan is not evidence that one of those writers started.
+                registered = store.native_run_status(root.name)
+                file_roles = completion.get("file_roles")
+                if (request_version != 2 or action.get("owner_kind") != "managed_action"
+                        or completion.get("status") != "failed" or manifest is None
+                        or registered is None or registered["asset_id"] != asset_id
+                        or registered["path"] != directory
+                        or not isinstance(request.get("expected_operation_ids"), list)
+                        or not isinstance(file_roles, dict) or not file_roles
+                        or any(Path(path).name.startswith("operation_") for path in file_roles)):
+                    raise ValueError("Store recovery cannot prove the native stage run binding")
+                require_completed_terminal_publication(manifest_path)
+                completion_records = [row for row in manifest.get("outputs", [])
+                                      if record_path(row, base_dir=root) == completion_path]
+                if (len(completion_records) != 1
+                        or record_path(completion["execution_request"], base_dir=root) != request_path):
+                    raise ValueError("Store recovery cannot prove the native stage run binding")
+                verify_record("pre-launch recovery completion", completion_records[0], base_dir=root)
+                verify_record("pre-launch recovery request", completion["execution_request"], base_dir=root)
+                verify_record("pre-launch recovery run config", completion["run_config"], base_dir=root)
         with store._db() as db:
             active = db.execute("""SELECT 1 FROM assets a
                 JOIN native_binding_controls c ON c.control_id=substr(a.work,9)

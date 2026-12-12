@@ -807,7 +807,7 @@ lib.import_module('.helper', __package__)
             ("applications.native_tracing", "from msplatform.compute.api import NativeTraceRequest"),
             ("applications.oa_focus_adjustment", "from msplatform.compute.api import calculate"),
             ("applications.oa_mr", "from msplatform.compute import oa_mr"),
-            ("applications.mr_analysis", "from msplatform.compute.mr_analysis import ExactKOperatingPointRequest"),
+            ("applications.mr_operating_point", "from msplatform.compute.api import calculate"),
             ("applications.cad_execution", "from msplatform.compute.cad import CadExportRequest"),
         )
         for module, source in edges:

@@ -43,7 +43,7 @@ class GenericScalarManagedTests(unittest.TestCase):
                 )
             calls.append(operation_id)
             if operation_id in ('collision_build_01','collision_verify_01','background_build','background_verify','collision_iob_build','collision_iob_verify'):
-                field_guards.append({str(Path(row['path']).resolve()) for row in immutable_input_records})
+                field_guards.append({Path(row['path']).resolve(): row for row in immutable_input_records})
             code = "from pathlib import Path\nimport json\n"
             if operation_id == 'collision_verify_01' and fail_verify[0]:
                 code += 'raise SystemExit(7)\n'
@@ -158,19 +158,24 @@ class GenericScalarManagedTests(unittest.TestCase):
                 self.assertEqual((field.metadata['refine_calls'],field.metadata['compute_calls'],field.metadata['fly_calls']),(0,0,0))
                 with self.assertRaisesRegex(ValueError, 'static world tracing requires original births'):
                     operations.trace_particles(field,None,propagation={},observations={},numerics={},context=context, artifact_store=store)
-                sample_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in case.samples.values() for key in ('scalar_grid','grid')}
-                self.assertEqual(len(field_guards),6)
-                for guarded in field_guards:self.assertTrue(sample_paths <= guarded)
+                sample_paths = {
+                    open_artifact(row['reference'], expected_kind='scalar_field_samples').data_path(key).resolve()
+                    for row in case.samples.values() for key in ('scalar_grid', 'grid')
+                }
+                self.assertEqual(len(field_guards), 6)
                 from msplatform.adapters.simion import generic_geometry
-                from msplatform.adapters.simion import mr_geometry
                 from msplatform.components import cad_geometry
                 from msplatform.adapters.cadquery import geometry as cadquery_geometry
-                for module in (generic_geometry, mr_geometry, cad_geometry, cadquery_geometry):
-                    source = str(Path(module.__file__).resolve())
-                    copy_name = module.__name__.replace('.', '_') + '.py'
-                    for guarded in field_guards:
-                        self.assertIn(source, guarded)
-                        self.assertTrue(any(Path(path).name == copy_name and 'native_sources' in Path(path).parts for path in guarded))
+
+                for guarded in field_guards:
+                    self.assertTrue(sample_paths <= guarded.keys())
+                    for module in (generic_geometry, cad_geometry, cadquery_geometry):
+                        source = Path(module.__file__).resolve()
+                        copy_name = module.__name__.replace('.', '_') + '.py'
+                        frozen = [path for path in guarded if path.name == copy_name and 'native_sources' in path.parts]
+                        self.assertEqual(len(frozen), 1)
+                        for key in ('bytes', 'sha256'):
+                            self.assertEqual(guarded[source][key], guarded[frozen[0]][key])
 
                 missing=dict(case.samples);missing.pop('one')
                 with patch('msplatform.execution.owner.run_managed_stage') as blocked:

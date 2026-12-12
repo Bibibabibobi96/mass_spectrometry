@@ -162,8 +162,9 @@ class ParameterizedGeometrySmokeStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); store = ArtifactStore(root/'store')
             reference = published_runtime_fixture(root/'source', store, pending_family=True)
-            # This consumer needs only the public sealed claim, not Store SQL.
-            reader = SimpleNamespace(root=store.root, claim_with_records=store.claim_with_records)
+            # Use public catalog lookup and sealed claims, not Store SQL.
+            reader = SimpleNamespace(root=store.root, claim_with_records=store.claim_with_records,
+                                     asset_id_at_path=store.asset_id_at_path)
             with self.assertRaisesRegex(ValueError, 'verified ready owner'):
                 read_two_zone_runtime(reference)
             with ExitStack() as held:
@@ -194,7 +195,8 @@ class ParameterizedGeometrySmokeStoreTests(unittest.TestCase):
     @staticmethod
     def store_value(store, receipt):
         row = next(item for item in receipt['components'] if item.get('source') == 'published_standalone_responses')
-        return store.asset_status(Path(row['asset']['generation_directory']).parent.name)['state']
+        asset_path = Path(row['asset']['generation_directory']).parent.relative_to(store.root)
+        return store.asset_status(store.asset_id_at_path(asset_path))['state']
 
     def test_current_check_rejects_different_executable_before_store_stage(self):
         from dataclasses import replace

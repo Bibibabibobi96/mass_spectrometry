@@ -17,7 +17,11 @@
   保持同一 Stripe 工作点、驱动和原始受控粒子，仅在原生终止与有效面证据吻合时计入命中。
   直接从 Stripe 归档的规范初态识别原三粒子，不另造旧 bunch 收据或 Fly2 副本。
   Stripe 工作点保留选中试算的 OFF／ON 场，探测器基线直接读取；仅改压试算才请求不同的场。
-  只有实测到达时间斜率符合显式给出的上限，才能发布探测器工作点；冷读复核原归档轨迹，不重跑求解器。
+  只有实测到达时间斜率符合显式给出的上限，才能发布合格的探测器工作点；冷读复核原归档轨迹，不重跑求解器。
+  只验流程时，`detector_fit` 可显式设置 `te1_coordinate=0`（不改电压）
+  和由原三粒子确定的 `half_span_mm`，不得同时给出斜率上限。只执行一次观测，成功时发布
+  `detector_measurement`，不是合格的 `detector_focus`。原有观测完整性判据不变；若无法测得，
+  保留原生轨迹，但不发布测量结果。要改做科学调焦，须从封存的 Stripe 工作点另行发起。
   公开 Python 入口是 `calculate(MrOperatingPointRequest(...), artifact_store=store, context=context, approved_native=True)`。
   首次提交装配、条件和本次计算的设置。运行方把这些输入与阶段预算封存在同一 Store。
   中断后以相同输入再次调用，入口沿该合同的父子关系找到最后一个已发布工作点，再执行下一阶段。
@@ -77,9 +81,9 @@ The coarse-raw, corridor-qualification and response-bank entrypoints resolve cod
 
 The symmetric coarse-raw, corridor-qualification and response-bank entries now additionally require an explicit `StoreRoot`. Their existing PowerShell scientific actions run inside `standalone_native_store`/`run_managed_stage`; Store schema-3 PA assets bind the exact member namespace, payload inventory and copied native-reopen evidence. Store claims protect materialization, pins and claims exclude GC, and interrupted atomic publication is recovered without rebuilding. Resumable corridor builds keep payload, scratch, response-recipe and exact member-recovery evidence inside their publishing Store asset; Store remains the only lifecycle/GC owner. Qualification retains independent worker stdout/stderr, child lease acquisition, first-error stop-dispatch and natural drain. Response-bank retains synchronous response calls and per-response logs. Historical PA evidence is unchanged. Focused verification passed 143 PA-cache, 19 qualification-runner and 12 response-bank tests. The real PowerShell inert response-bank vertical built eight native/detached pairs, published them, selected exactly eight detached runtime responses, then reused the bank with zero additional native calls. Store tests cover missing/tamper, independent missing members, exact response-member recovery, generation-to-seal interruption and consumer reuse. No commercial SIMION run or scientific qualification follows from the software fixtures.
 
-Mirror L0/L1, exact-K and dual-Stripe each use a typed request in
-[`compute.mr_analysis`](../../../compute/mr_analysis.py) and the shared `calculate` entry.
-`msplatform mr-target-operating-point` composes exact-K and Stripe through those same requests.
+Mirror L0/L1, exact-K and dual-Stripe remain independent typed requests in
+[`inputs.mr_operations`](../../../inputs/mr_operations.py) through the shared `calculate` entry.
+Use the [MR operating-point flow](#当前状态) above for a full calculation.
 Each calculation takes explicit scientific JSON. Execution context, run identity and reservation are
 supplied separately. The shared `run_managed_stage` and ArtifactStore own reservation, process binding,
 split logs and terminal publication. `msplatform recover-store-stage` finalizes the exact identified
@@ -685,7 +689,10 @@ MR 调压从已核验的入口工作点开始。上游组合和连接由 Assembl
 未来 IP 或带前置多极杆的装配也应使用同一调压顺序，但须提交实际装配的原始母群、时钟、框架、出生方向及独立镜极响应；
 已能连续飞行不等于已能自动调压，不能把其中固定的 MR 电压场当成镜极响应或把 IP 记录冒充 OA。
 
-仅当基准实测斜率的绝对值超过已声明的上限时，输入的 TE1 坐标才用作有符号探测点；最终只发布经实际测量确认满足该上限的设置。
+反射镜、P2、Stripe、TE1 默认一次、不设通过判据。多次试算的上限和通过判据须分别明确提供；只测量不代表达标。
+反射镜的试算上限 `mirror_fit.maximum_trials` 计算不同电压点（含差分探测）；斜率判据 `slope_tolerance_per_v` 可省略。
+TE1 只给一个点时不重复计算；给出非零探测点并提高次数上限时，可测基准、探测点和零点预测，每点最多一次。
+OA、目标漂移周期和 P1 在此编排中各执行一次固定的计算；原始粒子、有效转折、时钟、归档和数值有效性检查仍保留。
 
 P1 保存连续轨迹的引用；P2 根据同一粒子的实测入射状态、现行棱镜几何和 Mirror–Stripe 目标方向计算初值。低场参考位置由接地屏蔽板开口与棱镜净空共同确定，不等同于实际转折点。解析初值、软件测试和在途运行均不能证明有限场修正、条带或探测器聚焦已获原生验收。
 联调以毫米和有符号角度（度）同时验收；试压步长来自物理模型的现有相对电压档位，并限制在当前点附近。

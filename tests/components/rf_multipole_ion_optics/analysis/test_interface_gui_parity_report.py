@@ -14,15 +14,15 @@ def literal(value):
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def observation_fixture(root, *, accepted=True):
+def observation_fixture(root, *, accepted=True, particle_ids=(41, 9)):
     value = dict(role="rf_interface_gui_parity", status="PASS" if accepted else "FAIL",
                  scientific_result="NOT_EVALUATED", numerical_equivalence_status="NOT_EVALUATED",
                  gui_operation_completed=True, original_acceptance_verified=accepted,
                  source_binding_verified=True, observed_state_parity_verified=False,
-                 native_birth_echo_unavailable_saved_observation=True, particle_ids=[41, 9], particles=2,
-                 original_acceptance=dict(particles=2, expected_particles=2, hits=1 if accepted else 0,
+                 native_birth_echo_unavailable_saved_observation=True, particle_ids=list(particle_ids), particles=len(particle_ids),
+                 original_acceptance=dict(particles=len(particle_ids), expected_particles=len(particle_ids), hits=1 if accepted else 0,
                                           expected_hits=1),
-                 terminal_outcomes=[dict(status="unknown"), dict(status="transmitted")],
+                 terminal_outcomes=[dict(status="unknown")] * (len(particle_ids) - 1) + [dict(status="transmitted")],
                  common_stored_time_count=4, compared_finite_state_count=5,
                  maximum_position_error_mm=3e-4, maximum_velocity_error_m_s=0.03,
                  rms_position_component_error_mm=1e-4, rms_velocity_component_error_m_s=0.01,
@@ -65,14 +65,24 @@ class InterfaceGuiParityReportTests(unittest.TestCase):
             command = READER + r"""
 $actual=Read-InterfaceGuiParityReport -Path REPORT -ExpectedParticleIds @(9,41) -ObservationRoot OBS -ExpectedHits 1
 if(-not$actual.source_binding_verified-or-not$actual.native_birth_echo_unavailable_saved_observation-or$actual.observed_state_parity_verified-or$actual.numerical_equivalence_status-cne'NOT_EVALUATED'){throw 'diagnostics promoted or unavailable echo erased'}
-# Only the existing native invocation is replaced; actual normal call -> reader
+# Native invocation and its process-evidence closeout are replaced; actual normal call -> reader
 # -> public-summary assignment executes from the original CLI AST.
 function Invoke-InterfaceComsolTask {param($Task,$Report,$Stage,$State);if($Stage-cne'gui'-or$Report-cne REPORT){throw 'GUI report binding differs'};$script:called=$true}
 $source=[IO.File]::ReadAllText(ENTRY)
 $call=$ast.Find({param($n)$n-is[Management.Automation.Language.CommandAst]-and$n.GetCommandName()-eq'Invoke-InterfaceComsolTask'-and$n.Extent.Text.Contains('-Stage gui')},$true)
 $consume=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$guiParity'},$true)
-$frozenCodeRoot='frozen';$guiVerifyReport=REPORT;$ownerState=@{};$solverSummary=@{source_ids=@(9,41);hits=1};$package=@{artifact_run_dir=PARENT}
-. ([scriptblock]::Create($source.Substring($call.Extent.StartOffset,$consume.Extent.EndOffset-$call.Extent.StartOffset)))
+$launch=$call.Parent
+while($launch-and$launch-isnot[Management.Automation.Language.TryStatementAst]){$launch=$launch.Parent}
+if(-not$launch){throw 'actual GUI launch error boundary is missing'}
+function Confirm-InterfaceGuiProjectionStopped {
+ param($Evidence,$State,$Path,$RunId)
+ if(-not$script:called-or$Evidence-ne$rawSourceEvidence-or$RunId-cne'fixture'){throw 'GUI closeout is not bound to launch evidence'}
+ $script:closed=$true
+}
+$frozenCodeRoot='frozen';$guiVerifyReport=REPORT;$ownerState=@{};$solverSummary=@{hits=1};$package=@{artifact_run_dir=PARENT}
+$rawSourceEvidence=@{source_ids=@(9,41)};$nativeScratch=PARENT;$configDraft=REPORT;$logDir=Split-Path REPORT;$RunId='fixture';$guiFailure=$null
+. ([scriptblock]::Create($source.Substring($launch.Extent.StartOffset,$consume.Extent.EndOffset-$launch.Extent.StartOffset)))
+if(-not$script:closed){throw 'native GUI completion did not reach closeout'}
 $summary=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$publicSummary.gui_verification'},$true)
 $publicSummary=@{};. ([scriptblock]::Create($summary.Extent.Text))
 if(-not$script:called-or$publicSummary.gui_verification.observed_state_parity_verified-or-not$publicSummary.gui_verification.original_acceptance_verified){throw 'normal CLI did not preserve distinct GUI acceptance/diagnostics'}
@@ -113,34 +123,31 @@ if(-not$caught){throw 'missing actual observation accepted'}
             result = run_command(command)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_existing_analyze_consumer_preserves_failed_acceptance_without_compute(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            observation_fixture(root / 'results', accepted=False)
-            (root / 'logs').mkdir()
-            (root / 'results/solver_summary.json').write_text(json.dumps(dict(hits=1)), encoding='utf-8')
-            receipt = dict(role='comsol_launcher_completion', run_id='fixture',
-                           operations=[dict(operation_id='TEST_ONLY_stopped_native_fixture', observation=dict(
-                               exit_confirmed=True, returncode=2))],
-                           host_release=dict(inherited=False, token='TEST_ONLY_fixture'))
-            (root / 'logs/gui_completion.json').write_text(json.dumps(receipt), encoding='utf-8')
-            command = READER + r"""
+def assert_saved_gui_analysis(test, root, gui_ids):
+        test.assertTrue(gui_ids.is_file())
+        observation_fixture(root / 'results', accepted=False, particle_ids=(1,))
+        (root / 'logs').mkdir()
+        (root / 'results/solver_summary.json').write_text(json.dumps(dict(hits=1)), encoding='utf-8')
+        receipt = dict(role='comsol_launcher_completion', run_id='fixture',
+                       operations=[dict(operation_id='TEST_ONLY_stopped_native_fixture', observation=dict(
+                           exit_confirmed=True, returncode=2))],
+                       host_release=dict(inherited=False, token='TEST_ONLY_fixture'))
+        (root / 'logs/gui_completion.json').write_text(json.dumps(receipt), encoding='utf-8')
+        command = READER + r"""
 . (Join-Path REPO 'src/msplatform/execution/resources/rf_store_worker.ps1')
 # Select the actual saved-GUI consumer without executing a finalizer or native task.
 function Invoke-InterfaceComsolTask {throw 'AnalyzeOnly must not invoke native'}
-$source=[IO.File]::ReadAllText(ENTRY)
-$start=$source.IndexOf("        `$guiEvidence=Join-Path")
-$end=$source.IndexOf('        Write-InterfaceCompletion -Status success -Summary $result',$start)
-if($start-lt0-or$end-lt$start){throw 'actual AnalyzeOnly GUI re-read block is missing'}
-$parentRoot=PARENT;$raw=@{source_ids=@(9,41)};$config=@{run_id='fixture'};$result=@{gui_verified=$false;new_solve_calls=0}
-. ([scriptblock]::Create($source.Substring($start,$end-$start)))
+$consume=$ast.Find({param($n)$n-is[Management.Automation.Language.IfStatementAst]-and$n.Clauses[0].Item1.Extent.Text-eq'$guiIds'},$true)
+if(-not$consume){throw 'actual AnalyzeOnly GUI re-read block is missing'}
+$parentRoot=PARENT;$guiIds=GUI_IDS;$config=@{run_id='fixture'};$result=@{gui_verified=$false;new_solve_calls=0}
+. ([scriptblock]::Create($consume.Extent.Text))
 if($guiWriter.operations.Count-ne1-or$guiWriter.operations[0].observation.returncode-ne2-or-not$guiWriter.operations[0].observation.exit_confirmed){throw 'GUI failed native completion was erased'}
 if($guiWriter.resource_releases.Count-ne1-or$guiWriter.resource_releases[0].release_id-cne'saved-gui'-or$guiWriter.resource_releases[0].completion_receipt.run_id-cne'fixture'){throw 'GUI release binding differs'}
 if($result.gui_verified-or$result.gui_verification.status-cne'FAIL'-or$result.gui_verification.numerical_equivalence_status-cne'NOT_EVALUATED'-or$result.new_solve_calls-ne0){throw 'AnalyzeOnly changed old failed acceptance or invoked Compute'}
-$caught=$false;try{$null=Read-InterfaceGuiParityReport -Path 'unused' -ExpectedParticleIds @(9,41) -ObservationRoot (Join-Path $parentRoot 'results') -ExpectedHits 1}catch{if($_.Exception.Message-notlike'*original count/hit acceptance failed*'){throw};$caught=$true}
+$caught=$false;try{$null=Read-InterfaceGuiParityReport -Path 'unused' -ExpectedParticleIds @(1) -ObservationRoot (Join-Path $parentRoot 'results') -ExpectedHits 1}catch{if($_.Exception.Message-notlike'*original count/hit acceptance failed*'){throw};$caught=$true}
 if(-not$caught){throw 'normal acceptance failure was hidden'}
 """
-            command = command.replace('ENTRY', literal(CLI)).replace('PARENT', literal(root))
-            command = command.replace('REPO', literal(PROJECT.parents[3]))
-            result = run_command(command)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        command = command.replace('ENTRY', literal(CLI)).replace('PARENT', literal(root)).replace('GUI_IDS', literal(gui_ids))
+        command = command.replace('REPO', literal(PROJECT.parents[3]))
+        result = run_command(command)
+        test.assertEqual(result.returncode, 0, result.stdout + result.stderr)

@@ -23,6 +23,9 @@ class ComsolFiniteReleaseMappingTests(unittest.TestCase):
         script = r"""
 param($Repo,$Python,$Manifest)
 $ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+$OutputEncoding=[Console]::OutputEncoding
+$env:PYTHONIOENCODING='utf-8'
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/applications/resources/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
 $function=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-ceq'Get-FiniteComsolAnalysisSource'},$true)
@@ -52,7 +55,7 @@ Get-FiniteComsolAnalysisSource -ManifestPath $Manifest -Python $Python -RepoRoot
             ps = root/'admit.ps1'
             ps.write_text(script, encoding='utf-8')
             command = ['pwsh', '-NoProfile', '-File', str(ps), str(REPO), sys.executable, str(manifest)]
-            outcome = subprocess.run(command, cwd=REPO, capture_output=True, text=True, timeout=30)
+            outcome = subprocess.run(command, cwd=REPO, capture_output=True, text=True, encoding='utf-8', timeout=30)
             self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
             binding_record = json.loads(outcome.stdout)['exports']['mapping']
             self.assertEqual(binding_record, {**file_record(typed), 'format': RELEASE_MAPPING_FORMAT})
@@ -96,7 +99,7 @@ Get-FiniteComsolAnalysisSource -ManifestPath $Manifest -Python $Python -RepoRoot
             outcome = subprocess.run(args, cwd=REPO, timeout=20, **options)
             self.assertNotEqual(outcome.returncode, 0)
             self.assertIn('Original finite release mapping FileRecord differs', outcome.stderr)
-            outcome = subprocess.run(command, cwd=REPO, capture_output=True, text=True, timeout=30)
+            outcome = subprocess.run(command, cwd=REPO, capture_output=True, text=True, encoding='utf-8', timeout=30)
             self.assertNotEqual(outcome.returncode, 0)
             self.assertIn('parent small identity differs', outcome.stderr)
 

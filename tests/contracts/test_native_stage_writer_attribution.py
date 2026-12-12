@@ -153,7 +153,7 @@ class NativeStageWriterAttributionTests(unittest.TestCase):
                         self.assertEqual(manifest["run_id"], PARENT)
                     child_binding, child_marker, reserved = self.bridges[0]
                     with self.store._db() as db:
-                        parent_asset = self.store.native_run_status(PARENT)["path"].name
+                        parent_asset = self.store.native_run_status(PARENT)["asset_id"]
                         parent_claim = db.execute("SELECT work FROM assets WHERE id=?", (parent_asset,)).fetchone()[0][8:]
                         held = set(db.execute("SELECT kind,control_id FROM native_binding_controls WHERE binding_id=?",
                                               (child_binding,)))
@@ -302,7 +302,7 @@ class NativeStageWriterAttributionTests(unittest.TestCase):
                               protect_native_source_claims(self.store, (dependency_claim,))):
                             self._stage(PARENT, ("left", "right"), action)
                     native = self.store.native_run_status(PARENT)
-                    identity = Path(native["path"]).name
+                    identity = native["asset_id"]
                     self.assertEqual(self.store.asset_status(identity)["state"], "publishing")
                     opts = dict(artifact_store=self.store, stage_asset_id=identity,
                                 project="instrument_assembly", modes={"writer_attribution"})

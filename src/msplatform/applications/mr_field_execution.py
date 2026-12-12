@@ -1072,8 +1072,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
     if continuation_trial_run_id is not None:
         from msplatform.contracts.artifact_naming import validate_run_id
         validate_run_id(continuation_trial_run_id)
-        if trial_prism_biases_v is None or stripe_trial or detector_trial:
-            raise ValueError('A continuation trial must belong to the P2 fit')
+        if not (trial_prism_biases_v is not None or stripe_trial or detector_trial):
+            raise ValueError('A continuation trial must belong to the P2, Stripe or detector stage')
         if (recorded_trial_reference is not None and
                 Path(recorded_trial_reference['manifest']['path']).parent.name != continuation_trial_run_id):
             raise ValueError('Saved P2 trajectory belongs to another continuation trial')
@@ -1472,7 +1472,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                                      run_id=run, required_assets=(asset,), request_run_id=request_run_id)
 
 
-def _prism_continuation_trial_id(continuation_run_id, continuation_stamp, ordinal):
+def _prism_continuation_trial_id(continuation_run_id, continuation_stamp, ordinal, *, stage='p2'):
     """Derive a single native stage identity from an admitted continuation."""
     import re
     from msplatform.contracts.artifact_naming import validate_run_id
@@ -1480,9 +1480,9 @@ def _prism_continuation_trial_id(continuation_run_id, continuation_stamp, ordina
     if (not isinstance(continuation_run_id, str)
             or re.fullmatch(r'[0-9a-f]{32}', continuation_run_id) is None
             or not isinstance(continuation_stamp, str)
-            or type(ordinal) is not int or ordinal < 1):
+            or type(ordinal) is not int or ordinal < 1 or stage not in ('p2', 'stripe', 'te1')):
         raise ValueError('MR prism continuation requires its sealed run, timestamp and positive trial ordinal')
-    identifier = f'{continuation_stamp}__sim__simion__p2-{continuation_run_id}-{ordinal}'
+    identifier = f'{continuation_stamp}__sim__simion__{stage}-{continuation_run_id}-{ordinal}'
     validate_run_id(identifier)
     return identifier
 
@@ -1517,6 +1517,15 @@ def _recover_prism_continuation_trial(held, store, run_id):
     return {'manifest': record, 'product_id': 'trajectory'}
 
 
+def _run_or_recover_transport_trial(store, request_run_id, stamp, stage, ordinal, run_trial):
+    run_id = _prism_continuation_trial_id(request_run_id, stamp, ordinal, stage=stage)
+    with ExitStack() as held:
+        recorded = _recover_prism_continuation_trial(held, store, run_id)
+        if recorded is not None:
+            return {'trajectory': recorded}
+        return run_trial(run_id)
+
+
 def _prism_trial_field(pair, drift_result, trace_inputs):
     from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority
     from msplatform.io.file_identity import canonical_json_sha256
@@ -1530,8 +1539,9 @@ def _prism_trial_field(pair, drift_result, trace_inputs):
     return field_request, canonical_json_sha256(dict(field_request=field_request, drive=trace_inputs['drive']))
 
 
-def _hold_spent_prism_trial(held, store, attempt, *, drift, drift_result, trace_inputs, first_request):
-    """Authenticate a stopped Fly and its commanded pair without accepting an observation."""
+def _hold_spent_prism_trial(held, store, attempt, *, drift, drift_result, trace_inputs, first_request,
+                            ready=False):
+    """Authenticate a stopped Fly and its commanded pair independently from its observation."""
     from msplatform.adapters.simion.standalone_pa_response_set import affine_native_voltages
     from msplatform.applications.mr_condition_sources import enter_native_stage, same_stage_record
     from msplatform.applications.pa_family_store import hold_store_pa_family_generation
@@ -1544,7 +1554,7 @@ def _hold_spent_prism_trial(held, store, attempt, *, drift, drift_result, trace_
             or any(type(value) not in (int, float) or not math.isfinite(value) for value in attempt['voltages_v'])):
         raise ValueError('Spent MR prism flight needs its exact manifest and finite commanded voltage pair')
     record, manifest, _, _, hold = enter_native_stage(
-        held, store, attempt['manifest'], mode='mr_prism_transport', ready=False)
+        held, store, attempt['manifest'], mode='mr_prism_transport', ready=ready)
     request = load_json_object(Path(manifest['inputs']['execution_request']['path']))
     completion_record = select_stage_terminal_record(manifest['outputs'], Path(record['path']).parent,
                                                       'execution_completion.json')
@@ -1607,9 +1617,45 @@ def _hold_spent_prism_trial(held, store, attempt, *, drift, drift_result, trace_
     return str(Path(record['path']).resolve()), tuple(map(float, attempt['voltages_v'])), payload['physical_sha256']
 
 
+def reuse_measured_prism_transport(store, first, selection, *, request_run_id, **inputs):
+    """Reopen an authored measured P2 without starting any process or granting qualification."""
+    from msplatform.applications.mr_condition_sources import enter_native_stage
+    from msplatform.applications.mr_operating_point import (
+        Step, _hold_workpoint_result, _prism_fit_angle_degrees, hold_first_prism_trajectory,
+        hold_published_workpoint, measured_prism_producer, prism_target_tangent_ratio, publish_second_prism_workpoint,
+    )
+    from msplatform.components.multi_reflection_tof.prism_handoff import audit_two_prism_voltage_definition
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
+
+    with (hold_published_workpoint(store, first.previous_run_id) as drift, ExitStack() as held):
+        saved, original = held.enter_context(_hold_workpoint_result(store, first.run_id, expected_step=Step.FIRST_PRISM))
+        if saved != first or drift.step is not Step.DRIFT_PERIOD or drift.design != first.design:
+            raise ValueError("measured P2 requires the original P1 and drift workpoints")
+        producer = measured_prism_producer(store, selection, saved)
+        stage_id = _prism_continuation_trial_id(producer["run_id"], producer["stamp"], selection["ordinal"])
+        reference = _recover_prism_continuation_trial(held, store, stage_id)
+        if reference is None:
+            raise ValueError("measured P2 trial was never sealed")
+        trajectory, _ = hold_first_prism_trajectory(held, store, reference, drift_run=drift.run_id)
+        _, first_manifest, _, _, _ = enter_native_stage(
+            held, store, original.reference["manifest"], mode="mr_prism_transport", ready=True)
+        first_request = load_json_object(Path(first_manifest["inputs"]["execution_request"]["path"]))
+        drift_result = load_json_object(store.inspect_run(drift.run_id) / "drift_period.json")
+        _hold_spent_prism_trial(held, store,
+            {"manifest": reference["manifest"], "voltages_v": trajectory.metadata["prism_biases_v"]},
+            drift=drift, drift_result=drift_result, trace_inputs=inputs, first_request=first_request, ready=True)
+        conditions = held.enter_context(store.claim_verified(drift.design.conditions_asset_id))
+        model = read_current_physical_model(conditions / "physical_model.json").document
+        definition = audit_two_prism_voltage_definition(model)
+        return publish_second_prism_workpoint(store, saved, trajectory_reference=reference,
+            targets={"positive_mirror_turn_y_mm": definition["target_project_y_mm"],
+                     "signed_low_field_angle_degrees": _prism_fit_angle_degrees(prism_target_tangent_ratio(drift_result))},
+            tolerances=None, request_run_id=request_run_id)
+
+
 def fit_prism_transport(
     context, *, artifact_store, first_prism,
-    turn_y_tolerance_mm, angle_tolerance_degrees,
+    turn_y_tolerance_mm=None, angle_tolerance_degrees=None,
     maximum_trials, approved_native=False, recorded_trials=(), historical_trials=(), spent_trials=(),
     initial_voltages_v=None, stopped_regional_source=None,
     continuation_run_id=None, continuation_stamp=None, **trace_inputs,
@@ -1633,10 +1679,14 @@ def fit_prism_transport(
 
     if approved_native is not True:
         raise ValueError('MR prism fitting requires an explicitly approved native run')
+    limits = (turn_y_tolerance_mm, angle_tolerance_degrees)
+    measured_only = all(value is None for value in limits)
     if (type(maximum_trials) is not int or maximum_trials < 1
-            or any(type(value) not in (float, int) or not math.isfinite(value) or value <= 0
-                   for value in (turn_y_tolerance_mm, angle_tolerance_degrees))):
-        raise ValueError('MR prism fitting requires positive finite controls and at least one measured voltage group')
+            or (not measured_only and any(type(value) not in (float, int) or not math.isfinite(value) or value <= 0
+                                         for value in limits))):
+        raise ValueError('MR prism fitting requires paired positive finite criteria or neither, and a positive trial budget')
+    if measured_only and continuation_run_id is None:
+        raise ValueError('MR prism measurement needs a sealed author to account for every trial')
     if (not isinstance(recorded_trials, (list, tuple)) or len(recorded_trials) > maximum_trials
             or any(not isinstance(reference, Mapping) for reference in recorded_trials)):
         raise ValueError('Saved prism trials must be an ordered trajectory prefix within the total trial budget')
@@ -1786,7 +1836,7 @@ def fit_prism_transport(
                     recovered_count += 1
 
         targets = np.array([definition['target_project_y_mm'], _prism_fit_angle_degrees(tangent_ratio)])
-        tolerances = np.array([turn_y_tolerance_mm, angle_tolerance_degrees])
+        tolerances = None if measured_only else np.array(limits)
         profile = model['downstream_fixed_grid_workpoint_profile']
         scales = np.array([profile['position_residual_scale_mm'], profile['angle_residual_scale_degrees']])
         rank_tolerance = model['dual_stripe_l0']['determination_numerics']['relative_singular_value_rank_tolerance']
@@ -1811,7 +1861,18 @@ def fit_prism_transport(
         class SpentPrismTrial(Exception):
             """The selected native Fly is stopped and already charged to this request."""
 
+        class NoDistinctPrismProposal(ValueError):
+            """No unused continuation voltage is representable within the authorized step."""
+
         recovered_seen = 0
+
+        def budget_exhausted(reason):
+            observed = next(reversed(trials.values()))[1] if trials else None
+            return ValueError(f"{reason}: trials {len(history_pairs) + len(trials)}/{maximum_trials}, "
+                              f"last turn Y (mm) and angle (degrees) "
+                              f"{None if observed is None else observed.tolist()}, "
+                              f"targets {targets.tolist()}, limits "
+                              f"{None if tolerances is None else tolerances.tolist()}")
 
         def measure(voltages):
             nonlocal recovered_seen
@@ -1822,7 +1883,7 @@ def fit_prism_transport(
                 if spent_physics and _prism_trial_field(pair, drift_result, trace_inputs)[1] in spent_physics:
                     raise SpentPrismTrial()
                 if len(history_pairs) + len(trials) >= maximum_trials:
-                    raise ValueError('MR prism fitting exhausted the native trial budget without convergence')
+                    raise budget_exhausted('MR prism fitting exhausted the native trial budget without convergence')
                 replay = ({'recorded_trial_reference': recorded_trials[len(trials)]}
                           if len(trials) < len(recorded_trials) else {})
                 if continuation_run_id is not None:
@@ -1846,7 +1907,7 @@ def fit_prism_transport(
             return trials[pair][1]
 
         def passes(observed):
-            return ((targets - tolerances <= observed) & (observed <= targets + tolerances)).all()
+            return not measured_only and ((targets - tolerances <= observed) & (observed <= targets + tolerances)).all()
 
         def measure_from(anchor, candidate):
             candidate = np.array(candidate, dtype=float)
@@ -1863,51 +1924,85 @@ def fit_prism_transport(
                         raise ValueError('Spent MR prism initial flight has no measured or historical bounded anchor')
                     next_candidate = (np.array(anchor, dtype=float) + candidate) / 2
                     if np.array_equal(next_candidate, candidate) or np.array_equal(next_candidate, anchor):
-                        raise ValueError('MR prism continuation has no distinct bounded voltage proposal')
+                        raise NoDistinctPrismProposal('MR prism continuation has no distinct bounded voltage proposal')
                     candidate = next_candidate
 
         center = np.array(seed if initial_voltages_v is None else initial_voltages_v, dtype=float)
         anchor = history_order[-1] if history_order else None
         center, observed = measure_from(anchor, center)
         jacobian = None
+        def has_trial_budget():
+            return len(history_pairs) + len(trials) < maximum_trials
+
         while not passes(observed):
-            required_groups = len(center) + 1 if jacobian is None else 1
-            if maximum_trials - len(history_pairs) - len(trials) < required_groups:
-                raise ValueError('MR prism fitting has no budget for a complete measured proposal')
+            if not has_trial_budget():
+                if measured_only:
+                    break
+                raise budget_exhausted('MR prism fitting has no budget for a complete measured proposal')
             error = (observed - targets) / scales
             scale = np.maximum(np.abs(center), 1.0)
             radius = relative_voltage_step(profile, float(np.max(np.abs(error)))) * scale
             local_lo = np.maximum(lower, center - radius)
             local_hi = np.minimum(upper, center + radius)
             if not np.all(local_lo < local_hi):
+                if measured_only:
+                    break
                 raise ValueError('MR prism fitting lacks a representable local voltage interval')
             if jacobian is None:
                 columns = []
                 for axis, value in enumerate(center):
+                    if not has_trial_budget():
+                        break
                     probe = center.copy()
                     probe[axis] = local_hi[axis] if value >= 0 else local_lo[axis]
                     if probe[axis] == value:
                         probe[axis] = local_lo[axis] if value >= 0 else local_hi[axis]
-                    probe, measured = measure_from(center, probe)
+                    if measured_only and probe[axis] == value:
+                        break
+                    try:
+                        probe, measured = measure_from(center, probe)
+                    except NoDistinctPrismProposal:
+                        if not measured_only:
+                            raise
+                        break
                     if passes(measured):
                         center, observed = probe, measured
                         break
                     columns.append((measured - observed) / scales / (probe[axis] - value))
                 if passes(observed):
                     break
+                if len(columns) != len(center) or not has_trial_budget():
+                    if measured_only:
+                        break
+                    raise budget_exhausted('MR prism fitting has no budget for a complete measured proposal')
                 jacobian = np.column_stack(columns)
             singular = np.linalg.svd(jacobian * scale, compute_uv=False)
             if singular[-1] <= singular[0] * rank_tolerance:
+                if measured_only:
+                    break
                 raise ValueError('MR prism voltages do not independently control both observations')
             proposal = lsq_linear(jacobian, -error, bounds=(local_lo - center, local_hi - center))
-            if not proposal.success or not np.isfinite(proposal.x).all():
+            if not np.isfinite(proposal.x).all():
+                raise ValueError('MR prism fitting produced a non-finite voltage proposal')
+            if not proposal.success:
+                if measured_only:
+                    break
                 raise ValueError('MR prism fitting has no bounded voltage proposal')
             candidate = np.clip(center + proposal.x, local_lo, local_hi)
             if tuple(candidate) in trials:
+                if measured_only:
+                    break
                 raise ValueError('MR prism fitting has no distinct bounded voltage proposal')
-            candidate, measured = measure_from(center, candidate)
+            try:
+                candidate, measured = measure_from(center, candidate)
+            except NoDistinctPrismProposal:
+                if not measured_only:
+                    raise
+                break
             if not passes(measured):
                 if np.linalg.norm((measured - targets) / scales) >= np.linalg.norm(error):
+                    if measured_only:
+                        break
                     raise ValueError('MR prism bounded proposal did not improve the measured residual')
                 jacobian = accepted_secant_update(jacobian, candidate - center, (measured - observed) / scales)
             center, observed = candidate, measured
@@ -1916,12 +2011,12 @@ def fit_prism_transport(
             raise ValueError('Saved prism trial prefix extends beyond the accepted solution')
         if recovered_seen < recovered_count:
             raise ValueError('MR prism continuation has saved trial stages beyond the accepted solution')
-        selected = tuple(center)
+        selected = next(reversed(trials)) if measured_only else tuple(center)
         axes = ('positive_mirror_turn_y_mm', 'signed_low_field_angle_degrees')
         return publish_second_prism_workpoint(artifact_store, parent,
             trajectory_reference=trials[selected][0]['trajectory'],
             targets=dict(zip(axes, map(float, targets), strict=True)),
-            tolerances=dict(zip(axes, map(float, tolerances), strict=True)),
+            tolerances=None if measured_only else dict(zip(axes, map(float, tolerances), strict=True)),
             **({'request_run_id': continuation_run_id} if continuation_run_id is not None else {}))
 
 
@@ -2355,14 +2450,16 @@ def transport_from_first_prism(store, first, context):
                    plane_tolerance_mm=payload['plane_tolerance_mm'])
 
 
-def _last_contract_workpoint(store, request_run_id, anchor, explicit_resume):
+def _last_contract_workpoint(store, request_run_id, anchor, explicit_resume, detector_step):
     """Follow the unique contiguous chain of published workpoints for this author."""
     from msplatform.applications.mr_operating_point import Step, hold_published_workpoint
 
     previous = anchor
-    steps = list(Step)
+    steps = [*list(Step)[:list(Step).index(Step.DETECTOR_FOCUS)], detector_step]
     if anchor is not None:
         with hold_published_workpoint(store, anchor) as point:
+            if point.step not in steps:
+                raise ValueError("change the detector policy from the saved Stripe workpoint, not a detector result")
             steps = steps[steps.index(point.step) + 1:]
     children = {}
     for row in store.list_runs(scope='mrtof'):
@@ -2396,7 +2493,7 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
     """Execute the authorized author or resume its last published, matching workpoint."""
     from dataclasses import fields, replace
     from msplatform.applications.mr_operating_point import (
-        Step, hold_operating_point_request, hold_published_workpoint,
+        Step, detector_request_step, hold_operating_point_request, hold_published_workpoint,
     )
     from msplatform.io.file_identity import file_sha256
 
@@ -2406,7 +2503,7 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
         getattr(request, field.name) is None for field in fields(request) if field.name != 'resume')
     if bare_resume and Path(artifact_store.run_status(request.resume)['run_path']).parent.name != 'operating-request':
         with hold_published_workpoint(artifact_store, request.resume) as saved:
-            if saved.step is Step.DETECTOR_FOCUS:
+            if saved.step in (Step.DETECTOR_FOCUS, Step.DETECTOR_MEASUREMENT):
                 return saved
     selector = {'resume_run_id': request.resume} if bare_resume else {'request': request}
     with hold_operating_point_request(artifact_store, context=context, source_revision=source_revision,
@@ -2426,7 +2523,8 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
         context = replace(context, stage_policy_path=policy,
                           _environment_json=json.dumps(environment) if environment is not None else None)
         explicit = None if request.resume == contract_id else request.resume
-        latest = _last_contract_workpoint(artifact_store, contract_id, original.resume, explicit)
+        latest = _last_contract_workpoint(artifact_store, contract_id, original.resume, explicit,
+                                          detector_request_step(original.detector_fit))
         try:
             return _continue_operating_point(original, artifact_store=artifact_store, context=context,
                 source_revision=revision, request_run_id=contract_id, stamp=stamp, resume=latest)
@@ -2438,7 +2536,8 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
 def _continue_operating_point(request, *, artifact_store, context, source_revision, request_run_id, stamp, resume):
     """Consume the frozen scientific and engineering inputs for remaining stages."""
     from msplatform.applications.mr_operating_point import (
-        Design, _require_detector_focus, fit_stripe_workpoint, hold_published_workpoint, measure_detector_focus,
+        Design, Step, _require_detector_focus, detector_request_step, fit_stripe_workpoint, hold_published_workpoint,
+        measure_detector_focus,
         publish_detector_workpoint, publish_drift_period_workpoint, publish_oa_focus_workpoint,
         publish_sampled_mirror_workpoint, solve_operating_point,
     )
@@ -2447,6 +2546,7 @@ def _continue_operating_point(request, *, artifact_store, context, source_revisi
 
     store = artifact_store
     hold = partial(hold_published_workpoint, store)
+    detector_step = detector_request_step(request.detector_fit)
 
     def options(value, stage):
         if value is None:
@@ -2513,57 +2613,95 @@ def _continue_operating_point(request, *, artifact_store, context, source_revisi
                 return trace(start, inputs, request_run_id=request_run_id)
 
         def tune_second_prism(self, _chosen, start):
+            from msplatform.applications.mr_operating_point import measured_prism_trial
+
+            fit = dict(request.prism_fit or {})
+            selection = measured_prism_trial(fit)
             with hold(start.previous_run_id) as drift, transport_inputs(drift, first=start) as inputs:
+                if selection is not None:
+                    return reuse_measured_prism_transport(store, start, selection, request_run_id=request_run_id,
+                                                          **inputs)
+                fit.setdefault("maximum_trials", 1)
                 return fit_prism_transport(
                     context, artifact_store=store, first_prism=start, approved_native=True,
                     continuation_run_id=request_run_id, continuation_stamp=stamp,
-                    **options(request.prism_fit, "prism fit"), **inputs)
+                    **fit, **inputs)
 
         def focus_stripes(self, _chosen, start):
-            if request.stripe_maximum_trials is None:
-                raise ValueError("MR Stripe focus requires an authored trial budget")
+            maximum_trials = 1 if request.stripe_maximum_trials is None else request.stripe_maximum_trials
             with (hold(start.previous_run_id) as first, hold(first.previous_run_id) as drift,
                   transport_inputs(drift, first=first) as inputs):
-                def trial(pair):
-                    return trace(drift, inputs, stripe_workpoint=start, trial_stripe_biases_v=pair)["trajectory"]
+                ordinal = 0
 
-                return fit_stripe_workpoint(store, start, trial, maximum_trials=request.stripe_maximum_trials,
-                                           request_run_id=request_run_id)
+                def trial(pair):
+                    nonlocal ordinal
+                    ordinal += 1
+                    return _run_or_recover_transport_trial(store, request_run_id, stamp, 'stripe', ordinal,
+                        lambda run_id: trace(drift, inputs, stripe_workpoint=start, trial_stripe_biases_v=pair,
+                                             continuation_trial_run_id=run_id))['trajectory']
+
+                corrections = request.stripe_maximum_corrections
+                return fit_stripe_workpoint(store, start, trial, maximum_trials=maximum_trials,
+                                           request_run_id=request_run_id,
+                                           acceptance_tolerances=request.stripe_acceptance_tolerances,
+                                           **({"maximum_corrections": corrections} if corrections is not None else {}))
 
         def focus_detector(self, _chosen, start):
             from msplatform.applications.oa_mr_timing import detector_plane_secant
 
             fit = options(request.detector_fit, "detector fit")
-            limit = fit["maximum_abs_slope_us_per_mm"]
-            _require_detector_focus(0., limit)  # Validate the authored limit before any trial.
+            measurement = detector_step is Step.DETECTOR_MEASUREMENT
+            limit = None if measurement else fit["maximum_abs_slope_us_per_mm"]
+            maximum_trials = fit.get("maximum_trials", 1)
+            if not measurement:
+                _require_detector_focus(0., limit)  # Validate the authored limit before any trial.
             with (hold(start.previous_run_id) as second, hold(second.previous_run_id) as first,
                   hold(first.previous_run_id) as drift, transport_inputs(drift, first=first) as inputs):
                 record = load_json_object(store.inspect_run(drift.run_id) / "drift_period.json")
 
+                ordinal = 0
+
                 def trial(particle_ids, coordinate):
-                    return trace(drift, inputs, detector_workpoint=start, detector_particle_ids=particle_ids,
-                                 detector_te1=coordinate)
+                    nonlocal ordinal
+                    ordinal += 1
+                    return _run_or_recover_transport_trial(store, request_run_id, stamp, 'te1', ordinal,
+                        lambda run_id: trace(drift, inputs, detector_workpoint=start, detector_particle_ids=particle_ids,
+                                             detector_te1=coordinate, continuation_trial_run_id=run_id))
 
                 def measure(coordinate):
                     return measure_detector_focus(
                         store, start, trial, reference_particle_id=record["reference_particle_id"],
                         half_span_mm=fit["half_span_mm"], te1_coordinate=coordinate)
 
-                coordinate = 0.
+                probe = fit.get("te1_coordinate")
+                single_observation = measurement and (maximum_trials == 1 or probe == 0.)
+                coordinate = probe if single_observation else 0.
                 measured = measure(coordinate)
                 baseline = measured["detector_slope_us_per_mm"]
-                if abs(baseline) > limit:
-                    coordinate = fit.get("te1_coordinate")
-                    if type(coordinate) not in (int, float) or not -1. <= coordinate <= 1. or coordinate == 0.:
+                if (not single_observation and maximum_trials >= 2
+                        and (measurement or abs(baseline) > limit)):
+                    if type(probe) not in (int, float) or not -1. <= probe <= 1. or probe == 0.:
                         raise ValueError("detector tuning requires an authored nonzero signed TE1 probe within one fine step")
-                    measured = measure(coordinate)
-                    response = measured["detector_slope_us_per_mm"]
-                    if abs(response) > limit:
-                        proposed = detector_plane_secant(0., coordinate, baseline, response)
-                        if not -1. <= proposed <= 1. or proposed in (0., coordinate):
-                            raise ValueError("detector TE1 root does not give a new coordinate within one fine step")
-                        coordinate = proposed
-                        measured = measure(coordinate)
+                    second = measure(probe)
+                    response = second["detector_slope_us_per_mm"]
+                    if not measurement or abs(response) < abs(baseline):
+                        coordinate, measured = probe, second
+                    if maximum_trials >= 3 and (measurement or abs(response) > limit):
+                        if not measurement or response != baseline:
+                            proposed = detector_plane_secant(0., probe, baseline, response)
+                            if -1. <= proposed <= 1. and proposed not in (0., probe):
+                                third = measure(proposed)
+                                if not measurement or abs(third["detector_slope_us_per_mm"]) < abs(
+                                        measured["detector_slope_us_per_mm"]):
+                                    coordinate, measured = proposed, third
+                            elif not measurement:
+                                raise ValueError("detector TE1 root does not give a new coordinate within one fine step")
+                if limit is not None:
+                    try:
+                        _require_detector_focus(measured["detector_slope_us_per_mm"], limit)
+                    except ValueError as failure:
+                        failure.add_note(f"TE1 trials {ordinal}/{maximum_trials}; last coordinate {coordinate}")
+                        raise
                 return publish_detector_workpoint(
                     store, start, trajectory_reference=measured["trajectory"], te1_coordinate=coordinate,
                     maximum_abs_slope_us_per_mm=limit, request_run_id=request_run_id)
@@ -2571,4 +2709,4 @@ def _continue_operating_point(request, *, artifact_store, context, source_revisi
     design = (Design(request.assembly_asset_id, request.conditions_asset_id)
               if request.assembly_asset_id is not None else None)
     return solve_operating_point(NativeCalculations(), hold, design=design, resume=resume,
-                                 publish_ingress=publish_oa_ingress)
+                                 publish_ingress=publish_oa_ingress, detector_step=detector_step)

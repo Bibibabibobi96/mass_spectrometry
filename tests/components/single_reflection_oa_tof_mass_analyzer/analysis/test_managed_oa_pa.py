@@ -149,7 +149,9 @@ class ManagedOaPaTests(unittest.TestCase):
         recovered = run_managed_stage(context, **dict(args, action=partial(_action, handoff=plan),
             run_id='20261129_000003__test__python__oa-pa-recovered'))
         self.assertEqual(recovered['status'], 'success')
-        self.assertEqual(store.asset_status(transaction.parent.name)['state'], 'ready')
+        asset_id = store.asset_id_at_path(transaction.parent.relative_to(store.root))
+        self.assertIsNotNone(asset_id)
+        self.assertEqual(store.asset_status(asset_id)['state'], 'ready')
         self.assertEqual(manifest.read_bytes(), original_manifest)
 
     def test_stopped_current_handoff_freezes_exact_owner_and_rejects_tamper(self):

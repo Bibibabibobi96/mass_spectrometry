@@ -13,7 +13,8 @@ class RfPowerShellOwnerTests(unittest.TestCase):
     def test_batch_completion_passes_original_native_identity_and_rejects_unknown_exit(self):
         support = REPO / "src/msplatform/adapters/simion/resources/simion_execution.ps1"
         text = support.read_text()
-        callback = text[text.index("    $complete={"):text.index("    $receipt = Invoke-SimionBatchPhase", text.index("    $complete={"))]
+        start = text.index("    $complete={")
+        callback = text[start:text.index("\n    }\n", start) + len("\n    }\n")]
         script = """$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $NativeOperations=[Collections.Generic.List[object]]::new();$CaseName=''
 """ + callback + """

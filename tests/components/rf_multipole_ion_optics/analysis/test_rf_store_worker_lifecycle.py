@@ -18,6 +18,29 @@ from msplatform.execution.context import load_environment
 from msplatform.execution.owner import recover_store_stage
 
 
+def publish_empty_recovery_fixture(context, store, run_id, mode):
+    """Seal a zero-worker stage through the ordinary owner."""
+    from msplatform.execution.owner import run_managed_stage
+    from msplatform.io.manifest_records import file_record
+
+    def action(session):
+        data = session.declare_file(session.result_dir / "data", "required_evidence")
+        data.write_bytes(b"sealed")
+        return dict(status="success", summary={}, output_paths=[data],
+                    required_output_paths=[data], retention_preserve_paths=[], manifest_extra_fields={})
+
+    budget = store.root / "fixture_budget.json"
+    budget.write_text('{"bytes":1048576}', encoding="utf-8")
+    result = run_managed_stage(context, artifact_store=store,
+        descriptor=dict(project="rf_multipole_ion_optics", mode=mode, software=["Python fixture"]),
+        run_id=run_id, payload={}, committed_new_bytes=1024**2,
+        commitment_inputs=[file_record(budget, "required_evidence")],
+        retention=dict(policy_version=1, **{"class": "compact"}, reason=None),
+        expected_operation_ids=(), operation_dependencies={}, action=action,
+        action_record=file_record(Path(__file__), "required_evidence"))
+    return store.native_run_status(run_id)["asset_id"], Path(result["run_directory"]) / "results/data"
+
+
 class RfAnalysisRefusalBudgetTests(unittest.TestCase):
     def test_owner_reserves_failure_evidence_only_below_proven_lower_bound(self):
         from types import SimpleNamespace

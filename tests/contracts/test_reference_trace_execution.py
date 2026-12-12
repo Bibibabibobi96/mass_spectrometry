@@ -246,9 +246,9 @@ class ReferenceTraceExecutionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
             root = base / "store"
-            # Request more than the actual free space, without filling a real disk.
+            # Exceed the volume size so concurrent frees cannot admit the request.
             with self.assertRaises(OSError) as caught:
-                calculate_trace_input(SOURCE, artifact_root=root, reserve_bytes=shutil.disk_usage(base).free + 1)
+                calculate_trace_input(SOURCE, artifact_root=root, reserve_bytes=shutil.disk_usage(base).total + 1)
             run_id = re.search(r"run ([a-f0-9]{32}):", str(caught.exception)).group(1)
             result = inspect_results(run_id, artifact_root=root)
             self.assertEqual(result["run_state"]["execution_status"], "queued")

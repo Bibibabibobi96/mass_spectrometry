@@ -17,6 +17,7 @@ from msplatform.inputs.rf_recorded_comparison import RFRecordedComparisonRequest
 from msplatform.inputs.rf_runtime import resolve_runtime_profile
 from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
 from msplatform.io.manifest_records import file_record
+from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
 from msplatform.storage import ArtifactStore
 
 
@@ -39,12 +40,14 @@ class RecordedRFComparisonTests(unittest.TestCase):
         ) as (asset, directory, _claim, seal):
             run = directory / "runs" / run_id
             run.mkdir(parents=True)
-            source = run / "source.csv"
-            source.write_text(
-                "particle_id,birth_time_s,x_mm,y_mm,z_mm,vx_m_s,vy_m_s,vz_m_s,mass_amu,charge_state\n"
-                + f"1,{birth},0.1,0,{source_z},0,0,2000,100,1\n2,{birth},-0.1,0,{source_z},0,0,2000,100,1\n",
-                encoding="utf-8",
-            )
+            source = write_release_state_table(run / "source.parquet", [
+                dict(particle_id=particle, birth_time_s=birth, x_mm=x, y_mm=0.0, z_mm=source_z,
+                     vx_m_s=0.0, vy_m_s=0.0, vz_m_s=2000.0, mass_amu=100.0, charge_state=1)
+                for particle, x in ((1, 0.1), (2, -0.1))
+            ])
+            metadata = run / "source_metadata.json"
+            metadata.write_text(json.dumps(dict(source_sha256=source["sha256"],
+                source_storage_format=RELEASE_STATE_TABLE_FORMAT)), encoding="utf-8")
             design = run / "resolved.json"
             design.write_text(json.dumps(resolved), encoding="utf-8")
             numerics = run / "numerics.json"
@@ -56,8 +59,8 @@ class RecordedRFComparisonTests(unittest.TestCase):
                         parameters=dict(design_profile_id=runtime["design_profile_id"]),
                         provenance=dict(
                             parent_resolved_design_sha256=resolved["resolved_sha256"],
-                            particle_source_sha256=file_record(source)["sha256"],
-                            particle_source_authority_sha256=file_record(source)["sha256"],
+                            particle_source_sha256=source["sha256"],
+                            particle_source_authority_sha256=source["sha256"],
                             simion_pa_basis=dict(fingerprint_sha256="B" * 64),
                         ),
                     )
@@ -99,7 +102,8 @@ class RecordedRFComparisonTests(unittest.TestCase):
                         software=[solver],
                         run_config=file_record(config),
                         inputs=dict(
-                            particle_source=file_record(source),
+                            particle_source=source,
+                            particle_source_metadata=file_record(metadata),
                             solver_numerics=file_record(numerics),
                             multipole_resolved_design=file_record(design),
                         ),

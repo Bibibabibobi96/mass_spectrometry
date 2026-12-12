@@ -39,7 +39,14 @@ foreach($fallback in @($false,$true)){
  $unknown=row 200 ($t+5000);$unknown.PSObject.Properties.Remove('StartTime');$unknown|Add-Member ScriptProperty StartTime {throw 'CONTROLLED_IDENTITY_UNKNOWN'}
  $uncertain=Get-ManagedSolverProcessSample -RootProcessIds @(100) -RootProcessStartedAtUtcTicks @{'100'=($t+4000)} -ProcessSnapshot (snapshot @((row 100 ($t+4000)),$unknown,(row 250 ($t+6000))) @((parent 100 99),(parent 200 100),(parent 250 200)) $fallback)
  $orphanUnknown=Get-ManagedSolverProcessSample -RootProcessIds @(100) -RootProcessStartedAtUtcTicks @{'100'=($t+4000)} -TrackedProcessIds $uncertain.tracked_process_ids -TrackedProcessStartedAtUtcTicks $uncertain.tracked_process_started_at_utc_ticks -ProcessSnapshot (snapshot @($unknown,(row 250 ($t+6000))) @((parent 200 100),(parent 250 200)) $fallback)
- $facts+=@{fallback=$fallback;legal=@($legal.active_process_ids);negative=@($negative.active_process_ids);negative_known=$negative.ancestry_complete;fresh=@($fresh.active_process_ids);fresh_birth=$fresh.tracked_process_started_at_utc_ticks['200'];expected_fresh_birth=($t+8000);unknown=@($uncertain.active_process_ids);unknown_complete=$uncertain.ancestry_complete;unknown_ids=@($uncertain.unknown_ancestry_process_ids);orphan_unknown=@($orphanUnknown.active_process_ids);orphan_unknown_complete=$orphanUnknown.ancestry_complete;invented_unknown_birth=$orphanUnknown.tracked_process_started_at_utc_ticks.ContainsKey('200')}
+ $boot=parent 200 100
+ $boot|Add-Member NoteProperty CreationDate ([datetime]::new(($t+1000),[DateTimeKind]::Utc))
+ $olderCim=Get-ManagedSolverProcessSample -RootProcessIds @(100) -RootProcessStartedAtUtcTicks @{'100'=($t+4000)} -ProcessSnapshot (snapshot @($unknown,(row 250 ($t+6000))) @($boot,(parent 250 200)) $fallback)
+ $boot.CreationDate=[datetime]::new(($t+3995),[DateTimeKind]::Utc)
+ $nearCim=Get-ManagedSolverProcessSample -RootProcessIds @(100) -RootProcessStartedAtUtcTicks @{'100'=($t+4000)} -ProcessSnapshot (snapshot @($unknown) @($boot) $fallback)
+ $boot.CreationDate=[datetime]::new(($t+1000),[DateTimeKind]::Utc)
+ $trackedCim=Get-ManagedSolverProcessSample @shared -ProcessSnapshot (snapshot @((row 200 ($t+5000))) @($boot) $fallback)
+ $facts+=@{fallback=$fallback;legal=@($legal.active_process_ids);negative=@($negative.active_process_ids);negative_known=$negative.ancestry_complete;fresh=@($fresh.active_process_ids);fresh_birth=$fresh.tracked_process_started_at_utc_ticks['200'];expected_fresh_birth=($t+8000);unknown=@($uncertain.active_process_ids);unknown_complete=$uncertain.ancestry_complete;unknown_ids=@($uncertain.unknown_ancestry_process_ids);orphan_unknown=@($orphanUnknown.active_process_ids);orphan_unknown_complete=$orphanUnknown.ancestry_complete;invented_unknown_birth=$orphanUnknown.tracked_process_started_at_utc_ticks.ContainsKey('200');older_cim=@($olderCim.active_process_ids);older_complete=$olderCim.ancestry_complete;near_cim=@($nearCim.active_process_ids);near_complete=$nearCim.ancestry_complete;tracked_cim=@($trackedCim.active_process_ids)}
 }
 ConvertTo-Json -InputObject @($facts) -Depth 8 -Compress
 """
@@ -68,6 +75,12 @@ ConvertTo-Json -InputObject @($facts) -Depth 8 -Compress
                 self.assertEqual(facts['orphan_unknown'],[200,250])
                 self.assertFalse(facts['orphan_unknown_complete'])
                 self.assertFalse(facts['invented_unknown_birth'])
+                expected_older = [200, 250] if facts['fallback'] else []
+                self.assertEqual(facts['older_cim'], expected_older, facts)
+                self.assertEqual(facts['older_complete'], not facts['fallback'])
+                self.assertEqual(facts['near_cim'], [200])
+                self.assertFalse(facts['near_complete'])
+                self.assertEqual(facts['tracked_cim'], [200])
 
     def test_retained_historical_contradiction_is_rechecked_without_dropping_uncertain(self):
         script = r"""

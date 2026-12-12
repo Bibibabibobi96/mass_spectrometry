@@ -285,6 +285,7 @@ class PlatformApiTests(unittest.TestCase):
 
     def test_simion_view_dispatches_same_model_preparation_and_explicit_gui_graph(self):
         from types import SimpleNamespace
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         from msplatform.applications.simion_model_execution import execute_simion_open_model
         from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
         from msplatform.applications.simion_model_execution import prepare_view

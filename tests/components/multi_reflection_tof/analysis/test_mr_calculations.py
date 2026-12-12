@@ -212,106 +212,24 @@ class MrRequestAdmissionTests(unittest.TestCase):
                         calculate(request, context=object(), artifact_store=object())
                 submit.assert_not_called()
 
-    def test_target_composition_import_does_not_load_scientific_workflow(self):
-        import subprocess
-        code = """
-import importlib.abc, sys
-class NoWorkflow(importlib.abc.MetaPathFinder):
-    def find_spec(self,fullname,path=None,target=None):
-        if fullname=='msplatform.workflows' or fullname.startswith('msplatform.workflows.'):
-            raise AssertionError('target composition imported workflow: '+fullname)
-sys.meta_path.insert(0,NoWorkflow())
-from msplatform.compute.mr_analysis import compose_target_operating_point
-assert compose_target_operating_point.__module__=='msplatform.compute.mr_analysis'
-assert 'numpy' not in sys.modules and 'scipy' not in sys.modules
-print('MR_TARGET_COLD_IMPORT=PASS')
-"""
-        result = subprocess.run([sys.executable, '-B', '-c', code], cwd=Path(__file__).resolve().parents[4], capture_output=True,
-            text=True, encoding='utf8', timeout=15, check=False)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('MR_TARGET_COLD_IMPORT=PASS', result.stdout)
+    def test_retired_mr_target_cli_is_rejected_without_removing_independent_operations(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
 
-    def test_target_composition_hands_exact_manifest_to_stripe_without_outer_owner(self):
-        from msplatform.compute.mr_analysis import compose_target_operating_point
-        from msplatform.io.manifest_records import file_record
+        from msplatform.cli import main
 
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            mirror = root / "mirror.json"
-            accelerator = root / "oa.json"
-            contract = root / "contract.json"
-            mirror.write_text("{}", encoding="utf-8")
-            accelerator.write_text("{}", encoding="utf-8")
-            contract.write_text(json.dumps({"nominal": {"target_drift_period_ratio": 24.5}}), encoding="utf-8")
-            exact = root / "exact"
-            stripe = root / "stripe"
-            exact.mkdir()
-            stripe.mkdir()
-            for run in (exact, stripe):
-                (run / "run_manifest.json").write_text("{}", encoding="utf-8")
-            (exact / "summary.json").write_text(
-                json.dumps(
-                    {
-                        "selected_operating_point": {
-                            "calculated_td_over_t0": 24.5,
-                            "energy_per_charge_v": 4000.0,
-                            "mirror_voltages_v": [0, -1, -2, 3, 4],
-                        }
-                    }
-                ),
-                encoding="utf-8",
-            )
-            (stripe / "summary.json").write_text(
-                json.dumps(
-                    {
-                        "qualification": "solver_neutral_nominal_initialization__P1_P2_and_finite_3d_pending",
-                        "selected_seed": {"stripe_biases_v": [-26.0, 0.0]},
-                        "next_gate": "native_flight",
-                    }
-                ),
-                encoding="utf-8",
-            )
-            before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
-            context = object()
-            store = object()
-            calls = []
+        stderr = StringIO()
+        with redirect_stderr(stderr), self.assertRaises(SystemExit) as failure:
+            main(["mr-target-operating-point", "--help"])
+        self.assertEqual(failure.exception.code, 2)
+        self.assertIn("invalid choice: 'mr-target-operating-point'", stderr.getvalue())
 
-            def calculate(request, **execution):
-                calls.append((request, execution))
-                self.assertIs(execution["context"], context)
-                self.assertIs(execution["artifact_store"], store)
-                run = exact if isinstance(request, ExactKOperatingPointRequest) else stripe
-                return {"manifest": file_record(run / "run_manifest.json"), "store_run_id": run.name + "-store"}
-
-            options = dict(
-                mirror_manifest=mirror,
-                accelerator_contract=accelerator,
-                accelerator_geometry_profile_id="profile",
-                contract=contract,
-                chain_stamp="20261128_120000",
-                context=context,
-                artifact_store=store,
-            )
-            with patch("msplatform.compute.api.calculate", side_effect=calculate):
-                result = compose_target_operating_point(**options)
-            self.assertEqual(len(calls), 2)
-            self.assertIsInstance(calls[0][0], ExactKOperatingPointRequest)
-            self.assertIsInstance(calls[1][0], StripeOperatingSeedRequest)
-            self.assertEqual(calls[1][0].exact_k_manifest, exact / "run_manifest.json")
-            self.assertEqual(calls[0][1]["run_id"], "20261128_120000__analysis__python__mirror-exact-k-operating-point")
-            self.assertEqual(
-                calls[1][1]["run_id"], "20261128_120000__analysis__python__dual-stripe-exact-k-operating-seed"
-            )
-            self.assertEqual(result["target_half_oscillation_count"], 49)
-            self.assertEqual(result["stripe_biases_v"], [-26.0, 0.0])
-            self.assertEqual({path: path.read_bytes() for path in root.rglob("*") if path.is_file()}, before)
-            for error in (RuntimeError("STOP_FIRST_CALCULATION"), KeyboardInterrupt("CANCEL_FIRST_CALCULATION")):
-                with (
-                    patch("msplatform.compute.api.calculate", side_effect=error) as submit,
-                    self.assertRaises(type(error)),
-                ):
-                    compose_target_operating_point(**options)
-                self.assertEqual(submit.call_count, 1)
+        for command in ("mr-exact-k", "mr-stripe-seed", "mr-condition-grid", "mr-recorded-event-report"):
+            with self.subTest(command=command), redirect_stdout(StringIO()) as help_text:
+                with self.assertRaises(SystemExit) as parsed:
+                    main([command, "--help"])
+                self.assertEqual(parsed.exception.code, 0)
+                self.assertIn(command, help_text.getvalue())
 
 
 @unittest.skipUnless(os.name == "nt" and PWSH, "Windows PowerShell 7 required")

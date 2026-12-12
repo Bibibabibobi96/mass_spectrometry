@@ -33,6 +33,7 @@ def execute_recorded_comparison(request, *, artifact_store, budget_bytes: int) -
     from msplatform.inputs.rf_recorded_comparison import RFRecordedComparisonRequest
     from msplatform.inputs import rf_recorded_comparison as author
     from msplatform.io.manifest_records import file_record, verify_record, guarded_input_records
+    from msplatform.io import rf_transport_source
     from msplatform.io.strict_json import load_json_object
     from msplatform.analysis import numerical_observables as observations
     from msplatform.analysis.particles import rf_transport_comparison as metrics
@@ -95,7 +96,7 @@ def execute_recorded_comparison(request, *, artifact_store, budget_bytes: int) -
                 raise ValueError("recorded RF source lacks its structural design identity")
             if request.comparison == "source_model" and identity.get("electrode_count") != 8:
                 raise ValueError("source-model comparison currently requires octupole sources")
-            source_rows = source_reader.read_source_rows(manifest, manifest_path.parent)
+            source_rows = rf_transport_source.read_manifest_rf_transport_source(manifest, base_dir=manifest_path.parent)
             source_clock = {}
             for row in source_rows:
                 particle = int(row["particle_id"])
@@ -155,6 +156,7 @@ def execute_recorded_comparison(request, *, artifact_store, budget_bytes: int) -
                 metrics,
                 source_metrics,
                 source_reader,
+                rf_transport_source,
                 exit_reader,
                 series,
                 source_comparison,

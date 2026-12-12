@@ -17,12 +17,7 @@ class WorkerPrivateWorkTests(unittest.TestCase):
         for status in ("success", "failed", "no-receipt", "escape"):
             with self.subTest(status=status), TemporaryDirectory() as temporary:
                 top = Path(temporary)
-                # Exercise the real owning allocation/discard primitives. Root
-                # admission and Windows file exclusion have separate suites.
-                store = ArtifactStore.__new__(ArtifactStore)
-                store.root = top / "store"
-                store._owned_work = set()
-                (store.root / "work").mkdir(parents=True)
+                store = ArtifactStore(top / "store")
                 run = top / "run"
                 for name in ("inputs", "results", "logs"):
                     (run / name).mkdir(parents=True)

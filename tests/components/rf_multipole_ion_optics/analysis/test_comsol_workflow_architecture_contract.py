@@ -9,7 +9,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from tests.components.rf_multipole_ion_optics.test_support.capacity_fixture import capacity_fixture_source
+from tests.components.rf_multipole_ion_optics.test_support.capacity_fixture import (
+    capacity_fixture_source, install_rf_fixture_package,
+)
 from pathlib import Path
 
 from msplatform.execution.capacity_ledger import initialize_capacity_ledger
@@ -988,10 +990,7 @@ $results | ConvertTo-Json -Depth 32 -Compress
                 check=True, capture_output=True, text=True, cwd=root, timeout=60,
             )
             selected_python = venv / "Scripts/python.exe"
-            shutil.copytree(
-                fixture_source / "src/msplatform",
-                venv / "Lib/site-packages/msplatform",
-            )
+            install_rf_fixture_package(fixture_source, venv)
             store_root = root / "store"
             stages = root / "stages.json"
             stages.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages={})), encoding="utf-8")
@@ -1011,7 +1010,9 @@ $results | ConvertTo-Json -Depth 32 -Compress
                 "--request", str(request), "--run-id", run_id,
                 "--workspace", str(root / "workspace"), "--execution-environment", str(deployment),
                 "--environment-profile", "test", "--artifact-root", str(store_root)]
-            outcome = subprocess.run(command, cwd=REPO_ROOT, env=environment,
+            installed_environment = dict(environment)
+            installed_environment.pop("PYTHONPATH", None)
+            outcome = subprocess.run(command, cwd=REPO_ROOT, env=installed_environment,
                 capture_output=True, text=True, encoding="utf-8", timeout=120)
             self.assertNotEqual(outcome.returncode, 0)
             from msplatform.storage import ArtifactStore

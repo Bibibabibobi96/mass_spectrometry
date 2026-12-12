@@ -802,7 +802,29 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertEqual(fields.fit_prism_transport(SimpleNamespace(), **dict(options, **continuation)),
                                  'sealed-fit')
             self.assertEqual(automatic, ids[:len(automatic)])
+
+            store.native_run_status.side_effect = lambda _run_id: None
+            measured.side_effect = trace
+            with patch.object(operating, "publish_second_prism_workpoint", return_value="sealed-fit") as measure_only:
+                for cap, expected in ((1, 1), (2, 2), (3, 3), (4, 4)):
+                    with self.subTest(measured_cap=cap):
+                        requested.clear()
+                        self.assertEqual(fields.fit_prism_transport(SimpleNamespace(), **dict(
+                            options, **continuation, maximum_trials=cap,
+                            turn_y_tolerance_mm=None, angle_tolerance_degrees=None)), "sealed-fit")
+                        self.assertEqual(len(requested), expected)
+                        self.assertEqual(len(requested), len(set(requested)))
+                        self.assertEqual(measure_only.call_args.kwargs["trajectory_reference"], expected)
+                        self.assertIsNone(measure_only.call_args.kwargs["tolerances"])
             requested.clear()
+            with self.assertRaisesRegex(ValueError, "paired positive finite criteria"):
+                fields.fit_prism_transport(SimpleNamespace(), **dict(
+                    options, **continuation, turn_y_tolerance_mm=None))
+            self.assertEqual(requested, [])
+            with patch.object(fields, "trace_prism_transport", side_effect=ValueError("incomplete native trace")):
+                with self.assertRaisesRegex(ValueError, "incomplete native trace"):
+                    fields.fit_prism_transport(SimpleNamespace(), **dict(options, **continuation,
+                        turn_y_tolerance_mm=None, angle_tolerance_degrees=None))
             store.native_run_status.side_effect = lambda run_id: {'state': 'ready'} if run_id == ids[1] else None
             measured.reset_mock()
             with self.assertRaisesRegex(ValueError, 'gap in its exact trial stages'):
@@ -845,7 +867,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             measured.reset_mock()
             with self.assertRaisesRegex(ValueError, "no budget for a complete measured proposal"):
                 fields.fit_prism_transport(SimpleNamespace(), **dict(options, maximum_trials=3))
-            self.assertEqual(measured.call_count, 1)
+            self.assertEqual(measured.call_count, 3)
             requested.clear()
             measured.reset_mock()
 

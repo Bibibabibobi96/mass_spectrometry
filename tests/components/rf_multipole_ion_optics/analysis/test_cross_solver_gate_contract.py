@@ -616,10 +616,12 @@ class CrossSolverGateParameterContractTests(unittest.TestCase):
                     f"        self.assertNotEqual(os.environ.get('RF_GATE_FAIL_TEST'), {module!r}, 'RF_GATE_TEST_FAILURE')\n",
                     encoding="utf-8",
                 )
-            workflow_resources = root / "src/msplatform/workflows/resources"
-            workflow_resources.mkdir(parents=True)
+            application_resources = root / "src/msplatform/applications/resources"
+            for resources_dir in (application_resources, root / "src/msplatform/adapters/comsol/launcher",
+                                  root / "src/msplatform/adapters/simion/resources"):
+                resources_dir.mkdir(parents=True)
             if failure == "syntax" or level == "Core":
-                (workflow_resources / "invalid_fixture.ps1").write_text("function Broken {\n", encoding="utf-8")
+                (application_resources / "rf_invalid_fixture.ps1").write_text("function Broken {\n", encoding="utf-8")
             shim_script = root / "python_probe.ps1"
             shim = root / "python_probe.cmd"
             shim.write_text(f"@echo off\r\n\"{shutil.which('pwsh')}\" -NoProfile -File \"{shim_script}\" %*\r\n", encoding="utf-8", newline="")

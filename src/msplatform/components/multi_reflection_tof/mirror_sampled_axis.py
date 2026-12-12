@@ -254,39 +254,75 @@ def solve_fixed_e_l0_member(
     energies_v: Sequence[float],
     derivative_step_v: float,
     bounds: Mapping[str, Sequence[float]],
-    slope_gate_per_v: float,
+    slope_gate_per_v: float | None,
     jacobian_relative_step: float,
     least_squares_relative_tolerance: float,
     maximum_function_evaluations: int,
+    maximum_trials: int | None = None,
 ) -> dict[str, Any]:
-    """Close B--D at fixed E by bounded least squares without guessing a physical result."""
+    """Fit B--D at fixed E; an authored trial budget includes Jacobian probes."""
     lower = np.asarray([float(bounds[group][0]) for group in GROUPS[:3]])
     upper = np.asarray([float(bounds[group][1]) for group in GROUPS[:3]])
 
-    def residual(values: np.ndarray) -> np.ndarray:
-        try:
-            return 1.0e7 * np.asarray(normalized_slopes(
-                axis_basis, (*values, e_voltage_v), energies_v, derivative_step_v,
-            ))
-        except ModelContractError:
-            return np.full(3, 1.0e6)
+    class TrialLimit(Exception):
+        """End the local numerical search at closure or the authored limit."""
 
-    solution = least_squares(
-        residual, np.clip(np.asarray(start_bcd_v, dtype=float), lower, upper),
-        bounds=(lower, upper), x_scale=np.maximum(upper - lower, 1.0),
-        jac="3-point", diff_step=jacobian_relative_step,
-        ftol=least_squares_relative_tolerance,
-        xtol=least_squares_relative_tolerance,
-        gtol=least_squares_relative_tolerance,
-        max_nfev=maximum_function_evaluations,
-    )
-    voltages = [*map(float, solution.x), float(e_voltage_v)]
+    observations = {}
+    selected = None
+
+    def residual(values: np.ndarray) -> np.ndarray:
+        nonlocal selected
+        trial = tuple(map(float, values))
+        if maximum_trials is not None and trial in observations:
+            return observations[trial]
+        if maximum_trials is not None and len(observations) == maximum_trials:
+            raise TrialLimit
+        try:
+            slopes = np.asarray(normalized_slopes(
+                axis_basis, (*trial, e_voltage_v), energies_v, derivative_step_v,
+            ), dtype=float)
+            if slopes.shape != (3,) or not np.all(np.isfinite(slopes)):
+                raise ModelContractError("mirror trial slopes are not finite")
+            values = 1.0e7 * slopes
+            if maximum_trials is not None:
+                error = float(np.max(np.abs(slopes)))
+                if selected is None or error < selected[0]:
+                    selected = error, trial
+        except ModelContractError:
+            values = np.full(3, 1.0e6)
+        if maximum_trials is not None:
+            observations[trial] = values
+            if slope_gate_per_v is not None and selected is not None and selected[0] <= slope_gate_per_v:
+                raise TrialLimit
+        return values
+
+    start = np.clip(np.asarray(start_bcd_v, dtype=float), lower, upper)
+    solution = None
+    try:
+        if maximum_trials == 1:
+            residual(start)
+        else:
+            solution = least_squares(
+                residual, start, bounds=(lower, upper), x_scale=np.maximum(upper - lower, 1.0),
+                jac="3-point", diff_step=jacobian_relative_step,
+                ftol=least_squares_relative_tolerance,
+                xtol=least_squares_relative_tolerance,
+                gtol=least_squares_relative_tolerance,
+                max_nfev=maximum_function_evaluations,
+            )
+    except TrialLimit:
+        pass
+    if maximum_trials is not None and selected is None:
+        raise ModelContractError("mirror trial budget produced no valid sampled field measurement")
+    chosen = selected[1] if maximum_trials is not None else solution.x
+    voltages = [*map(float, chosen), float(e_voltage_v)]
     try:
         slopes = normalized_slopes(axis_basis, voltages, energies_v, derivative_step_v)
         periods_and_turns = [
             reduced_period_from_basis(axis_basis, energy, voltages) for energy in energies_v
         ]
-        feasible = bool(solution.success and max(map(abs, slopes)) <= slope_gate_per_v)
+        feasible = (slope_gate_per_v is not None and max(map(abs, slopes)) <= slope_gate_per_v
+                    and (maximum_trials is not None or bool(solution.success)))
     except ModelContractError:
         slopes, periods_and_turns, feasible = (None, None, None), [], False
     return {
@@ -294,9 +330,9 @@ def solve_fixed_e_l0_member(
         "normalized_period_slopes_per_v": list(slopes),
         "reduced_periods_mm_per_sqrt_v": [item[0] for item in periods_and_turns],
         "turning_points_mm": [list(item[1]) for item in periods_and_turns],
-        "optimizer_success": bool(solution.success),
-        "optimizer_message": str(solution.message),
-        "function_evaluations": int(solution.nfev),
+        "optimizer_success": bool(solution is not None and solution.success),
+        "optimizer_message": str(solution.message) if solution is not None else "bounded trial selection",
+        "function_evaluations": (len(observations) if maximum_trials is not None else int(solution.nfev)),
         "l0_feasible": feasible,
     }
 

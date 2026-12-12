@@ -113,7 +113,8 @@ print(module.__file__)
         self.assertEqual(Path(result.stdout.strip()).resolve(), root / 'src/msplatform/adapters/simion/geometry_compiler.py')
 
     def test_real_neutral_authoring_projects_members_before_the_adapter(self):
-        from msplatform.adapters.simion import assembly_geometry, generic_geometry, geometry_compiler
+        from msplatform.adapters.simion import generic_geometry, geometry_compiler
+        from msplatform.assembly import resolve_assembly as geometry_owner
         from msplatform.io.file_identity import canonical_json_sha256
 
         self.assertFalse(hasattr(generic_geometry, 'compile_generic_collision_geometry'))
@@ -126,9 +127,20 @@ print(module.__file__)
                     geometry_compiler.compile_assembly_geometry(design, numerics=numerics)
                 frozen = copy.deepcopy((design.composition_plan, design.components_resolved,
                                         design.components_source, numerics))
-                with patch.object(assembly_geometry, 'assembly_geometry_members',
-                                  side_effect=AssertionError('adapter must not re-enter provider projection')):
+                render_name = '_compile_generic_from_members' if name == 'world' else '_compile_multi_from_members'
+                render = getattr(generic_geometry, render_name)
+
+                def render_admitted(*args, **kwargs):
+                    project.assert_called_once_with(args[0])
+                    with patch.object(geometry_owner, 'assembly_geometry_members',
+                                      side_effect=AssertionError('renderer must not re-enter provider projection')):
+                        return render(*args, **kwargs)
+
+                with (patch.object(geometry_owner, 'assembly_geometry_members',
+                                   wraps=geometry_owner.assembly_geometry_members) as project,
+                      patch.object(generic_geometry, render_name, side_effect=render_admitted) as translated):
                     actual = compile_admitted_simion_geometry(design, numerics=numerics)
+                translated.assert_called_once()
                 geometry = actual.frontend_geometry
                 self.assertEqual({key: sha256(value.encode('utf-8')).hexdigest()
                                   for key, value in actual.frontend_gems.items()},
@@ -159,7 +171,7 @@ print(module.__file__)
                 from msplatform.applications.simion_operations import _seal_neutral_geometry_for_publication
 
                 sealed = _seal_neutral_geometry_for_publication(actual)
-                with patch.object(assembly_geometry, 'assembly_geometry_members',
+                with patch.object(geometry_owner, 'assembly_geometry_members',
                                   side_effect=AssertionError('cold checking must not reopen providers')):
                     from msplatform.adapters.simion.geometry_plan import plan_geometry_build
                     from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
@@ -194,10 +206,10 @@ print(module.__file__)
                     self.assertEqual(capabilities(dict(query, arguments=injected))['contract_status'], 'rejected')
 
     def test_public_raw_build_capability_admits_members_before_technical_plan(self):
-        from msplatform.adapters.simion import assembly_geometry, geometry_plan
+        from msplatform.adapters.simion import geometry_plan
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
+        from msplatform.assembly import resolve_assembly as geometry_owner
         from msplatform.capabilities import capabilities
-        from msplatform.assembly.resolve_assembly import assembly_geometry_members
 
         design, world, multi = current_neutral_numerics()
         root = Path.cwd() / 'neutral-raw-capability'
@@ -207,7 +219,7 @@ print(module.__file__)
                 supplied = dict(compiled=compiled, run_directory=root, native_path_resource=root/'native.lua',
                     seed_record=dict(zip(('bytes','sha256'), STRUCTURAL_SEEDS[slots]), path=str(root/'seed.iob')))
                 snapshot = compiled.frontend_geometry['source_snapshot']
-                members = assembly_geometry_members(snapshot)
+                members = geometry_owner.assembly_geometry_members(snapshot)
                 baseline = geometry_plan.plan_geometry_build(**supplied,
                     canonical_neutral_layout=snapshot['composition_plan'], admitted_neutral_members=members)
                 with self.assertRaisesRegex(ValueError, 'requires its admitted canonical plan and members'):
@@ -217,13 +229,15 @@ print(module.__file__)
                 original = geometry_plan.plan_geometry_build
 
                 def observed(*args, **kwargs):
-                    result = original(*args, **kwargs)
+                    self.assertEqual(kwargs['admitted_neutral_members'], members)
+                    self.assertEqual(kwargs['canonical_neutral_layout'], snapshot['composition_plan'])
+                    with patch.object(geometry_owner, 'assembly_geometry_members',
+                                      side_effect=AssertionError('raw technical planner must not project providers')):
+                        result = original(*args, **kwargs)
                     returned.append(result)
                     return result
 
-                with (patch.object(assembly_geometry, 'assembly_geometry_members',
-                                   side_effect=AssertionError('raw capability planner entered Assembly from adapter')),
-                      patch.object(geometry_plan, 'plan_geometry_build', side_effect=observed),
+                with (patch.object(geometry_plan, 'plan_geometry_build', side_effect=observed),
                       patch('msplatform.execution.owner.run_managed_stage',
                             side_effect=AssertionError('capability may only plan'))):
                     report = capabilities(query)
@@ -246,10 +260,6 @@ print(module.__file__)
                         injected = capabilities(dict(query, arguments=dict(supplied, **{field: ()})))
                         self.assertEqual(injected['contract_status'], 'rejected')
                         self.assertIn('unexpected keyword argument', injected['reason']['message'])
-                    from msplatform.assembly.resolve_assembly import assembly_geometry_members
-
-                    snapshot = compiled.frontend_geometry['source_snapshot']
-                    members = assembly_geometry_members(snapshot)
                     with self.assertRaisesRegex(ValueError, 'admitted canonical plan'):
                         original(**supplied, admitted_neutral_members=members)
                     with self.assertRaises(ValueError):
@@ -262,9 +272,17 @@ print(module.__file__)
         import tempfile
         from dataclasses import asdict
         from types import SimpleNamespace
-        from msplatform.adapters.simion import assembly_geometry
+        from msplatform.adapters.simion import geometry_plan
         from msplatform.applications.simion_operations import build_geometry
         from msplatform.assembly import resolve_assembly as geometry_members
+
+        plan = geometry_plan.plan_geometry_build
+
+        def plan_sealed(compiled, **kwargs):
+            self.assertIn('producer_validated_members', compiled.frontend_geometry)
+            with patch.object(geometry_members, 'assembly_geometry_members',
+                              side_effect=AssertionError('sealed technical planner must not project providers')):
+                return plan(compiled, **kwargs)
 
         design, world, multi = current_neutral_numerics()
         limits = dict(wall_clock_seconds=120, transient_run_directory_bytes=1048576,
@@ -283,13 +301,13 @@ print(module.__file__)
             ):
                 with self.subTest(role=numerics['representation']):
                     compiled = compile_admitted_simion_geometry(design, numerics=numerics)
-                    with (patch.object(assembly_geometry, 'assembly_geometry_members',
-                                       side_effect=AssertionError('geometry adapter re-entered the Assembly owner')),
+                    with (patch.object(geometry_plan, 'plan_geometry_build', side_effect=plan_sealed) as planner,
                           patch('msplatform.execution.owner.run_managed_stage',
                                 side_effect=RuntimeError('reached native owner; not executed')) as owner):
                         with self.assertRaisesRegex(RuntimeError, 'reached native owner'):
                             build_geometry(compiled, context=context, artifact_store=object())
                         owner.assert_called_once()
+                        planner.assert_called_once()
                         kwargs = owner.call_args.kwargs
                         self.assertEqual(kwargs['expected_operation_ids'], expected_ids)
                         sealed = kwargs['action'].keywords['compiled']

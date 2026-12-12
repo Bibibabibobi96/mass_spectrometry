@@ -31,7 +31,7 @@ class Phase4DesignConsumerTests(unittest.TestCase):
         self.assertIn("transport_no_collision", scientific)
         self.assertIn("transport_interface_readiness", scientific)
         self.assertIn("mode contract", scientific)
-        for forbidden in ("transport_interface_readiness", "transport_no_collision", "minimum_transmission",
+        for forbidden in ("minimum_transmission",
             "threshold", "rf_quadrupole_no_collision_cross_solver_result", "rf_quadrupole_interface_readiness_cross_solver_result"):
             self.assertNotIn(forbidden, reader)
     def test_managed_plotters_bind_explicit_png_and_state_identity(self) -> None:

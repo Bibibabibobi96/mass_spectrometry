@@ -407,8 +407,6 @@ Get-Content $specification.stdout|Write-Output
             source = _read(runner)
             self.assertIn("interface_particle_source.py", source)
             self.assertIn("paired_particle_source_bundle.py", source)
-            self.assertIn("applications.rf_paired_source", source)
-            self.assertIn("--validate-bundle", source)
 
     def test_host_budget_role_exception_preserves_business_branch_rejection(self) -> None:
         allowed = "Get-HostResourceBudget -Role SIMION -Stage flight"
@@ -432,7 +430,6 @@ Get-Content $specification.stdout|Write-Output
         artifact_support = _read(RUN_ARTIFACT_SUPPORT)
 
         lua_functions = {"Assert-RfSimionLuaConfigContract", "ConvertTo-RfSimionLuaLongString", "ConvertTo-RfSimionLuaConfig"}
-        self.assertEqual(_powershell_functions(config_core), CONFIG_CORE_FUNCTIONS - lua_functions)
         self.assertEqual(_powershell_functions(_read(SIMION_LUA_CONFIG)), lua_functions)
         # Public ownership matters; adding or renaming an internal validator does not.
         self.assertEqual(

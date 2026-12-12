@@ -122,7 +122,7 @@ class LocalGeometryTests(LocalGeometryFixture, unittest.TestCase):
         before = copy.deepcopy((self.assembly, self.members, self.options))
         result = self.render()
         self.assertEqual((self.assembly, self.members, self.options), before)
-        self.assertEqual(result['physical_members'], self.members)
+        self.assertEqual(result['physical_members'], tuple(self.members))
         self.assertEqual([m['member_id'] for m in result['members']], ['crossing'])
         self.assertIn('centered_box3D(3,0,1,4,2,1)', result['gem'])
         inventory = {m['member_id']: m for m in result['source_member_inventory']}
@@ -189,7 +189,7 @@ class LocalGeometryTests(LocalGeometryFixture, unittest.TestCase):
             local_pitch_mm=1.)])
         self.assertIn('notin { centered_box3D(0,0,1,4,4,4) }', result['gem'])
         self.assertEqual(self.members, original)
-        self.assertEqual(result['physical_members'], original)
+        self.assertEqual(result['physical_members'], tuple(original))
         self.members[1]['shape']['tools'][0]['size_mm'][2] = math.nextafter(2., 0.)
         # Exact equality is required; no epsilon may erase a near-flush end wall.
         self.assertNotIn('flush_cutter_extensions', self.render()['serialization'])

@@ -274,6 +274,13 @@ function Get-ManagedSolverProcessSample {
   if($null-eq$ProcessSnapshot){$ProcessSnapshot=Get-RepositoryProcessSnapshot -Processes $processes}
   if($null-eq$ProcessSnapshot.parent_snapshot){
     foreach($process in $ProcessSnapshot.cim_processes){
+      # CIM birth is only ordering evidence for this same PID/parent row.
+      # Do not use its microsecond precision as exact owned identity.
+      if($allRootBirthsKnown -and $RootProcessIds-notcontains[int]$process.ProcessId -and
+          $process.PSObject.Properties.Name-contains'CreationDate' -and $process.CreationDate-is[datetime] -and
+          $process.CreationDate.ToUniversalTime().Ticks+9-lt[int64]$earliestRootBirth){
+        continue
+      }
       $parentByChild[[int]$process.ProcessId]=[int]$process.ParentProcessId
       if($process.PSObject.Properties.Name -contains 'ExecutablePath' -and
           (Test-HostResourceConsoleProcess -ImagePath ([string]$process.ExecutablePath))){

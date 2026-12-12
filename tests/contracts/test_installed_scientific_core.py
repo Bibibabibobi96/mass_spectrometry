@@ -3144,11 +3144,14 @@ with section_timing('independent_oa_two_zone_entrypoints', sys.argv[2]):
 
 with section_timing('current_layout_and_migrated_entries', sys.argv[2]):
     from msplatform.results import simion_layout_registration as layout_results
-    from msplatform.compute import ion_processor as ip_compute, mr_analysis, oa_mr_timing, rf_transport
+    from msplatform.compute import api as public_compute, ion_processor as ip_compute, oa_mr_timing, rf_transport
+    from msplatform.inputs import mr_operations as mr_inputs
     from msplatform.applications import oa_mr, oa_radial
     assert installed_missing_module('msplatform.compute.oa_mr')
     assert installed_missing_module('msplatform.compute.oa_radial')
-    for installed_module in (layout_results, ip_compute, mr_analysis, oa_mr, oa_mr_timing, oa_radial, rf_transport):
+    assert installed_missing_module('msplatform.compute.mr_analysis')
+    assert callable(public_compute.calculate) and callable(mr_inputs.MrOperatingPointRequest)
+    for installed_module in (layout_results, ip_compute, public_compute, mr_inputs, oa_mr, oa_mr_timing, oa_radial, rf_transport):
         assert pathlib.Path(installed_module.__file__).resolve().is_relative_to(installed_purelib)
     for kind, layout_reference in fixture['current_layouts'].items():
         registered = layout_results.read_layout_registration(layout_reference, expected_layout_kind=kind)

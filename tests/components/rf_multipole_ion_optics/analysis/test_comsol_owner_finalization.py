@@ -21,6 +21,7 @@ class ComsolOwnerFinalizationTests(unittest.TestCase):
         from msplatform.execution.capacity_ledger import initialize_capacity_ledger
         from msplatform.execution.inputs import enumerate_python_sources
         from tests.contracts.test_support.host_cpu import install_controlled_cpu_snapshot
+        from tests.components.rf_multipole_ion_optics.test_support.capacity_fixture import install_rf_fixture_package
         import hashlib
 
         with tempfile.TemporaryDirectory() as directory:
@@ -86,8 +87,9 @@ class ComsolOwnerFinalizationTests(unittest.TestCase):
             python = venv / "Scripts/python.exe"
             runtime_path = root / "resolved_runtime.json"
             from msplatform.inputs.rf_runtime import resolve_runtime_profile
-            runtime_path.write_text(json.dumps(resolve_runtime_profile(
-                source, "rf_multipole_ion_optics", "quadrupole_no_acceleration_full_length")), encoding="utf-8")
+            runtime = resolve_runtime_profile(
+                source, "rf_multipole_ion_optics", "quadrupole_no_acceleration_full_length")
+            runtime_path.write_text(json.dumps(runtime), encoding="utf-8")
             stages = root / "stages.json"
             stages.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages={})), encoding="utf-8")
             deployment = root / "environment.json"
@@ -104,12 +106,13 @@ class ComsolOwnerFinalizationTests(unittest.TestCase):
                 stream.write(r"""
 function Invoke-ResourceBudgetedProcess {
  param($Limits,$RunDir,$UsagePath,$FilePath,$ArgumentList)
- [ordered]@{run_dir=$RunDir;metadata=$env:MULTIPOLE_L3_PARTICLE_SOURCE_METADATA;native_started=$false}|ConvertTo-Json|Set-Content -LiteralPath $env:P4_BOUNDARY_PATH -Encoding utf8
+ $metadataHash=(Get-FileHash -LiteralPath $env:MULTIPOLE_L3_PARTICLE_SOURCE_METADATA -Algorithm SHA256).Hash
+ [ordered]@{run_dir=$RunDir;metadata_sha256=$metadataHash;native_started=$false}|ConvertTo-Json|Set-Content -LiteralPath $env:P4_BOUNDARY_PATH -Encoding utf8
  throw 'P4_INERT_NATIVE_BOUNDARY_NO_PROCESS_STARTED'
 }
 """)
-            shutil.copytree(source / "src/msplatform", venv / "Lib/site-packages/msplatform")
-            original_source = source / "src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1_100.csv"
+            install_rf_fixture_package(source, venv)
+            original_source = Path(runtime["particle_source"]["path"])
             family = root / "family.json"
             family.write_text(json.dumps({"schema_version": 1, "operating_points": {
                 "fixture": {"mass_amu": 100, "charge_state": 1,
@@ -152,21 +155,28 @@ function Invoke-ResourceBudgetedProcess {
                     self.assertIn("SOFTWARE_FIXTURE_CPU CONTROLLED=0", outcome.stdout + outcome.stderr)
                     self.assertIn("HOST_RESOURCE=ACQUIRED ROLE=COMSOL STAGE=prepare", outcome.stdout + outcome.stderr)
                     self.assertIn("P4_INERT_NATIVE_BOUNDARY_NO_PROCESS_STARTED", outcome.stdout + outcome.stderr)
-                    self.assertFalse(json.loads(boundary.read_text(encoding="utf-8-sig"))["native_started"])
+                    observed = json.loads(boundary.read_text(encoding="utf-8-sig"))
+                    self.assertFalse(observed["native_started"])
                     from msplatform.storage import ArtifactStore
                     store = ArtifactStore(store_root)
                     with store._db() as db:
                         asset = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?", (run_id,)).fetchone()[0]
                     run = store.asset_status(asset)["path"] / "runs" / run_id
-                    config = json.loads((run / "run_config.json").read_text(encoding="utf-8-sig"))
-                    self.assertEqual(Path(config["inputs"]["particle_source"]).read_bytes(), original_source.read_bytes())
-                    self.assertEqual(Path(config["inputs"]["engineering_budget"]).read_bytes(), budget.read_bytes())
-                    metadata = json.loads(Path(config["inputs"]["particle_source_metadata"]).read_text(encoding="utf-8-sig"))
+                    # The inert failure does not promise a published scientific configuration.
+                    # Check the canonical inputs actually supplied to the inert boundary.
+                    inputs = run / "inputs"
+                    self.assertEqual(Path(observed["run_dir"]).resolve(), run.resolve())
+                    metadata_path = inputs / "particle_source_metadata.json"
+                    self.assertEqual(observed["metadata_sha256"], hashlib.sha256(metadata_path.read_bytes()).hexdigest().upper())
+                    self.assertEqual((inputs / "particle_source.parquet").read_bytes(), original_source.read_bytes())
+                    self.assertEqual((inputs / "engineering_budget.json").read_bytes(), budget.read_bytes())
+                    metadata = json.loads(metadata_path.read_text(encoding="utf-8-sig"))
+                    self.assertEqual(metadata["source_sha256"], runtime["particle_source"]["sha256"])
                     if family_enabled:
-                        self.assertEqual(Path(config["inputs"]["particle_source_family"]).read_bytes(), family.read_bytes())
+                        self.assertEqual((inputs / "particle_source_family.json").read_bytes(), family.read_bytes())
                         self.assertEqual(metadata["operating_point_binding"]["source_family_sha256"], hashlib.sha256(family.read_bytes()).hexdigest().upper())
                     else:
-                        self.assertIsNone(config["inputs"]["particle_source_family"])
+                        self.assertFalse((inputs / "particle_source_family.json").exists())
                         self.assertIsNone(metadata["operating_point_binding"])
                     self.assertFalse(list(run.rglob("*.mph")))
 

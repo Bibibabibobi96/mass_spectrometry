@@ -173,6 +173,13 @@ obs.initialize();obs.tstep_adjust();obs.other_actions()
                 self.assertNotIn('PLANE_OBSERVATION_V1:', out)
 
     @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable')
+    def test_termination_before_requested_focus_stop_is_incomplete(self):
+        out = self.run_case("t=2;ion_pz_mm=-1;obs.other_actions();obs.terminate()")
+        self.assertIn('reason=focus_stop_not_requested', out)
+        self.assertNotIn('OA_FOCUS_STOP_V1:', out)
+        self.assertNotIn('PLANE_OBSERVATION_V1:', out)
+
+    @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable')
     def test_terminal_at_interpolated_plane_is_reconciled_without_replacing_state(self):
         out = self.run_case('t=2;ion_pz_mm=-1;obs.other_actions();t=3;ion_pz_mm=-2;obs.other_actions();t=1;ion_pz_mm=0;obs.terminate()')
         self.assertIn('terminal_mode=plane_reconciled',out)
