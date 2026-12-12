@@ -111,7 +111,7 @@ class OaMrStoreExecutionTests(unittest.TestCase):
             policy_path=resource_path("host_resource_policy.json"),
             execution_root=self.root / "aliases")
         self.script = self.root / "inert_oa_mr_controller.ps1"
-        self.script.write_text(r"""param($RunId,$PythonExe,$RepoRoot)
+        self.script.write_text(r"""param($RunId,$PythonExe,$RepoRoot,[string]$PrivateScalarTransportSha256='')
 $ErrorActionPreference='Stop'
 $run=$env:MASS_SPECTROMETRY_RUN_DIRECTORY
 if((Split-Path -Leaf $run)-cne$RunId){throw 'run identity differs'}
@@ -121,6 +121,10 @@ $result=Join-Path $run 'results/science.json'
 $role=if($env:INERT_FAILURE){'mrtof_finite_3d_two_prism_voltage_trial'}else{'mrtof_finite_3d_two_prism_voltage_trial'}
 $summary=@{schema_version=1;role=$role;status=$(if($env:INERT_FAILURE){'failed'}else{'success'});execution_status=$(if($env:INERT_FAILURE){'failed'}else{'completed'});scientific_result='not_evaluated'}
 [IO.File]::WriteAllText((Join-Path $run 'summary.json'),($summary|ConvertTo-Json -Depth 20 -Compress))
+$work=(Get-Location).ProviderPath
+if($work -ne $env:MASS_SPECTROMETRY_OA_MR_PRIVATE_WORK){throw 'private work directory differs'}
+$stopped=@{schema_version=1;role='oa_mr_private_writers_stopped';run_id=$RunId;transport_sha256=$PrivateScalarTransportSha256}
+[IO.File]::WriteAllText((Join-Path $work 'writers_stopped.json'),($stopped|ConvertTo-Json -Compress))
 if($env:INERT_FAILURE){exit 7}
 """, encoding="utf-8")
         contract = self.root / "contract.json"
