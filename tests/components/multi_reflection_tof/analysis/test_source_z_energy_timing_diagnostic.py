@@ -27,6 +27,17 @@ from msplatform.applications.oa_mr_timing import _load_source_rows_from_paths, a
 PEAK_CONTRACT = json.loads((Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").read_text(encoding="utf-8"))["peak_analysis"]
 
 
+class CollisionDiagnosticTests(unittest.TestCase):
+    def test_p2_collision_coordinates_do_not_invent_a_surface(self):
+        from msplatform.applications.oa_mr_timing import _collision_loss_diagnostic
+
+        component = "p2_central_prism_ground_shield"
+        report = dict(collision_component_histogram={component: 1}, electrode_id_histogram={},
+                      collision_particles=[dict(component=component, x_mm=9., z_mm=97.)],
+                      dominant_collision_component=component)
+        self.assertEqual(_collision_loss_diagnostic(Path("."), {"cohort_analysis": report}, {}), report)
+
+
 def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 

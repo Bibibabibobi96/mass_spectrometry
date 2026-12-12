@@ -1,7 +1,6 @@
 """Admit sealed complete-cohort evidence and publish OA-MR timing or TE1 diagnostics."""
 from __future__ import annotations
 import argparse
-from collections import Counter
 import hashlib
 import json
 import math
@@ -162,7 +161,6 @@ def _collision_loss_diagnostic(
                 "status": "unavailable__collision_geometry_not_frozen",
                 "collision_component_histogram": {}, "electrode_id_histogram": {},
                 "collision_particles": [], "dominant_collision_component": None,
-                "p2_collision_surface_histogram": {},
             }
         trial = _load_object(
             trial_path,
@@ -177,7 +175,6 @@ def _collision_loss_diagnostic(
                     "reason": "original collision geometry and complete frozen OA authority are unavailable",
                     "collision_component_histogram": {}, "electrode_id_histogram": {},
                     "collision_particles": [], "dominant_collision_component": None,
-                    "p2_collision_surface_histogram": {},
                 }
             reviewed = _load_object(
                 run_dir / "simion" / "simion_prototype_contract.json",
@@ -200,18 +197,6 @@ def _collision_loss_diagnostic(
         result = collision_diagnostics(
             [event for matches in selected_events.values() for event in matches], geometry,
         )
-    p2_surfaces = Counter()
-    tolerance = 0.250000001
-    for particle in result["collision_particles"]:
-        if particle["component"] != "p2_central_prism_ground_shield":
-            continue
-        if abs(abs(float(particle["z_mm"])) - 97.0) <= tolerance:
-            p2_surfaces["stripe_side_y_end_lip"] += 1
-        elif abs(abs(float(particle["x_mm"])) - 2.0) <= tolerance:
-            p2_surfaces["beam_channel_x_sidewall"] += 1
-        else:
-            p2_surfaces["other"] += 1
-    result["p2_collision_surface_histogram"] = dict(sorted(p2_surfaces.items()))
     return result
 
 
