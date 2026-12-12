@@ -1052,7 +1052,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                           focused_input_asset=None, approved_native=False, trial_prism_biases_v=None,
                           stripe_workpoint=None, trial_stripe_biases_v=None, detector_workpoint=None,
                           detector_particle_ids=None, detector_te1=0., recorded_trial_reference=None,
-                          steady_prism_bank=None):
+                          steady_prism_bank=None, continuation_trial_run_id=None, request_run_id=None):
     """Publish P1 or measure one P, S, or local detector TE1 trial from the same birth."""
     detector_trial = detector_workpoint is not None
     if (type(detector_te1) not in (int, float) or not -1. <= detector_te1 <= 1.
@@ -1069,6 +1069,14 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         raise ValueError('MR prism transport requires its explicitly approved native run')
     if recorded_trial_reference is not None and (trial_prism_biases_v is None or stripe_trial or detector_trial):
         raise ValueError('A saved prism trial can only supply the exact P2 fit seed')
+    if continuation_trial_run_id is not None:
+        from msplatform.contracts.artifact_naming import validate_run_id
+        validate_run_id(continuation_trial_run_id)
+        if trial_prism_biases_v is None or stripe_trial or detector_trial:
+            raise ValueError('A continuation trial must belong to the P2 fit')
+        if (recorded_trial_reference is not None and
+                Path(recorded_trial_reference['manifest']['path']).parent.name != continuation_trial_run_id):
+            raise ValueError('Saved P2 trajectory belongs to another continuation trial')
     if steady_prism_bank is not None and (trial_prism_biases_v is None or 'pulse' in drive):
         raise ValueError('MR voltage family is supported only for a steady P2 voltage trial')
     from uuid import uuid4
@@ -1370,6 +1378,9 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                              propagation=propagation, numerics=numerics, observations=observations,
                              reference_particle_id=reference_particle_id, plane_tolerance_mm=plane_tolerance_mm,
                              mirror_turn=phase_origin, **detector_voltage_evidence)
+        if continuation_trial_run_id is not None:
+            trace_payload['continuation_trial_run_id'] = continuation_trial_run_id
+            trace_payload['continuation_trial_voltages_v'] = [p1, p2]
         if voltage_family:
             trace_payload['regional_voltage_family'] = voltage_family
         trace_inputs = [author_record, geometry_record, model_record, source_record,
@@ -1417,7 +1428,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 inputs=collision_inputs, stage=stage, policy=policy, budget=budget)
             result = run_managed_stage(context,
                 descriptor=dict(project='multi_reflection_tof', mode='mr_prism_transport', software=['SIMION']),
-                run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__mr-prism-' + uuid4().hex[:12],
+                run_id=(continuation_trial_run_id or
+                        datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__mr-prism-' + uuid4().hex[:12]),
                 payload=dict(trace_payload, stage_policy=stage, collision_carrier=collision_reference['manifest']),
                 committed_new_bytes=budget, commitment_inputs=[policy, *trace_inputs],
                 retention=stage['artifact_retention'], expected_operation_ids=ids,
@@ -1457,14 +1469,150 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             artifact_store.mark_running(run)
             write_json_atomic(work / 'first_prism.json', dict(trajectory=reference))
             return publish_workpoint(artifact_store, work, saved.design, Step.FIRST_PRISM, saved,
-                                     run_id=run, required_assets=(asset,))
+                                     run_id=run, required_assets=(asset,), request_run_id=request_run_id)
+
+
+def _prism_continuation_trial_id(continuation_run_id, continuation_stamp, ordinal):
+    """Derive a single native stage identity from an admitted continuation."""
+    import re
+    from msplatform.contracts.artifact_naming import validate_run_id
+
+    if (not isinstance(continuation_run_id, str)
+            or re.fullmatch(r'[0-9a-f]{32}', continuation_run_id) is None
+            or not isinstance(continuation_stamp, str)
+            or type(ordinal) is not int or ordinal < 1):
+        raise ValueError('MR prism continuation requires its sealed run, timestamp and positive trial ordinal')
+    identifier = f'{continuation_stamp}__sim__simion__p2-{continuation_run_id}-{ordinal}'
+    validate_run_id(identifier)
+    return identifier
+
+
+def _recover_prism_continuation_trial(held, store, run_id):
+    """Resolve one deterministic stage identity through the same Store."""
+    from msplatform.applications.mr_condition_sources import enter_native_stage, registered_native_manifest_record
+    from msplatform.execution.native_source_guard import select_stage_terminal_record
+    from msplatform.io.strict_json import load_json_object
+
+    status = store.native_run_status(run_id)
+    if status is None:
+        return None
+    if status['state'] not in ('ready', 'failed'):
+        raise ValueError(f'MR prism trial {run_id} is not stopped and sealed: {status["state"]}')
+    path = status['path'] / 'runs' / run_id / 'run_manifest.json'
+    record = (registered_native_manifest_record(store, str(path)) if status['state'] == 'ready'
+              else file_record(path, 'required_evidence'))
+    record, manifest, _, _, _ = enter_native_stage(
+        held, store, record, mode='mr_prism_transport', ready=status['state'] == 'ready')
+    request = load_json_object(Path(manifest['inputs']['execution_request']['path']))
+    if request['payload'].get('continuation_trial_run_id') != run_id:
+        raise ValueError(f'MR prism trial {run_id} differs from its sealed continuation identity')
+    if status['state'] == 'failed':
+        completion_record = select_stage_terminal_record(manifest['outputs'], path.parent, 'execution_completion.json')
+        completion = load_json_object(Path(completion_record['path']))
+        operations = completion['writer_completion']['operations']
+        fly_started = any(item['operation_id'] == 'fly' for item in operations)
+        if not fly_started:
+            raise ValueError(f'MR prism trial {run_id} failed before native Fly; no flight was charged')
+        return {'failed_manifest': record, 'voltages_v': request['payload'].get('continuation_trial_voltages_v')}
+    return {'manifest': record, 'product_id': 'trajectory'}
+
+
+def _prism_trial_field(pair, drift_result, trace_inputs):
+    from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority
+    from msplatform.io.file_identity import canonical_json_sha256
+
+    p1, p2 = pair
+    s1, s2 = drift_result['stripe_seed_biases_v']
+    voltages = resolve_voltage_authority(
+        dict(analyzer_electrode_voltages_v=trace_inputs['field_request']['analyzer_voltages_v']),
+        dict(p1=p1, p2=p2, s1=s1, s2=s2), mirror_voltages_v=[0., *drift_result['voltages_v']])
+    field_request = dict(trace_inputs['field_request'], analyzer_voltages_v=voltages['analyzer_electrode_voltages_v'])
+    return field_request, canonical_json_sha256(dict(field_request=field_request, drive=trace_inputs['drive']))
+
+
+def _hold_spent_prism_trial(held, store, attempt, *, drift, drift_result, trace_inputs, first_request):
+    """Authenticate a stopped Fly and its commanded pair without accepting an observation."""
+    from msplatform.adapters.simion.standalone_pa_response_set import affine_native_voltages
+    from msplatform.applications.mr_condition_sources import enter_native_stage, same_stage_record
+    from msplatform.applications.pa_family_store import hold_store_pa_family_generation
+    from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS
+    from msplatform.execution.native_source_guard import select_stage_terminal_record
+    from msplatform.io.strict_json import load_json_object
+
+    if (not isinstance(attempt, Mapping) or set(attempt) != {'manifest', 'voltages_v'}
+            or not isinstance(attempt['voltages_v'], (tuple, list)) or len(attempt['voltages_v']) != 2
+            or any(type(value) not in (int, float) or not math.isfinite(value) for value in attempt['voltages_v'])):
+        raise ValueError('Spent MR prism flight needs its exact manifest and finite commanded voltage pair')
+    record, manifest, _, _, hold = enter_native_stage(
+        held, store, attempt['manifest'], mode='mr_prism_transport', ready=False)
+    request = load_json_object(Path(manifest['inputs']['execution_request']['path']))
+    completion_record = select_stage_terminal_record(manifest['outputs'], Path(record['path']).parent,
+                                                      'execution_completion.json')
+    hold([completion_record], outputs_only=True)
+    completion = load_json_object(Path(completion_record['path']))
+    flights = [row for row in completion['writer_completion']['operations'] if row['operation_id'] == 'fly']
+    if len(flights) != 1 or flights[0]['observation'].get('exit_confirmed') is not True:
+        raise ValueError('Spent MR prism attempt has no confirmed stopped native Fly')
+    payload = request['payload']
+    if (payload.get('action') != 'trace_prism_transport'
+            or any(payload.get(name) != trace_inputs[name] for name in
+                   ('drive', 'propagation', 'numerics', 'plane_tolerance_mm'))
+            or payload.get('reference_particle_id') != drift_result['reference_particle_id']):
+        raise ValueError('Spent MR prism flight differs from the admitted transport controls')
+    recorded_pair = payload.get('continuation_trial_voltages_v')
+    if recorded_pair is not None and recorded_pair != list(attempt['voltages_v']):
+        raise ValueError('Spent MR prism flight pair differs from its frozen continuation request')
+    source_request = trace_inputs['field_request']['source_request']
+    author = load_json_object(Path(source_request['path']))
+    required = [source_request, author['composition_plan'], author['physical_model'],
+                trace_inputs['source_record'], file_record(store.inspect_run(drift.run_id) / 'run_manifest.json')]
+    commitments = request['capacity']['commitment_inputs']
+    for wanted in required:
+        if not any(same_stage_record(wanted, candidate) for candidate in commitments):
+            raise ValueError('Spent MR prism flight differs from the sealed source, geometry or drift')
+    for wanted in trace_inputs['clock_records'].values():
+        if not any(Path(row.get('path', '')).name == Path(wanted['path']).name
+                   and row.get('bytes') == wanted['bytes']
+                   and str(row.get('sha256', '')).upper() == wanted['sha256'].upper() for row in commitments):
+            raise ValueError('Spent MR prism flight differs from the sealed instrument clock')
+    prior = first_request['capacity']['source_references']
+    sources = request['capacity']['source_references']
+    if not prior or not sources or not same_stage_record(prior[0]['manifest_record'], sources[0]['manifest_record']):
+        raise ValueError('Spent MR prism flight differs from the admitted baseline field')
+
+    field_request, physical_sha = _prism_trial_field(attempt['voltages_v'], drift_result, trace_inputs)
+    if physical_sha != payload.get('physical_sha256'):
+        raise ValueError('Spent MR prism voltage pair does not match the frozen physical source')
+    family = payload.get('regional_voltage_family')
+    if not isinstance(family, Mapping) or set(family) != {'cache_key', 'generation_sha256', 'settings_v'}:
+        raise ValueError('Spent MR prism flight lacks its exact regional field generation')
+    _, _, generation = held.enter_context(hold_store_pa_family_generation(
+        store, family['cache_key'], family['generation_sha256'], verify_payload=False))
+    identity = generation['identity']
+    candidate = transport_field_requests(field_request, drive=trace_inputs['drive'],
+        oa_instance='oa', oa_electrodes=trace_inputs['oa_electrodes'])['steady']
+    if ({key: value for key, value in candidate.items() if key != 'analyzer_voltages_v'}
+            != identity['geometry']['authority']
+            or identity['geometry']['baseline_sha256'].upper() != prior[0]['manifest_record']['sha256'].upper()):
+        raise ValueError('Spent MR prism field generation has different physical authority')
+    basis = identity['basis_namespace']
+    axes = tuple(str(PS_GROUPS[name][0] - 1) for name in ('p1', 'p2'))
+    if basis.get('phase') != 'steady' or tuple(basis.get('axes', ())) != axes:
+        raise ValueError('Spent MR prism field generation has different response axes')
+    raw_vectors = basis['voltages']
+    vectors = [{str(index): row[str(index)] for index in range(len(row))} for row in raw_vectors]
+    candidate_vector = dict(zip(vectors[0], candidate['analyzer_voltages_v'], strict=True))
+    if affine_native_voltages(vectors[0], vectors[1:], candidate_vector) != family['settings_v']:
+        raise ValueError('Spent MR prism pair differs from its frozen native voltage settings')
+    return str(Path(record['path']).resolve()), tuple(map(float, attempt['voltages_v'])), payload['physical_sha256']
 
 
 def fit_prism_transport(
     context, *, artifact_store, first_prism,
     turn_y_tolerance_mm, angle_tolerance_degrees,
-    maximum_trials, approved_native=False, recorded_trials=(), historical_trials=(),
-    initial_voltages_v=None, stopped_regional_source=None, **trace_inputs,
+    maximum_trials, approved_native=False, recorded_trials=(), historical_trials=(), spent_trials=(),
+    initial_voltages_v=None, stopped_regional_source=None,
+    continuation_run_id=None, continuation_stamp=None, **trace_inputs,
 ):
     """Replay the saved trial prefix, then fit and publish the measured P1/P2 result."""
     import numpy as np
@@ -1493,11 +1641,18 @@ def fit_prism_transport(
             or any(not isinstance(reference, Mapping) for reference in recorded_trials)):
         raise ValueError('Saved prism trials must be an ordered trajectory prefix within the total trial budget')
     recorded_trials = tuple(recorded_trials)
+    if (continuation_run_id is None) != (continuation_stamp is None):
+        raise ValueError('MR prism continuation requires both its sealed run and creation timestamp')
+    if continuation_run_id is not None:
+        _prism_continuation_trial_id(continuation_run_id, continuation_stamp, 1)
+        if recorded_trials:
+            raise ValueError('MR prism continuation discovers its own exact trial stages')
     if (not isinstance(historical_trials, (list, tuple))
-            or len(historical_trials) + len(recorded_trials) > maximum_trials
+            or not isinstance(spent_trials, (list, tuple))
+            or len(historical_trials) + len(recorded_trials) + len(spent_trials) > maximum_trials
             or any(not isinstance(reference, Mapping) for reference in historical_trials)):
         raise ValueError('Historical prism trials must fit within the total trial budget')
-    if historical_trials and initial_voltages_v is None:
+    if (historical_trials or spent_trials) and initial_voltages_v is None:
         raise ValueError('Historical prism trials require an explicit new starting voltage pair')
 
     with hold_published_workpoint(artifact_store, first_prism.run_id) as parent:
@@ -1520,7 +1675,12 @@ def fit_prism_transport(
             raise ValueError('P1/P2 seed voltages exceed the declared initial search window')
 
         history_pairs = set()
-        if historical_trials:
+        history_order = []
+        history_ids = set()
+        spent_pairs = set()
+        spent_physics = set()
+        first_request = None
+        if historical_trials or spent_trials:
             from msplatform.applications.mr_condition_sources import enter_native_stage, same_stage_record
 
             with _hold_workpoint_result(artifact_store, parent.run_id, expected_step=Step.FIRST_PRISM) as (point, original):
@@ -1587,12 +1747,43 @@ def fit_prism_transport(
                     if pair in history_pairs:
                         raise ValueError('Historical prism trial voltage pairs must be unique')
                     history_pairs.add(pair)
+                    history_order.append(pair)
+                    run_id = str(Path(reference['manifest']['path']).resolve())
+                    if run_id in history_ids:
+                        raise ValueError('Historical prism trial native identities must be unique')
+                    history_ids.add(run_id)
+
+                for attempt in spent_trials:
+                    run_id, pair, physical_sha = _hold_spent_prism_trial(bank_holds, artifact_store, attempt,
+                        drift=saved, drift_result=drift_result,
+                        trace_inputs=trace_inputs, first_request=first_request)
+                    if run_id in history_ids or pair in history_pairs or physical_sha in spent_physics:
+                        raise ValueError('Spent MR prism flight is already included in the trial budget')
+                    if any(str(Path(reference['manifest']['path']).resolve()) == run_id for reference in recorded_trials):
+                        raise ValueError('Spent MR prism flight cannot also be a replayed trajectory')
+                    history_ids.add(run_id)
+                    history_pairs.add(pair)
+                    spent_pairs.add(pair)
+                    spent_physics.add(physical_sha)
 
         if initial_voltages_v is not None:
             if (not isinstance(initial_voltages_v, (list, tuple)) or len(initial_voltages_v) != 2
                     or any(type(value) not in (int, float) or not math.isfinite(value) or not lo <= value <= hi
                            for value, lo, hi in zip(initial_voltages_v, lower, upper, strict=True))):
                 raise ValueError('MR prism starting voltages exceed the declared initial search window')
+
+        recovered_count = 0
+        if continuation_run_id is not None:
+            missing = False
+            for ordinal in range(len(history_pairs) + 1, maximum_trials + 1):
+                trial_id = _prism_continuation_trial_id(continuation_run_id, continuation_stamp, ordinal)
+                status = artifact_store.native_run_status(trial_id)
+                if status is None:
+                    missing = True
+                elif missing:
+                    raise ValueError('MR prism continuation has a gap in its exact trial stages')
+                else:
+                    recovered_count += 1
 
         targets = np.array([definition['target_project_y_mm'], _prism_fit_angle_degrees(tangent_ratio)])
         tolerances = np.array([turn_y_tolerance_mm, angle_tolerance_degrees])
@@ -1617,17 +1808,73 @@ def fit_prism_transport(
         bank_options = ({'steady_prism_bank': steady_bank}
                         if 'drive' in trace_inputs and 'pulse' not in trace_inputs['drive'] else {})
 
+        class SpentPrismTrial(Exception):
+            """The selected native Fly is stopped and already charged to this request."""
+
+        recovered_seen = 0
+
+        def charge_failed(recovered, pair):
+            nonlocal first_request
+            if recovered['voltages_v'] != list(pair):
+                raise ValueError('Stopped MR prism trial differs from its proposed continuation pair')
+            if first_request is None:
+                from msplatform.applications.mr_condition_sources import enter_native_stage
+
+                with _hold_workpoint_result(artifact_store, parent.run_id,
+                        expected_step=Step.FIRST_PRISM) as (point, original):
+                    if point != parent:
+                        raise ValueError('Stopped prism flight requires the original first-prism workpoint')
+                    _, first_manifest, _, _, _ = enter_native_stage(bank_holds, artifact_store,
+                        original.reference['manifest'], mode='mr_prism_transport', ready=True)
+                    first_request = load_json_object(Path(first_manifest['inputs']['execution_request']['path']))
+            run_id, failed_pair, physical_sha = _hold_spent_prism_trial(bank_holds, artifact_store,
+                {'manifest': recovered['failed_manifest'], 'voltages_v': recovered['voltages_v']},
+                drift=saved, drift_result=drift_result, trace_inputs=trace_inputs, first_request=first_request)
+            if run_id in history_ids or failed_pair in history_pairs or physical_sha in spent_physics:
+                raise ValueError('Spent MR prism flight is already included in the trial budget')
+            history_ids.add(run_id)
+            history_pairs.add(failed_pair)
+            spent_pairs.add(failed_pair)
+            spent_physics.add(physical_sha)
+
         def measure(voltages):
+            nonlocal recovered_seen
             pair = tuple(map(float, voltages))
             if pair not in trials:
                 if pair in history_pairs:
                     raise ValueError('MR prism trial was already flown in the recorded history')
+                if spent_physics and _prism_trial_field(pair, drift_result, trace_inputs)[1] in spent_physics:
+                    raise SpentPrismTrial()
                 if len(history_pairs) + len(trials) >= maximum_trials:
                     raise ValueError('MR prism fitting exhausted the native trial budget without convergence')
                 replay = ({'recorded_trial_reference': recorded_trials[len(trials)]}
                           if len(trials) < len(recorded_trials) else {})
-                trial = trace_prism_transport(context, artifact_store=artifact_store, drift=saved,
-                    trial_prism_biases_v=pair, approved_native=True, **replay, **bank_options, **trace_inputs)
+                if continuation_run_id is not None:
+                    trial_id = _prism_continuation_trial_id(
+                        continuation_run_id, continuation_stamp, len(history_pairs) + len(trials) + 1)
+                    replay['continuation_trial_run_id'] = trial_id
+                    recovered = _recover_prism_continuation_trial(bank_holds, artifact_store, trial_id)
+                    if recovered is not None:
+                        recovered_seen += 1
+                        if 'failed_manifest' in recovered:
+                            charge_failed(recovered, pair)
+                            raise SpentPrismTrial()
+                        replay['recorded_trial_reference'] = recovered
+                try:
+                    trial = trace_prism_transport(context, artifact_store=artifact_store, drift=saved,
+                        trial_prism_biases_v=pair, approved_native=True, **replay, **bank_options, **trace_inputs)
+                except Exception as failure:
+                    if continuation_run_id is not None and 'recorded_trial_reference' not in replay:
+                        try:
+                            stopped = _recover_prism_continuation_trial(bank_holds, artifact_store, trial_id)
+                            if stopped is not None and 'failed_manifest' in stopped:
+                                charge_failed(stopped, pair)
+                                raise SpentPrismTrial() from failure
+                        except SpentPrismTrial:
+                            raise
+                        except Exception as refused:
+                            failure.add_note('Stopped MR prism flight could not be charged: ' + str(refused))
+                    raise
                 if trial['prism_biases_v'] != list(pair):
                     raise ValueError('MR prism trial observation belongs to a different voltage pair')
                 measured = trial['observation']
@@ -1641,8 +1888,27 @@ def fit_prism_transport(
         def passes(observed):
             return ((targets - tolerances <= observed) & (observed <= targets + tolerances)).all()
 
+        def measure_from(anchor, candidate):
+            candidate = np.array(candidate, dtype=float)
+            while True:
+                if tuple(candidate) in spent_pairs:
+                    consumed = True
+                else:
+                    try:
+                        return candidate, measure(candidate)
+                    except SpentPrismTrial:
+                        consumed = True
+                if consumed:
+                    if anchor is None:
+                        raise ValueError('Spent MR prism initial flight has no measured or historical bounded anchor')
+                    next_candidate = (np.array(anchor, dtype=float) + candidate) / 2
+                    if np.array_equal(next_candidate, candidate) or np.array_equal(next_candidate, anchor):
+                        raise ValueError('MR prism continuation has no distinct bounded voltage proposal')
+                    candidate = next_candidate
+
         center = np.array(seed if initial_voltages_v is None else initial_voltages_v, dtype=float)
-        observed = measure(center)
+        anchor = history_order[-1] if history_order else None
+        center, observed = measure_from(anchor, center)
         jacobian = None
         while not passes(observed):
             required_groups = len(center) + 1 if jacobian is None else 1
@@ -1662,7 +1928,7 @@ def fit_prism_transport(
                     probe[axis] = local_hi[axis] if value >= 0 else local_lo[axis]
                     if probe[axis] == value:
                         probe[axis] = local_lo[axis] if value >= 0 else local_hi[axis]
-                    measured = measure(probe)
+                    probe, measured = measure_from(center, probe)
                     if passes(measured):
                         center, observed = probe, measured
                         break
@@ -1679,7 +1945,7 @@ def fit_prism_transport(
             candidate = np.clip(center + proposal.x, local_lo, local_hi)
             if tuple(candidate) in trials:
                 raise ValueError('MR prism fitting has no distinct bounded voltage proposal')
-            measured = measure(candidate)
+            candidate, measured = measure_from(center, candidate)
             if not passes(measured):
                 if np.linalg.norm((measured - targets) / scales) >= np.linalg.norm(error):
                     raise ValueError('MR prism bounded proposal did not improve the measured residual')
@@ -1688,12 +1954,15 @@ def fit_prism_transport(
 
         if len(trials) < len(recorded_trials):
             raise ValueError('Saved prism trial prefix extends beyond the accepted solution')
+        if recovered_seen < recovered_count:
+            raise ValueError('MR prism continuation has saved trial stages beyond the accepted solution')
         selected = tuple(center)
         axes = ('positive_mirror_turn_y_mm', 'signed_low_field_angle_degrees')
         return publish_second_prism_workpoint(artifact_store, parent,
             trajectory_reference=trials[selected][0]['trajectory'],
             targets=dict(zip(axes, map(float, targets), strict=True)),
-            tolerances=dict(zip(axes, map(float, tolerances), strict=True)))
+            tolerances=dict(zip(axes, map(float, tolerances), strict=True)),
+            **({'request_run_id': continuation_run_id} if continuation_run_id is not None else {}))
 
 
 def _planned_mirror_levels(plan):
@@ -2027,14 +2296,187 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
         return dict(result, store_run_id=scope['parent_run_id'])
 
 
+@contextmanager
+def transport_from_first_prism(store, first, context):
+    """Recover the original transport inputs from one sealed first-prism flight."""
+    import base64
+    import hashlib
+    from importlib.resources import files
+
+    from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
+    from msplatform.applications.mr_condition_sources import enter_native_stage, same_stage_record
+    from msplatform.applications.mr_operating_point import Step, _hold_workpoint_result, hold_published_workpoint
+    from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
+    from msplatform.io.file_identity import canonical_json_sha256
+
+    with ExitStack() as held:
+        point, trajectory = held.enter_context(_hold_workpoint_result(store, first.run_id, expected_step=Step.FIRST_PRISM))
+        if point != first:
+            raise ValueError('Transport recovery requires the exact saved first-prism workpoint')
+        drift = held.enter_context(hold_published_workpoint(store, point.previous_run_id))
+        if drift.step is not Step.DRIFT_PERIOD or drift.design != point.design:
+            raise ValueError('Transport recovery requires the matching saved drift workpoint')
+        sources = held.enter_context(hold_prism_transport_sources(store, drift))
+        _, manifest, _, _, _ = enter_native_stage(
+            held, store, trajectory.reference['manifest'], mode='mr_prism_transport', ready=True)
+        request = load_json_object(Path(manifest['inputs']['execution_request']['path']))
+        payload = request['payload']
+        if payload.get('action') != 'trace_prism_transport' or 'pulse' in payload['drive']:
+            raise ValueError('Transport recovery requires the original steady first-prism flight')
+        references = [row['manifest_record'] for row in request['capacity']['source_references']]
+        if len(references) != 2 or not same_stage_record(references[-1], payload['collision_carrier']):
+            raise ValueError('Transport recovery requires one original field and collision producer')
+        _, field_manifest, _, _, field_hold = enter_native_stage(
+            held, store, references[0], mode='native_static_field_provider', ready=True)
+        field_record = field_manifest['inputs']['request']
+        field_hold([field_record])
+        frozen_field = load_json_object(Path(field_record['path']))
+        if not same_stage_record(frozen_field['source_request'], sources['source_request']):
+            raise ValueError('Transport field belongs to a different focused source')
+        field_request = {name: frozen_field[name] for name in
+                         ('source_request', 'analyzer_voltages_v', 'detector_voltage_v')}
+
+        oa_root = Path(sources['source_record']['path']).parent
+        oa_manifest = load_json_object(oa_root / 'run_manifest.json')
+        def source_document(name):
+            record = oa_manifest['files'][name]
+            path = oa_root / name
+            held.enter_context(guarded_file_identity(path, expected_bytes=record['bytes'],
+                                                     expected_sha256=record['sha256']))
+            return load_json_object(path)
+
+        author = source_document('author.json')
+        oa_model = source_document('oa_focus_model.json')
+        snapshots = source_document('resolved.json')['resource_snapshots']
+        epoch = source_document('oa_focus_source_packet.json')['clock']
+        plan = load_json_object(Path(sources['source_request']['path']))
+        model = read_current_physical_model(Path(plan['physical_model']['path'])).document
+        authority = read_accelerator_geometry_authority(model,
+            component_contract_path=Path(plan['oa_component_contract']['path']),
+            geometry_profile_id=plan['oa_geometry_profile_id'])
+        groups = resolve_closed_two_zone_electrodes(authority['accelerator_requirements'],
+            geometry_profile_id=plan['oa_geometry_profile_id'], geometry_profile=authority['geometry_profile']).to_dict()
+        mapping = {row['local_pa_electrode_id']: row['component_electrode_id'] for row in
+                   (groups['grounded_enclosure'], groups['repeller'], *groups['grid_supports'], *groups['rings'])}
+        oa_electrodes = {row['electrode_group_id']: mapping[row['native_targets'][0]['electrode_id']]
+                         for row in oa_model['native_drive_rows']}
+        composition = load_json_object(Path(plan['composition_plan']['path']))
+        components = composition['components']
+        oa, = (key for key in composition['scope']['instance_ids']
+               if components[key]['component_id'] == 'orthogonal_accelerator')
+        source_oa, = author['drive']['groups']
+        drive = dict(groups={oa: author['drive']['groups'][source_oa]}, clock=epoch)
+        if drive != payload['drive'] or transport_field_requests(
+                field_request, drive=drive, oa_instance=oa, oa_electrodes=oa_electrodes) != {'steady': frozen_field}:
+            raise ValueError('Transport recovery differs from the original field or drive')
+        physical_sha = canonical_json_sha256(dict(field_request=field_request, drive=drive))
+        if (str(payload.get('physical_sha256', '')).upper() != physical_sha.upper()
+                or str(trajectory.metadata.get('physical_source_sha256', '')).upper() != physical_sha.upper()):
+            raise ValueError('Transport recovery differs from the original flight physical identity')
+        clocks = {}
+        for key, name in (('clock_authority', 'instrument_clock_authority_v1.json'),
+                          ('instrument_epoch', 'instrument_epoch_v1.json')):
+            record = file_record(Path(str(files('msplatform').joinpath('examples', name))), 'required_evidence')
+            original = snapshots[name]
+            frozen = base64.b64decode(original['bytes_base64'], validate=True)
+            if (record['bytes'] != len(frozen)
+                    or record['sha256'].lower() != original['sha256'].lower()
+                    or hashlib.sha256(frozen).hexdigest() != original['sha256'].lower()):
+                raise ValueError('Transport recovery clock resource differs from the original release')
+            held.enter_context(guarded_file_identity(Path(record['path']), expected_bytes=record['bytes'],
+                                                     expected_sha256=record['sha256']))
+            clocks[key] = record
+        if trajectory.metadata.get('clock') != epoch:
+            raise ValueError('Transport recovery clock differs from the original first-prism trajectory')
+        yield dict(field_request={key: value for key, value in field_request.items() if key != 'source_request'},
+                   oa_electrodes=oa_electrodes, drive=drive, clock_records=clocks,
+                   propagation=payload['propagation'], numerics=payload['numerics'],
+                   plane_tolerance_mm=payload['plane_tolerance_mm'])
+
+
+def _last_contract_workpoint(store, request_run_id, anchor, explicit_resume):
+    """Follow the unique contiguous chain of published workpoints for this author."""
+    from msplatform.applications.mr_operating_point import Step, hold_published_workpoint
+
+    previous = anchor
+    steps = list(Step)
+    if anchor is not None:
+        with hold_published_workpoint(store, anchor) as point:
+            steps = steps[steps.index(point.step) + 1:]
+    children = {}
+    for row in store.list_runs(scope='mrtof'):
+        if (row['execution_status'] != 'succeeded' or
+                Path(row['run_path']).parent.name not in {'field-execution', 'operating-point'}):
+            continue
+        path = store.inspect_run(row['run_id']) / 'summary.json'
+        summary = load_json_object(path)
+        if summary.get('request_run_id') != request_run_id:
+            continue
+        parent = summary['previous_run_id']
+        if summary['role'] != 'mr_operating_point' or parent in children:
+            raise ValueError('MR operating request has a conflicting published workpoint')
+        children[parent] = (Step(summary['step']), row['run_id'])
+    matched = explicit_resume in (None, anchor)
+    for step in steps:
+        child = children.pop(previous, None)
+        if child is None:
+            break
+        found, previous = child
+        if found != step:
+            raise ValueError('MR operating request skips a required workpoint')
+        matched = matched or explicit_resume == previous
+    if children or not matched:
+        raise ValueError('MR workpoint does not belong to one continuous request lineage')
+    return previous
+
+
 def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_store, context,
                                approved_native: bool = False, source_revision: str | None = None) -> Workpoint:
-    """Run the SIMION stages from one design or continue from a sealed MR workpoint.
+    """Execute the authorized author or resume its last published, matching workpoint."""
+    from dataclasses import fields, replace
+    from msplatform.applications.mr_operating_point import (
+        Step, hold_operating_point_request, hold_published_workpoint,
+    )
+    from msplatform.io.file_identity import file_sha256
 
-    Options are the existing calculation inputs, supplied only for stages still
-    to run. The focused request and birth packet are recovered from the drift
-    workpoint; neither is an independent caller input.
-    """
+    if approved_native is not True:
+        raise ValueError("MR native operating point requires explicit execution approval")
+    bare_resume = request.resume is not None and all(
+        getattr(request, field.name) is None for field in fields(request) if field.name != 'resume')
+    if bare_resume and Path(artifact_store.run_status(request.resume)['run_path']).parent.name != 'operating-request':
+        with hold_published_workpoint(artifact_store, request.resume) as saved:
+            if saved.step is Step.DETECTOR_FOCUS:
+                return saved
+    selector = {'resume_run_id': request.resume} if bare_resume else {'request': request}
+    with hold_operating_point_request(artifact_store, context=context, source_revision=source_revision,
+                                      **selector) as contract:
+        contract_id, stamp, original, policy, overrides, revision = contract
+        if source_revision is not None and revision != source_revision:
+            raise ValueError('Current MR software revision differs from the authorized request')
+        environment = context.environment
+        if bare_resume:
+            if (context.stage_policy_path is not None and
+                    file_sha256(context.stage_policy_path) != file_sha256(policy)):
+                raise ValueError('Current MR stage policy differs from the authorized request')
+            if (environment or {}).get('overrides', {}) != overrides:
+                raise ValueError('Current MR engineering overrides differ from the authorized request')
+        if environment is not None:
+            environment.update(overrides=overrides, stage_policy_path=str(policy))
+        context = replace(context, stage_policy_path=policy,
+                          _environment_json=json.dumps(environment) if environment is not None else None)
+        explicit = None if request.resume == contract_id else request.resume
+        latest = _last_contract_workpoint(artifact_store, contract_id, original.resume, explicit)
+        try:
+            return _continue_operating_point(original, artifact_store=artifact_store, context=context,
+                source_revision=revision, request_run_id=contract_id, stamp=stamp, resume=latest)
+        except (Exception, KeyboardInterrupt) as failure:
+            failure.add_note(f'MR operating request run_id: {contract_id}')
+            raise
+
+
+def _continue_operating_point(request, *, artifact_store, context, source_revision, request_run_id, stamp, resume):
+    """Consume the frozen scientific and engineering inputs for remaining stages."""
     from msplatform.applications.mr_operating_point import (
         Design, _require_detector_focus, fit_stripe_workpoint, hold_published_workpoint, measure_detector_focus,
         publish_detector_workpoint, publish_drift_period_workpoint, publish_oa_focus_workpoint,
@@ -2042,9 +2484,6 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
     )
     from msplatform.applications.native_tracing import run_native_trace
     from msplatform.io.strict_json import load_json_object
-
-    if approved_native is not True:
-        raise ValueError("MR native operating point requires explicit execution approval")
 
     store = artifact_store
     hold = partial(hold_published_workpoint, store)
@@ -2059,7 +2498,7 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
         with store.run_writer(run):
             store.mark_running(run)
             try:
-                return function(store, work, start, run_id=run, **inputs)
+                return function(store, work, start, run_id=run, request_run_id=request_run_id, **inputs)
             except BaseException as failure:
                 status = store.run_status(run)
                 if status["execution_status"] == "running" and status["publication_status"] != "publishing":
@@ -2069,9 +2508,11 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
                 raise
 
     @contextmanager
-    def transport_inputs(start):
-        authored = options(request.transport, "transport")
-        with hold_prism_transport_sources(store, start) as sources:
+    def transport_inputs(start, *, first=None):
+        with ExitStack() as held:
+            authored = (held.enter_context(transport_from_first_prism(store, first, context))
+                        if request.transport is None and first is not None else options(request.transport, "transport"))
+            sources = held.enter_context(hold_prism_transport_sources(store, start))
             yield dict(authored, field_manifests={}, focused_input_asset=sources["focused_input_asset"],
                        source_record=sources["source_record"], field_request=dict(
                            authored["field_request"], source_request=sources["source_request"]))
@@ -2091,7 +2532,7 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
                                       high_water_bytes=store.high, low_water_bytes=store.low,
                                       safety_bytes=store.safety, reserve_bytes=inputs["reserve_bytes"],
                                       source_revision=source_revision)["run_id"]
-        return publish_oa_focus_workpoint(store, chosen, source_run_id=source,
+        return publish_oa_focus_workpoint(store, chosen, source_run_id=source, request_run_id=request_run_id,
                                           reference_particle_id=inputs["reference_particle_id"])
 
     class NativeCalculations:
@@ -2109,23 +2550,25 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
 
         def tune_first_prism(self, _chosen, start):
             with transport_inputs(start) as inputs:
-                return trace(start, inputs)
+                return trace(start, inputs, request_run_id=request_run_id)
 
         def tune_second_prism(self, _chosen, start):
-            with hold(start.previous_run_id) as drift, transport_inputs(drift) as inputs:
+            with hold(start.previous_run_id) as drift, transport_inputs(drift, first=start) as inputs:
                 return fit_prism_transport(
                     context, artifact_store=store, first_prism=start, approved_native=True,
+                    continuation_run_id=request_run_id, continuation_stamp=stamp,
                     **options(request.prism_fit, "prism fit"), **inputs)
 
         def focus_stripes(self, _chosen, start):
             if request.stripe_maximum_trials is None:
                 raise ValueError("MR Stripe focus requires an authored trial budget")
             with (hold(start.previous_run_id) as first, hold(first.previous_run_id) as drift,
-                  transport_inputs(drift) as inputs):
+                  transport_inputs(drift, first=first) as inputs):
                 def trial(pair):
                     return trace(drift, inputs, stripe_workpoint=start, trial_stripe_biases_v=pair)["trajectory"]
 
-                return fit_stripe_workpoint(store, start, trial, maximum_trials=request.stripe_maximum_trials)
+                return fit_stripe_workpoint(store, start, trial, maximum_trials=request.stripe_maximum_trials,
+                                           request_run_id=request_run_id)
 
         def focus_detector(self, _chosen, start):
             from msplatform.applications.oa_mr_timing import detector_plane_secant
@@ -2134,7 +2577,7 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
             limit = fit["maximum_abs_slope_us_per_mm"]
             _require_detector_focus(0., limit)  # Validate the authored limit before any trial.
             with (hold(start.previous_run_id) as second, hold(second.previous_run_id) as first,
-                  hold(first.previous_run_id) as drift, transport_inputs(drift) as inputs):
+                  hold(first.previous_run_id) as drift, transport_inputs(drift, first=first) as inputs):
                 record = load_json_object(store.inspect_run(drift.run_id) / "drift_period.json")
 
                 def trial(particle_ids, coordinate):
@@ -2163,9 +2606,9 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
                         measured = measure(coordinate)
                 return publish_detector_workpoint(
                     store, start, trajectory_reference=measured["trajectory"], te1_coordinate=coordinate,
-                    maximum_abs_slope_us_per_mm=limit)
+                    maximum_abs_slope_us_per_mm=limit, request_run_id=request_run_id)
 
     design = (Design(request.assembly_asset_id, request.conditions_asset_id)
               if request.assembly_asset_id is not None else None)
-    return solve_operating_point(NativeCalculations(), hold, design=design, resume=request.resume,
+    return solve_operating_point(NativeCalculations(), hold, design=design, resume=resume,
                                  publish_ingress=publish_oa_ingress)

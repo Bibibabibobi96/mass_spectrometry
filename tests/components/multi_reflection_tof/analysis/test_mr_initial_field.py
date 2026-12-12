@@ -118,6 +118,100 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         self.assertEqual(scope, dict(scope="multi-reflection-tof", kind="native_stage"))
         return assets
 
+    def test_transport_recovery_uses_the_sealed_first_prism_authorities(self):
+        import base64
+        from importlib.resources import files
+        from unittest.mock import Mock
+        from msplatform.adapters.simion import two_zone_electrodes
+        from msplatform.applications import mr_condition_sources
+        from msplatform.components.multi_reflection_tof import accelerator_requirements
+
+        design = operating.Design('assembly', 'conditions')
+        drift = operating.Workpoint('drift', design, operating.Step.DRIFT_PERIOD, 'mirror')
+        first = operating.Workpoint('first', design, operating.Step.FIRST_PRISM, drift.run_id)
+        oa_root = self.root / 'oa'
+        oa_root.mkdir()
+        clock = {'clock_epoch_id': 'epoch', 'authority_sha256': 'clock'}
+        source = {'author.json': {'drive': {'groups': {'source': {'repeller': {'kind': 'static', 'voltage_v': 5.}}}}},
+                  'oa_focus_model.json': {'native_drive_rows': [
+                      {'electrode_group_id': 'repeller', 'native_targets': [{'electrode_id': 2}]}]},
+                  'oa_focus_source_packet.json': {'clock': clock}}
+        snapshots = {}
+        for name in ('instrument_clock_authority_v1.json', 'instrument_epoch_v1.json'):
+            data = files('msplatform').joinpath('examples', name).read_bytes()
+            import hashlib
+            snapshots[name] = {'sha256': hashlib.sha256(data).hexdigest(),
+                               'bytes_base64': base64.b64encode(data).decode('ascii')}
+        source['resolved.json'] = {'resource_snapshots': snapshots}
+        records = {}
+        for name, value in source.items():
+            path = oa_root / name
+            path.write_text(json.dumps(value), encoding='utf-8')
+            record = file_record(path)
+            records[name] = {'bytes': record['bytes'], 'sha256': record['sha256']}
+        (oa_root / 'run_manifest.json').write_text(json.dumps({'files': records}), encoding='utf-8')
+        composition = self.root / 'transport-composition.json'
+        composition.write_text(json.dumps({'components': {'oa': {'component_id': 'orthogonal_accelerator'}},
+                                           'scope': {'instance_ids': ['oa']}}), encoding='utf-8')
+        plan = dict(physical_model=self.request['physical_model'],
+                    oa_component_contract=self.request['oa_component_contract'],
+                    oa_geometry_profile_id=self.request['oa_geometry_profile_id'],
+                    composition_plan=file_record(composition))
+        plan_path = self.root / 'transport-request.json'
+        plan_path.write_text(json.dumps(plan), encoding='utf-8')
+        source_record = file_record(plan_path)
+        collision_path = self.root / 'collision.json'
+        collision_path.write_text('{}', encoding='utf-8')
+        collision = file_record(collision_path)
+        field_path = self.root / 'field.json'
+        frozen_field = {'source_request': source_record, 'analyzer_voltages_v': [1.], 'detector_voltage_v': 0.}
+        field_path.write_text(json.dumps(frozen_field), encoding='utf-8')
+        field_record = file_record(field_path)
+        producer = file_record(self.root / 'run-manifest.json') if (self.root / 'run-manifest.json').exists() else collision
+        request_path = self.root / 'execution-request.json'
+        drive = {'groups': {'oa': {'repeller': {'kind': 'static', 'voltage_v': 5.}}}, 'clock': clock}
+        from msplatform.io.file_identity import canonical_json_sha256
+        physical_sha = canonical_json_sha256(dict(field_request=frozen_field, drive=drive))
+        payload = {'action': 'trace_prism_transport', 'drive': drive, 'collision_carrier': collision,
+                   'propagation': {'scope': 'continuous_assembly'}, 'numerics': {'trajectory_quality': 8},
+                   'plane_tolerance_mm': 1e-8, 'physical_sha256': physical_sha}
+        request_path.write_text(json.dumps({'payload': payload, 'capacity': {'source_references': [
+            {'manifest_record': producer}, {'manifest_record': collision}]}}), encoding='utf-8')
+        first_record = {'path': str(self.root / 'first-manifest.json')}
+        trajectory = SimpleNamespace(reference={'manifest': first_record},
+                                     metadata={'clock': clock, 'physical_source_sha256': physical_sha})
+        sources = {'source_request': source_record, 'source_record': file_record(oa_root / 'oa_focus_source_packet.json')}
+        def stage(_stack, _store, record, *, mode, ready):
+            self.assertTrue(ready)
+            if mode == 'mr_prism_transport':
+                return record, {'inputs': {'execution_request': {'path': str(request_path)}}}, None, None, None
+            self.assertEqual(mode, 'native_static_field_provider')
+            return record, {'inputs': {'request': field_record}}, None, None, lambda records: None
+
+        groups = {'grounded_enclosure': {'local_pa_electrode_id': 1, 'component_electrode_id': 1},
+                  'repeller': {'local_pa_electrode_id': 2, 'component_electrode_id': 2},
+                  'grid_supports': [], 'rings': []}
+        authority = {'accelerator_requirements': {}, 'geometry_profile': {}}
+        with (patch.object(operating, '_hold_workpoint_result', return_value=nullcontext((first, trajectory))),
+              patch.object(operating, 'hold_published_workpoint', return_value=nullcontext(drift)),
+              patch.object(fields, 'hold_prism_transport_sources', return_value=nullcontext(sources)),
+              patch.object(mr_condition_sources, 'enter_native_stage', side_effect=stage),
+              patch.object(accelerator_requirements, 'read_accelerator_geometry_authority', return_value=authority),
+              patch.object(two_zone_electrodes, 'resolve_closed_two_zone_electrodes',
+                           return_value=SimpleNamespace(to_dict=lambda: groups)),
+              patch.object(fields, 'transport_field_requests', return_value={'steady': frozen_field})):
+            with fields.transport_from_first_prism(Mock(), first, None) as result:
+                self.assertEqual(result['oa_electrodes'], {'repeller': 2})
+                self.assertEqual(result['drive'], drive)
+                self.assertEqual(result['field_request'], {'analyzer_voltages_v': [1.], 'detector_voltage_v': 0.})
+                self.assertNotIn('max_plane_records', result)
+            payload['drive'] = {'groups': {}, 'clock': clock}
+            request_path.write_text(json.dumps({'payload': payload, 'capacity': {'source_references': [
+                {'manifest_record': producer}, {'manifest_record': collision}]}}), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'original field or drive'):
+                with fields.transport_from_first_prism(Mock(), first, None):
+                    self.fail('changed drive was admitted')
+
     def test_transport_fly_uses_prepared_iob_and_common_publication(self):
         from msplatform.applications import simion_tracing_execution as shared
 
@@ -346,7 +440,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(read.call_args.args[2], reference)
             self.assertEqual(read.call_args.kwargs, {"drift_run": "drift"})
             publish.assert_called_once_with(store, checkpoint, design, operating.Step.FIRST_PRISM, drift,
-                run_id="first-prism", required_assets=("native-trajectory",))
+                run_id="first-prism", required_assets=("native-trajectory",), request_run_id=None)
             self.assertEqual(json.loads((checkpoint / "first_prism.json").read_text()), {"trajectory": reference})
             self.assertEqual([p.name for p in checkpoint.iterdir()], ["first_prism.json"])
             calls.clear()
@@ -681,6 +775,45 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(len(requested), len(set(requested)))
 
             requested.clear()
+            continuation = dict(continuation_run_id='a' * 32, continuation_stamp='20261212_101500')
+            ids = [fields._prism_continuation_trial_id(continuation['continuation_run_id'],
+                    continuation['continuation_stamp'], index) for index in range(1, 7)]
+            store.native_run_status.side_effect = lambda run_id: {'state': 'ready'} if run_id in ids[:2] else None
+            options.pop('recorded_trials')
+            automatic = []
+
+            def automatic_trace(context, *, trial_prism_biases_v, **inputs):
+                index = len(automatic)
+                automatic.append(inputs['continuation_trial_run_id'])
+                self.assertEqual(inputs.get('recorded_trial_reference'),
+                                 {'manifest': ids[index], 'product_id': 'trajectory'} if index < 2 else None)
+                p1, p2 = trial_prism_biases_v
+                requested.append((p1, p2))
+                return {'trajectory': len(requested), 'trajectory_asset_id': 'sealed', 'prism_biases_v': [p1, p2],
+                        'observation': {'positive_mirror_turn_y_mm': origin_y + 2.4*(p1-139.) + .15*(p2+139.25),
+                                        'tangent_ratio_vy_over_vz': .27 + .001*(p1-139.) - .003*(p2+139.25)}}
+
+            def recover(_held, _store, run_id):
+                return {'manifest': run_id, 'product_id': 'trajectory'} if run_id in ids[:2] else None
+
+            with (patch.object(fields, '_recover_prism_continuation_trial', side_effect=recover),
+                  patch.object(operating, 'publish_second_prism_workpoint', return_value='sealed-fit')):
+                measured.side_effect = automatic_trace
+                self.assertEqual(fields.fit_prism_transport(SimpleNamespace(), **dict(options, **continuation)),
+                                 'sealed-fit')
+            self.assertEqual(automatic, ids[:len(automatic)])
+            requested.clear()
+            store.native_run_status.side_effect = lambda run_id: {'state': 'ready'} if run_id == ids[1] else None
+            measured.reset_mock()
+            with self.assertRaisesRegex(ValueError, 'gap in its exact trial stages'):
+                fields.fit_prism_transport(SimpleNamespace(), **dict(options, **continuation))
+            measured.assert_not_called()
+            store.native_run_status.side_effect = None
+            measured.side_effect = trace
+            options['recorded_trials'] = [{'manifest': {'sha256': marker * 64}, 'product_id': 'trajectory'}
+                                          for marker in ('a', 'b')]
+
+            requested.clear()
             steady = dict(options, drive={"groups": {}}, oa_electrodes={},
                           focused_input_asset="focused")
             family = ({"generation_sha256": "sealed-current"},)
@@ -851,6 +984,54 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(trace.call_args.kwargs['trial_prism_biases_v'], (145., -140.))
             self.assertEqual(publish.call_args.kwargs['trajectory_reference'], 'new')
             trace.reset_mock()
+            spent = {'manifest': {'path': str(self.root / 'failed' / 'run_manifest.json')},
+                     'voltages_v': [145., -140.]}
+            def fresh_trace(_context, *, trial_prism_biases_v, **_kwargs):
+                return dict(trajectory='fresh', prism_biases_v=list(trial_prism_biases_v),
+                            observation=dict(positive_mirror_turn_y_mm=origin_y, tangent_ratio_vy_over_vz=.27))
+            with (patch.object(fields, '_hold_spent_prism_trial',
+                    return_value=(spent['manifest']['path'], (145., -140.), 'F' * 64)) as charge,
+                  patch.object(fields, '_prism_trial_field', return_value=({}, 'E' * 64))):
+                trace.side_effect = fresh_trace
+                for _ in range(2):
+                    self.assertEqual(fields.fit_prism_transport(None, **dict(options, spent_trials=[spent])), 'sealed')
+                    self.assertEqual(trace.call_args.kwargs['trial_prism_biases_v'], (142.5, -140.))
+                self.assertEqual(charge.call_count, 2)
+                trace.reset_mock()
+                with patch.object(fields, '_prism_trial_field', side_effect=lambda pair, *_:
+                        ({}, ('F' if tuple(pair) == (142.5, -140.) else 'E') * 64)):
+                    self.assertEqual(fields.fit_prism_transport(None, **dict(options, spent_trials=[spent])), 'sealed')
+                    self.assertEqual(trace.call_args.kwargs['trial_prism_biases_v'], (141.25, -140.))
+                trace.reset_mock()
+                with self.assertRaisesRegex(ValueError, 'exhausted'):
+                    fields.fit_prism_transport(None, **dict(options, spent_trials=[spent], maximum_trials=11))
+                trace.assert_not_called()
+                with self.assertRaisesRegex(ValueError, 'already included'):
+                    fields.fit_prism_transport(None, **dict(options, spent_trials=[spent, spent]))
+                trace.assert_not_called()
+
+                continuation = dict(continuation_run_id='a' * 32, continuation_stamp='20261212_101500')
+                failed_id = fields._prism_continuation_trial_id('a' * 32, '20261212_101500', 12)
+                fresh_id = fields._prism_continuation_trial_id('a' * 32, '20261212_101500', 13)
+                failed_ref = {'path': str(self.root / 'automatic' / 'run_manifest.json')}
+                def charge_attempt(_held, _store, attempt, **_kwargs):
+                    pair = tuple(attempt['voltages_v'])
+                    return attempt['manifest']['path'], pair, ('F' if pair == (145., -140.) else 'D') * 64
+
+                charge.side_effect = charge_attempt
+                store.native_run_status.side_effect = lambda run_id: {'state': 'failed'} if run_id == failed_id else None
+                with patch.object(fields, '_recover_prism_continuation_trial', side_effect=lambda _h, _s, run_id:
+                        {'failed_manifest': failed_ref, 'voltages_v': [142.5, -140.]} if run_id == failed_id else None):
+                    for _ in range(2):
+                        self.assertEqual(fields.fit_prism_transport(None, **dict(options, spent_trials=[spent],
+                                                                                **continuation)), 'sealed')
+                        self.assertEqual(trace.call_args.kwargs['trial_prism_biases_v'], (141.25, -140.))
+                        self.assertEqual(trace.call_args.kwargs['continuation_trial_run_id'], fresh_id)
+                store.native_run_status.side_effect = None
+                trace.reset_mock()
+                trace.side_effect = None
+                trace.return_value = dict(trajectory='new', prism_biases_v=[145., -140.],
+                    observation=dict(positive_mirror_turn_y_mm=origin_y, tangent_ratio_vy_over_vz=.27))
             with self.assertRaisesRegex(ValueError, 'already flown'):
                 fields.fit_prism_transport(None, **dict(options, initial_voltages_v=(131., -140.)))
             trace.assert_not_called()
@@ -868,6 +1049,159 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'source or clock'):
                 fields.fit_prism_transport(None, **options)
             trace.assert_not_called()
+
+    def test_exact_prism_continuation_uses_store_state_and_sealed_identity(self):
+        from unittest.mock import Mock
+        from msplatform.applications import mr_condition_sources
+
+        run_id = fields._prism_continuation_trial_id('a' * 32, '20261212_101500', 11)
+        self.assertEqual(run_id, '20261212_101500__sim__simion__p2-' + 'a' * 32 + '-11')
+        for args in (('A' * 32, '20261212_101500', 1), ('a' * 32, 'invalid', 1),
+                     ('a' * 32, '20261212_101500', 0)):
+            with self.assertRaises(ValueError):
+                fields._prism_continuation_trial_id(*args)
+
+        root = self.root / 'asset'
+        stage = root / 'runs' / run_id
+        stage.mkdir(parents=True)
+        manifest_path = stage / 'run_manifest.json'
+        manifest_path.write_text('{}', encoding='utf-8')
+        request = stage / 'execution_request.json'
+        request.write_text(json.dumps({'payload': {'continuation_trial_run_id': run_id,
+            'continuation_trial_voltages_v': [140., -140.]}}), encoding='utf-8')
+        completion = stage / 'results' / 'execution_completion.json'
+        completion.parent.mkdir()
+        completion.write_text(json.dumps({'writer_completion': {'operations': [
+            {'operation_id': 'fly'}]}}), encoding='utf-8')
+        manifest = {'inputs': {'execution_request': {'path': str(request)}},
+                    'outputs': [file_record(completion)]}
+        store = Mock()
+        status = {'path': root, 'state': 'ready'}
+        store.native_run_status.return_value = status
+        with (ExitStack() as held, patch.object(mr_condition_sources, 'enter_native_stage',
+                return_value=(file_record(manifest_path), manifest, None, None, None)),
+              patch.object(mr_condition_sources, 'registered_native_manifest_record',
+                return_value=file_record(manifest_path))):
+            result = fields._recover_prism_continuation_trial(held, store, run_id)
+            self.assertEqual(result['product_id'], 'trajectory')
+            self.assertEqual(result['manifest']['path'], str(manifest_path))
+            status['state'] = 'failed'
+            result = fields._recover_prism_continuation_trial(held, store, run_id)
+            self.assertEqual(result['voltages_v'], [140., -140.])
+            self.assertEqual(result['failed_manifest']['path'], str(manifest_path))
+            completion.write_text(json.dumps({'writer_completion': {'operations': [
+                {'operation_id': 'verify_tracing_iob'}]}}), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'failed before native Fly'):
+                fields._recover_prism_continuation_trial(held, store, run_id)
+            status['state'] = 'publishing'
+            with self.assertRaisesRegex(ValueError, 'not stopped and sealed'):
+                fields._recover_prism_continuation_trial(held, store, run_id)
+            status['state'] = 'ready'
+            request.write_text(json.dumps({'payload': {'continuation_trial_run_id': 'other'}}), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'sealed continuation identity'):
+                fields._recover_prism_continuation_trial(held, store, run_id)
+
+    def test_exact_prism_continuation_rejects_concurrent_native_stage_identity(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from msplatform.storage import ArtifactStore
+
+        store = ArtifactStore(self.root / 'continuation-store')
+        run_id = fields._prism_continuation_trial_id('a' * 32, '20261212_101500', 11)
+
+        def reserve_duplicate():
+            other = ArtifactStore(store.root)
+            with other.inplace_asset('native_stage', 'concurrent', run_id=run_id):
+                self.fail('Duplicate native trial identity was admitted')
+
+        with store.inplace_asset('native_stage', 'first', run_id=run_id):
+            with ExitStack() as held, self.assertRaisesRegex(ValueError, 'not stopped and sealed'):
+                fields._recover_prism_continuation_trial(held, store, run_id)
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                with self.assertRaisesRegex(FileExistsError, 'native run identity already exists'):
+                    executor.submit(reserve_duplicate).result(timeout=30)
+
+    def test_spent_prism_flight_requires_stopped_fly_and_exact_native_settings(self):
+        from unittest.mock import Mock
+        from msplatform.adapters.simion import standalone_pa_response_set
+        from msplatform.applications import mr_condition_sources, pa_family_store
+
+        source = self.root / 'source.json'
+        geometry = self.root / 'geometry.json'
+        model = self.root / 'model.json'
+        births = self.root / 'births.json'
+        clock = self.root / 'clock.json'
+        drift_manifest = self.root / 'run_manifest.json'
+        for path in (geometry, model, births, clock, drift_manifest):
+            path.write_text('{}', encoding='utf-8')
+        source.write_text(json.dumps({'composition_plan': file_record(geometry),
+                                     'physical_model': file_record(model)}), encoding='utf-8')
+        source_record, birth_record, clock_record = map(file_record, (source, births, clock))
+        commitments = [source_record, file_record(geometry), file_record(model), birth_record,
+                       file_record(drift_manifest), clock_record]
+        field_source = file_record(geometry)
+        controls = dict(drive={'groups': {}}, propagation={}, numerics={}, plane_tolerance_mm=1e-8)
+        inputs = dict(**controls, field_request={'source_request': source_record},
+                      source_record=birth_record, clock_records={'epoch': clock_record}, oa_electrodes={})
+        payload = dict(**controls, action='trace_prism_transport', reference_particle_id=1,
+                       physical_sha256='F' * 64, regional_voltage_family={
+                           'cache_key': 'A' * 64, 'generation_sha256': 'B' * 64, 'settings_v': [1., 2., 3.]})
+        stage = self.root / 'failed-stage'
+        stage.mkdir()
+        request = stage / 'execution_request.json'
+        completion = stage / 'results' / 'execution_completion.json'
+        completion.parent.mkdir()
+        manifest_path = stage / 'run_manifest.json'
+        manifest_path.write_text('{}', encoding='utf-8')
+        def save():
+            request.write_text(json.dumps({'payload': payload, 'capacity': dict(commitment_inputs=commitments,
+                source_references=[dict(manifest_record=field_source)])}), encoding='utf-8')
+        save()
+        completion.write_text(json.dumps({'writer_completion': {'operations': [dict(
+            operation_id='fly', observation={'exit_confirmed': True})]}}), encoding='utf-8')
+        manifest = dict(inputs={'execution_request': file_record(request)}, outputs=[file_record(completion)])
+        baseline = dict(capacity={'source_references': [dict(manifest_record=field_source)]})
+        generation = {'identity': {'geometry': {'authority': {'source': 'same'},
+                                                'baseline_sha256': field_source['sha256']},
+                                   'basis_namespace': {'phase': 'steady', 'axes': ['15', '16'],
+                                      'voltages': [{'0': 0., '1': 0.}, {'0': 1., '1': 0.},
+                                                   {'0': 0., '1': 1.}]}}}
+        store = Mock()
+        store.inspect_run.return_value = self.root
+        drift = SimpleNamespace(run_id='drift')
+        attempt = {'manifest': file_record(manifest_path), 'voltages_v': [145., -140.]}
+        def enter(_held, _store, record, **kwargs):
+            self.assertFalse(kwargs['ready'])
+            return record, manifest, None, None, lambda *args, **kw: None
+
+        with (ExitStack() as held, patch.object(mr_condition_sources, 'enter_native_stage', side_effect=enter),
+              patch.object(pa_family_store, 'hold_store_pa_family_generation',
+                           return_value=nullcontext(('asset', stage, generation))),
+              patch.object(fields, '_prism_trial_field', return_value=({}, 'F' * 64)),
+              patch.object(fields, 'transport_field_requests', return_value={'steady': {
+                  'source': 'same', 'analyzer_voltages_v': [145., -140.]}}),
+              patch.object(standalone_pa_response_set, 'affine_native_voltages', return_value=[1., 2., 3.])):
+            result = fields._hold_spent_prism_trial(held, store, attempt, drift=drift,
+                drift_result={'reference_particle_id': 1}, trace_inputs=inputs, first_request=baseline)
+            self.assertEqual(result[1:], ((145., -140.), 'F' * 64))
+            payload['regional_voltage_family']['settings_v'][0] = 9.
+            save()
+            with self.assertRaisesRegex(ValueError, 'native voltage settings'):
+                fields._hold_spent_prism_trial(held, store, attempt, drift=drift,
+                    drift_result={'reference_particle_id': 1}, trace_inputs=inputs, first_request=baseline)
+            payload['regional_voltage_family']['settings_v'][0] = 1.
+            payload['physical_sha256'] = 'E' * 64
+            save()
+            with self.assertRaisesRegex(ValueError, 'frozen physical source'):
+                fields._hold_spent_prism_trial(held, store, attempt, drift=drift,
+                    drift_result={'reference_particle_id': 1}, trace_inputs=inputs, first_request=baseline)
+            payload['physical_sha256'] = 'F' * 64
+            save()
+            completion.write_text(json.dumps({'writer_completion': {'operations': [dict(
+                operation_id='verify_tracing_iob', observation={'exit_confirmed': True})]}}), encoding='utf-8')
+            manifest['outputs'] = [file_record(completion)]
+            with self.assertRaisesRegex(ValueError, 'no confirmed stopped native Fly'):
+                fields._hold_spent_prism_trial(held, store, attempt, drift=drift,
+                    drift_result={'reference_particle_id': 1}, trace_inputs=inputs, first_request=baseline)
 
     def test_prism_triangles_slots_and_shield_clearance_use_the_current_design(self):
         model = read_current_physical_model(self.request["physical_model"]["path"]).document

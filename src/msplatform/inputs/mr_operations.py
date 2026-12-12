@@ -7,7 +7,12 @@ from collections.abc import Mapping
 
 @dataclass(frozen=True)
 class MrOperatingPointRequest:
-    """Direct MR run or continuation from a completed Store workpoint."""
+    """Run an MR author or continue its sealed calculation in the same Store.
+
+    Submit the same author again to resume at its last qualified workpoint.
+    A changed author identifies a separate calculation. A saved workpoint ID
+    can also select its original author and engineering limits.
+    """
 
     assembly_asset_id: str | None = None
     conditions_asset_id: str | None = None

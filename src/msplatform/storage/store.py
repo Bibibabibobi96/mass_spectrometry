@@ -1020,6 +1020,20 @@ class ArtifactStore:
         return {"execution_status": row[0], "reason": row[1], "run_path": row[2],
                 "publication_status": row[3] or "unpublished", "work_path": f"work/{row[4]}"}
 
+    @contextmanager
+    def exclusive_run_control(self, run_id: str) -> Iterator[None]:
+        """Exclusively coordinate consumers of one completed Store run."""
+        if not isinstance(run_id, str) or re.fullmatch(r"[0-9a-f]{32}", run_id) is None:
+            raise ValueError("run control requires a Store run identity")
+        status = self.run_status(run_id)
+        if status["execution_status"] != "succeeded" or status["publication_status"] != "ready":
+            raise ValueError("run control requires a stopped successful publication")
+        with self._control_lock("run-owner-" + run_id):
+            status = self.run_status(run_id)
+            if status["execution_status"] != "succeeded" or status["publication_status"] != "ready":
+                raise ValueError("run control requires a stopped successful publication")
+            yield
+
     def publish_run(self, work_dir: str | Path, *, required_assets: tuple[str, ...] = (),
                     provenance_assets: tuple[str, ...] = (), run_id: str | None = None,
                     execution_status: str = "succeeded") -> tuple[str, Path]:

@@ -145,8 +145,9 @@ class OperatingPointTests(unittest.TestCase):
             self.assertIs(inputs["source_record"], birth)
             return saved.tune_second_prism(self.design, first_prism)
 
-        def stripes(_store, start, trial, *, maximum_trials):
+        def stripes(_store, start, trial, *, maximum_trials, request_run_id):
             self.assertEqual(maximum_trials, 20)
+            self.assertEqual(request_run_id, 'contract')
             self.assertEqual(trial((1., 2.)), "native-trace")
             return saved.focus_stripes(self.design, start)
 
@@ -160,7 +161,9 @@ class OperatingPointTests(unittest.TestCase):
             return dict(trajectory=trial((6, 7, 8), coordinate)["trajectory"],
                         detector_slope_us_per_mm=detector_slopes[coordinate])
 
-        def publish_detector(_store, start, *, trajectory_reference, te1_coordinate, maximum_abs_slope_us_per_mm):
+        def publish_detector(_store, start, *, trajectory_reference, te1_coordinate, maximum_abs_slope_us_per_mm,
+                             request_run_id):
+            self.assertEqual(request_run_id, 'contract')
             self.assertEqual(trajectory_reference, ("native-trace", te1_coordinate))
             operating._require_detector_focus(detector_slopes[te1_coordinate], maximum_abs_slope_us_per_mm)
             detector_publications.append(te1_coordinate)
@@ -180,16 +183,19 @@ class OperatingPointTests(unittest.TestCase):
             request = MrOperatingPointRequest(
                 resume=drift_id, transport={"field_request": {}}, prism_fit={}, stripe_maximum_trials=20,
                 detector_fit={"te1_coordinate": 0., "half_span_mm": .23, "maximum_abs_slope_us_per_mm": .4})
-            result = calculate(request, artifact_store=Store(), context=None, approved_native=True)
-            self.assertEqual(result["step"], Step.DETECTOR_FOCUS.value)
+            def continue_request(author):
+                return fields._continue_operating_point(author, artifact_store=Store(), context=None,
+                    source_revision=None, request_run_id='contract', stamp='20261212_000000', resume=author.resume)
+
+            result = continue_request(request)
+            self.assertEqual(result.step, Step.DETECTOR_FOCUS)
             self.assertEqual(saved.calls, [Step.FIRST_PRISM, Step.SECOND_PRISM, Step.STRIPE_FOCUS, Step.DETECTOR_FOCUS])
-            self.assertEqual(calculate(MrOperatingPointRequest(resume=result["run_id"]),
-                artifact_store=Store(), context=None, approved_native=True), result)
+            self.assertEqual(continue_request(MrOperatingPointRequest(resume=result.run_id)), result)
             self.assertEqual(len(saved.calls), 4)
             self.assertEqual(detector_calls, [0.])
             self.assertEqual(detector_publications, [0.])
 
-            stripe_id = saved.runs[result["run_id"]].previous_run_id
+            stripe_id = saved.runs[result.run_id].previous_run_id
             for probe, slopes, expected, error in (
                 (-.5, {0.: 1., -.5: -.6, -.3125: .2}, [0., -.5, -.3125], None),
                 (-.5, {0.: 1., -.5: -.2}, [0., -.5], None),
@@ -206,11 +212,11 @@ class OperatingPointTests(unittest.TestCase):
                         resume=stripe_id, transport=request.transport,
                         detector_fit={**request.detector_fit, "te1_coordinate": probe})
                     if error is None:
-                        focused = calculate(next_request, artifact_store=Store(), context=None, approved_native=True)
-                        self.assertEqual(focused["step"], Step.DETECTOR_FOCUS.value)
+                        focused = continue_request(next_request)
+                        self.assertEqual(focused.step, Step.DETECTOR_FOCUS)
                     else:
                         with self.assertRaisesRegex(ValueError, error):
-                            calculate(next_request, artifact_store=Store(), context=None, approved_native=True)
+                            continue_request(next_request)
                     self.assertEqual(detector_calls, expected)
                     self.assertEqual(detector_publications, [expected[-1]] if error is None else [])
 
@@ -224,12 +230,14 @@ class OperatingPointTests(unittest.TestCase):
         source_request = object()
         stalled_runs = []
 
-        def focus(_store, chosen, *, source_run_id, reference_particle_id):
+        def focus(_store, chosen, *, source_run_id, reference_particle_id, request_run_id):
             self.assertEqual((source_run_id, reference_particle_id), ("ordinary-oa", 7))
+            self.assertEqual(request_run_id, 'contract')
             return saved.focus_oa(chosen)
 
-        def fail_fit(_store, _work, _oa, *, run_id, response_run):
+        def fail_fit(_store, _work, _oa, *, run_id, response_run, request_run_id):
             self.assertEqual(response_run, "mirror__samples")
+            self.assertEqual(request_run_id, 'contract')
             stalled_runs.append(run_id)
             raise ValueError("unfit measured mirror")
 
@@ -246,17 +254,141 @@ class OperatingPointTests(unittest.TestCase):
         ):
             store = ArtifactStore(Path(folder), high_water_bytes=200, low_water_bytes=100, safety_bytes=50)
             with self.assertRaisesRegex(ValueError, "unfit measured mirror"):
-                calculate(MrOperatingPointRequest(
+                fields._continue_operating_point(MrOperatingPointRequest(
                     assembly_asset_id=self.design.assembly_asset_id, conditions_asset_id=self.design.conditions_asset_id,
                     mirror_field={}, mirror_fit={}, oa={"request": source_request, "reference_particle_id": 7,
-                    "reserve_bytes": 17}), artifact_store=store, context=None, approved_native=True,
-                    source_revision="1" * 40)
+                    "reserve_bytes": 17}), artifact_store=store, context=None,
+                    source_revision="1" * 40, request_run_id='contract', stamp='20261212_000000', resume=None)
             native_oa.assert_called_once_with(source_request, context=None, artifact_root=store.root,
                 high_water_bytes=200, low_water_bytes=100, safety_bytes=50, reserve_bytes=17,
                 source_revision="1" * 40)
             run, = stalled_runs
             self.assertEqual(store.run_status(run)["execution_status"], "failed")
             self.assertEqual(store.recover_interrupted_runs(), [])
+
+    def test_public_calculate_resumes_only_the_matching_request_and_rejects_forks(self):
+        from unittest.mock import patch
+
+        from msplatform.applications import mr_field_execution as fields
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.io.file_identity import file_sha256
+        from msplatform.storage import ArtifactStore
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            store = ArtifactStore(root / 'store')
+            assets = []
+            for name in ('assembly', 'conditions', 'response'):
+                work = store.new_work()
+                (work / 'input.json').write_text(json.dumps({'name': name}), encoding='utf-8')
+                assets.append(store.put_asset('fixture', name, work))
+            source_run, work = store.begin_run(scope='oa', operation='source')
+            with store.run_writer(source_run):
+                store.mark_running(source_run)
+                (work / 'source.json').write_text('{}', encoding='utf-8')
+                store.publish_run(work, run_id=source_run)
+            source_hash = file_sha256(store.inspect_run(source_run) / 'run_manifest.json')
+            policy = root / 'policy.json'
+            policy.write_text(json.dumps({'schema_version': 1, 'role': 'execution_stage_policy', 'stages': {}}),
+                              encoding='utf-8')
+            context = ExecutionContext(workspace=root, python_executable=root / 'python',
+                powershell_executable=root / 'pwsh', tools={}, host_state_path=root / 'host.sqlite3',
+                policy_path=policy, stage_policy_path=policy)
+            design = Design(*assets[:2])
+            calls = []
+
+            def focus(_store, chosen, *, source_run_id, reference_particle_id, request_run_id):
+                self.assertEqual((source_run_id, reference_particle_id), (source_run, 1))
+                calls.append(('oa', request_run_id))
+                run, work = store.begin_run(scope='mrtof', operation='operating-point')
+                with store.run_writer(run):
+                    store.mark_running(run)
+                    (work / 'oa_focus.json').write_text(json.dumps({'source_run_id': source_run,
+                        'source_manifest_sha256': source_hash}), encoding='utf-8')
+                    return publish_workpoint(store, work, chosen, Step.OA_FOCUS, None, run_id=run,
+                                             required_assets=(), request_run_id=request_run_id)
+
+            def mirror(_store, work, previous, *, run_id, response_run, marker, request_run_id):
+                calls.append(('mirror-' + marker, request_run_id))
+                (work / 'mirror.json').write_text(json.dumps({'response_run': response_run}), encoding='utf-8')
+                return publish_workpoint(store, work, design, Step.MIRROR, previous, run_id=run_id,
+                                         required_assets=(assets[2],), request_run_id=request_run_id)
+
+            def drift(_store, work, previous, *, run_id, request_run_id):
+                calls.append(('drift', request_run_id))
+                (work / 'drift_period.json').write_text(json.dumps({'response_run': 'synthetic-response'}),
+                                                        encoding='utf-8')
+                return publish_workpoint(store, work, design, Step.DRIFT_PERIOD, previous, run_id=run_id,
+                                         required_assets=(assets[2],), request_run_id=request_run_id)
+
+            @contextmanager
+            def sources(_store, point):
+                self.assertEqual(point.step, Step.DRIFT_PERIOD)
+                yield dict(focused_input_asset='fixture', source_request={'path': 'source'},
+                           source_record={'path': 'birth'})
+
+            def stop_before_native(*_args, **_kwargs):
+                calls.append(('native-boundary', None))
+                raise RuntimeError('fixture native boundary')
+
+            def author(marker):
+                return MrOperatingPointRequest(assembly_asset_id=assets[0], conditions_asset_id=assets[1],
+                    oa={'source_run_id': source_run, 'reference_particle_id': 1}, mirror_field={},
+                    mirror_fit={'marker': marker}, transport={'field_request': {}}, prism_fit={})
+
+            revision = 'a' * 40
+            with (patch.object(store, 'native_run_status', return_value={'state': 'ready', 'asset_id': assets[2]}),
+                  patch('msplatform.applications.mr_operating_point.publish_oa_focus_workpoint', side_effect=focus),
+                  patch('msplatform.applications.mr_operating_point.publish_sampled_mirror_workpoint', side_effect=mirror),
+                  patch('msplatform.applications.mr_operating_point.publish_drift_period_workpoint', side_effect=drift),
+                  patch.object(fields, 'run_focused_mirror_response', return_value={
+                      'status': 'success', 'writers_confirmed': True,
+                      'manifest': {'path': 'runs/synthetic-response/run_manifest.json'}}),
+                  patch.object(fields, 'hold_prism_transport_sources', side_effect=sources),
+                  patch.object(fields, 'trace_prism_transport', side_effect=stop_before_native)):
+                for marker in ('A', 'B'):
+                    with self.assertRaisesRegex(RuntimeError, 'fixture native boundary'):
+                        calculate(author(marker), artifact_store=store, context=context,
+                                  approved_native=True, source_revision=revision)
+                self.assertEqual([name for name, _ in calls],
+                                 ['oa', 'mirror-A', 'drift', 'native-boundary',
+                                  'oa', 'mirror-B', 'drift', 'native-boundary'])
+                contract_a, contract_b = calls[0][1], calls[4][1]
+                self.assertNotEqual(contract_a, contract_b)
+                b_runs = [row for row in store.list_runs(scope='mrtof')
+                          if row['execution_status'] == 'succeeded'
+                          and Path(row['run_path']).parent.name == 'operating-point'
+                          and json.loads((store.inspect_run(row['run_id']) / 'summary.json').read_text())
+                          .get('request_run_id') == contract_b]
+                b_by_step = {json.loads((store.inspect_run(row['run_id']) / 'summary.json').read_text())['step']:
+                             row['run_id'] for row in b_runs}
+                self.assertEqual(set(b_by_step), {'oa_focus', 'mirror', 'drift_period'})
+                calls.clear()
+                with self.assertRaisesRegex(RuntimeError, 'fixture native boundary'):
+                    calculate(author('B'), artifact_store=store, context=context,
+                              approved_native=True, source_revision=revision)
+                self.assertEqual(calls, [('native-boundary', None)])
+                calls.clear()
+                with self.assertRaisesRegex(RuntimeError, 'fixture native boundary'):
+                    calculate(MrOperatingPointRequest(resume=b_by_step['oa_focus']), artifact_store=store,
+                              context=context, approved_native=True, source_revision=revision)
+                self.assertEqual(calls, [('native-boundary', None)])
+                with self.assertRaisesRegex(ValueError, 'software revision differs'):
+                    calculate(MrOperatingPointRequest(resume=b_by_step['mirror']), artifact_store=store,
+                              context=context, approved_native=True, source_revision='b' * 40)
+                with hold_published_workpoint(store, b_by_step['mirror']) as parent:
+                    fork, work = store.begin_run(scope='mrtof', operation='operating-point')
+                    with store.run_writer(fork):
+                        store.mark_running(fork)
+                        (work / 'drift_period.json').write_text(json.dumps({'response_run': 'synthetic-response'}),
+                                                                encoding='utf-8')
+                        publish_workpoint(store, work, design, Step.DRIFT_PERIOD, parent, run_id=fork,
+                                          required_assets=(assets[2],), request_run_id=contract_b)
+                calls.clear()
+                with self.assertRaisesRegex(ValueError, 'conflicting published workpoint'):
+                    calculate(author('B'), artifact_store=store, context=context,
+                              approved_native=True, source_revision=revision)
+                self.assertEqual(calls, [])
 
     def test_alignment_consumes_calculated_focus_even_after_geometry_changes(self):
         from msplatform.components.orthogonal_accelerator.accelerator_time_focus import accelerator_state

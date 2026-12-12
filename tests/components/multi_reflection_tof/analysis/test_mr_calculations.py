@@ -781,5 +781,168 @@ class MrCalculationStoreTests(unittest.TestCase):
         with self.store._db() as database:
             self.assertEqual(database.execute("SELECT count(*) FROM runs").fetchone()[0], 0)
 
+class MrOperatingRequestCustodyTests(unittest.TestCase):
+    def test_exact_request_and_policy_are_reused_and_changed_inputs_form_new_identity(self):
+        from msplatform.applications.mr_operating_point import hold_operating_point_request
+        from msplatform.inputs.mr_operations import MrOperatingPointRequest
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = ArtifactStore(root / 'store')
+            assets = []
+            for kind in ('assembly', 'conditions'):
+                work = store.new_work()
+                (work / 'input.json').write_text(json.dumps({'kind': kind}), encoding='utf-8')
+                assets.append(store.put_asset('test_input', kind, work, retention='preserve'))
+            policy = root / 'policy.json'
+            policy_bytes = b'{"schema_version":1,"role":"execution_stage_policy","stages":{}}\n'
+            policy.write_bytes(policy_bytes)
+            context = SimpleNamespace(stage_policy_path=policy, environment=None)
+            request = MrOperatingPointRequest(assembly_asset_id=assets[0], conditions_asset_id=assets[1],
+                oa={'source_run_id': None, 'request': None}, mirror_field={'x': [1, 2]},
+                mirror_fit={'tolerance': 0.01}, transport={'clock': 'original'},
+                prism_fit={'maximum_trials': 20}, stripe_maximum_trials=3, detector_fit={'limit': 1.0})
+            with hold_operating_point_request(store, request=request, context=context, source_revision='abc') as first:
+                run_id, stamp, loaded, frozen_policy, overrides, revision = first
+                self.assertEqual(loaded, request)
+                self.assertEqual(frozen_policy.read_bytes(), policy_bytes)
+                self.assertEqual((overrides, revision), ({}, 'abc'))
+                self.assertRegex(stamp, r'^\d{8}_\d{6}$')
+                with self.assertRaises((TimeoutError, OSError)):
+                    with hold_operating_point_request(store, request=request, context=context, source_revision='abc'):
+                        self.fail('same contract admitted concurrent writers')
+                from concurrent.futures import ThreadPoolExecutor
+                def compete():
+                    with hold_operating_point_request(store, request=request, context=context, source_revision='abc'):
+                        return 'unexpectedly admitted'
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    with self.assertRaises((TimeoutError, OSError)):
+                        pool.submit(compete).result()
+            with hold_operating_point_request(store, request=request, context=context, source_revision='abc') as again:
+                self.assertEqual(again[:2], (run_id, stamp))
+            with hold_operating_point_request(store, resume_run_id=run_id) as recovered:
+                self.assertEqual((recovered[0], recovered[1], recovered[2]), (run_id, stamp, request))
+            self.assertEqual(len(store.list_runs(scope='mrtof', operation='operating-request')), 1)
+            altered = replace(request, prism_fit={'maximum_trials': 19})
+            with hold_operating_point_request(store, request=altered, context=context, source_revision='abc') as changed:
+                self.assertNotEqual(changed[0], run_id)
+            policy.write_bytes(policy_bytes + b' ')
+            with hold_operating_point_request(store, request=request, context=context, source_revision='abc') as changed:
+                self.assertNotEqual(changed[0], run_id)
+            external = root / 'explicit-input.json'
+            external.write_text('{"input":1}', encoding='utf-8')
+            path_request = replace(request, transport={'input': external})
+            with hold_operating_point_request(store, request=path_request, context=context) as selected:
+                path_run = selected[0]
+                self.assertEqual(selected[2].transport['input'], str(external.resolve()))
+            external.write_text('{"input":2}', encoding='utf-8')
+            with self.assertRaises((ValueError, OSError)):
+                with hold_operating_point_request(store, resume_run_id=path_run):
+                    pass
+            queued, _ = store.begin_run(scope='mrtof', operation='operating-request')
+            with self.assertRaisesRegex(ValueError, 'stopped successful'):
+                with hold_operating_point_request(store, resume_run_id=queued):
+                    pass
+
+    def test_legacy_anchor_binds_only_its_explicit_new_children_and_preserves_old_run(self):
+        from contextlib import contextmanager
+        from msplatform.applications import mr_operating_point as operating
+        from msplatform.inputs.mr_operations import MrOperatingPointRequest
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = ArtifactStore(root / 'store')
+            assets = []
+            for kind in ('assembly', 'conditions'):
+                work = store.new_work()
+                (work / 'input').write_text(kind, encoding='utf-8')
+                assets.append(store.put_asset('test_input', kind, work, retention='preserve'))
+            design = operating.Design(*assets)
+            parent_id, parent_work = store.begin_run(scope='mrtof', operation='operating-point')
+            with store.run_writer(parent_id):
+                store.mark_running(parent_id)
+                (parent_work / 'summary.json').write_text(json.dumps({
+                    'role': 'mr_operating_point', 'schema_version': 1, 'step': 'drift_period',
+                    'assembly_asset_id': assets[0], 'conditions_asset_id': assets[1], 'previous_run_id': None,
+                }), encoding='utf-8')
+                store.publish_run(parent_work, run_id=parent_id, required_assets=tuple(assets))
+            anchor_id, anchor_work = store.begin_run(scope='mrtof', operation='operating-point')
+            with store.run_writer(anchor_id):
+                store.mark_running(anchor_id)
+                (anchor_work / 'first_prism.json').write_text('{}', encoding='utf-8')
+                operating.publish_workpoint(store, anchor_work, design, operating.Step.FIRST_PRISM,
+                    operating.Workpoint(parent_id, design, operating.Step.DRIFT_PERIOD, None),
+                    run_id=anchor_id, required_assets=())
+            anchor = operating.Workpoint(anchor_id, design, operating.Step.FIRST_PRISM, parent_id)
+            @contextmanager
+            def hold(_store, run):
+                if run == anchor_id:
+                    yield anchor
+                elif run == parent_id:
+                    yield operating.Workpoint(run, design, operating.Step.DRIFT_PERIOD, None)
+                else:
+                    summary = json.loads((store.inspect_run(run) / 'summary.json').read_text(encoding='utf-8'))
+                    yield operating.Workpoint(run, design, operating.Step(summary['step']), summary['previous_run_id'])
+
+            policy = root / 'policy.json'
+            policy.write_text('{"schema_version":1,"role":"execution_stage_policy","stages":{}}', encoding='utf-8')
+            context = SimpleNamespace(stage_policy_path=policy, environment=None)
+            request = MrOperatingPointRequest(resume=anchor_id,
+                prism_fit={'maximum_trials': 20}, stripe_maximum_trials=3, detector_fit={'limit': 1})
+            old_summary = (store.inspect_run(anchor_id) / 'summary.json').read_bytes()
+            with patch.object(operating, 'hold_published_workpoint', side_effect=hold):
+                with self.assertRaisesRegex(ValueError, 'changed consumed input: transport'):
+                    with operating.hold_operating_point_request(store,
+                            request=replace(request, transport={'clock': 'unverified'}), context=context):
+                        pass
+                with operating.hold_operating_point_request(store, request=request, context=context) as result:
+                    contract = result[0]
+                    child, work = store.begin_run(scope='mrtof', operation='operating-point')
+                    with store.run_writer(child):
+                        store.mark_running(child)
+                        (work / 'second_prism.json').write_text('{}', encoding='utf-8')
+                        operating.publish_workpoint(store, work, design, operating.Step.SECOND_PRISM, anchor,
+                            run_id=child, required_assets=(), request_run_id=contract)
+                with operating.hold_operating_point_request(store, resume_run_id=child) as resumed:
+                    self.assertEqual((resumed[0], resumed[2]), (contract, request))
+                with self.assertRaisesRegex(ValueError, 'changed consumed input: prism_fit'):
+                    with operating.hold_operating_point_request(store,
+                            request=replace(request, resume=child, prism_fit={'maximum_trials': 19}), context=context):
+                        pass
+                revised = replace(request, resume=child, detector_fit={'limit': 2})
+                with operating.hold_operating_point_request(store, request=revised, context=context) as changed:
+                    self.assertNotEqual(changed[0], contract)
+                    grandchild, work = store.begin_run(scope='mrtof', operation='operating-point')
+                    with store.run_writer(grandchild):
+                        store.mark_running(grandchild)
+                        (work / 'stripe_focus.json').write_text('{}', encoding='utf-8')
+                        operating.publish_workpoint(store, work, design, operating.Step.STRIPE_FOCUS,
+                            operating.Workpoint(child, design, operating.Step.SECOND_PRISM, anchor_id),
+                            run_id=grandchild, required_assets=(), request_run_id=changed[0])
+                with operating.hold_operating_point_request(store, resume_run_id=grandchild) as resumed:
+                    self.assertEqual(resumed[2], revised)
+                with operating.hold_operating_point_request(store, resume_run_id=anchor_id) as recovered:
+                    self.assertEqual(recovered[0], contract)
+                with operating.hold_operating_point_request(store, resume_run_id=contract) as recovered:
+                    self.assertEqual(recovered[2], request)
+                with operating.hold_operating_point_request(store,
+                        request=replace(request, detector_fit={'limit': 3}), context=context):
+                    pass
+                with self.assertRaisesRegex(ValueError, 'no unique sealed authored request'):
+                    with operating.hold_operating_point_request(store, resume_run_id=anchor_id):
+                        pass
+                with self.assertRaises(KeyError):
+                    with operating.hold_operating_point_request(ArtifactStore(root / 'foreign'), resume_run_id=child):
+                        pass
+                child_summary = store.inspect_run(child) / 'summary.json'
+                original = child_summary.read_bytes()
+                child_summary.write_bytes(original + b' ')
+                with self.assertRaisesRegex(ValueError, 'modified'):
+                    with operating.hold_operating_point_request(store, resume_run_id=child):
+                        pass
+                child_summary.write_bytes(original)
+            self.assertEqual((store.inspect_run(anchor_id) / 'summary.json').read_bytes(), old_summary)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -7,9 +7,11 @@ files, solver commands, numerical defaults or legacy workflow state.
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, replace
+from datetime import datetime
 from enum import Enum
 from functools import partial
 from pathlib import Path
+import json
 import math
 from typing import TYPE_CHECKING, Protocol
 
@@ -167,21 +169,336 @@ class Workpoint:
 
 
 def publish_workpoint(store, work, design: Design, step: Step, previous: Workpoint | None,
-                      *, run_id: str, required_assets: tuple[str, ...]) -> str:
+                      *, run_id: str, required_assets: tuple[str, ...], request_run_id: str | None = None) -> str:
     """Seal a completed step inside its managed writer, with its input assets."""
     from msplatform.execution.recorded_file_removal import write_json_atomic
 
     if previous is not None and previous.design != design:
         raise ValueError("previous MR workpoint belongs to a different design")
-    write_json_atomic(work / "summary.json", {
+    if previous is not None and request_run_id is not None:
+        from msplatform.io.strict_json import load_json_object
+
+        parent_summary = load_json_object(store.inspect_run(previous.run_id) / "summary.json")
+        parent_request = parent_summary.get("request_run_id")
+        if request_run_id != parent_request:
+            contract = _read_operating_request(store, request_run_id)
+            data = contract["identity"]
+            if (data["anchor"] is None or data["anchor"]["run_id"] != previous.run_id
+                    or data["assets"]["assembly"]["asset_id"] != design.assembly_asset_id
+                    or data["assets"]["conditions"]["asset_id"] != design.conditions_asset_id):
+                raise ValueError("MR request does not authorize this predecessor")
+    elif previous is None and request_run_id is not None:
+        data = _read_operating_request(store, request_run_id)["identity"]
+        if (data["anchor"] is not None or data["assets"]["assembly"]["asset_id"] != design.assembly_asset_id
+                or data["assets"]["conditions"]["asset_id"] != design.conditions_asset_id):
+            raise ValueError("MR request does not authorize this ingress")
+    summary = {
         "role": "mr_operating_point", "schema_version": 1, "step": step.value,
         "assembly_asset_id": design.assembly_asset_id, "conditions_asset_id": design.conditions_asset_id,
         "previous_run_id": previous.run_id if previous is not None else None,
-    })
+    }
+    if request_run_id is not None:
+        summary["request_run_id"] = request_run_id
+    write_json_atomic(work / "summary.json", summary)
     run, _ = store.publish_run(
         work, run_id=run_id, required_assets=(design.assembly_asset_id, design.conditions_asset_id, *required_assets)
     )
     return run
+
+
+def _read_operating_request(store, run_id):
+    """Cold-open one completed Store request and verify its canonical identity."""
+    from msplatform.io.file_identity import canonical_json_sha256, file_sha256
+    from msplatform.io.strict_json import load_json_object
+
+    status = store.run_status(run_id)
+    if status['execution_status'] != 'succeeded' or status['publication_status'] != 'ready':
+        raise ValueError('MR operating request is not a stopped successful Store run')
+    root = store.inspect_run(run_id)
+    document = load_json_object(root / 'operating_request.json')
+    if (set(document) != {'schema_version', 'role', 'run_id', 'identity', 'identity_sha256', 'stamp'}
+            or type(document['schema_version']) is not int or document['schema_version'] != 1
+            or document['role'] != 'mr_operating_request'
+            or document['run_id'] != run_id or canonical_json_sha256(document['identity']) != document['identity_sha256']
+            or run_id != document['identity_sha256'][:32].lower()
+            or file_sha256(root / 'stage_policy.json') != document['identity']['stage_policy_sha256']):
+        raise ValueError('MR operating request or its frozen stage policy differs')
+    try:
+        if datetime.strptime(document['stamp'], '%Y%m%d_%H%M%S').strftime('%Y%m%d_%H%M%S') != document['stamp']:
+            raise ValueError('timestamp is not canonical')
+    except (TypeError, ValueError) as error:
+        raise ValueError('MR operating request timestamp differs') from error
+    return document
+
+
+@contextmanager
+def hold_operating_point_request(store, *, request=None, resume_run_id=None, context=None, source_revision=None):
+    """Freeze or reopen one authored request and its original engineering policy.
+
+    A request with ``resume`` explicitly anchors a new contract to that stopped
+    workpoint. A later ``resume_run_id`` selects its already-bound contract.
+    """
+    from dataclasses import fields
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.execution.stage_policy import merge_overrides
+    from msplatform.inputs.mr_operations import MrOperatingPointRequest
+    from msplatform.inputs.native_trace_request import NativeTraceRequest
+    from msplatform.io.file_identity import canonical_json_sha256, file_sha256, guarded_file_identity
+    from msplatform.io.manifest_records import validate_file_record
+    from msplatform.io.strict_json import load_json_object, parse_json_object
+
+    if (request is None) == (resume_run_id is None):
+        raise ValueError('MR operating request requires one authored request or one saved workpoint')
+    with ExitStack() as held:
+        if request is not None:
+            if type(request) is not MrOperatingPointRequest or context is None or context.stage_policy_path is None:
+                raise ValueError('MR operating request requires its author and explicit stage policy')
+            anchor = None
+            previous_contract = None
+            if request.resume is not None:
+                point = held.enter_context(hold_published_workpoint(store, request.resume))
+                design = point.design
+                if (request.assembly_asset_id is not None and
+                        (request.assembly_asset_id, request.conditions_asset_id) !=
+                        (design.assembly_asset_id, design.conditions_asset_id)):
+                    raise ValueError('MR request anchor belongs to a different design')
+                anchor_path = store.inspect_run(point.run_id) / 'run_manifest.json'
+                anchor = {'run_id': point.run_id, 'manifest_sha256': file_sha256(anchor_path)}
+                previous_id = load_json_object(anchor_path.parent / 'summary.json').get('request_run_id')
+                if previous_id is not None:
+                    held.enter_context(hold_operating_point_request(store, resume_run_id=point.run_id))
+                    previous_contract = _read_operating_request(store, previous_id)['identity']
+            else:
+                design = Design(request.assembly_asset_id, request.conditions_asset_id)
+            wire = {field.name: getattr(request, field.name) for field in fields(request)}
+            oa = dict(wire['oa']) if wire['oa'] is not None else None
+            native_oa = oa is not None and oa.get('request') is not None
+            if native_oa:
+                if type(oa['request']) is not NativeTraceRequest:
+                    raise ValueError('MR OA request must be a frozen NativeTraceRequest')
+                oa['request'] = oa['request'].to_dict()
+            wire['oa'] = oa
+            input_records = {}
+            def project_path(value):
+                if isinstance(value, Path):
+                    path = value.resolve(strict=True)
+                    if not path.is_file():
+                        raise ValueError('MR authored path must select a file')
+                    held.enter_context(guarded_file_identity(path))
+                    record = {'path': str(path), 'bytes': path.stat().st_size, 'sha256': file_sha256(path)}
+                    input_records[str(path)] = record
+                    return str(path)
+                raise TypeError('unsupported MR authored input')
+            try:
+                wire = json.loads(json.dumps(wire, allow_nan=False, ensure_ascii=False, default=project_path))
+            except (TypeError, ValueError) as error:
+                raise ValueError('MR authored request must contain finite JSON inputs') from error
+            if anchor is not None:
+                consumed = {
+                    Step.OA_FOCUS: ('oa',), Step.MIRROR: ('mirror_field', 'mirror_fit'),
+                    Step.DRIFT_PERIOD: (), Step.FIRST_PRISM: ('transport',),
+                    Step.SECOND_PRISM: ('prism_fit',), Step.STRIPE_FOCUS: ('stripe_maximum_trials',),
+                    Step.DETECTOR_FOCUS: ('detector_fit',),
+                }
+                used = {name for stage in list(Step)[:list(Step).index(point.step) + 1] for name in consumed[stage]}
+                for name in ('oa', 'mirror_field', 'mirror_fit', 'transport', 'prism_fit',
+                             'stripe_maximum_trials', 'detector_fit'):
+                    old = previous_contract['request'][name] if previous_contract is not None else None
+                    if name in used and wire[name] is not None and (previous_contract is None or wire[name] != old):
+                        raise ValueError('MR anchor cannot verify changed consumed input: ' + name)
+                    if wire[name] is None and previous_contract is not None:
+                        wire[name] = old
+                if previous_contract is not None and oa is None:
+                    native_oa = previous_contract['native_oa']
+                if previous_contract is not None:
+                    def contains_path(value, target):
+                        if isinstance(value, dict):
+                            return any(contains_path(item, target) for item in value.values())
+                        if isinstance(value, list):
+                            return any(contains_path(item, target) for item in value)
+                        return isinstance(value, str) and value == target
+                    for record in previous_contract.get('input_records', []):
+                        if contains_path(wire, record['path']):
+                            held.enter_context(guarded_file_identity(record['path'], expected_bytes=record['bytes'],
+                                                                     expected_sha256=record['sha256']))
+                            input_records[record['path']] = record
+            def guard_recorded_sources(value):
+                if isinstance(value, dict):
+                    if ({'path', 'exists', 'bytes', 'sha256'} <= set(value) and value['exists'] is True
+                            and isinstance(value['path'], str) and Path(value['path']).is_absolute()):
+                        validate_file_record(value, 'MR authored source')
+                        path = str(Path(value['path']).resolve(strict=True))
+                        record = {'path': path, 'bytes': value['bytes'], 'sha256': value['sha256'].upper()}
+                        if path in input_records and input_records[path] != record:
+                            raise ValueError('MR source records disagree about the same file')
+                        if path not in input_records:
+                            held.enter_context(guarded_file_identity(path, expected_bytes=record['bytes'],
+                                                                     expected_sha256=record['sha256']))
+                        input_records[path] = record
+                    for item in value.values():
+                        guard_recorded_sources(item)
+                elif isinstance(value, list):
+                    for item in value:
+                        guard_recorded_sources(item)
+            guard_recorded_sources(wire)
+            oa = wire['oa']
+            source = None
+            if oa is not None and oa.get('source_run_id') is not None:
+                source_id = oa['source_run_id']
+                if store.run_status(source_id)['execution_status'] != 'succeeded':
+                    raise ValueError('MR OA source must be a stopped successful same-Store run')
+                source = {'run_id': source_id,
+                          'manifest_sha256': file_sha256(store.inspect_run(source_id) / 'run_manifest.json')}
+            assets = {}
+            for name, asset in (('assembly', design.assembly_asset_id), ('conditions', design.conditions_asset_id)):
+                _, _, records = held.enter_context(store.claim_token_with_records(asset, verify=True))
+                assets[name] = {'asset_id': asset, 'records': records}
+            policy_path = Path(context.stage_policy_path).resolve(strict=True)
+            with guarded_file_identity(policy_path):
+                policy_bytes = policy_path.read_bytes()
+            policy = parse_json_object(policy_bytes, source='MR execution stage policy')
+            if (set(policy) != {'schema_version', 'role', 'stages'}
+                    or type(policy['schema_version']) is not int or policy['schema_version'] != 1
+                    or policy['role'] != 'execution_stage_policy' or not isinstance(policy['stages'], dict)):
+                raise ValueError('MR request requires a current execution stage policy')
+            overrides = merge_overrides((context.environment or {}).get('overrides', {}))
+            if set(overrides) - set(policy['stages']):
+                raise ValueError('MR engineering overrides reference an undeclared stage')
+            if previous_contract is not None:
+                prior_policy = load_json_object(store.inspect_run(previous_id) / 'stage_policy.json')
+                consumed_stages = {'trace'}
+                if list(Step).index(point.step) >= list(Step).index(Step.MIRROR):
+                    consumed_stages.add('mr_mirror_response_basis')
+                if list(Step).index(point.step) >= list(Step).index(Step.FIRST_PRISM):
+                    consumed_stages.update(('solve_fields', 'mr_native_condition'))
+                if any(policy['stages'].get(name) != prior_policy['stages'].get(name)
+                       or overrides.get(name, {}) != previous_contract['overrides'].get(name, {})
+                       for name in consumed_stages):
+                    raise ValueError('MR anchor cannot verify changed consumed stage policy')
+                if source_revision is None:
+                    source_revision = previous_contract['source_revision']
+                elif source_revision != previous_contract['source_revision']:
+                    raise ValueError('MR anchor cannot verify a changed consumed source revision')
+            import hashlib
+            identity = dict(request=wire, native_oa=native_oa, assets=assets, anchor=anchor,
+                oa_source=source, stage_policy_sha256=hashlib.sha256(policy_bytes).hexdigest().upper(),
+                overrides=overrides, source_revision=source_revision,
+                input_records=sorted(input_records.values(), key=lambda record: record['path']))
+            digest = canonical_json_sha256(identity)
+            run_id = digest[:32].lower()
+            try:
+                store.run_status(run_id)
+            except KeyError:
+                try:
+                    _, work = store.begin_run(run_id=run_id, scope='mrtof', operation='operating-request')
+                except FileExistsError as error:
+                    raise ValueError('MR operating request is already being registered') from error
+                with store.run_writer(run_id):
+                    store.mark_running(run_id)
+                    try:
+                        (work / 'stage_policy.json').write_bytes(policy_bytes)
+                        write_json_atomic(work / 'operating_request.json', dict(
+                            schema_version=1, role='mr_operating_request', run_id=run_id,
+                            identity=identity, identity_sha256=digest, stamp=datetime.now().strftime('%Y%m%d_%H%M%S')))
+                        store.publish_run(work, run_id=run_id, required_assets=(
+                            design.assembly_asset_id, design.conditions_asset_id))
+                    except BaseException as error:
+                        status = store.run_status(run_id)
+                        if status['execution_status'] == 'running' and status['publication_status'] != 'publishing':
+                            store.finish_run(run_id, 'failed', reason=str(error))
+                        raise
+            document = _read_operating_request(store, run_id)
+            if document['identity'] != identity:
+                raise ValueError('MR operating request identity collision')
+        else:
+            selected = store.run_status(resume_run_id)
+            direct_request = Path(selected['run_path']).parent.name == 'operating-request'
+            if direct_request:
+                run_id = resume_run_id
+                document = _read_operating_request(store, run_id)
+                identity = document['identity']
+            current = None if direct_request else resume_run_id
+            seen = set()
+            request_id = run_id if direct_request else None
+            while current is not None:
+                if current in seen:
+                    raise ValueError('MR workpoint lineage contains a cycle')
+                seen.add(current)
+                point = held.enter_context(hold_published_workpoint(store, current))
+                current_root = store.inspect_run(current)
+                held.enter_context(guarded_file_identity(current_root / 'run_manifest.json'))
+                held.enter_context(guarded_file_identity(current_root / 'summary.json'))
+                store.inspect_run(current)
+                summary = load_json_object(current_root / 'summary.json')
+                linked = summary.get('request_run_id')
+                if request_id is None:
+                    if linked is None:
+                        matches = []
+                        for row in store.list_runs(scope='mrtof', operation='operating-request'):
+                            if row['execution_status'] != 'succeeded':
+                                continue
+                            candidate = _read_operating_request(store, row['run_id'])
+                            saved = candidate['identity']
+                            source = saved['anchor']
+                            if (source is not None and source['run_id'] == point.run_id
+                                    and source['manifest_sha256'] == file_sha256(current_root / 'run_manifest.json')
+                                    and saved['assets']['assembly']['asset_id'] == point.design.assembly_asset_id
+                                    and saved['assets']['conditions']['asset_id'] == point.design.conditions_asset_id):
+                                matches.append(candidate)
+                        if len(matches) != 1:
+                            raise ValueError('MR workpoint has no unique sealed authored request')
+                        linked = matches[0]['run_id']
+                    request_id = linked
+                    document = _read_operating_request(store, request_id)
+                    identity = document['identity']
+                    anchor_id = identity['anchor']['run_id'] if identity['anchor'] is not None else None
+                if point.run_id == anchor_id:
+                    break
+                if (linked != request_id or point.design.assembly_asset_id != identity['assets']['assembly']['asset_id']
+                        or point.design.conditions_asset_id != identity['assets']['conditions']['asset_id']):
+                    raise ValueError('MR workpoint request lineage differs')
+                current = point.previous_run_id
+            if request_id is None:
+                raise ValueError('MR workpoint has no sealed authored request')
+            run_id = request_id
+            if not direct_request and anchor_id is not None and anchor_id not in seen:
+                raise ValueError('MR workpoint does not descend from its request anchor')
+            for entry in identity['assets'].values():
+                _, _, records = held.enter_context(store.claim_token_with_records(entry['asset_id'], verify=True))
+                if records != entry['records']:
+                    raise ValueError('MR request scientific asset identity differs')
+        held.enter_context(store.exclusive_run_control(run_id))
+        root = store.inspect_run(run_id)
+        for name in ('operating_request.json', 'stage_policy.json'):
+            held.enter_context(guarded_file_identity(root / name))
+        if _read_operating_request(store, run_id) != document:
+            raise ValueError('MR operating request changed while being held')
+        anchor = identity['anchor']
+        if anchor is not None:
+            point = held.enter_context(hold_published_workpoint(store, anchor['run_id']))
+            anchor_path = store.inspect_run(point.run_id) / 'run_manifest.json'
+            held.enter_context(guarded_file_identity(anchor_path, expected_bytes=anchor_path.stat().st_size,
+                                                     expected_sha256=anchor['manifest_sha256']))
+            if (file_sha256(anchor_path) != anchor['manifest_sha256']
+                    or point.design.assembly_asset_id != identity['assets']['assembly']['asset_id']
+                    or point.design.conditions_asset_id != identity['assets']['conditions']['asset_id']):
+                raise ValueError('MR request anchor identity differs')
+        if identity['oa_source'] is not None:
+            source = identity['oa_source']
+            source_path = store.inspect_run(source['run_id']) / 'run_manifest.json'
+            held.enter_context(guarded_file_identity(source_path, expected_bytes=source_path.stat().st_size,
+                                                     expected_sha256=source['manifest_sha256']))
+            if (store.run_status(source['run_id'])['execution_status'] != 'succeeded'
+                    or file_sha256(source_path) != source['manifest_sha256']):
+                raise ValueError('MR request OA source identity differs')
+        for record in identity['input_records']:
+            held.enter_context(guarded_file_identity(record['path'], expected_bytes=record['bytes'],
+                                                     expected_sha256=record['sha256']))
+        values = dict(identity['request'])
+        if identity['native_oa']:
+            values['oa'] = dict(values['oa'], request=NativeTraceRequest(values['oa']['request']))
+        yield (run_id, document['stamp'], MrOperatingPointRequest(**values), root / 'stage_policy.json',
+               identity['overrides'], identity['source_revision'])
 
 
 def _assembly_mount(store, design: Design, component_id: str) -> RigidTransform:
@@ -195,7 +512,7 @@ def _assembly_mount(store, design: Design, component_id: str) -> RigidTransform:
 
 
 def publish_oa_focus_workpoint(store, design: Design, *, source_run_id: str,
-                               reference_particle_id: int) -> str:
+                               reference_particle_id: int, request_run_id: str | None = None) -> str:
     """Place OA in MR from an already sealed public OA trace; retain its existing evidence."""
     from msplatform.applications.oa_focus_results import hold_focus_trace
     from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -228,7 +545,8 @@ def publish_oa_focus_workpoint(store, design: Design, *, source_run_id: str,
                 "mirror_axial_energy_per_charge_v": axial_energy, "reference_state": reference,
             })
             return publish_workpoint(store, work, design, Step.OA_FOCUS, None,
-                                     run_id=run, required_assets=source["required_assets"])
+                                     run_id=run, required_assets=source["required_assets"],
+                                     request_run_id=request_run_id)
 
 
 def resolve_focused_assembly(store, oa: Workpoint) -> dict:
@@ -303,7 +621,7 @@ def publish_sampled_mirror_workpoint(
     seed_voltages_v: Sequence[float], voltage_bounds_v: Mapping[str, Sequence[float]],
     energy_offsets_v: tuple[float, float], slope_step_v: float, slope_tolerance_per_v: float,
     margin_mm: float, jacobian_relative_step: float, least_squares_relative_tolerance: float,
-    maximum_evaluations: int,
+    maximum_evaluations: int, request_run_id: str | None = None,
 ) -> str:
     """Fit directly against the stopped regional response published for this OA focus."""
     from msplatform.applications.mr_condition_sources import hold_sampled_mirror_response_pair
@@ -354,10 +672,11 @@ def publish_sampled_mirror_workpoint(
             "response_run": response_run, "fit_options": fit_options,
         })
         return publish_workpoint(store, work, oa.design, Step.MIRROR, oa,
-                                 run_id=run_id, required_assets=(response["asset_id"],))
+                                 run_id=run_id, required_assets=(response["asset_id"],), request_run_id=request_run_id)
 
 
-def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: str) -> str:
+def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: str,
+                                   request_run_id: str | None = None) -> str:
     """Select the same run's slow-axis energy without re-fitting its mirror."""
     from msplatform.applications.mr_condition_sources import hold_sampled_mirror_response_pair
     from msplatform.components.multi_reflection_tof.mirror_exact_k import solve_sampled_drift_period
@@ -389,7 +708,7 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
             births_sha256=observed_focus["births_sha256"],
         ))
         return publish_workpoint(store, work, saved.design, Step.DRIFT_PERIOD, saved,
-                                 run_id=run_id, required_assets=(response["asset_id"],))
+                                 run_id=run_id, required_assets=(response["asset_id"],), request_run_id=request_run_id)
 
 
 def detector_mirror_direction(store, drift: Workpoint) -> dict:
@@ -1014,7 +1333,8 @@ def _require_stripe_closure(model, trial):
         raise ValueError("Stripe trial did not measure the admitted slow-turn phase and both residuals")
 
 
-def fit_stripe_workpoint(store, second_prism: Workpoint, run_trial, *, maximum_trials: int) -> str:
+def fit_stripe_workpoint(store, second_prism: Workpoint, run_trial, *, maximum_trials: int,
+                         request_run_id: str | None = None) -> str:
     """Fit the active Stripe voltages from one sealed P2, then publish a measured checkpoint.
 
     The injected operation runs a trial at the given pair and returns its sealed
@@ -1046,7 +1366,8 @@ def fit_stripe_workpoint(store, second_prism: Workpoint, run_trial, *, maximum_t
                 key: selected[key] for key in ("trajectory", "stripe_biases_v", "observation")
             })
             return publish_workpoint(store, work, second_prism.design, Step.STRIPE_FOCUS, second_prism,
-                                     run_id=run, required_assets=(selected["trajectory_asset_id"], *selected["field_assets"]))
+                                     run_id=run, required_assets=(selected["trajectory_asset_id"], *selected["field_assets"]),
+                                     request_run_id=request_run_id)
 
 
 def measure_detector_focus(store, stripe: Workpoint, run_trial, *,
@@ -1120,7 +1441,8 @@ def _detector_geometry(held, store, design, frame_id):
 
 
 def publish_detector_workpoint(store, stripe: Workpoint, *, trajectory_reference,
-                               te1_coordinate: float, maximum_abs_slope_us_per_mm: float) -> str:
+                               te1_coordinate: float, maximum_abs_slope_us_per_mm: float,
+                               request_run_id: str | None = None) -> str:
     """Publish a measured detector trial only within the explicitly supplied slope limit (µs/mm)."""
     from msplatform.execution.recorded_file_removal import write_json_atomic
 
@@ -1140,7 +1462,7 @@ def publish_detector_workpoint(store, stripe: Workpoint, *, trajectory_reference
             write_json_atomic(work / "detector_focus.json", dict(measured, te1_coordinate=te1_coordinate,
                 maximum_abs_slope_us_per_mm=maximum_abs_slope_us_per_mm))
             return publish_workpoint(store, work, stripe.design, Step.DETECTOR_FOCUS, stripe,
-                                     run_id=run, required_assets=(asset,))
+                                     run_id=run, required_assets=(asset,), request_run_id=request_run_id)
 
 
 def _require_detector_focus(slope, limit):
@@ -1196,7 +1518,8 @@ def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances, *
         _stripe_entry_from_trace(metadata, data)
 
 
-def publish_second_prism_workpoint(store, first_prism: Workpoint, *, trajectory_reference, targets, tolerances):
+def publish_second_prism_workpoint(store, first_prism: Workpoint, *, trajectory_reference, targets, tolerances,
+                                   request_run_id: str | None = None):
     """Retain just the selected transport result and its fit limits, not the individual trials."""
     from msplatform.execution.recorded_file_removal import write_json_atomic
 
@@ -1213,7 +1536,7 @@ def publish_second_prism_workpoint(store, first_prism: Workpoint, *, trajectory_
             write_json_atomic(work / "second_prism.json",
                               dict(trajectory=trajectory_reference, targets=targets, tolerances=tolerances))
             return publish_workpoint(store, work, saved.design, Step.SECOND_PRISM, saved,
-                                     run_id=run, required_assets=(asset,))
+                                     run_id=run, required_assets=(asset,), request_run_id=request_run_id)
 
 
 @contextmanager
