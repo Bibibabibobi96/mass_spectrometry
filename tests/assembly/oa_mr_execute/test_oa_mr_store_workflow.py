@@ -50,7 +50,19 @@ class OaMrControllerExecutableTests(unittest.TestCase):
                     session.input_dir = directory
                     session.run_id = RUN_ID
                     session.capacity_session = {}
-                    session.run_process.return_value = {"observation": {"exit_code": 1}}
+                    native_work = directory / "native-work"
+                    native_work.mkdir()
+                    session.native_work_directory.return_value = native_work
+                    session.writers_stopped = True
+
+                    def stopped_controller(*args, **kwargs):
+                        (native_work / "writers_stopped.json").write_text(json.dumps({
+                            "schema_version": 1, "role": "oa_mr_private_writers_stopped",
+                            "run_id": RUN_ID, "transport_sha256": "",
+                        }), encoding="utf-8")
+                        return {"observation": {"exit_code": 1}}
+
+                    session.run_process.side_effect = stopped_controller
                     with (patch.object(transport, "_controller_arguments", return_value=["-DataPath", "science"]),
                           patch.object(application, "declare_stage_payload", return_value=[]),
                           self.assertRaisesRegex(RuntimeError, "scientific controller failed")):
@@ -65,6 +77,23 @@ class OaMrControllerExecutableTests(unittest.TestCase):
                         str(context.python_executable), "-RepoRoot", str(root), "-DataPath", "science", *expected])
                     self.assertEqual(context.tools, tools)
                     self.assertEqual(request, {"repository_root": str(root)})
+                    session.mark_native_work_writer_uncertain.assert_not_called()
+
+    def test_private_stop_rejects_missing_or_foreign_receipt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            session = Mock(spec=RunSession)
+            session.run_id = RUN_ID
+            session.writers_stopped = True
+            for receipt in (None, {"schema_version": 1, "role": "oa_mr_private_writers_stopped",
+                                   "run_id": "other", "transport_sha256": ""}):
+                with self.subTest(receipt=receipt):
+                    if receipt is not None:
+                        (work / "writers_stopped.json").write_text(json.dumps(receipt), encoding="utf-8")
+                    with self.assertRaises((FileNotFoundError, ValueError)):
+                        application._confirm_private_stop(session, work, None)
+                    session.mark_native_work_writer_uncertain.assert_called_once_with(True)
+                    session.mark_native_work_writer_uncertain.reset_mock()
 
 
 @unittest.skipUnless(os.name == "nt" and PWSH, "Windows PowerShell 7 required")

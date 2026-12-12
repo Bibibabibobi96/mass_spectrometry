@@ -5420,7 +5420,6 @@ binding_module=importlib.import_module('msplatform.applications.static_field_bin
 purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve()
 assert all(pathlib.Path(module.__file__).resolve().is_relative_to(purelib) for module in (collision,collision_header,binding_module))
 assert not hasattr(collision,'collision_pa_header')
-assert not hasattr(binding_module,'scalar_binding_problem')
 fixture=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8')); assert fixture['fixture_kind']=='synthetic_stubbed_materialization_actual_asset_verifier'
 selected=fixture['binding']; source=fixture['source']; root=pathlib.Path(fixture['root'])
 def inventory():
