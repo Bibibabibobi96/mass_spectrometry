@@ -1012,22 +1012,22 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
 
                 continuation = dict(continuation_run_id='a' * 32, continuation_stamp='20261212_101500')
                 failed_id = fields._prism_continuation_trial_id('a' * 32, '20261212_101500', 12)
-                fresh_id = fields._prism_continuation_trial_id('a' * 32, '20261212_101500', 13)
-                failed_ref = {'path': str(self.root / 'automatic' / 'run_manifest.json')}
-                def charge_attempt(_held, _store, attempt, **_kwargs):
-                    pair = tuple(attempt['voltages_v'])
-                    return attempt['manifest']['path'], pair, ('F' if pair == (145., -140.) else 'D') * 64
-
-                charge.side_effect = charge_attempt
                 store.native_run_status.side_effect = lambda run_id: {'state': 'failed'} if run_id == failed_id else None
-                with patch.object(fields, '_recover_prism_continuation_trial', side_effect=lambda _h, _s, run_id:
-                        {'failed_manifest': failed_ref, 'voltages_v': [142.5, -140.]} if run_id == failed_id else None):
+                with patch.object(fields, '_recover_prism_continuation_trial',
+                                  side_effect=ValueError('native Fly already failed; flight is charged')):
                     for _ in range(2):
-                        self.assertEqual(fields.fit_prism_transport(None, **dict(options, spent_trials=[spent],
-                                                                                **continuation)), 'sealed')
-                        self.assertEqual(trace.call_args.kwargs['trial_prism_biases_v'], (141.25, -140.))
-                        self.assertEqual(trace.call_args.kwargs['continuation_trial_run_id'], fresh_id)
+                        with self.assertRaisesRegex(ValueError, 'already failed'):
+                            fields.fit_prism_transport(None, **dict(options, spent_trials=[spent], **continuation))
+                        trace.assert_not_called()
                 store.native_run_status.side_effect = None
+                trace.reset_mock()
+                store.native_run_status.return_value = None
+                trace.side_effect = RuntimeError('Stopped Fly had no complete observation')
+                with patch.object(fields, '_recover_prism_continuation_trial', return_value=None):
+                    with self.assertRaisesRegex(RuntimeError, 'no complete observation'):
+                        fields.fit_prism_transport(None, **dict(options, spent_trials=[spent], **continuation))
+                self.assertEqual(trace.call_count, 1)
+                self.assertEqual(trace.call_args.kwargs['continuation_trial_run_id'], failed_id)
                 trace.reset_mock()
                 trace.side_effect = None
                 trace.return_value = dict(trajectory='new', prism_biases_v=[145., -140.],
@@ -1086,9 +1086,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(result['product_id'], 'trajectory')
             self.assertEqual(result['manifest']['path'], str(manifest_path))
             status['state'] = 'failed'
-            result = fields._recover_prism_continuation_trial(held, store, run_id)
-            self.assertEqual(result['voltages_v'], [140., -140.])
-            self.assertEqual(result['failed_manifest']['path'], str(manifest_path))
+            with self.assertRaisesRegex(ValueError, 'already failed after native Fly'):
+                fields._recover_prism_continuation_trial(held, store, run_id)
             completion.write_text(json.dumps({'writer_completion': {'operations': [
                 {'operation_id': 'verify_tracing_iob'}]}}), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'failed before native Fly'):

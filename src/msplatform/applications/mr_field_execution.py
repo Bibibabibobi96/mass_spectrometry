@@ -1513,7 +1513,7 @@ def _recover_prism_continuation_trial(held, store, run_id):
         fly_started = any(item['operation_id'] == 'fly' for item in operations)
         if not fly_started:
             raise ValueError(f'MR prism trial {run_id} failed before native Fly; no flight was charged')
-        return {'failed_manifest': record, 'voltages_v': request['payload'].get('continuation_trial_voltages_v')}
+        raise ValueError(f'MR prism trial {run_id} already failed after native Fly; its flight is charged')
     return {'manifest': record, 'product_id': 'trajectory'}
 
 
@@ -1813,30 +1813,6 @@ def fit_prism_transport(
 
         recovered_seen = 0
 
-        def charge_failed(recovered, pair):
-            nonlocal first_request
-            if recovered['voltages_v'] != list(pair):
-                raise ValueError('Stopped MR prism trial differs from its proposed continuation pair')
-            if first_request is None:
-                from msplatform.applications.mr_condition_sources import enter_native_stage
-
-                with _hold_workpoint_result(artifact_store, parent.run_id,
-                        expected_step=Step.FIRST_PRISM) as (point, original):
-                    if point != parent:
-                        raise ValueError('Stopped prism flight requires the original first-prism workpoint')
-                    _, first_manifest, _, _, _ = enter_native_stage(bank_holds, artifact_store,
-                        original.reference['manifest'], mode='mr_prism_transport', ready=True)
-                    first_request = load_json_object(Path(first_manifest['inputs']['execution_request']['path']))
-            run_id, failed_pair, physical_sha = _hold_spent_prism_trial(bank_holds, artifact_store,
-                {'manifest': recovered['failed_manifest'], 'voltages_v': recovered['voltages_v']},
-                drift=saved, drift_result=drift_result, trace_inputs=trace_inputs, first_request=first_request)
-            if run_id in history_ids or failed_pair in history_pairs or physical_sha in spent_physics:
-                raise ValueError('Spent MR prism flight is already included in the trial budget')
-            history_ids.add(run_id)
-            history_pairs.add(failed_pair)
-            spent_pairs.add(failed_pair)
-            spent_physics.add(physical_sha)
-
         def measure(voltages):
             nonlocal recovered_seen
             pair = tuple(map(float, voltages))
@@ -1856,25 +1832,9 @@ def fit_prism_transport(
                     recovered = _recover_prism_continuation_trial(bank_holds, artifact_store, trial_id)
                     if recovered is not None:
                         recovered_seen += 1
-                        if 'failed_manifest' in recovered:
-                            charge_failed(recovered, pair)
-                            raise SpentPrismTrial()
                         replay['recorded_trial_reference'] = recovered
-                try:
-                    trial = trace_prism_transport(context, artifact_store=artifact_store, drift=saved,
-                        trial_prism_biases_v=pair, approved_native=True, **replay, **bank_options, **trace_inputs)
-                except Exception as failure:
-                    if continuation_run_id is not None and 'recorded_trial_reference' not in replay:
-                        try:
-                            stopped = _recover_prism_continuation_trial(bank_holds, artifact_store, trial_id)
-                            if stopped is not None and 'failed_manifest' in stopped:
-                                charge_failed(stopped, pair)
-                                raise SpentPrismTrial() from failure
-                        except SpentPrismTrial:
-                            raise
-                        except Exception as refused:
-                            failure.add_note('Stopped MR prism flight could not be charged: ' + str(refused))
-                    raise
+                trial = trace_prism_transport(context, artifact_store=artifact_store, drift=saved,
+                    trial_prism_biases_v=pair, approved_native=True, **replay, **bank_options, **trace_inputs)
                 if trial['prism_biases_v'] != list(pair):
                     raise ValueError('MR prism trial observation belongs to a different voltage pair')
                 measured = trial['observation']
