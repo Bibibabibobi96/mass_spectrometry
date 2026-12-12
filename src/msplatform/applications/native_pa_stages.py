@@ -348,6 +348,7 @@ def _resume_regional_fast_adjust_family(held, context, *, store, stopped_source,
                            for name in ('scalar_pa', 'surface', 'geometry_authority') if row[name] is not None)]
             immutable = list({record['path']: record for record in immutable}.values())
             with protect_native_source_claims(store, (source['claim_id'],)):
+                session.native_work_directory()
                 session.run_process('verify_regional_family', executable=context.tools['simion'], role='SIMION',
                     stage='prepare', arguments=['--nogui', '--noprompt', 'lua', str(assembler), '--regional-reopen',
                     str(control)], limits=limits, immutable_input_records=immutable, run_in_native_work=True)

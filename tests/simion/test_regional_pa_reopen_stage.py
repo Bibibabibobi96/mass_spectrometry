@@ -98,10 +98,12 @@ class StoppedRegionalStageTests(unittest.TestCase):
         def run_stage(_context, **kwargs):
             self.assertEqual(kwargs['expected_operation_ids'], ('verify_regional_family',))
             session = SimpleNamespace(input_dir=self.root, result_dir=self.root,
+                native_work_directory=lambda: (self.root / 'native-work').mkdir(),
                 declare_file=lambda path, role: path, run_process=run_process)
             return kwargs['action'](session)
 
         def run_process(operation, **kwargs):
+            self.assertTrue(kwargs['run_in_native_work'] and (self.root / 'native-work').is_dir())
             self.operations.append((operation, kwargs['arguments'], kwargs['limits']))
             self.assertIn('--regional-reopen', kwargs['arguments'])
             self.assertNotIn('--regional-build', kwargs['arguments'])
