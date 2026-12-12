@@ -696,6 +696,13 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertEqual(bank.call_args.kwargs["required_generation"], "sealed-current")
                 self.assertIs(bank.call_args.kwargs["first"], first_prism)
                 requested.clear()
+                bank.reset_mock()
+                stopped = {"inventory_sha256": "proof"}
+                self.assertEqual(fields.fit_prism_transport(
+                    SimpleNamespace(), **dict(steady, stopped_regional_source=stopped)), "sealed-fit")
+                self.assertIs(bank.call_args.kwargs["stopped_source"], stopped)
+                self.assertEqual(bank.call_args.kwargs["seed"], (140., -140.))
+                requested.clear()
                 measured.side_effect = trace
                 self.assertEqual(fields.fit_prism_transport(SimpleNamespace(), **dict(steady, drive={"pulse": {}})),
                                  "sealed-fit")
@@ -738,13 +745,13 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             measured.return_value = {"observation": {}, "prism_biases_v": [141., -140.]}
             with self.assertRaisesRegex(ValueError, "different voltage pair"):
                 fields.fit_prism_transport(SimpleNamespace(), **options)
-            self.assertEqual(publish.call_count, 3)
+            self.assertEqual(publish.call_count, 4)
 
             measured.return_value = {"trajectory": "seed", "prism_biases_v": [140., -140.],
                 "observation": {"positive_mirror_turn_y_mm": origin_y, "tangent_ratio_vy_over_vz": .27}}
             with self.assertRaisesRegex(ValueError, "prefix extends beyond the accepted solution"):
                 fields.fit_prism_transport(SimpleNamespace(), **options)
-            self.assertEqual(publish.call_count, 3)
+            self.assertEqual(publish.call_count, 4)
             options["recorded_trials"] = options["recorded_trials"][:1]
 
             # Use two-sided angle, not a symmetric window on the tangent ratio.
@@ -764,6 +771,103 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "no budget for a complete measured proposal"):
                             fields.fit_prism_transport(SimpleNamespace(), **dict(options, maximum_trials=1))
                     self.assertEqual(measured.call_count, 1)
+
+    def test_prism_fit_counts_historical_flights_without_reusing_their_measurements(self):
+        from unittest.mock import Mock
+        from msplatform.applications import mr_condition_sources
+
+        design = operating.Design('assembly', 'conditions')
+        drift = operating.Workpoint('drift', design, operating.Step.DRIFT_PERIOD, 'mirror')
+        first = operating.Workpoint('first', design, operating.Step.FIRST_PRISM, drift.run_id)
+        model = read_current_physical_model(self.request['physical_model']['path']).document
+        (self.root / 'physical_model.json').write_text(json.dumps(model), encoding='utf-8')
+        (self.root / 'drift_period.json').write_text(json.dumps(dict(
+            reference_state=dict(charge_state=1), target_tangent_ratio_vy_over_vz=.27,
+            reference_particle_id=1)), encoding='utf-8')
+        (self.root / 'run_manifest.json').write_text('{}', encoding='utf-8')
+        birth = self.root / 'birth.json'
+        birth.write_text('{}', encoding='utf-8')
+        clock = self.root / 'clock.json'
+        clock.write_text('{}', encoding='utf-8')
+        old_clock = self.root / 'old-runtime' / 'clock.json'
+        old_clock.parent.mkdir()
+        old_clock.write_text('{}', encoding='utf-8')
+        author = self.root / 'author.json'
+        author.write_text(json.dumps(dict(composition_plan=self.request['composition_plan'],
+                                          physical_model=self.request['physical_model'])), encoding='utf-8')
+        source = file_record(author)
+        birth_record, clock_record = file_record(birth), file_record(clock)
+        drift_manifest = file_record(self.root / 'run_manifest.json')
+        commitments = [source, self.request['composition_plan'], self.request['physical_model'],
+                       birth_record, clock_record, drift_manifest]
+        shared_source = file_record(self.root / 'run_manifest.json')
+        controls = dict(action='trace_prism_transport', drive={'groups': {}}, propagation={}, numerics={},
+                        plane_tolerance_mm=1e-8, reference_particle_id=1, mirror_turn={'frame_id': 'mr'})
+        references, requests = [], {}
+        for index in range(11):
+            request = self.root / f'prior-{index}.json'
+            recorded_inputs = (commitments if index == 0 else
+                               [file_record(old_clock) if record is clock_record else record
+                                for record in commitments])
+            request.write_text(json.dumps(dict(payload=controls, capacity=dict(
+                commitment_inputs=recorded_inputs, source_references=[dict(manifest_record=shared_source)]))),
+                encoding='utf-8')
+            reference = dict(manifest=dict(path=str(request)), product_id='trajectory')
+            references.append(reference)
+            requests[str(request)] = request
+        original = SimpleNamespace(reference=references[0], metadata={'clock': {'clock_epoch_id': 'clock'}})
+        trajectories = {str(self.root / f'prior-{i}.json'): SimpleNamespace(metadata={
+            'clock': {'clock_epoch_id': 'clock'}, 'prism_biases_v': [130. + i, -140.]})
+                        for i in range(1, 11)}
+        store = Mock()
+        store.inspect_run.return_value = self.root
+        store.claim_verified.return_value = nullcontext(self.root)
+        options = dict(artifact_store=store, first_prism=first, maximum_trials=20, approved_native=True,
+            turn_y_tolerance_mm=.10, angle_tolerance_degrees=.01, historical_trials=references[1:],
+            initial_voltages_v=(145., -140.), field_request={'source_request': source}, source_record=birth_record,
+            clock_records={'epoch': clock_record}, drive=controls['drive'], propagation=controls['propagation'],
+            numerics=controls['numerics'], plane_tolerance_mm=controls['plane_tolerance_mm'])
+        origin_y = model['dual_stripe_l0']['theory_function_coordinate_registration']['function_y_zero_project_y_mm']
+
+        def enter(_stack, _store, record, **_kwargs):
+            request = requests[record['path']]
+            return record, {'inputs': {'execution_request': {'path': str(request)}}}, None, None, None
+
+        def history(_held, _store, reference, **_kwargs):
+            return trajectories[reference['manifest']['path']], 'historical-asset'
+
+        with (patch.object(operating, 'hold_published_workpoint',
+                           side_effect=lambda _store, run: nullcontext({'drift': drift, 'first': first}[run])),
+              patch.object(operating, '_hold_workpoint_result', return_value=nullcontext((first, original))),
+              patch.object(operating, 'hold_first_prism_trajectory', side_effect=history),
+              patch.object(mr_condition_sources, 'enter_native_stage', side_effect=enter),
+              patch.object(operating, 'second_prism_seed', return_value=(140., SimpleNamespace(prism_bias_v=-140.))),
+              patch.object(operating, 'publish_second_prism_workpoint', return_value='sealed') as publish,
+              patch.object(fields, 'trace_prism_transport', return_value=dict(trajectory='new',
+                  prism_biases_v=[145., -140.], observation=dict(positive_mirror_turn_y_mm=origin_y,
+                                                               tangent_ratio_vy_over_vz=.27))) as trace):
+            self.assertEqual(fields.fit_prism_transport(None, **options), 'sealed')
+            self.assertEqual(trace.call_count, 1)
+            self.assertEqual(trace.call_args.kwargs['trial_prism_biases_v'], (145., -140.))
+            self.assertEqual(publish.call_args.kwargs['trajectory_reference'], 'new')
+            trace.reset_mock()
+            with self.assertRaisesRegex(ValueError, 'already flown'):
+                fields.fit_prism_transport(None, **dict(options, initial_voltages_v=(131., -140.)))
+            trace.assert_not_called()
+            with self.assertRaisesRegex(ValueError, 'exhausted'):
+                fields.fit_prism_transport(None, **dict(options, maximum_trials=10))
+            trace.assert_not_called()
+            with self.assertRaisesRegex(ValueError, 'starting voltage pair'):
+                fields.fit_prism_transport(None, **dict(options, initial_voltages_v=None))
+            with self.assertRaisesRegex(ValueError, 'voltage pairs must be unique'):
+                fields.fit_prism_transport(None, **dict(options, historical_trials=references[1:2] * 2))
+            with self.assertRaisesRegex(ValueError, 'within the total trial budget'):
+                fields.fit_prism_transport(None, **dict(options, maximum_trials=9))
+            trace.assert_not_called()
+            trajectories[str(self.root / 'prior-1.json')].metadata['clock'] = {'clock_epoch_id': 'other'}
+            with self.assertRaisesRegex(ValueError, 'source or clock'):
+                fields.fit_prism_transport(None, **options)
+            trace.assert_not_called()
 
     def test_prism_triangles_slots_and_shield_clearance_use_the_current_design(self):
         model = read_current_physical_model(self.request["physical_model"]["path"]).document

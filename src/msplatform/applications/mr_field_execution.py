@@ -1463,7 +1463,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
 def fit_prism_transport(
     context, *, artifact_store, first_prism,
     turn_y_tolerance_mm, angle_tolerance_degrees,
-    maximum_trials, approved_native=False, recorded_trials=(), **trace_inputs,
+    maximum_trials, approved_native=False, recorded_trials=(), historical_trials=(),
+    initial_voltages_v=None, stopped_regional_source=None, **trace_inputs,
 ):
     """Replay the saved trial prefix, then fit and publish the measured P1/P2 result."""
     import numpy as np
@@ -1472,8 +1473,9 @@ def fit_prism_transport(
     from msplatform.analysis.two_coordinate_control import accepted_secant_update
 
     from msplatform.applications.mr_operating_point import (
-        Step, hold_published_workpoint, prism_target_tangent_ratio, publish_second_prism_workpoint,
-        second_prism_seed, _prism_fit_angle_degrees,
+        Step, _hold_workpoint_result, hold_first_prism_trajectory, hold_published_workpoint,
+        prism_target_tangent_ratio, publish_second_prism_workpoint, second_prism_seed,
+        _prism_fit_angle_degrees,
     )
     from msplatform.components.multi_reflection_tof.prism_handoff import audit_two_prism_voltage_definition
     from msplatform.components.multi_reflection_tof.two_prism_transport import two_prism_initial_search_bounds
@@ -1491,6 +1493,12 @@ def fit_prism_transport(
             or any(not isinstance(reference, Mapping) for reference in recorded_trials)):
         raise ValueError('Saved prism trials must be an ordered trajectory prefix within the total trial budget')
     recorded_trials = tuple(recorded_trials)
+    if (not isinstance(historical_trials, (list, tuple))
+            or len(historical_trials) + len(recorded_trials) > maximum_trials
+            or any(not isinstance(reference, Mapping) for reference in historical_trials)):
+        raise ValueError('Historical prism trials must fit within the total trial budget')
+    if historical_trials and initial_voltages_v is None:
+        raise ValueError('Historical prism trials require an explicit new starting voltage pair')
 
     with hold_published_workpoint(artifact_store, first_prism.run_id) as parent:
         if parent != first_prism or parent.step is not Step.FIRST_PRISM:
@@ -1511,6 +1519,81 @@ def fit_prism_transport(
                for value, lo, hi in zip(seed, lower, upper, strict=True)):
             raise ValueError('P1/P2 seed voltages exceed the declared initial search window')
 
+        history_pairs = set()
+        if historical_trials:
+            from msplatform.applications.mr_condition_sources import enter_native_stage, same_stage_record
+
+            with _hold_workpoint_result(artifact_store, parent.run_id, expected_step=Step.FIRST_PRISM) as (point, original):
+                if point != parent:
+                    raise ValueError('Historical prism trials require the original first-prism workpoint')
+                original_reference = original.reference
+                _, first_manifest, _, _, _ = enter_native_stage(
+                    bank_holds, artifact_store, original_reference['manifest'], mode='mr_prism_transport', ready=True)
+                first_request = load_json_object(Path(first_manifest['inputs']['execution_request']['path']))
+                source_request = trace_inputs['field_request']['source_request']
+                author = load_json_object(Path(source_request['path']))
+                required = [source_request, author['composition_plan'], author['physical_model'],
+                            trace_inputs['source_record'],
+                            file_record(artifact_store.inspect_run(saved.run_id) / 'run_manifest.json')]
+                clocks = list(trace_inputs['clock_records'].values())
+                def includes(records, item):
+                    return any(row.get('bytes') == item['bytes']
+                               and str(row.get('sha256', '')).lower() == item['sha256'].lower()
+                               and same_stage_record(item, row) for row in records)
+
+                def includes_clock(records, item):
+                    return any(Path(row.get('path', '')).name == Path(item['path']).name
+                               and row.get('bytes') == item['bytes']
+                               and str(row.get('sha256', '')).lower() == item['sha256'].lower()
+                               for row in records)
+
+                first_inputs = first_request['capacity']['commitment_inputs']
+                if (any(not includes(first_inputs, item) for item in required)
+                        or any(not includes_clock(first_inputs, item) for item in clocks)):
+                    raise ValueError('Historical prism source differs from the original first-prism input')
+                payload_names = ('action', 'drive', 'propagation', 'numerics', 'reference_particle_id',
+                                 'plane_tolerance_mm', 'mirror_turn')
+                anchor = first_request['payload']
+                if any(anchor[name] != trace_inputs[name] for name in
+                       ('drive', 'propagation', 'numerics', 'plane_tolerance_mm')):
+                    raise ValueError('Historical prism trace settings differ from the current request')
+                if anchor['reference_particle_id'] != drift_result['reference_particle_id']:
+                    raise ValueError('Historical prism reference particle differs from the drift workpoint')
+                first_sources = [row['manifest_record'] for row in first_request['capacity']['source_references']]
+                if not first_sources:
+                    raise ValueError('Historical prism source requires the original field producer')
+                for reference in historical_trials:
+                    if set(reference) != {'manifest', 'product_id'} or reference['product_id'] != 'trajectory':
+                        raise ValueError('Historical prism trial requires one exact trajectory reference')
+                    trajectory, _ = hold_first_prism_trajectory(
+                        bank_holds, artifact_store, reference, drift_run=saved.run_id)
+                    _, manifest, _, _, _ = enter_native_stage(
+                        bank_holds, artifact_store, reference['manifest'], mode='mr_prism_transport', ready=True)
+                    prior = load_json_object(Path(manifest['inputs']['execution_request']['path']))
+                    commitments = prior['capacity']['commitment_inputs']
+                    prior_sources = [row['manifest_record'] for row in prior['capacity']['source_references']]
+                    if (any(anchor[name] != prior['payload'].get(name) for name in payload_names)
+                            or len(first_sources) != len(prior_sources)
+                            or any(not same_stage_record(a, b) for a, b in zip(first_sources, prior_sources, strict=True))
+                            or any(not includes(commitments, item) for item in required)
+                            or any(not includes_clock(commitments, item) for item in clocks)
+                            or trajectory.metadata.get('clock') != original.metadata.get('clock')):
+                        raise ValueError('Historical prism trial differs from the original source or clock')
+                    pair = trajectory.metadata.get('prism_biases_v')
+                    if (not isinstance(pair, list) or len(pair) != 2
+                            or any(type(value) not in (int, float) or not math.isfinite(value) for value in pair)):
+                        raise ValueError('Historical prism trial lacks its finite applied voltage pair')
+                    pair = tuple(map(float, pair))
+                    if pair in history_pairs:
+                        raise ValueError('Historical prism trial voltage pairs must be unique')
+                    history_pairs.add(pair)
+
+        if initial_voltages_v is not None:
+            if (not isinstance(initial_voltages_v, (list, tuple)) or len(initial_voltages_v) != 2
+                    or any(type(value) not in (int, float) or not math.isfinite(value) or not lo <= value <= hi
+                           for value, lo, hi in zip(initial_voltages_v, lower, upper, strict=True))):
+                raise ValueError('MR prism starting voltages exceed the declared initial search window')
+
         targets = np.array([definition['target_project_y_mm'], _prism_fit_angle_degrees(tangent_ratio)])
         tolerances = np.array([turn_y_tolerance_mm, angle_tolerance_degrees])
         profile = model['downstream_fixed_grid_workpoint_profile']
@@ -1525,7 +1608,8 @@ def fit_prism_transport(
                     first=parent, field_request=candidate, drive=trace_inputs['drive'], oa_instance=oa,
                     oa_electrodes=trace_inputs['oa_electrodes'],
                     focused_input_asset=trace_inputs['focused_input_asset'], seed=seed, bounds=bounds,
-                    profile=profile, required_generation=required_generation)
+                    profile=profile, required_generation=required_generation,
+                    **({'stopped_source': stopped_regional_source} if stopped_regional_source is not None else {}))
             if required_generation is not None and retained_bank[0]['generation_sha256'] != required_generation:
                 raise ValueError('MR voltage family differs from its sealed recovery generation')
             return retained_bank
@@ -1536,7 +1620,9 @@ def fit_prism_transport(
         def measure(voltages):
             pair = tuple(map(float, voltages))
             if pair not in trials:
-                if len(trials) >= maximum_trials:
+                if pair in history_pairs:
+                    raise ValueError('MR prism trial was already flown in the recorded history')
+                if len(history_pairs) + len(trials) >= maximum_trials:
                     raise ValueError('MR prism fitting exhausted the native trial budget without convergence')
                 replay = ({'recorded_trial_reference': recorded_trials[len(trials)]}
                           if len(trials) < len(recorded_trials) else {})
@@ -1555,12 +1641,12 @@ def fit_prism_transport(
         def passes(observed):
             return ((targets - tolerances <= observed) & (observed <= targets + tolerances)).all()
 
-        center = np.array(seed, dtype=float)
+        center = np.array(seed if initial_voltages_v is None else initial_voltages_v, dtype=float)
         observed = measure(center)
         jacobian = None
         while not passes(observed):
             required_groups = len(center) + 1 if jacobian is None else 1
-            if maximum_trials - len(trials) < required_groups:
+            if maximum_trials - len(history_pairs) - len(trials) < required_groups:
                 raise ValueError('MR prism fitting has no budget for a complete measured proposal')
             error = (observed - targets) / scales
             scale = np.maximum(np.abs(center), 1.0)
