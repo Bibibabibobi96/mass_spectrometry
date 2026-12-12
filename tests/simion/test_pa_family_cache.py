@@ -465,11 +465,15 @@ arg={'--regional-reopen',spec,composer=composer,expected=expected}
 local pa={nx=3,ny=3,nz=3,dx_mm=1,dy_mm=1,dz_mm=1,
   symmetry='3dplanar[x]',potential_type='electric',debug_max_voltage=100000}
 function pa:point() return 500,false end
+function pa:potential_vc(x,y,z)
+  assert(x==1 and y==1 and z==1, 'baseline must use the runtime sample coordinate')
+  return 499.9999685
+end
 function pa:close() end
 simion={pas={open=function() return pa end}}
 dofile(program)
 ''', encoding='ascii')
-        for voltage, expected in (('500', 0), ('501', 1)):
+        for voltage, expected in (('499.9999685', 0), ('500', 1), ('501', 1)):
             with self.subTest(voltage=voltage):
                 result = subprocess.run([lua, str(runner), str(native_resource_path(
                     'assemble_native_fast_adjust_family.lua')), str(spec), str(composition), voltage],

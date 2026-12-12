@@ -88,6 +88,12 @@ if mode == '--regional-build' or mode == '--regional-reopen' then
       -- Reopen indexed files cold before the runtime's exact baseline load.
       local center = {}
       for axis,n in ipairs(level.dimensions) do center[axis]=math.floor((n-1)/2) end
+      local pos, sample_grid = {}, {}
+      for axis,index in ipairs(center) do
+        local origin, pitch = level.origin_mm[axis], level.pitch_mm[axis]
+        pos[axis] = origin + index*pitch
+        sample_grid[axis] = (pos[axis]-origin)/pitch
+      end
       local baseline, encoding_roundoff
       for i,path in ipairs(level.sources) do
         local source = assert(simion.pas:open(path))
@@ -97,9 +103,10 @@ if mode == '--regional-build' or mode == '--regional-reopen' then
         local w,flag = indexed:point(unpack(center))
         assert(v==w and metal==flag,'indexed regional response changed a native sample')
         if i==1 then
-          baseline=finite(v,'regional baseline potential')
+          -- Indexed bytes use point above; runtime equivalence uses the same native lookup on both fields.
+          baseline=finite(source:potential_vc(unpack(sample_grid)),'regional baseline potential')
           -- Same binary64 PA electrode-bit encoding rule as scalar_field_adapter.
-          encoding_roundoff=8*2^-52*math.max(1,math.abs(2*finite(source.debug_max_voltage,'PA header maximum')+v))
+          encoding_roundoff=8*2^-52*math.max(1,math.abs(2*finite(source.debug_max_voltage,'PA header maximum')+baseline))
         end
         source:close();indexed:close()
       end
@@ -107,11 +114,11 @@ if mode == '--regional-build' or mode == '--regional-reopen' then
       local binding = {mode='native_static_pa',scalar_pa=level.stem..'.pa0',symmetry='x',
         origin_mm=level.origin_mm,pitch_mm=level.pitch_mm,dimensions=level.dimensions,
         fast_adjust_voltages_v=settings,fast_adjust_boundary_pa=level.sources[1]}
-      local pos = {}
-      for axis,index in ipairs(center) do pos[axis]=level.origin_mm[axis]+index*level.pitch_mm[axis] end
       local v,x,y,z=raw_sample(binding,'raw_sample')(unpack(pos))
-      assert(math.abs(finite(v,'combined regional baseline')-baseline)<=encoding_roundoff,
-        'combined regional baseline differs from original native sample')
+      v=finite(v,'combined regional baseline')
+      assert(math.abs(v-baseline)<=encoding_roundoff,
+        string.format('combined regional baseline differs from original native sample (%s): %.17g vs %.17g V',
+          level.label,v,baseline))
       finite(x,'regional Ex');finite(y,'regional Ey');finite(z,'regional Ez')
       print(string.format('SIMION_REGIONAL_RUNTIME_BASELINE %s %.17g %.17g %.17g %.17g',level.label,v,x,y,z))
     end
