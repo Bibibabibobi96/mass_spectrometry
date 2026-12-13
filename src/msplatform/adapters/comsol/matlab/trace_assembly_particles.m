@@ -124,7 +124,9 @@ if ~isempty(detector)
     add_verified_wall(cpt,'wall_assembly_detector',detector,'Freeze',detectorCode);
 end
 add_verified_wall(cpt,'wall_assembly_metal',setdiff(metal,union(labelled,detector)),'Freeze',0);
-add_verified_wall(cpt,'wall_assembly_outer',outer,'Freeze',0);
+outerCode=numel(members)+2;
+assert(~isempty(outer),'assembly:OuterWall','Native exterior selection is empty.');
+add_verified_wall(cpt,'wall_assembly_outer',outer,'Freeze',outerCode);
 add_verified_wall(cpt,'wall_assembly_ideal',sheets,'Pass',0);
 cpt.feature('pp1').set('mp',sprintf('%.17g[kg]',plan.source.mass_kg));
 cpt.feature('pp1').set('Z',sprintf('%.0f',plan.source.charge_state));
@@ -227,7 +229,7 @@ assert(all(~isfinite(indexValues) | indexValues==expectedIndices,'all'), ...
 initial=reshape(values(1,:,2:7),count,6);
 assert(all(abs(initial-data)<=32*eps(max(ones(size(data)),max(abs(initial),abs(data)))),'all'));
 codes=values(:,:,10);
-allowed=[0,detectorCode,cellfun(@(member) member.code,wallMembers)];
+allowed=[0,detectorCode,outerCode,cellfun(@(member) member.code,wallMembers)];
 assert(all(codes(1,:)==0) && all(isnan(codes) | ismember(codes,allowed),'all'), ...
     'assembly:WallContactCode','Native birth or wall contact code differs');
 fid=fopen(observationsWirePath,'w'); assert(fid>=0);
@@ -255,7 +257,8 @@ facts=struct('comsol_version',char(ModelUtil.getComsolVersion()), ...
     'boundary_policy','metal_and_outer_freeze_ideal_pass', ...
     'metal_faces',metal,'outer_faces',outer,'ideal_sheet_faces',sheets, ...
     'detector_faces',detector,'detector_observation_native',~isempty(detector), ...
-    'detector_contact_code',detectorCode,'wall_contact_members',{wallMembers});
+    'detector_contact_code',detectorCode,'wall_contact_members',{wallMembers}, ...
+    'outer_contact_code',outerCode);
 if transientField
     facts.transient_field=fieldFacts;
 elseif nativeField

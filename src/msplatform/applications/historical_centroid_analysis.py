@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.components.multi_reflection_tof.workpoint_decisions import assert_bounded_controller_resume
-from msplatform.components.multi_reflection_tof.workpoint_math import _finite
+from msplatform.components.multi_reflection_tof.workpoint_math import _finite, first_slow_turn_signature
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record, verify_record
@@ -120,7 +120,9 @@ def _recorded_centroid_stage_diagnostics(events: list[dict[str, Any]], materiali
                     clean_action=clean_phase_effective_slow_action)
     return (
         _bunch_center_prism_handoff_validation(events, materialization, **evidence),
-        _bunch_center_stripe_stage_validation(events, materialization, **evidence),
+        _bunch_center_stripe_stage_validation(
+            events, materialization, slow_turn_signature=first_slow_turn_signature, **evidence,
+        ),
         _bunch_center_workpoint_validation(events, materialization, **evidence),
     )
 

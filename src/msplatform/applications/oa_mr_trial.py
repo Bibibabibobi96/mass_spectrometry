@@ -66,6 +66,7 @@ from msplatform.components.multi_reflection_tof.operating_authority import (
     vector as _vector,
 )
 from msplatform.analysis.mr_event_analysis import summarize_events
+from msplatform.components.multi_reflection_tof.workpoint_math import first_slow_turn_signature
 from msplatform.components.multi_reflection_tof.prism_handoff import (
     evaluate_prism_handoff,
     observation_from_simion_events,
@@ -1583,7 +1584,8 @@ def analyze_trial(*, log_path: Path, trial_receipt_path: Path, output_path: Path
             ),
             "center_particle_stripe_stage_validation": (
                 _analysis._bunch_center_stripe_stage_validation(
-                    events, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action,
+                    events, trial, evaluate_prism=evaluate_prism_handoff,
+                    clean_action=clean_phase_effective_slow_action, slow_turn_signature=first_slow_turn_signature,
                 )
             ),
             "accelerator_safe_exit_observation": {

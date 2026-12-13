@@ -206,32 +206,6 @@ def _validate_records(data: Mapping[str, Any]) -> None:
         last_time[pid] = time
 
 
-def first_inward_plane_crossing(data, *, particle_id, plane, contains, birth_time_s):
-    """Select one first accepted passive crossing, independent of cohort and terminal cause."""
-    terminal = [row for row in data["terminal_states"] if row["particle_id"] == particle_id]
-    if len(terminal) != 1 or not math.isfinite(birth_time_s) or not math.isfinite(terminal[0]["time_s"]):
-        return None
-    times = []
-    for row in data["events"]:
-        if (row["particle_id"] != particle_id or row["event_kind"] != "observation"
-                or row["surface_id"] != plane["surface_id"] or row["component_id"] != plane["instance_id"]
-                or row["electrode_id"] is not None or row["attribution_status"] != "known"
-                or row["crossing_direction"] != -1
-                or row["attribution_method"] != "accepted_step_linear_interpolation"
-                or sum(v*n for v, n in zip(row["velocity_m_s"], plane["normal"], strict=True)) >= 0.
-                or not contains(tuple(v * 1000 for v in row["position_m"]))):
-            continue
-        time_s = row["time_s"]
-        if not math.isfinite(time_s) or not birth_time_s <= time_s <= terminal[0]["time_s"]:
-            return None
-        times.append(time_s)
-    if times:
-        first = min(times)
-        if times.count(first) == 1:
-            return first
-    return None
-
-
 def summarize_particle_data(data: Mapping[str, Any]) -> dict[str, Any]:
     """Count outcomes and report detection only when observation coverage is proven."""
     return _summarize_particle_data(data, legacy=False)

@@ -1258,14 +1258,14 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         downstream_loss = events + [dict(collision, kind="splat"), collision]
         self.assertEqual(_bunch_center_prism_handoff_validation(downstream_loss, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action), stage)
         self.assertEqual(_bunch_center_workpoint_validation(downstream_loss, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)["status"], "incomplete")
-        stripe_stage = _bunch_center_stripe_stage_validation(downstream_loss, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)
+        stripe_stage = _bunch_center_stripe_stage_validation(downstream_loss, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action, slow_turn_signature=first_slow_turn_signature)
         self.assertEqual(stripe_stage["status"], "observed")
         self.assertEqual(stripe_stage["residuals"], result["residuals"])
         self.assertFalse(stripe_stage["full_workpoint_qualified"])
         coordinate_marker = state("drift_coordinate_return", 19., 0., -200., -1., -2.,
                                   k_before=25., fractional_k=25.4)
         marked = events[:-1] + [coordinate_marker] + events[-1:]
-        measured = _bunch_center_stripe_stage_validation(marked, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)
+        measured = _bunch_center_stripe_stage_validation(marked, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action, slow_turn_signature=first_slow_turn_signature)
         self.assertEqual(measured["status"], "observed")
         self.assertEqual(measured["residuals"], result["residuals"])
         self.assertFalse(measured["full_workpoint_qualified"])
@@ -1279,8 +1279,8 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             event["vx_mm_us"]=.019
         probe_trial=dict(trial,source_projection="measured_exit_centroid")
         probe_source=ProjectPhaseSpaceState((.031,-55.,0.),(.019,.013,-40.))
-        self.assertEqual(_bunch_center_stripe_stage_validation(probe_events,trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)["status"],"incomplete")
-        probe_stage=_bunch_center_stripe_stage_validation(probe_events,probe_trial,source_state=probe_source, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)
+        self.assertEqual(_bunch_center_stripe_stage_validation(probe_events,trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action, slow_turn_signature=first_slow_turn_signature)["status"],"incomplete")
+        probe_stage=_bunch_center_stripe_stage_validation(probe_events,probe_trial,source_state=probe_source, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action, slow_turn_signature=first_slow_turn_signature)
         self.assertEqual(probe_stage["status"],"observed")
         self.assertAlmostEqual(probe_stage["residuals"]["Stripe_slow_turn_y_minus_L_mm"],.03)
         self.assertEqual(probe_events[0]["y_mm"],-55.)
@@ -1328,7 +1328,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         ]
         for invalid in variants:
             with self.subTest(invalid_stage=invalid):
-                self.assertEqual(_bunch_center_stripe_stage_validation(invalid, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)["status"], "incomplete")
+                self.assertEqual(_bunch_center_stripe_stage_validation(invalid, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action, slow_turn_signature=first_slow_turn_signature)["status"], "incomplete")
         downstream_duplicate_turn = downstream_loss + [dict(events[4], t_us=22.0)]
         self.assertEqual(
             _bunch_center_prism_handoff_validation(downstream_duplicate_turn, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)["status"],

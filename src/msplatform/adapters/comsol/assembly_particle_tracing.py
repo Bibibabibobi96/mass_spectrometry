@@ -650,6 +650,8 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
         version = validate_comsol_particle_facts(native_facts, plan, particle_count=len(initial))
         if plan['schema_version'] == 2:
             _require_direct_field_facts(native_facts, plan)
+        if 'outer_contact_code' not in native_facts:
+            raise ValueError('COMSOL native exterior contact evidence is missing')
         detector = plan.get('detector_active_face')
         result = read_observations(wire_output, initial_states=initial, epoch_us=epoch_us,
             backend_version=_comsol_version_label(version), observation_times_us=plan['observation_times_us'],
@@ -657,6 +659,7 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
             boundary_policy=native_facts['boundary_policy'], detector_contract=detector,
             wall_contact_members=native_facts.get('wall_contact_members'),
             detector_contact_code=native_facts.get('detector_contact_code', 0),
+            outer_contact_code=native_facts['outer_contact_code'],
             evidence_path=output, frame_id=frame)
         particle_paths = _declare_particle_outputs(session)
         write_particle_data(session.result_dir, result, metadata={'schema_version': 2,

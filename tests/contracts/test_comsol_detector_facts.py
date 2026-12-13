@@ -33,6 +33,13 @@ class ComsolDetectorFactsTests(unittest.TestCase):
                      metal_faces=[3], outer_faces=[4], ideal_sheet_faces=[5],
                      detector_contact_code=0, wall_contact_members=[row])
         self.assertEqual(validate_comsol_particle_facts(facts, plan, particle_count=4), '6.4')
+        exterior = dict(facts, outer_contact_code=3)
+        self.assertEqual(validate_comsol_particle_facts(exterior, plan, particle_count=4), '6.4')
+        for change in (dict(outer_contact_code=1), dict(outer_contact_code=2), dict(outer_contact_code=4),
+                       dict(outer_contact_code=True), dict(outer_faces=[]), dict(outer_faces=[3]),
+                       dict(outer_faces=[5]), dict(wall_contact_members=None)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate_comsol_particle_facts(dict(exterior, **change), plan, particle_count=4)
         for altered in (dict(row, code=2), dict(row, faces=[4]), dict(row, member_id='foreign')):
             with self.subTest(row=altered), self.assertRaises(ValueError):
                 validate_comsol_particle_facts(dict(facts, wall_contact_members=[altered]), plan, particle_count=4)

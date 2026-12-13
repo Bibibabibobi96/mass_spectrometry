@@ -479,6 +479,32 @@ def measure_typed_detector_focus(data, *, particle_ids, frame_id, clock, detecto
 
 
 
+def _first_inward_plane_crossing(data, *, particle_id, plane, contains, birth_time_s):
+    """Select one first accepted passive crossing, independent of cohort and terminal cause."""
+    terminal = [row for row in data["terminal_states"] if row["particle_id"] == particle_id]
+    if len(terminal) != 1 or not math.isfinite(birth_time_s) or not math.isfinite(terminal[0]["time_s"]):
+        return None
+    times = []
+    for row in data["events"]:
+        if (row["particle_id"] != particle_id or row["event_kind"] != "observation"
+                or row["surface_id"] != plane["surface_id"] or row["component_id"] != plane["instance_id"]
+                or row["electrode_id"] is not None or row["attribution_status"] != "known"
+                or row["crossing_direction"] != -1
+                or row["attribution_method"] != "accepted_step_linear_interpolation"
+                or sum(v*n for v, n in zip(row["velocity_m_s"], plane["normal"], strict=True)) >= 0.
+                or not contains(tuple(v * 1000 for v in row["position_m"]))):
+            continue
+        time_s = row["time_s"]
+        if not math.isfinite(time_s) or not birth_time_s <= time_s <= terminal[0]["time_s"]:
+            return None
+        times.append(time_s)
+    if times:
+        first = min(times)
+        if times.count(first) == 1:
+            return first
+    return None
+
+
 def measure_incident_plane_focus(data, *, particle_ids, frame_id, clock, plane, contains, birth_axis):
     """Measure one inward finite-aperture crossing per birth, not a detector hit."""
     ids = tuple(particle_ids)
@@ -492,13 +518,11 @@ def measure_incident_plane_focus(data, *, particle_ids, frame_id, clock, plane, 
     if not set(ids) <= births.keys():
         raise ModelContractError("incident-plane TOF requires the original births")
     span = _detector_focus_span([births[pid] for pid in ids], birth_axis)
-    from msplatform.results.particle_data import first_inward_plane_crossing
-
     times = []
     missing = []
     for pid in ids:
         birth = births[pid]["time_s"]
-        crossing = first_inward_plane_crossing(data, particle_id=pid, plane=plane, contains=contains, birth_time_s=birth)
+        crossing = _first_inward_plane_crossing(data, particle_id=pid, plane=plane, contains=contains, birth_time_s=birth)
         if crossing is None:
             missing.append(pid)
         else:

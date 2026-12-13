@@ -62,11 +62,11 @@ def _write_native_evidence(path: Path, rows: list[tuple], *, monitored: bool, co
         pq.write_table(pa.Table.from_arrays(arrays, schema=schema), stream, compression='zstd')
 
 
-def _observed_contact(entries: list[dict], members: dict[int, dict], *, frozen: bool) -> dict | None:
-    if not frozen or not members:
+def _observed_contact(entries: list[dict], codes_allowed: set[int], *, frozen: bool) -> int | None:
+    if not frozen or not codes_allowed:
         return None
     code = entries[-1]['wall_contact_code']
-    if code not in members:
+    if code not in codes_allowed:
         return None
     codes = [entry['wall_contact_code'] for entry in entries]
     first = codes.index(code)
@@ -80,13 +80,14 @@ def _observed_contact(entries: list[dict], members: dict[int, dict], *, frozen: 
             or entries[first]['status'] != 2 or not entries[first]['present']
             or any(row['status'] != 2 or not row['present'] for row in entries[first:])):
         return None
-    return members[code]
+    return int(code)
 
 
 def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float, backend_version: str,
                       observation_times_us: list[float], position_atol_m: float, velocity_atol_m_s: float,
                       boundary_policy: str, detector_contract: dict | None = None,
                       wall_contact_members: list[dict] | None = None, detector_contact_code: int = 0,
+                      outer_contact_code: int | None = None,
                       evidence_path: Path | None = None, frame_id: str | None = None) -> TraceResult:
     """Decode private native rows with exact IDs and classify missing facts explicitly.
 
@@ -125,6 +126,12 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
         if contact != (wall_contact_members is not None) or (not contact and detector_contact_code != 0):
             raise ValueError('native wall contact codes require their committed member mapping')
         members = contact_members_by_code(wall_contact_members, detector_contact_code) if contact else {}
+        codes_allowed = set(members)
+        if outer_contact_code is not None:
+            if (not contact or type(outer_contact_code) is not int or outer_contact_code < 2
+                    or outer_contact_code == detector_contact_code or outer_contact_code in members):
+                raise ValueError('invalid native exterior contact authority')
+            codes_allowed.add(outer_contact_code)
         rows = list(reader)
     grouped: dict[int, list[dict[str, Any]]] = {pid: [] for pid in source}
     indices = {}
@@ -145,6 +152,10 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
         if pid in indices and indices[pid] != idx or idx in indices.values() and indices.get(pid) != idx:
             raise ValueError('native particle index mapping changed or duplicated')
         indices[pid] = idx
+        if contact and monitored and not (
+                (math.isnan(wall_code) and math.isnan(detector_flag))
+                or (math.isfinite(wall_code) and detector_flag == float(wall_code == detector_contact_code))):
+            raise ValueError('native detector flag contradicts wall contact code')
         if evidence_rows is not None:
             evidence_rows.append((pid, idx, time, *state, bool(present), status, stop,
                                   *((detector_flag,) if monitored else ()), *((wall_code,) if contact else ())))
@@ -198,10 +209,13 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
                         raise ValueError('native detector flag transition contradicts terminal Freeze time')
         else:
             detected = False
-        member = None if detected else _observed_contact(entries, members, frozen=frozen)
-        outcome, reason = terminal_outcome(detected=detected, surface_contact=member is not None, time_limit=not frozen)
+        contact_code = None if detected else _observed_contact(entries, codes_allowed, frozen=frozen)
+        member = members.get(contact_code)
+        outcome, reason = terminal_outcome(detected=detected, surface_contact=contact_code is not None, time_limit=not frozen)
         state = final['state'] if complete else None
         detail = f"native_stop_time_s={final['stop_s']}"
+        if contact_code is not None and contact_code == outer_contact_code:
+            detail += '; native_exterior_wall_contact'
         # Distinct native clock readings can round to the same SI seconds.
         if (active and final['time_us'] == observation_times_us[-1]
                 and all(entry['status'] == 1 and (not contact or entry['wall_contact_code'] == 0.0)

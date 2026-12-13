@@ -29,7 +29,7 @@ def validate_comsol_particle_facts(facts: Mapping[str, Any], plan: Mapping[str, 
             raise ValueError("native detector boundary evidence is invalid")
     elif facts.get("detector_observation_native") not in (None, False):
         raise ValueError("native detector evidence has no frozen authored surface")
-    if "wall_contact_members" in facts or "detector_contact_code" in facts:
+    if {"wall_contact_members", "detector_contact_code", "outer_contact_code"}.intersection(facts):
         rows = contact_members_by_code(facts.get("wall_contact_members"), facts.get("detector_contact_code"))
         authored = plan["native"]["members"]
         if facts["detector_contact_code"] != (len(authored) + 1 if detector is not None else 0):
@@ -41,9 +41,13 @@ def validate_comsol_particle_facts(facts: Mapping[str, Any], plan: Mapping[str, 
                     or len(set(selected)) != len(selected)):
                 raise ValueError("invalid COMSOL native contact face selection")
             return set(selected)
-        allowed = selections("metal_faces") - selections("outer_faces") - selections("ideal_sheet_faces")
-        if detector is not None:
-            allowed -= selections("detector_faces")
+        metal, outer, sheets = (selections(name) for name in ("metal_faces", "outer_faces", "ideal_sheet_faces"))
+        detector_selection = selections("detector_faces") if detector is not None else set()
+        if "outer_contact_code" in facts and (type(facts["outer_contact_code"]) is not int
+                or facts["outer_contact_code"] != len(authored) + 2 or not outer
+                or outer & (metal | sheets | detector_selection)):
+            raise ValueError("COMSOL exterior contact code or native face selection differs")
+        allowed = metal - outer - sheets - detector_selection
         for code, row in rows.items():
             if code > len(authored):
                 raise ValueError("COMSOL wall contact code has no frozen member")

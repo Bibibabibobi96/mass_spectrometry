@@ -479,7 +479,7 @@ class ComsolParticleTracingTests(unittest.TestCase):
                  **{f'velocity_{axis}_m_s': float(n) for n, axis in enumerate('xyz', 1)}}
         common = {'source': {'rows': [birth], 'mass_kg': 1e-25, 'clock': {},
                              'species': fixture_ion_species([species_state])},
-                  'observation_times_us': [10., 12.]}
+                  'observation_times_us': [10., 12.], 'native': {'members': []}}
         projection = {'projection': {'assembly_frame_id': 'world'}}
         direct = dict(common, schema_version=2, prepared=projection,
                       maximum_mesh_elements=10, field_study='transient', drive=dict(on_us=10.5, off_us=11.5))
@@ -559,12 +559,13 @@ class ComsolParticleTracingTests(unittest.TestCase):
                     native_release.write_text('\t'.join(source_rows[0])+'\n',encoding='utf-8')
                     with wire.open('w', newline='', encoding='utf-8') as stream:
                         writer=csv.writer(stream)
-                        writer.writerow(COLUMNS)
-                        writer.writerow([9,1,10,1.1 if scenario=='invalid-birth' else 1,2,3,1,2,3,1,1,'nan'])
-                        writer.writerow([9,1,12,1.2,2,3,1,2,3,1,1,'nan'])
+                        writer.writerow((*COLUMNS, 'wall_contact_code'))
+                        writer.writerow([9,1,10,1.1 if scenario=='invalid-birth' else 1,2,3,1,2,3,1,1,'nan',0])
+                        writer.writerow([9,1,12,1.2,2,3,1,2,3,1,2,11,2])
                     facts = dict(comsol_version='6.4', study_completed=scenario!='invalid-facts', particle_count=1,
                         stored_times_us=[10.,12.], boundary_policy='metal_and_outer_freeze_ideal_pass',
-                        detector_observation_native=False)
+                        detector_observation_native=False, metal_faces=[], outer_faces=17, ideal_sheet_faces=[],
+                        detector_contact_code=0, wall_contact_members=[], outer_contact_code=2)
                     if scenario == 'success-v2':
                         on, off = 10.5e-6, 11.5e-6
                         facts['transient_field'] = dict(mesh_elements=5, edge_ordinals=[[1,2],[5,6]],
@@ -604,6 +605,11 @@ class ComsolParticleTracingTests(unittest.TestCase):
                         initial = pq.read_table(products['particle_data_initial_states_parquet']['path'])
                         self.assertEqual(initial['particle_id'].to_pylist(), [9])
                         self.assertEqual(initial['lineage_status'].to_pylist(), ['primary_birth'])
+                        terminal = pq.read_table(products['particle_data_terminal_states_parquet']['path']).to_pylist()[0]
+                        self.assertEqual((terminal['particle_id'], terminal['time_s'], terminal['physical_outcome']),
+                                         (9, 1e-6, 'surface_hit'))
+                        for name in ('component_id', 'electrode_id', 'surface_id', 'native_entity_id'):
+                            self.assertIsNone(terminal[name])
                         self.assertEqual(set(p.name for p in (root/'results').glob('*.csv')), set())
                     else:
                         with self.assertRaises((RuntimeError,ValueError)) as failed:
@@ -648,11 +654,12 @@ class ComsolParticleTracingTests(unittest.TestCase):
                       boundary_policy='metal_and_outer_freeze_ideal_pass', detector_contract=detector)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'native.csv'
-            def write(flag, status=2):
+            def write(flag, status=2, *, code=None):
                 with path.open('w', newline='', encoding='utf8') as stream:
-                    writer = csv.writer(stream); writer.writerow((*COLUMNS, 'detector_flag'))
-                    writer.writerow([9, 1, 10, 1, 2, 3, 1, 2, 3, 1, status, 11, 0])
-                    writer.writerow([9, 1, 12, 1.2, 2, 3, 1, 2, 3, 1, status, 11, flag])
+                    writer = csv.writer(stream)
+                    writer.writerow((*COLUMNS, 'detector_flag', *(() if code is None else ('wall_contact_code',))))
+                    writer.writerow([9, 1, 10, 1, 2, 3, 1, 2, 3, 1, status, 11, 0] + ([] if code is None else [0]))
+                    writer.writerow([9, 1, 12, 1.2, 2, 3, 1, 2, 3, 1, status, 11, flag] + ([] if code is None else [code]))
             write(1)
             baseline = read_observations(path, **kwargs)
             evidence = path.with_suffix('.parquet')
@@ -668,6 +675,26 @@ class ComsolParticleTracingTests(unittest.TestCase):
             self.assertEqual(hit.terminal_states[0]['physical_outcome'], 'detected')
             self.assertEqual(hit.events[0]['time_s'], 1e-6)
             self.assertEqual(hit.events[0]['position_m'], [0.0012, 0.002, 0.003])
+            current = dict(kwargs, detector_contact_code=2,
+                           wall_contact_members=[{'code': 1, 'instance_id': 'tof', 'member_id': 'backplate', 'faces': [17]}])
+            for flag, code in ((1, 1), (0, 2), ('nan', 2), (0, 'nan')):
+                with self.subTest(flag=flag, code=code):
+                    write(flag, code=code)
+                    with self.assertRaisesRegex(ValueError, 'detector flag contradicts wall contact code'):
+                        read_observations(path, **current)
+            root_evidence = path.with_name('current-observations.parquet')
+            write(1, code=2)
+            observed = read_observations(path, **current, evidence_path=root_evidence, frame_id='world')
+            self.assertEqual(observed.events, hit.events)
+            self.assertEqual(pq.read_table(root_evidence)['wall_contact_code'].to_pylist(), [0., 2.])
+            write(0, code=1)
+            wall = read_observations(path, **current)
+            self.assertEqual(wall.terminal_states[0]['electrode_id'], 'backplate')
+            self.assertEqual(wall.events, [])
+            write('nan', code='nan')
+            unobserved = read_observations(path, **current)
+            self.assertEqual(unobserved.data_integrity['detector_observation']['status'], 'incomplete')
+            self.assertEqual(unobserved.events, [])
             from msplatform.execution.context import ExecutionContext
             from msplatform.execution.run_session import RunSession
             import sys
@@ -839,6 +866,24 @@ class ComsolParticleTracingTests(unittest.TestCase):
                     self.assertEqual((terminal['component_id'], terminal['electrode_id']),
                                      ('oa', 'grid') if expected == 'surface_hit' else (None, None))
                     self.assertEqual(observed.data_integrity['detector_observation']['status'], 'unavailable')
+            for prior, code, stop, expected in [('0', '3', '11', 'surface_hit'), ('1', '3', '11', 'unknown'),
+                                                 ('0', '0', '11', 'unknown'), ('0', '4', '11', 'unknown'),
+                                                 ('0', '3', '9', None)]:
+                with self.subTest(prior=prior, code=code, stop=stop):
+                    path.write_text('\n'.join([wire[0] + ',wall_contact_code', wire[1] + ',' + prior,
+                                               wire[2].rsplit(',', 1)[0] + ',' + stop + ',' + code]), encoding='utf-8')
+                    result = read_observations(path, **kwargs, wall_contact_members=members, outer_contact_code=3)
+                    if expected is None:
+                        self.assertEqual(result.data_integrity['missing_terminal_particle_ids'], [9])
+                        continue
+                    terminal = result.terminal_states[0]
+                    self.assertEqual((terminal['particle_id'], terminal['time_s'], terminal['physical_outcome']),
+                                     (9, 1e-6, expected))
+                    self.assertTrue(all(terminal[name] is None for name in
+                                        ('component_id', 'electrode_id', 'surface_id', 'native_entity_id')))
+            with self.assertRaisesRegex(ValueError, 'exterior contact authority'):
+                read_observations(path, **kwargs, wall_contact_members=members, outer_contact_code=2,
+                                  detector_contact_code=2)
             with self.assertRaisesRegex(ValueError, 'ambiguous'):
                 read_observations(path, **kwargs, wall_contact_members=[*members,
                     {'code': 3, 'instance_id': 'oa', 'member_id': 'wall', 'faces': [17]}])

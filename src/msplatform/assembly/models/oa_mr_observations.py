@@ -2,7 +2,6 @@
 from __future__ import annotations
 import math
 from typing import Any
-from msplatform.components.multi_reflection_tof.workpoint_math import first_slow_turn_signature
 from msplatform.contracts.particle_physics import (
     kinetic_energy_ev,
 )
@@ -112,7 +111,8 @@ def _bunch_center_workpoint_validation(
 
 
 def _bunch_center_stripe_stage_validation(
-    events: list[dict[str, Any]], trial: dict[str, Any], *, evaluate_prism, clean_action, source_state: ProjectPhaseSpaceState | None = None,
+    events: list[dict[str, Any]], trial: dict[str, Any], *, evaluate_prism, clean_action,
+    slow_turn_signature, source_state: ProjectPhaseSpaceState | None = None,
 ) -> dict[str, Any]:
     """Measure completed origin/slow-turn/target-K events before downstream loss."""
     if source_state is None and _model._bunch_center_source_state(trial) is None:
@@ -156,7 +156,7 @@ def _bunch_center_stripe_stage_validation(
         measured = _bunch_center_workpoint_validation(prefix, trial,source_state=source_state,
             evaluate_prism=evaluate_prism, clean_action=clean_action)
         return dict(measured, stage_only=True, full_workpoint_qualified=False,
-                    first_slow_turn_signature=first_slow_turn_signature(prefix, slow))
+                    first_slow_turn_signature=slow_turn_signature(prefix, slow))
     except ModelContractError as error:
         return {"status": "incomplete", "particle_id": 1, "reason": str(error),
                 "stage_only": True, "full_workpoint_qualified": False}
