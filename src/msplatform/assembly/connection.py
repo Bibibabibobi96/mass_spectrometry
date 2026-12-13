@@ -6,6 +6,30 @@ from msplatform.contracts.machine_contracts import ContractError,validate_schema
 from msplatform.io.file_identity import canonical_json_sha256 as _canonical_sha256
 from msplatform.assembly.port_mating import _dot,_norm,_subtract,_matrix_vector,_validate_rotation
 
+
+def validate_selected_geometry_connections(plan, components, sources, poses):
+    """Dispatch extra mechanical checks only for an actual selected connection."""
+    selected = set(plan["scope"]["instance_ids"])
+    selected_edges = set(plan["scope"]["connection_ids"])
+    interfaces = plan["components"]
+    links = {}
+    for edge in plan["composition"]["connections"]:
+        if edge["connection_id"] not in selected_edges:
+            continue
+        source, target = edge["upstream"], edge["downstream"]
+        oa, mr = source["instance_id"], target["instance_id"]
+        if (oa in selected and mr in selected and source["port_id"] == "axial_exit"
+                and target["port_id"] == "accelerator_entry"
+                and interfaces[oa]["component_id"] == "orthogonal_accelerator"
+                and interfaces[mr]["component_id"] == "multi_reflection_tof"):
+            if mr in links:
+                raise ValueError("MR accelerator connection is ambiguous")
+            links[mr] = oa
+    if links:
+        from .models.oa_mr import validate_oa_mr_mechanical_links
+
+        validate_oa_mr_mechanical_links(links, interfaces, components, sources, poses)
+
 def resolve_rf_ip_connection(plan: Mapping) -> tuple[str, str]:
     """Return the two physical instances of the selected continuous RF-IP assembly."""
     names = plan["scope"]["instance_ids"]

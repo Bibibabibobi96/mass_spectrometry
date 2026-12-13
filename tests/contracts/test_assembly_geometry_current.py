@@ -1,9 +1,11 @@
 """Current Assembly geometry cold admission without CAD or native solvers."""
+import builtins
 import copy
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from msplatform.applications.cad_projection import resolve_step_projection
 from msplatform.applications.comsol_tracing import project_assembly_geometry
@@ -51,6 +53,18 @@ class AssemblyGeometryCurrentTests(unittest.TestCase):
                         outer_box_mm={'min': [-500, -500, -500], 'max': [500, 500, 1500]})):
                 with self.subTest(mode=mode, operation=operation), self.assertRaises((ValueError, KeyError)):
                     operation(broken)
+
+    def test_other_assembly_does_not_load_oa_mr_mechanics(self):
+        snapshot = self.snapshot()
+        original_import = builtins.__import__
+
+        def import_without_oa_mr(name, *args, **kwargs):
+            if name in {'models.oa_mr', 'msplatform.assembly.models.oa_mr'}:
+                raise AssertionError('unselected OA-MR project mechanics loaded')
+            return original_import(name, *args, **kwargs)
+
+        with patch.object(builtins, '__import__', side_effect=import_without_oa_mr):
+            self.assertEqual(len(assembly_geometry_members(snapshot)), 45)
 
     def test_comsol_detector_face_binds_current_assembly_and_rejects_drift(self):
         from msplatform import assembly, components

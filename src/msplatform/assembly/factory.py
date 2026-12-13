@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from msplatform.components.model import ResolvedComponent
+from .connection import validate_selected_geometry_connections
 from .model import Assembly
 from .resolve_assembly import _project_assembly_geometry_members
 
@@ -16,10 +17,8 @@ def assemble(composition: Mapping[str, object], components: Mapping[str, Resolve
 
 def assembly_geometry_members(assembly: Mapping[str, object]) -> tuple[dict, ...]:
     """Admit named connection mechanics after canonical snapshot projection."""
-    from .models.oa_mr import validate_selected_oa_mr_connections
-
     members, poses = _project_assembly_geometry_members(assembly)
     plan = assembly['composition_plan']
-    validate_selected_oa_mr_connections(plan, assembly['components_resolved'],
-                                        assembly['components_source'], poses)
+    validate_selected_geometry_connections(plan, assembly['components_resolved'],
+                                           assembly['components_source'], poses)
     return members

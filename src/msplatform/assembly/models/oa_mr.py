@@ -25,31 +25,13 @@ def _validate_oa_mr_mechanics(oa, mr, components, poses, *, oa_members, sources=
     return upstream_members
 
 
-def validate_selected_oa_mr_connections(plan, components, sources, poses):
-    """Check only actual selected OA-to-MR mechanical connections."""
-    selected = set(plan["scope"]["instance_ids"])
-    selected_edges = set(plan["scope"]["connection_ids"])
-    interfaces = plan["components"]
-    links = {}
-    for edge in plan["composition"]["connections"]:
-        if edge["connection_id"] not in selected_edges:
-            continue
-        source, target = edge["upstream"], edge["downstream"]
-        oa, mr = source["instance_id"], target["instance_id"]
-        if (oa in selected and mr in selected and source["port_id"] == "axial_exit"
-                and target["port_id"] == "accelerator_entry"
-                and interfaces[oa]["component_id"] == "orthogonal_accelerator"
-                and interfaces[mr]["component_id"] == "multi_reflection_tof"):
-            if mr in links:
-                raise ValueError("MR accelerator connection is ambiguous")
-            links[mr] = oa
-    if links:
-        from msplatform.components.registry import component_descriptor
-        member_provider = component_descriptor("orthogonal_accelerator").members
-        for mr, oa in links.items():
-            _validate_oa_mr_mechanics(oa, mr, components, poses,
-                oa_members=partial(member_provider, interface=interfaces[oa]), sources=sources)
-
+def validate_oa_mr_mechanical_links(links, interfaces, components, sources, poses):
+    """Validate OA mechanical and relative-pose authority for selected links."""
+    from msplatform.components.registry import component_descriptor
+    member_provider = component_descriptor("orthogonal_accelerator").members
+    for mr, oa in links.items():
+        _validate_oa_mr_mechanics(oa, mr, components, poses,
+            oa_members=partial(member_provider, interface=interfaces[oa]), sources=sources)
 
 def resolve_mr_assembly_geometry(plan, components, *, oa_members, sources=None):
     """Admit the selected OA or IP chain, actual mating ports and physical poses."""
