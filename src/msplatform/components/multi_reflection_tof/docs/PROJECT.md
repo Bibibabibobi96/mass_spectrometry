@@ -1041,6 +1041,9 @@ neither of the native opt-in checks was enabled by this run.
 resolver and curve helpers. Geometry construction requires the selected complete OA requirements,
 physical profile and profile ID; it does not search the OA project or import a SIMION layout.
 The research input reader selects an explicit component-contract file and records its bytes.
+The application supplies the Component-owned physical electrode to scientific group mapping;
+SIMION assigns native IDs without re-reading Component internals.
+
 Native MR construction separately calls the existing OA layout validator through
 `msplatform.applications.mr_geometry_admission.resolve_mr_geometry`, retaining PA span, pitch, margin
 and mirrored-grid alignment checks before generating output. Resolved MR geometry now uses

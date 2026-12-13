@@ -16,6 +16,7 @@ class CompleteMRGeometryTest(unittest.TestCase):
         from msplatform.components.catalog import resolve_component
         from msplatform.assembly.factory import assemble
         from msplatform.applications.mr_geometry_admission import compile_admitted_mr_geometry
+        from msplatform.components.multi_reflection_tof.assembly_interface import project_electrode_groups
 
         _, plan, contract = _plans()
         a = geometry_authority(contract)
@@ -126,8 +127,10 @@ class CompleteMRGeometryTest(unittest.TestCase):
             _detector_samples,
         )
 
+        electrode_groups = project_electrode_groups(ass.components_resolved[mr_id])
         analyzer_samples = _mr_samples(
             ass.components_resolved[mr_id],
+            electrode_groups[0],
             permutation,
             meta["numerical_domains"][mr_id + "_analyzer"],
             meta["physical_members"][mr_id][:-1],
@@ -145,12 +148,12 @@ class CompleteMRGeometryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             _detector_samples(ass.components_resolved[mr_id]["detector"], 1, unusable)
         body = _analyzer_geometry_lines(
-            ass.components_resolved[mr_id], native_group_ids=permutation
+            ass.components_resolved[mr_id], native_group_ids=permutation, electrode_groups=electrode_groups
         )
         assert body and body != _analyzer_geometry_lines(ass.components_resolved[mr_id])
         try:
             _analyzer_geometry_lines(
-                ass.components_resolved[mr_id], native_group_ids={names[0]: 1}
+                ass.components_resolved[mr_id], native_group_ids={names[0]: 1}, electrode_groups=electrode_groups
             )
         except ValueError:
             pass
@@ -190,7 +193,7 @@ class CompleteMRGeometryTest(unittest.TestCase):
         duplicate[names[0]] = duplicate[names[1]]
         try:
             _analyzer_geometry_lines(
-                ass.components_resolved[mr_id], native_group_ids=duplicate
+                ass.components_resolved[mr_id], native_group_ids=duplicate, electrode_groups=electrode_groups
             )
         except ValueError:
             pass
@@ -236,13 +239,13 @@ class CompleteMRGeometryTest(unittest.TestCase):
         changed = copy.deepcopy(ass.components_resolved[mr_id])
         changed["stripe_electrodes"][0]["x"][0] -= 0.25
         assert flatten_electrode_wrappers(
-            _analyzer_geometry_lines(changed, native_group_ids=permutation)
+            _analyzer_geometry_lines(changed, native_group_ids=permutation, electrode_groups=electrode_groups)
         ) != flatten_electrode_wrappers(body)
         changed_cutout = copy.deepcopy(ass.components_resolved[mr_id])
         changed_cutout["mirror_inner_shield_slot"][0] -= 0.25
         self.assertNotEqual(
             flatten_electrode_wrappers(
-                _analyzer_geometry_lines(changed_cutout, native_group_ids=permutation)
+                _analyzer_geometry_lines(changed_cutout, native_group_ids=permutation, electrode_groups=electrode_groups)
             ),
             flatten_electrode_wrappers(body),
         )

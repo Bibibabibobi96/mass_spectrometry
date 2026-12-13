@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Mapping
 
 from msplatform.adapters.simion.mr_geometry import _box, _number
 from msplatform.adapters.simion.mr_geometry import _analyzer_geometry_lines
@@ -22,7 +23,7 @@ def build_static_c0_gem(
     numerical_grid: dict,
     *,
     boundary_mode: str,
-    collision_electrode_group_ids: tuple[str, ...] | None = None,
+    collision_electrode_groups: tuple[Mapping[int, str], tuple[str, str]] | None = None,
 ) -> tuple[str, dict]:
     """Emit ordinary static GEM from frozen millimetre bodies and voltages.
 
@@ -33,7 +34,7 @@ def build_static_c0_gem(
     boundaries, and uses disjoint electrode IDs instead of physical voltages.
     Official GEM reference: https://simion.com/info/gem_geometry_file.html
     """
-    collision_only = collision_electrode_group_ids is not None
+    collision_only = collision_electrode_groups is not None
     geometry, authority, plan = resolved_geometry, voltage_authority, numerical_grid
     bounds, pitch = plan["box_mm"], plan["pitch_mm"]
     boundary = authority["boundary_contract"]
@@ -90,8 +91,9 @@ def build_static_c0_gem(
             subdivisions = max(1, math.ceil(2 * pitch[2] / thickness))
             pitch = [*pitch[:2], pitch[2] / subdivisions]
             dimensions = _grid_shape(bounds, pitch)
-        groups = collision_electrode_group_ids
-        if (not isinstance(groups, tuple) or not groups
+        physical_groups, shields = collision_electrode_groups
+        groups = (*physical_groups.values(), *shields)
+        if (not physical_groups or len(shields) != 2
                 or any(not isinstance(group, str) or not group for group in groups)
                 or len(groups) != len(set(groups))):
             raise ValueError("Collision geometry needs unique ordered physical electrode groups.")
@@ -107,7 +109,8 @@ def build_static_c0_gem(
         + ",surface=fractional)",
         "locate(" + ",".join(_number(-v) for v in bounds[:3]) + ") {",
     ]
-    analyzer = _analyzer_geometry_lines(geometry, native_group_ids=analyzer_collision_ids or None)
+    analyzer = _analyzer_geometry_lines(geometry, native_group_ids=analyzer_collision_ids or None,
+                                        electrode_groups=collision_electrode_groups)
     ids = [int(v) for v in re.findall(r"\be\((\d+)\)", "\n".join(analyzer))]
     if not collision_only and any(not 1 <= v <= 20 for v in ids):
         raise ValueError("Analyzer geometry ID outside its own 20-slot namespace.")

@@ -23,10 +23,6 @@ from msplatform.adapters.simion.ip_geometry import render_grouped_ip_body
 from msplatform.adapters.simion.ip_compiler import _ip_physical_samples
 from msplatform.components.multi_reflection_tof.geometry_members import solid_bounds, analyzer_solid_sections
 from msplatform.components.shape_query import shape_bounds
-from msplatform.components.multi_reflection_tof.assembly_interface import (
-    _component_electrodes,
-    _scientific_groups,
-)
 
 
 def _domain(value: Mapping[str, Any], contract: Mapping[str, Any]) -> dict[str, Any]:
@@ -144,6 +140,7 @@ def _vacuum_witness(
 
 def _mr_samples(
     resolved: Mapping[str, Any],
+    physical_groups: Mapping[int, str],
     mapping: Mapping[str, int],
     domain: Mapping[str, Any],
     members: list[dict[str, Any]],
@@ -152,7 +149,6 @@ def _mr_samples(
         domain[key] for key in ("instance_origin_mm", "cell_mm_xyz", "dimensions")
     )
     rotation, translation = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [0, 0, 0]
-    groups = _scientific_groups(resolved, _component_electrodes(resolved))
     for index, solid in enumerate(resolved["mirror_electrodes"]):
         if "polygon_yz_mm" in solid:
             gu = _polygon_mirror_witness(solid,domain,members,index)
@@ -170,13 +166,7 @@ def _mr_samples(
             point, members, skip=("mirror_electrodes", index)
         ):
             continue
-        group = groups[
-            next(
-                i
-                for i, item in enumerate(_component_electrodes(resolved))
-                if item["component_electrode_id"] == solid["id"]
-            )
-        ]["electrode_group_id"]
+        group = physical_groups[solid["id"]]
         return [
             dict(
                 label=f"mirror_{index}_actual_metal", gu=gu, electrode_id=mapping[group]
@@ -289,7 +279,7 @@ def _ip_asset(selected: Mapping[str, Any], electrode_groups: list[str], domain: 
 
 def render_complete_mr_geometry(*, plan, components, oa_id, mr_id, rf_id, poses, contract,
         group_roles, identities, domains, mappings, upstream_members, rf_members,
-        oa_geometry, rf_geometry) -> CompiledSimionGeometry:
+        oa_geometry, rf_geometry, electrode_groups) -> CompiledSimionGeometry:
     """Lower preselected MR-connected geometry into SIMION assets; no Assembly calls."""
     is_ip = oa_geometry is None
     if is_ip:
@@ -317,7 +307,7 @@ def render_complete_mr_geometry(*, plan, components, oa_id, mr_id, rf_id, poses,
     mr_map = copy.deepcopy(
         mappings.get(mr_id, dict(zip(names, range(1, len(names) + 1), strict=True)))
     )
-    body = _analyzer_geometry_lines(mr_design, native_group_ids=mr_map)
+    body = _analyzer_geometry_lines(mr_design, native_group_ids=mr_map, electrode_groups=electrode_groups)
     detector_group = next(name for name, role in group_roles[mr_id].items() if role == "detector")
     box = detector_member["bounds_mm"]
     detector_body = [
@@ -375,7 +365,7 @@ def render_complete_mr_geometry(*, plan, components, oa_id, mr_id, rf_id, poses,
         },
         "raw_physical_samples": {
             oa_id: upstream_samples,
-            mr_id + "_analyzer": _mr_samples(mr_design, mr_map, analyzer, members),
+            mr_id + "_analyzer": _mr_samples(mr_design, electrode_groups[0], mr_map, analyzer, members),
             mr_id + "_detector": _detector_samples(
                 mr_design["detector"], mr_map[detector_group], detector
             ),

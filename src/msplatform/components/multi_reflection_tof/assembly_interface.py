@@ -100,10 +100,14 @@ def resolve_assembly_interface(
     }
 
 
-def collision_electrode_group_ids(resolved_geometry: dict[str, Any]) -> tuple[str, ...]:
-    """Supply the physical electrode identities in canonical collision numbering order."""
-    groups = _scientific_groups(resolved_geometry, _component_electrodes(resolved_geometry))
-    return tuple(group["electrode_group_id"] for group in groups)
+def project_electrode_groups(resolved_geometry: dict[str, Any]) -> tuple[dict[int, str], tuple[str, str]]:
+    """Project physical electrode IDs and ordered mirror shields to scientific groups."""
+    electrodes = _component_electrodes(resolved_geometry)
+    names = [group["electrode_group_id"] for group in _scientific_groups(resolved_geometry, electrodes)]
+    positive_shield, negative_shield = names[len(electrodes):]
+    return ({row["component_electrode_id"]: group
+             for row, group in zip(electrodes, names[:len(electrodes)], strict=True)},
+            (positive_shield, negative_shield))
 
 
 def _scientific_groups(resolved: dict[str, Any], electrodes: list[dict[str, Any]]) -> list[dict[str, Any]]:

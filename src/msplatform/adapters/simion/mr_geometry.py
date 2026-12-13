@@ -154,23 +154,23 @@ def ordinary_pa_file_bytes(dimensions: list[int], pitch_mm: list[float]) -> int:
     return header_bytes + math.prod(dimensions) * struct.calcsize("<d")
 
 
-def _analyzer_geometry_lines(resolved: dict[str, object], *, native_group_ids: Mapping[str, int] | None = None) -> list[str]:
+def _analyzer_geometry_lines(resolved: dict[str, object], *, native_group_ids: Mapping[str, int] | None = None,
+                             electrode_groups: tuple[Mapping[int, str], tuple[str, str]] | None = None) -> list[str]:
     """Emit the same analyzer solids with optional explicit scientific-group IDs."""
     id_map = None
     shield_ids = None
+    if (native_group_ids is None) != (electrode_groups is None):
+        raise ValueError('MR native IDs require an explicit scientific group projection')
     if native_group_ids is not None:
-        from msplatform.components.multi_reflection_tof.assembly_interface import _component_electrodes, _scientific_groups
         from msplatform.adapters.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
-        electrodes = _component_electrodes(resolved)
-        groups = _scientific_groups(resolved, electrodes)
-        names = [row['electrode_group_id'] for row in groups]
+        physical_groups, (positive_shield, negative_shield) = electrode_groups
+        names = (*physical_groups.values(), positive_shield, negative_shield)
         if (not isinstance(native_group_ids, Mapping) or set(native_group_ids) != set(names)
                 or any(type(v) is not int or not 1 <= v <= SIMION_MAX_ADJUSTABLE_ELECTRODE_ID for v in native_group_ids.values())
                 or len(set(native_group_ids.values())) != len(names)):
             raise ValueError('MR native IDs must uniquely cover all scientific groups')
-        id_map = {electrode['component_electrode_id']:native_group_ids[group['electrode_group_id']]
-                  for electrode, group in zip(electrodes, groups[:len(electrodes)], strict=True)}
-        shield_ids = (native_group_ids['positive_mirror_ground_shield'], native_group_ids['negative_mirror_ground_shield'])
+        id_map = {electrode: native_group_ids[group] for electrode, group in physical_groups.items()}
+        shield_ids = (native_group_ids[positive_shield], native_group_ids[negative_shield])
     lines: list[str] = []
     lines.extend(_mirror_lines(resolved, id_map))
     lines.extend(_mirror_ground_shield_lines(resolved, id_map, shield_ids))

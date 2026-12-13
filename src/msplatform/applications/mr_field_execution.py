@@ -811,14 +811,14 @@ def _steady_prism_candidate(bank, field, canonical, vectors, request):
 
 def _transport_collision_inputs(field):
     from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
-    from msplatform.components.multi_reflection_tof.assembly_interface import collision_electrode_group_ids
+    from msplatform.components.multi_reflection_tof.assembly_interface import project_electrode_groups
 
     grid = field['grid']
     gem, mesh = build_static_c0_gem(field['geometry'], field['authority'],
         dict(box_mm=field['authority']['boundary_contract']['box_mm'],
              pitch_mm=grid['pitch_mm'], dimensions=grid['dimensions'],
              mirror_axes=['x'], surface='fractional'), boundary_mode='grounded_enclosure',
-        collision_electrode_group_ids=collision_electrode_group_ids(field['geometry']))
+        collision_electrode_groups=project_electrode_groups(field['geometry']))
     carrier_grid = dict(zip(("nx", "ny", "nz", "dx_mm", "dy_mm", "dz_mm"),
                             (*mesh["dimensions"], *mesh["pitch_mm"]), strict=True))
     return dict(gem=gem, grid=carrier_grid, physical_samples=mesh['physical_samples'],

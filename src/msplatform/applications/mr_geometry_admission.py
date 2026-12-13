@@ -14,6 +14,7 @@ from msplatform.assembly.model import Assembly
 from msplatform.assembly.models.oa_mr import resolve_mr_assembly_geometry
 from msplatform.assembly.resolve_assembly import compile_assembly_layout, assembly_geometry_members
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
+from msplatform.components.multi_reflection_tof.assembly_interface import project_electrode_groups
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
 from msplatform.contracts.machine_contracts import ModelContractError
 
@@ -103,6 +104,7 @@ def compile_admitted_mr_geometry(
         group_roles=group_roles, identities=identities, domains=domains, mappings=mappings,
         upstream_members=upstream_members, rf_members=rf_members,
         oa_geometry=local_assets.get(oa_id), rf_geometry=local_assets.get(rf_id),
+        electrode_groups=project_electrode_groups(components[mr_id]),
     )
 
 
@@ -173,6 +175,7 @@ def mr_geometry_source_paths() -> tuple[Path, ...]:
     package = Path(__file__).resolve().parents[1]
     return (Path(__file__), *(package / name for name in (
         "components/multi_reflection_tof/resolved_geometry.py",
+        "components/multi_reflection_tof/assembly_interface.py",
         "components/multi_reflection_tof/physical_model.py",
         "components/multi_reflection_tof/geometry_contract.py",
         "components/orthogonal_accelerator/two_zone_geometry.py",
