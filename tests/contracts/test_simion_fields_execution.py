@@ -314,7 +314,10 @@ class DownstreamWorkerTests(unittest.TestCase):
                 return result
             action._alias_observed = True
             options.update(action=action, use_short_execution_path=True)
-            return actual_owner(*args, **options)
+            with patch.object(owner, 'path_capacity', wraps=owner.path_capacity) as original_capacity:
+                result = actual_owner(*args, **options)
+            original_capacity.assert_not_called()
+            return result
         with patch.object(owner, 'run_managed_stage', side_effect=managed):
             # Reuse all original scientific/protocol/source-byte/release assertions.
             self.test_actual_worker_uses_owned_raw_surface_closure_and_one_outer_release()

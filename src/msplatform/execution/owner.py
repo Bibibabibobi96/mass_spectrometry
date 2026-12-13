@@ -852,8 +852,10 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
     finalized = False
     try:
         run_root.mkdir(parents=True, exist_ok=True)
-        report = path_capacity(context, run_root, expected_relative_paths=expected_relative_paths)
-        if use_short_execution_path or (expected_relative_paths and not report["legacy_windows_compatible"]):
+        if not use_short_execution_path:
+            report = path_capacity(context, run_root, expected_relative_paths=expected_relative_paths)
+            use_short_execution_path = bool(expected_relative_paths and not report["legacy_windows_compatible"])
+        if use_short_execution_path:
             alias = create_execution_alias(context, run_root, expected_relative_paths=expected_relative_paths)
             package.update(run_dir=alias["execution_alias"], execution_alias=alias["execution_alias"])
         for directory in ("inputs", "results", "logs"):

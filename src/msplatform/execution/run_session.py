@@ -12,7 +12,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from msplatform.execution.context import ExecutionContext
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.contracts.native_process_receipt import validate_writer_completion
-from msplatform.io.file_identity import FileIdentityGuard, canonical_json_sha256, file_sha256_unbuffered, guarded_file_identity
+from msplatform.io.file_identity import FileIdentityGuard, canonical_json_sha256, guarded_file_identity
 from msplatform.execution.processes import ProcessExecutionError, _prepare_process_request, run_observed_process, run_observed_process_group
 from msplatform.execution.recorded_file_removal import write_json_atomic
 
@@ -117,7 +117,6 @@ class RunSession:
     _input_binding_active: bool = field(default=False, init=False, repr=False)
     _immutable_guard_stacks: dict[str, ExitStack] = field(default_factory=dict, init=False, repr=False)
     _immutable_guards: dict[str, FileIdentityGuard] = field(default_factory=dict, init=False, repr=False)
-    _unbuffered_identities: dict[str, tuple[int, str]] = field(default_factory=dict, init=False, repr=False)
     _native_work_store: Any = field(default=None, init=False, repr=False)
     _native_work_path: Path | None = field(default=None, init=False, repr=False)
     _native_work_discarded: bool = field(default=False, init=False, repr=False)
@@ -279,7 +278,6 @@ class RunSession:
                     stack.close()
                     self._immutable_guard_stacks.pop(path)
                     self._immutable_guards.pop(path, None)
-                    self._unbuffered_identities.pop(path, None)
             self._native_work_store.discard_work(root)
             self._native_work_path = None
             self._native_work_discarded = True
@@ -353,22 +351,12 @@ class RunSession:
                 expected_sha256 = str(record["sha256"]).upper()
                 guard = self._immutable_guards.get(path)
                 if guard is not None:
-                    unbuffered = self._unbuffered_identities.get(path)
-                    if unbuffered is None:
-                        guard.assert_matches(path, expected_bytes=expected_bytes, expected_sha256=expected_sha256)
-                    elif (guard.bytes_count, expected_sha256) != unbuffered or (expected_bytes, expected_sha256) != unbuffered:
-                        raise ValueError("guarded file identity does not match the requested file record")
+                    guard.assert_matches(path, expected_bytes=expected_bytes, expected_sha256=expected_sha256)
                     continue
                 stack = ExitStack()
                 try:
-                    guard = stack.enter_context(guarded_file_identity(path))
-                    if expected_bytes >= 8 * 1024 * 1024:
-                        actual_sha256 = file_sha256_unbuffered(path)
-                        if actual_sha256 != expected_sha256:
-                            raise ValueError("guarded file SHA-256 does not match the file record")
-                        self._unbuffered_identities[path] = (expected_bytes, actual_sha256)
-                    else:
-                        guard.assert_matches(path, expected_bytes=expected_bytes, expected_sha256=expected_sha256)
+                    guard = stack.enter_context(guarded_file_identity(path, expected_bytes=expected_bytes,
+                        expected_sha256=expected_sha256, unbuffered=expected_bytes >= 8 * 1024 * 1024))
                 except BaseException:
                     stack.close()
                     raise
@@ -398,7 +386,6 @@ class RunSession:
                     failures.append(failure)
                 self._immutable_guard_stacks.pop(path, None)
                 self._immutable_guards.pop(path, None)
-                self._unbuffered_identities.pop(path, None)
             if failures:
                 for failure in failures[1:]:
                     failures[0].add_note(f"Additional immutable input release failed: {failure!r}")

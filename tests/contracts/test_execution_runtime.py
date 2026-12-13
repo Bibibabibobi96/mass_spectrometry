@@ -87,7 +87,7 @@ class RunSessionInputBindingTests(unittest.TestCase):
 
             Path(first["path"]).write_bytes(b"first")
             session.capacity_session["status"] = "active"
-            with self.assertRaisesRegex(ValueError, "identity"):
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
                 session._immutable_input_credential("partial-failure", [first, dict(second, sha256="0" * 64)])
             session.close_immutable_inputs()
             Path(first["path"]).write_bytes(b"partial failure released")
@@ -97,19 +97,29 @@ class RunSessionInputBindingTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows immutable handles required")
     def test_large_immutable_records_use_unbuffered_identity_only_once(self):
-        from msplatform.execution import run_session
+        from msplatform.io import file_identity
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             session = self._session(root)
             session.capacity_session = {"status": "active", "lease_id": "lease-fixture", "owner": "run-artifact-workflow:fixture:input-binding-only"}
             record = self._record(root, "large.bin", b"x" * (8 * 1024 * 1024))
-            with patch.object(run_session, "file_sha256_unbuffered",
-                              wraps=run_session.file_sha256_unbuffered) as unbuffered:
+            with (patch.object(file_identity, "file_sha256_unbuffered",
+                               wraps=file_identity.file_sha256_unbuffered) as unbuffered,
+                  patch.object(file_identity, "file_sha256", wraps=file_identity.file_sha256) as buffered):
+                with self.assertRaisesRegex(ValueError, "byte count"):
+                    session._immutable_input_credential("wrong-length", [dict(record, bytes=record["bytes"] + 1)])
+                self.assertEqual(unbuffered.call_count, 0)
                 session._immutable_input_credential("first-operation", [record])
                 session._immutable_input_credential("second-operation", [record])
+                with self.assertRaisesRegex(ValueError, "identity"):
+                    session._immutable_input_credential("wrong-identity", [dict(record, sha256="0" * 64)])
             self.assertEqual(unbuffered.call_count, 1)
+            buffered.assert_not_called()
+            path = Path(record["path"])
+            with self.assertRaises(OSError):
+                path.unlink()
             session.close_immutable_inputs()
-            Path(record["path"]).unlink()
+            path.unlink()
 
     @unittest.skipUnless(os.name == "nt", "Windows immutable handles required")
     def test_run_owned_guard_release_retains_external_source_until_final_close(self):

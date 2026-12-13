@@ -155,12 +155,13 @@ def held_read_file(path: FilePath) -> Iterator[Path]:
 
 @contextmanager
 def guarded_file_identity(
-    path: FilePath, *, expected_bytes: int | None = None, expected_sha256: str | None = None
+    path: FilePath, *, expected_bytes: int | None = None, expected_sha256: str | None = None,
+    unbuffered: bool = False,
 ) -> Iterator[FileIdentityGuard]:
     """Verify once and deny writes/replacement until this context exits.
 
     Windows GENERIC_READ + FILE_SHARE_READ opens no writable handle and does
-    not permit deletion/rename. Hashing uses the existing file_sha256 only.
+    not permit deletion/rename. Unbuffered hashing is an explicit Windows opt-in.
     Omit both expectations only for the caller's completed owned output, after
     its last save and confirmed writer stop; this function does not prove those.
     Not a flush, mapped-writer stop proof, capacity lease or scientific PASS.
@@ -186,7 +187,7 @@ def guarded_file_identity(
             raise ctypes.WinError(ctypes.get_last_error())
         if expected_bytes is not None and size.value != expected_bytes:
             raise ValueError("guarded file byte count does not match the file record")
-        digest = file_sha256(actual)
+        digest = (file_sha256_unbuffered if unbuffered else file_sha256)(actual)
         if expected_sha256 is not None and digest != expected_sha256:
             raise ValueError("guarded file SHA-256 does not match the file record")
         identity = FileIdentityGuard(actual, size.value, digest, _token=_GUARD_CONSTRUCTION_TOKEN)
