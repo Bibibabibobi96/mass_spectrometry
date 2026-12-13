@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.adapters.simion import prepared_model
-from msplatform.assembly import resolve_assembly
+from msplatform.assembly import factory
 from msplatform.applications.capability_planning import compile_admitted_simion_geometry
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.simion_operations import (
@@ -40,7 +40,7 @@ class NeutralPreparedAdmissionTests(unittest.TestCase):
                     return capabilities(dict(schema_version=1, operation='prepare_model',
                                              arguments=dict(args, **overrides)))
 
-                with patch.object(resolve_assembly, 'assembly_geometry_members',
+                with patch.object(factory, 'assembly_geometry_members',
                                   wraps=assembly_geometry_members) as member_projection:
                     public = capability()
                     self.assertEqual(public['contract_status'], 'accepted')
@@ -81,6 +81,7 @@ class NeutralPreparedAdmissionTests(unittest.TestCase):
                             candidate, args['components_resolved'], drive=args['drive'], physics=args['physics'],
                             canonical_neutral_layout=canonical)
 
+                    calls_before_published = member_projection.call_count
                     published = use_published(sealed).document
                     sealed_id = published.pop('model_identity_sha256')
                     self.assertEqual(sealed_id, canonical_json_sha256(published).lower())
@@ -94,3 +95,4 @@ class NeutralPreparedAdmissionTests(unittest.TestCase):
                     bad_proof.frontend_geometry['producer_validated_members']['members'].pop()
                     with self.assertRaises(ValueError):
                         use_published(bad_proof)
+                    self.assertEqual(member_projection.call_count, calls_before_published)

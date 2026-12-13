@@ -26,7 +26,11 @@ PROVIDER_DOMAINS = {"rf_multipole", "orthogonal_accelerator",
 COMPONENT_SCIENCE_ONLY = {"single_reflection_oa_tof"}
 # Provider dispatch belongs to components; neutral Assembly data may not import
 # individual providers merely because this shared traversal exists.
-COMPONENT_INFRASTRUCTURE = {"model", "catalog", "geometry_members", "shape_query", "registry", "cad_geometry"}
+COMPONENT_INFRASTRUCTURE = {"model", "catalog", "geometry_members", "shape_query", "registry", "cad_geometry",
+                            "round_rod_geometry"}
+ROUND_ROD_GEOMETRY = "msplatform.components.round_rod_geometry"
+ROUND_ROD_GEOMETRY_IMPORTS = {ROUND_ROD_GEOMETRY, *(ROUND_ROD_GEOMETRY + "." + name for name in
+    ("RoundRodGeometryError", "build_rod_array", "build_round_rod_array", "points_inside_rods"))}
 DOMAIN_IMPORTS = {
     **{name: COMMON_SCIENTIFIC_DOMAINS for name in COMMON_SCIENTIFIC_DOMAINS},
     "gas": {"gas", "contracts", "io"},
@@ -197,6 +201,10 @@ def _namespace_error(module: str) -> str | None:
 def _target_error(target: str, dependencies: set[str], source_domain: str, source_module: str) -> str | None:
     parts = target.split(".")
     if parts[0] == "msplatform":
+        if source_module == ROUND_ROD_GEOMETRY:
+            return f"neutral round-rod geometry must not depend on installed domain: {target}"
+        if target.startswith(ROUND_ROD_GEOMETRY + ".") and target not in ROUND_ROD_GEOMETRY_IMPORTS:
+            return f"undeclared round-rod geometry import: {target}"
         if error := _namespace_error(target):
             return error
         if source_module == "msplatform.cli" and _named_import_edge(target, CLI_OPERATION_EDGES):
@@ -438,7 +446,7 @@ def component_dependency_errors(sources: dict[str, str], declarations: dict[str,
                    'msplatform.components.registry.project_descriptor', 'msplatform.components.registry.registered_providers',
                    'msplatform.components.model', 'msplatform.components.model.ResolvedComponent'}
         for target in targets:
-            if target in neutral:
+            if target in neutral or target in ROUND_ROD_GEOMETRY_IMPORTS:
                 continue
             path = target.split(".")
             if (len(path) > 2 and path[:2] == ["msplatform", "components"] and path[2] != provider
@@ -586,6 +594,16 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
         dynamic = "import importlib; importlib.import_module(name)"
         self.assertTrue(any("unresolved dynamic import" in error for error in
                             core_boundary_errors(dynamic, "msplatform.adapters.comsol.example", dependencies=set())))
+
+    def test_round_rod_geometry_is_a_neutral_leaf_not_a_provider_alias(self):
+        consumer = "msplatform.components.rf_multipole.compile_design_request"
+        allowed = "from msplatform.components.round_rod_geometry import build_rod_array"
+        self.assertEqual(component_dependency_errors({consumer: allowed}, dict(PROVIDER_DEPENDENCIES)), [])
+        invalid = "from msplatform.components.round_rod_geometry import private_alias"
+        self.assertTrue(component_dependency_errors({consumer: invalid}, dict(PROVIDER_DEPENDENCIES)))
+        self.assertTrue(core_boundary_errors(invalid, "msplatform.adapters.simion.example", dependencies=set()))
+        provider = "from msplatform.components.ion_processor import guide_interface"
+        self.assertTrue(core_boundary_errors(provider, ROUND_ROD_GEOMETRY, dependencies=set()))
 
     def test_component_imports_follow_the_declared_acyclic_provider_graph(self):
         sources = {".".join(path.relative_to(CORE_ROOT.parent).with_suffix("").parts):
