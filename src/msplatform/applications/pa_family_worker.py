@@ -134,7 +134,7 @@ def _runtime_source(arguments: Sequence[str]) -> int:
 def main(arguments: Sequence[str] | None = None) -> int:
     from msplatform.storage import ArtifactStore
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--action', choices=('runtime-source', 'store-probe', 'store-publish', 'store-materialize', 'store-advance', 'store-resolve-generation', 'store-transaction-info', 'store-recover', 'store-collect', 'run-coarse-raw', 'run-corridor-qualification', 'run-response-bank'), required=True)
+    parser.add_argument('--action', choices=('runtime-source', 'store-probe', 'store-publish', 'store-materialize', 'store-advance', 'store-resolve-generation', 'store-transaction-info', 'store-collect', 'run-coarse-raw', 'run-corridor-qualification', 'run-response-bank'), required=True)
     parser.add_argument('--store-root', type=Path, required=True)
     parser.add_argument('--runtime-source-arguments', nargs=13)
     parser.add_argument('--workspace-root', type=Path)
@@ -199,8 +199,6 @@ def main(arguments: Sequence[str] | None = None) -> int:
             parser.error('generation resolution requires cache key and generation SHA-256')
         asset_id, directory, manifest = _store.resolve_store_pa_family_generation(store, args.cache_key, args.generation_sha256)
         document = {'asset_id': asset_id, 'generation_directory': str(directory), 'manifest_path': str(directory / _records.MANIFEST_NAME), 'files': manifest['files']}
-    elif args.action == 'store-recover':
-        document = {'recovered': store.recover_publications()}
     elif args.action == 'store-collect':
         document = store.collect(args.target_bytes)
     else:

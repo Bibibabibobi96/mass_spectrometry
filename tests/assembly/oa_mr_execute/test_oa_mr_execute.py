@@ -880,6 +880,51 @@ foreach($record in @($first,$second)){
             self.assertFalse((workspace / "store/assets/native_stage").exists())
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
+    def test_controller_checks_selected_python_package_origin(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            venv = root / "python"
+            subprocess.run([sys._base_executable, "-m", "venv", "--without-pip", str(venv)],
+                           cwd=root, check=True, timeout=60)
+            python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+            site = Path(subprocess.check_output([str(python), "-I", "-B", "-c",
+                "import sysconfig;print(sysconfig.get_path('purelib'))"], cwd=root, text=True).strip())
+            environment = dict(os.environ, PYTHONPATH=str(REPO / "src"))
+            environment.pop("MASS_SPECTROMETRY_OA_MR_ARTIFACT_STORE_ROOT", None)
+            boundary = "OA-MR requires its explicit ArtifactStore root."
+
+            def check(controller, expected):
+                with self.subTest(controller=controller, expected=expected):
+                    result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-NonInteractive",
+                        "-File", str(controller), "-PythonExe", str(python), "-RepoRoot", str(root),
+                        "-RunId", "python-origin-check", "-Prism1VoltageV", "1", "-Prism2VoltageV", "2",
+                        "-AcceleratorComponentContractPath", "unused", "-AcceleratorGeometryProfileId", "unused",
+                        "-MirrorRunPath", "unused", "-StripeRunPath", "unused",
+                        "-AcceleratorProviderReceiptPath", "unused", "-CompositionPlanPath", "unused"],
+                        cwd=root, env=environment, capture_output=True, text=True,
+                        encoding="utf-8", errors="replace", timeout=30)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(expected, result.stderr, result.stdout + result.stderr)
+
+            # The real controller stops before the host lease or any native operation.
+            check(RUNNER, "No module named 'msplatform'")
+            editable = site / "selected-msplatform.pth"
+            editable.write_text(str(REPO / "src") + "\n", encoding="utf-8")
+            check(RUNNER, boundary)
+            editable.unlink()
+
+            # Populate only the real installed files reached during preflight.
+            installed_runner = RUNNER.relative_to(REPO / "src")
+            for relative in (Path("msplatform/__init__.py"), installed_runner,
+                             Path("msplatform/adapters/simion/resources/oa_mr_transport.ps1"),
+                             Path("msplatform/execution/resources/require_powershell7.ps1"),
+                             Path("msplatform/execution/resources/workspace_paths.ps1")):
+                (site / relative).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(REPO / "src" / relative, site / relative)
+            check(RUNNER, "package differs from the entry package.")
+            check(site / installed_runner, boundary)
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
     def test_new_owner_freezes_and_executes_detached_provider(self):
         source = RUNNER.read_text(encoding="utf-8")
         start = source.index("  $failureStage='freeze_executable_dependencies'")

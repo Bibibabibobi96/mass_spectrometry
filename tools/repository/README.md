@@ -482,8 +482,8 @@ session/ledger writer，失败与释放事实由 Store reservation/claim 记录�
 新 Store 只回收自身登记且合格的 cache，不读取上述旧 disposition 作为删除授权。
 
 旧PA `advance-transaction`／`abandon-empty-transaction`写账入口已删除。历史事务、inventory、
-verification和失败证据按原字节只读认证；当前schema-3 PA family由Store `store-recover`／`store-collect`
-和公共claim/pin规则恢复或回收，不写旧容量台账。
+verification和失败证据按原字节只读认证；当前schema-3 PA family的发布中断走
+[Store 管理恢复](../../docs/ARTIFACT_STORE.md#恢复和未实现边界)，回收仍用 `store-collect` 和公共claim/pin规则，不写旧容量台账。
 
 当前工作站的受管产物目标和物理空闲底线只由[`artifact_capacity_policy.json`](../../src/msplatform/execution/resources/artifact_capacity_policy.json)配置。前者允许原生 SIMION PA family 在
 旧代际完成等价验证前短期共存，后者仍为系统盘、求解器暂存和其他已登记工作流保留硬余量。该水位不授权

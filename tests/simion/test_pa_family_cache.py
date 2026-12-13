@@ -607,6 +607,13 @@ dofile(program)
         self.assertEqual(store_owner.probe_store_pa_family_cache(
             self.store, identity(), ["field.pa"]).disposition, CacheDisposition.MISS)
 
+    def test_private_worker_cannot_recover_store_wide_publications(self):
+        unopened_store = self.root / "unopened-store"
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as refused:
+            main(["--action", "store-recover", "--store-root", str(unopened_store)])
+        self.assertEqual(refused.exception.code, 2)
+        self.assertFalse(unopened_store.exists())
+
     def test_store_interrupted_publication_recovers_without_rebuild(self):
         import msplatform.storage.store as store_module
         original = store_module.os.replace

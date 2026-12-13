@@ -126,8 +126,8 @@ $executionResources=Join-Path $packageRoot 'execution/resources'
 . (Join-Path $executionResources 'workspace_paths.ps1')
 $script:pythonRoot=$packageParent
 $python=[IO.Path]::GetFullPath($PythonExe)
-$packageRootText=& $python -I -B -c 'import sys;from pathlib import Path;sys.path.insert(0,sys.argv[1]);import msplatform;print(Path(msplatform.__file__).resolve().parent)' $packageParent
-if($LASTEXITCODE-ne0-or[string]::IsNullOrWhiteSpace([string]$packageRootText)){throw 'Installed msplatform package is unavailable.'}
+$packageRootText=Invoke-ProjectPython -Arguments @('-c','from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)')
+if([string]::IsNullOrWhiteSpace([string]$packageRootText)){throw 'Installed msplatform package is unavailable.'}
 $selectedPackageRoot=(Resolve-Path -LiteralPath ([string]$packageRootText).Trim()).Path
 if(-not[string]::Equals($selectedPackageRoot,[IO.Path]::GetFullPath($packageRoot),[StringComparison]::OrdinalIgnoreCase)){throw 'Selected Python msplatform package differs from the entry package.'}
 $artifactStoreRoot=[string]$env:MASS_SPECTROMETRY_OA_MR_ARTIFACT_STORE_ROOT

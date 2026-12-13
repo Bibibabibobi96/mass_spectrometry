@@ -305,8 +305,8 @@ MR 是首个接入范围。直接读基础响应已经过 MR 原生同工况对�
 新的显式Store缓存使用`simion-pa-family-v1:<slot>`键，slot同时绑定完整科学cache key和排序后的独立成员名集合。
 `publish_store_pa_family_cache`把完整成员、schema 3 manifest、原生重开receipt及日志作为同一不可变`simion_pa_family`
 资产原子发布；`probe_store_pa_family_cache`只接受ready且记录完整的资产，`materialize_store_pa_family_cache`在Store
-claim内复制消费成员。pin与claim由`ArtifactStore`直接排除GC，发布中断由`recover_publications`重放，不建立PA私有
-容量账本或第二GC。缺失或被修改的缓存不是有效输入；materialization失败关闭。当前对称coarse-raw入口已接原子发布API。
+claim内复制消费成员。pin与claim由`ArtifactStore`直接排除GC，发布中断走
+[Store 管理恢复](ARTIFACT_STORE.md#恢复和未实现边界)，不建立PA私有容量账本或第二GC。缺失或被修改的缓存不是有效输入；materialization失败关闭。当前对称coarse-raw入口已接原子发布API。
 `advance_store_pa_family_transaction`另覆盖corridor qualification、response-bank及其coarse-basis bank的可恢复独立成员构建：
 payload、scratch、response recipe、inventory和精确member-recovery证据都在同一个publishing Store资产内，沿用既有恢复验证器；
 最终generation在资产内原子落位，再由Store seal。完成后的重复advance幂等返回同一资产；metadata correction创建不可变successor，

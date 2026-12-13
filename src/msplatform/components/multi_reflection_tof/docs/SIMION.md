@@ -381,7 +381,8 @@ GUI 对等不能由 `efield_adjust` 回调推定，最终交付仍须满足实�
 要求独立显式`StoreRoot`，由应用层 `pa_family_worker` 的
 `run-coarse-raw`操作进入现有`standalone_native_store`／`run_managed_stage`。PowerShell科学action保留原GEM、
 原生重开验证、独立global-fallback成员和公共短PA复制；新缓存由Store schema 3资产持有精确成员清单及
-原生重开证据，消费副本在Store claim内物化。发布中断沿`ArtifactStore.recover_publications`恢复，GC只由Store执行。
+原生重开证据，消费副本在Store claim内物化。发布中断走
+[Store 管理恢复](../../../../../docs/ARTIFACT_STORE.md#恢复和未实现边界)，GC只由Store执行。
 本入口不再创建旧run package、容量会话或第二缓存账本。corridor qualification与response-bank使用同一Store owner和
 可恢复schema 3资产；构建期payload、scratch、receipt及member-recovery证据留在publishing资产内，不由另一GC管理。
 
