@@ -58,7 +58,7 @@ def _store_coarse_action(session, *, script: Path, action_arguments: Sequence[st
 
 def run_store_coarse_raw(*, store, workspace: Path, python_executable: Path, powershell_executable: Path, host_state_path: Path, policy_path: Path, execution_root: Path, accelerator_contract: Path, accelerator_profile_id: str, run_id: str, simion: Path, store_root: Path, artifact_root: Path, contract: Path) -> dict[str, Any]:
     """Own the coarse-raw native vertical with the existing managed-stage protocol."""
-    from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
+    from msplatform.applications.mr_geometry_admission import read_accelerator_geometry_authority
     from msplatform.inputs.mr_physical_model import read_current_physical_model
     from msplatform.io.manifest_records import verify_record
     from msplatform.execution.completion import no_particle_batch_completion_api

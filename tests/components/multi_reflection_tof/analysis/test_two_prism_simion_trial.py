@@ -1604,7 +1604,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
     def test_real_p1_extension_consumes_changed_profile_and_explicit_placement(self) -> None:
         from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
         from msplatform.components.orthogonal_accelerator.two_zone_geometry import resolve_closed_two_zone_geometry
-        from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
+        from msplatform.applications.mr_geometry_admission import read_accelerator_geometry_authority
 
         project = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
         contract = json.loads((project.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").read_text(encoding="utf-8"))

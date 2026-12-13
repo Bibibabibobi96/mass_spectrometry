@@ -422,7 +422,7 @@ class CoarseRawPreparationTests(unittest.TestCase):
         from msplatform.applications.native_pa_stages import run_store_coarse_raw
         from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
         from msplatform.storage import ArtifactStore
-        from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
+        from msplatform.applications.mr_geometry_admission import read_accelerator_geometry_authority
         from msplatform.inputs.mr_physical_model import read_current_physical_model
         repository = PROJECT.parents[3]
         contract = PROJECT/'config/mr_physical_model_v2.json'

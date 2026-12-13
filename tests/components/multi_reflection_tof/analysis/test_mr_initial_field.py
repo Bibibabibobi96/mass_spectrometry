@@ -124,7 +124,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         from unittest.mock import Mock
         from msplatform.adapters.simion import two_zone_electrodes
         from msplatform.applications import mr_condition_sources
-        from msplatform.components.multi_reflection_tof import accelerator_requirements
+        from msplatform.applications import mr_geometry_admission
 
         design = operating.Design('assembly', 'conditions')
         drift = operating.Workpoint('drift', design, operating.Step.DRIFT_PERIOD, 'mirror')
@@ -196,7 +196,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
               patch.object(operating, 'hold_published_workpoint', return_value=nullcontext(drift)),
               patch.object(fields, 'hold_prism_transport_sources', return_value=nullcontext(sources)),
               patch.object(mr_condition_sources, 'enter_native_stage', side_effect=stage),
-              patch.object(accelerator_requirements, 'read_accelerator_geometry_authority', return_value=authority),
+              patch.object(mr_geometry_admission, 'read_accelerator_geometry_authority', return_value=authority),
               patch.object(two_zone_electrodes, 'resolve_closed_two_zone_electrodes',
                            return_value=SimpleNamespace(to_dict=lambda: groups)),
               patch.object(fields, 'transport_field_requests', return_value={'steady': frozen_field})):

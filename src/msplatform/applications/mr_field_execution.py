@@ -2384,7 +2384,7 @@ def transport_from_first_prism(store, first, context):
     from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
     from msplatform.applications.mr_condition_sources import enter_native_stage, same_stage_record
     from msplatform.applications.mr_operating_point import Step, _hold_workpoint_result, hold_published_workpoint
-    from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
+    from msplatform.applications.mr_geometry_admission import read_accelerator_geometry_authority
     from msplatform.inputs.mr_physical_model import read_current_physical_model
     from msplatform.io.file_identity import canonical_json_sha256
 

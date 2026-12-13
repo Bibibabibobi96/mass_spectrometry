@@ -6,7 +6,6 @@ three files.  Large PA payloads are never hashed here: their already-published
 generation manifests supply the trusted byte counts and SHA-256 identities.
 """
 from __future__ import annotations
-from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
 
 import argparse
 import copy
@@ -22,7 +21,7 @@ from msplatform.io.file_identity import file_sha256
 from msplatform.adapters.simion.pa_identity import PAFamilyCacheError, canonical_pa_family_cache_key
 from msplatform.adapters.simion.pa_family_records import validate_store_pa_family_cache
 from msplatform.adapters.simion.native_corridor_plan import derive_native_corridor_plan
-from msplatform.applications.mr_geometry_admission import mr_geometry_sources_sha256, resolve_mr_geometry
+from msplatform.applications.mr_geometry_admission import read_accelerator_geometry_authority, mr_geometry_sources_sha256, resolve_mr_geometry
 from msplatform.adapters.simion.mr_corridor_geometry import build_native_corridor_gem
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.inputs.mr_physical_model import MrPhysicalModelInput, read_current_physical_model

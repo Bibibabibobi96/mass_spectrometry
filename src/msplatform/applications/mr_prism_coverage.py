@@ -7,7 +7,7 @@ import json
 import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
-from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
+from msplatform.applications.mr_geometry_admission import read_accelerator_geometry_authority
 from msplatform.inputs.mr_physical_model import read_current_physical_model
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import named_manifest_record, record_path
@@ -439,7 +439,6 @@ _PRISM_SOURCES = ('applications/mr_prism_coverage.py',
  'components/multi_reflection_tof/mirror_l1.py',
  'components/multi_reflection_tof/stripe_shape_selection.py',
  'components/multi_reflection_tof/resolved_geometry.py',
- 'components/multi_reflection_tof/accelerator_requirements.py',
  'components/orthogonal_accelerator/two_zone_geometry.py',
  'components/orthogonal_accelerator/accelerator_time_focus.py',
  'components/multi_reflection_tof/geometry_contract.py',

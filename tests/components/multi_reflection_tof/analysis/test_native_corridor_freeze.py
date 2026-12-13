@@ -24,7 +24,7 @@ from msplatform.adapters.simion.mr_corridor_identity import (
 )
 from msplatform.adapters.simion.pa_identity import PAFamilyCacheError
 from msplatform.applications.pa_family_store import advance_store_pa_family_transaction
-from msplatform.components.multi_reflection_tof.accelerator_requirements import (
+from msplatform.applications.mr_geometry_admission import (
     read_accelerator_geometry_authority,
 )
 from msplatform.contracts.machine_contracts import ModelContractError

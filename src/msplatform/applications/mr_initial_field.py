@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from msplatform.adapters.simion.mr_geometry import assembly_grid_plan, ordinary_pa_file_bytes
-from msplatform.applications.mr_geometry_admission import resolve_mr_geometry
+from msplatform.applications.mr_geometry_admission import read_accelerator_geometry_authority, resolve_mr_geometry
 from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
 from msplatform.adapters.simion.refine_numerics import native_refine_options, resolve_native_refine_numerics
 from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
@@ -21,7 +21,6 @@ from msplatform.applications.mr_exact_k import load_managed_exact_k_operating_po
 from msplatform.applications.oa_mr_geometry import resolve_accelerator_iob_origin
 from msplatform.assembly.models.mr_static_field import _native_active_box
 from msplatform.assembly.models.oa_mr import resolve_oa_mr_direct_pose
-from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
 from msplatform.components.multi_reflection_tof.native_field_science import (
     check_mirror_parent_bounds, plan_five_region_mirror_grid,
 )

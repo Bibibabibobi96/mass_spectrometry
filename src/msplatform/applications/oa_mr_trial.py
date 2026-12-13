@@ -1,7 +1,7 @@
 """Admit, materialize and analyze one current OA-MR trial; private stage worker."""
 from __future__ import annotations
 from msplatform.results.mr_bunch_source import read_bunch_source_state_table
-from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
+from msplatform.applications.mr_geometry_admission import read_accelerator_geometry_authority
 from msplatform.applications.mr_event_report import _collision_geometry_projection, collision_diagnostics
 import argparse
 import copy

@@ -119,6 +119,32 @@ def compile_admitted_mr_geometry(
     )
 
 
+def read_accelerator_geometry_authority(contract: dict[str, Any], *, component_contract_path: Path,
+                                        geometry_profile_id: str) -> dict[str, Any]:
+    """Read the explicitly selected provider profile; never search another checkout.
+
+    The complete file record accompanies new source inputs. It is not part of
+    the physical geometry fingerprint and does not rewrite a prior run.
+    """
+    import json
+    from msplatform.components.multi_reflection_tof.resolved_geometry import build_two_zone_accelerator_requirements
+    from msplatform.components.orthogonal_accelerator.two_zone_geometry import validate_geometry_profile
+    from msplatform.io.manifest_records import file_record
+
+    path = Path(component_contract_path).resolve(strict=True)
+    provider = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        profile = dict(validate_geometry_profile(provider["geometry_profiles"][geometry_profile_id]))
+    except (KeyError, TypeError) as error:
+        raise ModelContractError("explicit OA geometry profile authority is unavailable") from error
+    return {
+        "accelerator_requirements": build_two_zone_accelerator_requirements(contract, geometry_profile=profile),
+        "geometry_profile": profile,
+        "geometry_profile_id": geometry_profile_id,
+        "source_refs": [file_record(path)],
+    }
+
+
 def resolve_accelerator_assembly_transform(requirements, profile, profile_id, accelerator_assembly):
     """Validate the selected OA native supports and project its explicit assembly pose."""
     from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes

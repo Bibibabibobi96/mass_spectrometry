@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 from msplatform.components.multi_reflection_tof import stripe_operating_seed as science
-from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
+from msplatform.applications.mr_geometry_admission import read_accelerator_geometry_authority
 from msplatform.components.multi_reflection_tof.mirror_family_receipt import load_managed_mirror_family
 from msplatform.applications.mr_exact_k import load_managed_exact_k_operating_point
 from msplatform.applications.mr_native_dual_stripe import analyze_native_dual_stripe_l0

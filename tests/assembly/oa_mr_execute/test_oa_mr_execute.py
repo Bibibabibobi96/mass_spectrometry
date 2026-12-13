@@ -957,7 +957,7 @@ foreach($staticFieldRequested in @($false,$true)){
             source_root.mkdir()
             oa_contract = package_root / "components/orthogonal_accelerator/component_contract.json"
             oa_profile = "closed_two_zone_compact_mr_axial_r3_gap1_4mm"
-            from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
+            from msplatform.applications.mr_geometry_admission import read_accelerator_geometry_authority
             from msplatform.inputs.mr_physical_model import read_current_physical_model
             expected_authority = read_accelerator_geometry_authority(
                 read_current_physical_model(REPO / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document,
@@ -1024,7 +1024,7 @@ try{
  if($LASTEXITCODE-ne0){throw 'Detached provider import failed'}
  & $Python -B -s -m msplatform.contracts.trajectory_recording --contract (Join-Path $script:pythonRoot 'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json')
  if($LASTEXITCODE-ne0){throw 'Detached provider compilation failed'}
- & $Python -B -s -c "import json; from pathlib import Path; from msplatform.contracts.particle_count_policy import validate_standard_particle_count; from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority; import sys; validate_standard_particle_count(100); c=json.loads(Path('src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json').read_text(encoding='utf-8')); selected=read_accelerator_geometry_authority(c,component_contract_path=Path(sys.argv[1]),geometry_profile_id=sys.argv[2]); assert selected['accelerator_requirements']['variant_id']=='two_zone'; assert selected['source_refs'][0]['path']==str(Path(sys.argv[1]).resolve())" $oaComponentContractLocal $AcceleratorGeometryProfileId
+ & $Python -B -s -c "import json; from pathlib import Path; from msplatform.contracts.particle_count_policy import validate_standard_particle_count; from msplatform.applications.mr_geometry_admission import read_accelerator_geometry_authority; import sys; validate_standard_particle_count(100); c=json.loads(Path('src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json').read_text(encoding='utf-8')); selected=read_accelerator_geometry_authority(c,component_contract_path=Path(sys.argv[1]),geometry_profile_id=sys.argv[2]); assert selected['accelerator_requirements']['variant_id']=='two_zone'; assert selected['source_refs'][0]['path']==str(Path(sys.argv[1]).resolve())" $oaComponentContractLocal $AcceleratorGeometryProfileId
  if($LASTEXITCODE-ne0){throw 'Detached source policy or physical provider requirements failed'}
 """ + stage_fixture + r"""
 }finally{Pop-Location}
