@@ -1,7 +1,6 @@
 """IP geometry projection for recorded diagnostics."""
 from msplatform.components.shape_query import shape_bounds
 from msplatform.components.ion_processor.coordinates import to_project_position
-from msplatform.analysis.ip_diagnostics import coordinate_axes
 
 def project_geometry(config: dict) -> dict:
     """Rotate frozen local-solid bounds for the declared diagnostic frame."""
@@ -42,7 +41,6 @@ def display_bounds(data: dict) -> dict:
         local_vertical=tuple(sorted(to_project_position(data["config"],(0,value,0))[2] for value in local_vertical))
     return dict(full_x_mm=x_range, full_y_mm=full_vertical,
                 local_x_mm=(center-half,center+half), local_y_mm=local_vertical,
-                display_axes=coordinate_axes(data),
                 aspect="auto; axial and transverse display scales differ", local_policy="LP extraction zoom only; particles outside shown in full-range timed_clouds and counted explicitly")
 
 

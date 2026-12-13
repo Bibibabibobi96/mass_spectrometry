@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 import numpy as np
 from matplotlib import pyplot as plt
-from msplatform.analysis.ip_diagnostics import (CLASSIFICATION_SEMANTICS, analyze_observations, census, cooling_statistics, pulse_timing_context, build_figures)
+from msplatform.analysis.ip_diagnostics import (CLASSIFICATION_SEMANTICS, analyze_observations, census, cooling_statistics, pulse_timing_context, build_figures, coordinate_axes)
 from msplatform.analysis.ip_section_diagnostics import render_sections
 from msplatform.applications.ip_post_extraction_diagnostics import export_post_extraction
 from msplatform.components.ion_processor import observation_contracts, section_geometry
@@ -190,6 +190,7 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *,
     canonical_record = analysis_source_record(run, source_paths[2])
     displayed_cohort = dict(particle_state=canonical_record, event="source", order="ascending_particle_id")
     bounds = display_bounds(data)
+    bounds["display_axes"] = coordinate_axes(data)
     metadata = dict(schema_version=2, role="ion_processor_diagnostic_figure", source_run=str(run), source_profile=data["config"].get("source_profile"), source_particle_count=len(data["sources"]), displayed_cohort=displayed_cohort, source_records=[*[analysis_source_record(run,path) for path in source_paths[:2]], canonical_record, observation[0],
         *[analysis_source_record(run,path) for path in source_paths[3:]]], git=git, code_sha256=PRODUCER_SOURCE_SHA256, code_source_path=str(PRODUCER_SOURCE_PATH), frame_id=data["config"].get("coordinate_transform", {}).get("to_frame_id",data["config"]["baseline"]["clock"]["frame_id"]), coordinate_transform=data["config"].get("coordinate_transform"), sigma_csv_compatibility="new frames use sigma_slow_mm/lp_sigma_slow_mm with explicit sigma_axis; sigma_x aliases exist only for legacy local-axis runs", units=dict(position="mm",velocity="mm/us in CSV; m/s phase-space display",time="instrument absolute us",energy="eV"), selection="full-range views preserve all source IDs; explicitly conditional LP zoom and per-stage alive energy details accompany full-cohort views; no KDE, smoothing, fitting or subsampling", display_bounds=bounds, interpolation="display only; linear between adjacent recorded positions/velocities within frozen bracket limit; energy recomputed from interpolated velocity", maximum_used_interpolation_gap_us=maximum_used_gap, pulse_timing=pulse_timing_context(data), snapshot_census=[dict(label=label,**census(data,time)[0]) for label,time in data["snapshots"]], lp_conditioning="alive with guide_length+hp_length < slow_coordinate < guide_length+hp_length+lp_length; slow=project y for transformed runs, local x for legacy; no detector-outcome selection; global sigma includes HP-retained ions", geometry_provenance="statistical panels contain no projected electrode boxes; separate section panels consume frozen CSG solids/cutouts and declare any projected E9 footprints explicitly", geometry_sha256=file_sha256(run/"inputs/resolved_model.json"), display_claim="all recorded trajectories and bounded display interpolation, not every integration step; lost/extracted points are last positions, never alive clouds", uncertainty="none; N10 exploration or N100 functional only", numerical_or_GUI_qualification=False)
     if sample_record is not None:
