@@ -2684,7 +2684,10 @@ assert {'assembly_geometry_stage.m', 'build_assembly_reference_geometry.m',
         'validate_assembly_reference_selections.m', 'classify_assembly_reference_faces.m'} <= NATIVE_RESOURCES
 assert {'build_wehnelt_model.m', 'verify_wehnelt_model.m',
         'wehnelt_contract_parameter_bindings.m', 'verify_wehnelt_contract_parameters.m'} <= NATIVE_RESOURCES
-assert callable(comsol_adapter.build_ei_model) and callable(comsol_adapter.build_wehnelt_model)
+from msplatform.applications import electron_source_models
+for builder_name in ("build_ei_model", "build_wehnelt_model"):
+    assert callable(getattr(electron_source_models, builder_name))
+    assert not hasattr(comsol_adapter, builder_name)
 assert LAUNCHER_RESOURCES == frozenset({'run_comsol_r2025b.ps1', 'resolve_comsol_64.ps1',
     'livelink_environment.ps1', 'livelink_failure_classification.ps1'})
 for name in NATIVE_RESOURCES | LAUNCHER_RESOURCES:
