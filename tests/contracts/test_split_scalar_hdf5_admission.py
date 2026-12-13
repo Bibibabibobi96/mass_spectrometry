@@ -7,7 +7,8 @@ import unittest
 
 import numpy as np
 
-from msplatform.adapters.comsol.assembly_field_export import HEADER, _stage_raw_scalar_hdf5
+from msplatform.adapters.comsol.assembly_field_export import _stage_raw_scalar_hdf5
+from msplatform.adapters.comsol.scalar_wire import WORLD_SCALAR_WIRE_PREFIX_BYTES
 from msplatform.applications.scalar_samples import verify_scalar_sample
 from msplatform.applications.split_scalar_fields import _basis_references
 from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT, write_cartesian_scalar_grid
@@ -78,7 +79,7 @@ class SplitScalarHdf5AdmissionTests(unittest.TestCase):
         wires = []
         for key, values in [('potential', self.values), ('valid', self.mask.astype('<f8'))]:
             path = private / (key + '.pa')
-            path.write_bytes(bytes(HEADER.size) + values.tobytes())
+            path.write_bytes(bytes(WORLD_SCALAR_WIRE_PREFIX_BYTES) + values.tobytes())
             wires.append(file_record(path, 'solver_native_binary'))
         if historical:
             data['field_v'], data['field_valid'] = wires

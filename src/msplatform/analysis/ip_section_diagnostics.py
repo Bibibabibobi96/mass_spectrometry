@@ -151,7 +151,7 @@ class SectionDiagnostics:
             else:
                 for eid, xy, txt in [(6, (0, 12.05), (-6.6, 14.3)), (5, (0.75, 7.55), (1.3, 5.3)), (7, (-2.25, 9.1), (-6.8, 8)), (8, (-2.25, 10.5), (-6.8, 11.8)), (10, (2.1, 9.8), (2.7, 11.2)), (11, (-1.5, 9.8), (-6.8, 10)), (14, (3.25, 8.2), (2.7, 6.5))]:
                     self.callout(ax, eid, xy, txt)
-                ax.annotate('-z extraction', xy=(0, 6.0), xytext=(0, 8.8), ha='center', fontsize=9, color='#0069A8', arrowprops=dict(arrowstyle='->', color='#0069A8', lw=1.2))
+                ax.annotate(f"-z extraction\n{self.G['extraction_slit_width_mm']:g} mm slit", xy=(0, 6.0), xytext=(0, 8.8), ha='center', fontsize=9, color='#0069A8', arrowprops=dict(arrowstyle='->', color='#0069A8', lw=1.2))
         fig.suptitle('Electrode atlas | Actual sections and explicit HP corner-electrode projection', fontsize=18)
         fig.text(0.055, 0.025, 'Gray: intersected electrode solid. Amber: E9 corner auxiliary. White: vacuum / aperture. E labels are SIMION electrode groups.\nFrozen simplified CSG model; cross-sections have equal axis scales, longitudinal views do not. E9 projected footprints are shown explicitly, not as central-section solids.', fontsize=10, color='#444')
         self.save(fig, 'structure_sections', dict(planes=dict(longitudinal_x_mm=0, equatorial_z_mm=self.origin_z_mm, cross_section_y_mm=[self.G['guide_length_mm'] + self.G['hp_length_mm'] / 2, self.G['lp_center_mm']]), electrode_y_extents=extents, e9_display='Frozen E9 solids projected in the whole-apparatus side view only; four corners resolved in the HP cross-section'))
