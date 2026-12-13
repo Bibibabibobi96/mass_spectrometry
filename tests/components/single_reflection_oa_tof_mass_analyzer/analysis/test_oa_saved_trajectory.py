@@ -29,6 +29,54 @@ class SavedTrajectoryTests(unittest.TestCase):
         for ids, dataset in [((18,18),'pdset1'),((True,),'pdset1'),((18,),'wrong')]:
             with self.assertRaises(ValueError): OaSavedTrajectoryRequest(record,ids,formal,dataset)
 
+    def test_exact_particle_id_boundary_in_writer_and_cold_reader(self):
+        import pyarrow as pa
+        from msplatform.execution.terminal_publication import publish_terminal_state
+        from msplatform.results.oa_saved_trajectory import KIND, SCHEMA
+
+        maximum = 2**53
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = ArtifactStore(root / 'store')
+            wire = root / 'wire.csv'
+            wire.write_text(f'particle_id,time_us,x_mm,y_mm,z_mm\n{maximum + 1},0,1.25,2.5,3.75\n')
+            invalid = root / 'invalid.parquet'
+            with self.assertRaises(ValueError):
+                write_saved_trajectory(wire, invalid, particle_ids=(maximum,))
+            self.assertFalse(invalid.exists())
+            # Accept exact decimal notation without treating a fractional token as an integer.
+            for token in (f'{maximum}.0', f'{maximum}.1'):
+                wire.write_text(f'particle_id,time_us,x_mm,y_mm,z_mm\n{token},0,1.25,2.5,3.75\n')
+                if token.endswith('.1'):
+                    with self.assertRaises(ValueError):
+                        write_saved_trajectory(wire, invalid, particle_ids=(maximum,))
+                    continue
+                write_saved_trajectory(wire, root / 'control.parquet', particle_ids=(maximum,))
+            source = file_record(wire)
+            for observed in (maximum, maximum + 1):
+                run_id = f'inert-trajectory-{observed}'
+                with store.inplace_asset('native_stage', run_id, run_id=run_id) as (_, path, _, seal):
+                    run = path / 'runs' / run_id
+                    run.mkdir(parents=True)
+                    trajectory = run / 'trajectory.parquet'
+                    pq.write_table(pa.Table.from_arrays([[observed], [0.], [1.25], [2.5], [3.75]], schema=SCHEMA),
+                                   trajectory)
+                    table = file_record(trajectory, 'required_evidence')
+                    metadata = dict(dataset='pdset1', parent_model_saved=False, particle_ids=[maximum],
+                        native_particle_solve_count=0, native_field_solve_count=0,
+                        source_model=source, source_manifest=source, formal_manifest=source)
+                    manifest = dict(schema_version=2, role='simulation_run_manifest', status='success', run_id=run_id,
+                        inputs={}, outputs=[table], products={'saved_trajectory': dict(schema_version=1, kind=KIND,
+                            status='complete', metadata=metadata, data={'trajectory': table})})
+                    publish_terminal_state(run, {'status': 'success'}, manifest)
+                    seal()
+                reference = dict(manifest=file_record(run / 'run_manifest.json'), product_id='saved_trajectory')
+                if observed == maximum:
+                    self.assertEqual(read_saved_trajectory(reference)['particle_id'].to_pylist(), [maximum])
+                else:
+                    with self.assertRaisesRegex(ValueError, 'saved trajectory IDs'):
+                        read_saved_trajectory(reference)
+
     def test_original_rows_and_rejections(self):
         original=Path(r'C:\Users\Liao\mass_spectrometry\artifacts\projects\single_reflection_oa_tof_mass_analyzer\runs\20260801_011500__analysis__cross__formal-diagnostics\results\comsol_selected_trajectories.csv')
         if not original.is_file(): self.skipTest('historical witness unavailable')
