@@ -226,7 +226,7 @@ simulation_repo/
 
 ### 现行模块盘点与隔离边界
 
-下表是 `fd1ec32e` 的 Git 跟踪盘点：名称表示当前落点，职责表示应守的边界，不代表已通过隔离验收。列出全部安装顶层包与直接模块、全部 Component 包及 Assembly 分组；下钻仅在有独立职责处列名，不把每个实现文件当成新模块。活动实现与冻结历史分开。
+下表是 `e4530aeb` 的 Git 跟踪盘点：名称表示当前落点，职责表示应守的边界，不代表已通过隔离验收。列出全部安装顶层包与直接模块、全部 Component 包及 Assembly 分组；下钻仅在有独立职责处列名，不把每个实现文件当成新模块。活动实现与冻结历史分开。
 
 | `src/msplatform/` 当前落点 | 职责与隔离边界 |
 |---|---|
@@ -263,7 +263,7 @@ simulation_repo/
 | `dual_cone_tandem_quadrupole` | 双锥串联四极杆及其结构、气体/传输物理；不接管通用杆组或执行。 |
 | `apertured_tube_electron_impact_ion_source` | 开孔长管 EI 源机械与物理参数；不拥有公共 COMSOL 执行。 |
 | `transverse_helical_filament_wehnelt_electron_gun` | Wehnelt 与横置灯丝实体、机械/电学合同；不规定通用电子终态。 |
-| `__init__.py`、`catalog.py`、`model.py`、`registry.py`、`cad_geometry.py`、`geometry_members.py`、`shape_query.py` | `components/` 共享门面、公开组件对象、已知 provider 注册和中立形状/成员投影；不是研究分派或装配策略宿主。 |
+| `__init__.py`、`catalog.py`、`model.py`、`registry.py`、`cad_geometry.py`、`geometry_members.py`、`round_rod_geometry.py`、`shape_query.py` | `components/` 共享门面、公开组件对象、已知 provider 注册和中立形状/成员投影；不是研究分派或装配策略宿主。 |
 
 | 当前 `assembly/` 分组 | 职责与隔离边界 |
 |---|---|
