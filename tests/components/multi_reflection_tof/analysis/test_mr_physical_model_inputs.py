@@ -127,13 +127,13 @@ class MRPhysicalModelInputTests(unittest.TestCase):
         worker_values = {name: object() for name in vars(fixed_grid_voltage_correction)
                          if name.startswith("_WORKER_L0_")}
         with patch.multiple(fixed_grid_voltage_correction, **worker_values):
-            with patch.object(fixed_grid_voltage_correction, "_solve_corrected_l0_slice",
+            with patch.object(fixed_grid_voltage_correction, "solve_sampled_l0_slice",
                               side_effect=error_type("slice rejected")):
                 self.assertEqual(fixed_grid_voltage_correction._l0_slice_job(-25.),
                                  (-25., None, "slice rejected"))
             for other_type in (machine_contracts.ContractError, ValueError):
                 with self.subTest(other_type=other_type), patch.object(
-                        fixed_grid_voltage_correction, "_solve_corrected_l0_slice",
+                        fixed_grid_voltage_correction, "solve_sampled_l0_slice",
                         side_effect=other_type("unrelated failure")):
                     with self.assertRaises(other_type):
                         fixed_grid_voltage_correction._l0_slice_job(-25.)

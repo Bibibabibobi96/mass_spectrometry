@@ -79,7 +79,6 @@ def standalone_rf_samples(design: dict, mapping: dict, domain: dict, *, admitted
     Axial solids are separable. Cross sections search the shorter lattice axis;
     each other-axis interval is obtained from the real quadratic boundary.
     """
-    from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
     from msplatform.components.round_rod_geometry import points_inside_rods
     import numpy as np
 
@@ -91,7 +90,11 @@ def standalone_rf_samples(design: dict, mapping: dict, domain: dict, *, admitted
             raise ValueError('physical body has no represented interior metal node')
         return min(hi, max(lo, int(math.floor((point-origin[axis])/pitch[axis]+.5))))
     samples, solids = [], []
-    for group in (build_electrode_topology(design) if admitted_topology is None else admitted_topology):
+    if admitted_topology is None:
+        from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
+
+        admitted_topology = build_electrode_topology(design)
+    for group in admitted_topology:
         for pointer in group['member_refs']:
             body = design
             for token in pointer.split('/')[1:]:

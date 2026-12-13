@@ -16,7 +16,8 @@ def fixture():
               for row in initial]
     return dict(schema_version=2, metadata=dict(initial_state_basis="native_birth_verified"),
         execution_status="succeeded", data_integrity=dict(status="complete",
-            detector_observation=dict(status="complete")), initial_states=initial, events=events)
+            detector_observation=dict(status="complete")), initial_states=initial,
+        terminal_states=[dict(particle_id=row["particle_id"], time_s=row["time_s"]) for row in events], events=events)
 
 
 class NativeDetectorPeakTests(unittest.TestCase):

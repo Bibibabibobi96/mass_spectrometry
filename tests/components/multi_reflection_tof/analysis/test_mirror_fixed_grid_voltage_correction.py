@@ -12,6 +12,7 @@ from unittest.mock import patch
 import numpy as np
 
 from msplatform.io.file_identity import file_sha256
+from msplatform.components.multi_reflection_tof.mirror_sampled_axis import solve_sampled_l0_slice
 from msplatform.components.multi_reflection_tof.fixed_grid_voltage_correction import (
     NATIVE_GAMMA_OPERATOR_ID,
     SAMPLED_GAMMA_OPERATOR_ID,
@@ -21,7 +22,6 @@ from msplatform.components.multi_reflection_tof.fixed_grid_voltage_correction im
     _native_gamma_trace,
     _source_fixed_grid_gamma_trace,
     _source_gamma_operator_id,
-    _solve_corrected_l0_slice,
     constrained_secant_update,
     decompose_l0_l1_correction,
     rank_one_secant_update,
@@ -495,10 +495,10 @@ $rows|ConvertTo-Json -Depth 10
 
         with patch(
             "msplatform.components.multi_reflection_tof."
-            "fixed_grid_voltage_correction.normalized_slopes",
+            "mirror_sampled_axis.normalized_slopes",
             side_effect=linear_slopes,
         ):
-            trial = _solve_corrected_l0_slice(
+            trial = solve_sampled_l0_slice(
                 object(), (3900.0, 4000.0, 4100.0), 1.0, np.zeros(3),
                 np.full(4, -10.0), np.full(4, 10.0), np.zeros(3),
                 1e-4, 1e-12, 120, 1e-10, 4.0,

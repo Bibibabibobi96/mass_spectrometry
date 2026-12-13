@@ -57,16 +57,19 @@ def compile_admitted_simion_geometry(instrument, *, numerics, split_facts=None):
     fresh = Assembly(plan, instrument.components)
     inputs = dict(plan=fresh.composition_plan, components=fresh.components_resolved,
                   sources=fresh.components_source, numerics=copy.deepcopy(dict(numerics)))
+    from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
+
     if rf_ip:
         from msplatform.assembly.connection import resolve_rf_ip_connection
         from msplatform.adapters.simion.ip_compiler import compile_ip_assembly_geometry
 
-        return compile_ip_assembly_geometry(**inputs, rf_ip=resolve_rf_ip_connection(inputs['plan']))
+        rf, ip = resolve_rf_ip_connection(inputs['plan'])
+        return compile_ip_assembly_geometry(**inputs, rf_ip=(rf, ip),
+            topology=build_electrode_topology(inputs['components'][rf]))
     from functools import partial
     from msplatform.assembly.connection import resolve_rf_oa_connection
     from msplatform.adapters.simion.rf_oa_compiler import compile_rf_oa_geometry
     from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
-    from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
     from msplatform.components.rf_multipole.geometry_members import contains_point
 
     rf, oa = resolve_rf_oa_connection(inputs['plan'])

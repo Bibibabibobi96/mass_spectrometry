@@ -46,14 +46,12 @@ def partition_tracing_units(plan, *, unit_size=None, batch_counts=(), reused_uni
 
 def slice_tracing_plan(plan, unit):
     """Only native execution rows/events are sliced; provenance mother stays full."""
-    result = copy.deepcopy(plan)
     low, high = unit['source_row_range']
-    result['rows'] = result['rows'][low-1:high]
-    result['native_source_rows'] = result['native_source_rows'][low-1:high]
     ids = set(unit['expected_particle_ids'])
-    result['propagation']['consumed_plane_events'] = [event for event in result['propagation']['consumed_plane_events']
-                                                    if event['particle_id'] in ids]
-    return result
+    propagation = dict(plan['propagation'], consumed_plane_events=[
+        event for event in plan['propagation']['consumed_plane_events'] if event['particle_id'] in ids])
+    return copy.deepcopy(dict(plan, rows=plan['rows'][low-1:high],
+        native_source_rows=plan['native_source_rows'][low-1:high], propagation=propagation))
 
 
 def require_tracing_executable_identity(plan, recovery, executable):

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
-from scipy.optimize import brentq, least_squares, root as scipy_root
+from scipy.optimize import brentq, least_squares
 
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.mirror_field_response_samples import read_mirror_field_response_samples
@@ -32,6 +32,7 @@ from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
     GROUPS,
     AxisFieldResponseBasis,
     normalized_slopes,
+    solve_sampled_l0_slice,
 )
 from msplatform.contracts.machine_contracts import ModelContractError
 
@@ -108,58 +109,6 @@ def _gamma_job(job: tuple[int, int, tuple[float, ...]]) -> tuple[int, int, float
     return axis, sign, float(sum(traces) / len(traces))
 
 
-def _solve_corrected_l0_slice(
-    axis_basis: Any,
-    energies: tuple[float, ...],
-    derivative_step: float,
-    slope_discrepancy: np.ndarray,
-    lower: np.ndarray,
-    upper: np.ndarray,
-    start: np.ndarray,
-    relative_step: float,
-    tolerance: float,
-    maximum_function_evaluations: int,
-    residual_gate: float,
-    e_voltage: float,
-) -> np.ndarray:
-    """Close one independent corrected L0 B--D slice at a fixed E voltage."""
-
-    def residual(values: np.ndarray) -> np.ndarray:
-        trial = np.asarray((*values, e_voltage), dtype=float)
-        return np.asarray(
-            normalized_slopes(axis_basis, trial, energies, derivative_step), dtype=float,
-        ) + slope_discrepancy
-
-    solution = least_squares(
-        lambda values: 1.0e7 * residual(values),
-        start,
-        bounds=(lower[:3], upper[:3]),
-        x_scale=np.maximum(upper[:3] - lower[:3], 1.0),
-        jac="3-point",
-        diff_step=relative_step,
-        ftol=tolerance,
-        xtol=tolerance,
-        gtol=tolerance,
-        max_nfev=maximum_function_evaluations,
-    )
-    refinement = scipy_root(
-        lambda values: 1.0e8 * residual(values),
-        solution.x,
-        method="hybr",
-        options={"xtol": tolerance, "maxfev": maximum_function_evaluations},
-    )
-    trial = np.asarray((*refinement.x, e_voltage), dtype=float)
-    if (
-        not solution.success
-        or not np.all(np.isfinite(trial))
-        or np.any(trial[:3] < lower[:3])
-        or np.any(trial[:3] > upper[:3])
-        or np.max(np.abs(residual(trial[:3]))) > residual_gate
-    ):
-        raise ModelContractError("nonlinear corrected L0 slice did not close")
-    return trial
-
-
 def _initialize_l0_slice_worker(
     axis_basis: Any,
     energies: tuple[float, ...],
@@ -202,7 +151,7 @@ def _l0_slice_job(e_voltage: float) -> tuple[float, tuple[float, ...] | None, st
     if any(value is None for value in values):
         raise ModelContractError("corrected-L0 slice worker was not initialized")
     try:
-        trial = _solve_corrected_l0_slice(*values, e_voltage)
+        trial = solve_sampled_l0_slice(*values, e_voltage)
     except ModelContractError as exc:
         return float(e_voltage), None, str(exc)
     return float(e_voltage), tuple(float(value) for value in trial), None
@@ -907,7 +856,7 @@ def build_correction_proposal(
             start = l0_cache[nearest][0][:3].copy()
         else:
             start = l0_start.copy()
-        trial = _solve_corrected_l0_slice(
+        trial = solve_sampled_l0_slice(
             axis_basis, energies, derivative_step, slope_discrepancy, lower, upper,
             start, l0_relative_step,
             float(profile["corrected_l0_root_relative_tolerance"]),

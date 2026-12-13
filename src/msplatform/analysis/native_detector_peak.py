@@ -33,7 +33,13 @@ def analyze_native_detector_peak(data: Mapping[str, Any], *, species_id: str, su
     if (data.get("execution_status") != "succeeded" or integrity.get("status") != "complete"
             or coverage.get("status") != "complete"):
         raise ValueError("complete detector observation is required")
-    cohort = [row for row in data["initial_states"] if row["species_id"] == species_id]
+    initial = data["initial_states"]
+    terminal = data["terminal_states"]
+    if (len(terminal) != len(initial)
+            or {row["particle_id"] for row in terminal} != {row["particle_id"] for row in initial}
+            or any(row["time_s"] is None for row in terminal)):
+        raise ValueError("peak analysis requires a complete terminal census")
+    cohort = [row for row in initial if row["species_id"] == species_id]
     if not cohort:
         raise ValueError("selected species is absent from the original cohort")
     birth = {row["particle_id"]: row for row in cohort}

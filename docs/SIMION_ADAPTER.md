@@ -371,7 +371,7 @@ surface 拒绝与不可变缓存边界均是本仓库实现，不应表述为 SI
 默认回归只做 Python 静态合同检查，不启动 SIMION：
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest common.simion.test_standalone_pa_composition_tools
+.\.venv\Scripts\python.exe -m unittest tests.simion.test_standalone_pa_composition_tools
 ```
 
 文件内另有小型真实 solver 回归；只有持有公共主机租约并显式设置
@@ -422,8 +422,8 @@ family 的运行时安全证明。只有新 family 的构建 staging 可以执�
 从仓库根运行回归：
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest common.simion.test_short_pa_path_support
-.\.venv\Scripts\python.exe -m unittest common.simion.test_export_standalone_pa
+.\.venv\Scripts\python.exe -m unittest tests.simion.test_short_pa_path_support
+.\.venv\Scripts\python.exe -m unittest tests.simion.test_export_standalone_pa
 ```
 
 第一项回归主动改写临时副本，检查长路径只读源的字节与属性未变；第二项以真实 SIMION 建立小型 family，

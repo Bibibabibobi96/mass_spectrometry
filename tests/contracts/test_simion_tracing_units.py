@@ -352,6 +352,34 @@ class TracingUnitPlanTests(unittest.TestCase):
                 {'index':{},'reused_unit_keys':['unit_0001']},None))
             self.assertIsNone(require_tracing_executable_identity({'expected_operation_ids':[]},None,None))
 
+    def test_slice_copies_only_selected_execution_records_and_detaches_nested_values(self):
+        class CountedRow(dict):
+            copies = 0
+
+            def __deepcopy__(self, memo):
+                type(self).copies += 1
+                return copy.deepcopy(dict(self), memo)
+
+        ids = (50, 9, 70, 2, 15, 41)
+        def cohort():
+            return [CountedRow(particle_id=pid, payload=[]) for pid in ids]
+        plan = dict(rows=cohort(), native_source_rows=cohort(),
+                    propagation=dict(consumed_plane_events=cohort(), controls=[]),
+                    source_provenance=dict(mother_records=[{"keep": []}]))
+        units = partition_tracing_units(plan, unit_size=2)['units']
+        for unit in units:
+            sliced = slice_tracing_plan(plan, unit)
+            for rows in (sliced['rows'], sliced['native_source_rows'], sliced['propagation']['consumed_plane_events']):
+                self.assertEqual([row['particle_id'] for row in rows], unit['expected_particle_ids'])
+                rows[0]['payload'].append('child')
+            sliced['propagation']['controls'].append('child')
+            sliced['source_provenance']['mother_records'][0]['keep'].append('child')
+        self.assertEqual(CountedRow.copies, 3 * len(ids))
+        self.assertEqual(plan['rows'], cohort())
+        self.assertEqual(plan['native_source_rows'], cohort())
+        self.assertEqual(plan['propagation'], dict(consumed_plane_events=cohort(), controls=[]))
+        self.assertEqual(plan['source_provenance']['mother_records'], [{"keep": []}])
+
     def test_ordinal_partition_not_ids_and_global_mother_immutable(self):
         case=base_fixture.TracingExecutionPlanTests();case.setUp()
         plan=case.plan(unit_size=27)

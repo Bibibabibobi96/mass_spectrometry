@@ -14,11 +14,10 @@ from msplatform.adapters.simion.rf_geometry import RF_Z_TO_FRONTEND_X_ROTATION
 from msplatform.adapters.simion.gem_domain import _numerical_box
 from msplatform.adapters.simion.ip_geometry import render_grouped_ip_body
 from msplatform.contracts.transport_interface import normalize_cell_mm_xyz
-from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
+from msplatform.adapters.simion.rf_electrode_mapping import bind_admitted_electrode_groups
 from msplatform.adapters.simion.rf_geometry import render_physical_gem
 from msplatform.components.ion_processor.convex_geometry import contains_shape, contains_electrode, contains_shape_interior
 from msplatform.components.shape_query import shape_bounds
-from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
 from msplatform.contracts.rigid_transform import RigidTransform
 
 
@@ -53,7 +52,7 @@ def _rf_physical_bounds(resolved: Mapping[str, Any], translation: tuple) -> tupl
 
 def _joint_physical_samples(rf_design: dict, ip_design: dict, rf_map: dict, ip_map: dict,
                             rf_translation: tuple, ip_translation: tuple, box: dict,
-                            cells: dict, dimensions: dict) -> list[dict]:
+                            cells: dict, dimensions: dict, topology) -> list[dict]:
     """Find real represented RF/IP interior nodes, vacuum, and explicit e(0) face."""
     from msplatform.adapters.simion.physical_samples import standalone_rf_samples
 
@@ -64,7 +63,7 @@ def _joint_physical_samples(rf_design: dict, ip_design: dict, rf_map: dict, ip_m
     geometry = rf_design["geometry_mm"]
     local_domain = dict(instance_origin_mm=origin, cell_mm_xyz=pitch, dimensions=dims,
                         bounds_mm=dict(z_min=geometry["rod_z_min"], z_max=geometry["rod_z_max"]))
-    rf_samples = standalone_rf_samples(rf_design, rf_map, local_domain)
+    rf_samples = standalone_rf_samples(rf_design, rf_map, local_domain, admitted_topology=topology)
     samples = []
     electrodes = ip_design["projection"]["electrodes"]
     for sample in rf_samples:
@@ -108,7 +107,7 @@ def _ip_physical_samples(ip_design: dict, ip_map: dict, ip_translation: tuple, b
     return samples
 
 def compile_ip_assembly_geometry(*, plan: Mapping, components: Mapping, sources: Mapping,
-                                 numerics: Mapping[str, Any], rf_ip: tuple[str, str]) -> CompiledSimionGeometry:
+                                 numerics: Mapping[str, Any], rf_ip: tuple[str, str], topology) -> CompiledSimionGeometry:
     """Render one admitted RF and one complete IP with explicit parent-domain numerics.
 
     Only identity IP orientation and the existing RF-to-IP native orientation
@@ -146,8 +145,7 @@ def compile_ip_assembly_geometry(*, plan: Mapping, components: Mapping, sources:
     if (not isinstance(mappings, Mapping) or set(mappings) != {rf, ip}
             or not all(isinstance(mappings[name], Mapping) for name in (rf, ip))):
         raise ValueError("native mappings must name both selected components")
-    rf_map = build_simion_electrode_map(components[rf], build_electrode_topology(components[rf]),
-                                       requested_native_ids=mappings[rf])
+    rf_map = bind_admitted_electrode_groups(topology, mappings[rf])
     ip_body, ip_map = render_grouped_ip_body(components[ip]["projection"],
         electrode_groups=[row["electrode_group_id"] for row in plan["components"][ip]["component_electrodes"]],
         native_ids=mappings[ip])
@@ -155,7 +153,8 @@ def compile_ip_assembly_geometry(*, plan: Mapping, components: Mapping, sources:
     if len(all_ids) != len(set(all_ids)):
         raise ValueError("native electrode IDs must be globally distinct")
     rf_cells = dict(x=cells["y"], y=cells["z"], z=cells["x"])
-    rf_body = render_physical_gem(components[rf], rf_cells, electrode_group_native_ids=rf_map)
+    rf_body = render_physical_gem(components[rf], rf_cells, electrode_group_native_ids=rf_map,
+                                  admitted_topology=topology)
     fmt = format_number
     def translate(values: tuple | list) -> str:
         return ",".join(fmt(value) for value in values)
@@ -170,7 +169,7 @@ def compile_ip_assembly_geometry(*, plan: Mapping, components: Mapping, sources:
                           component_interface_sha256=canonical_json_sha256(plan["components"][n]).lower(),
                           source_content_sha256=canonical_json_sha256(sources[n]).lower()) for n in names}
     samples = _joint_physical_samples(components[rf], components[ip], rf_map, ip_map, poses[rf].translation_mm,
-                                      poses[ip].translation_mm, box, cells, dimensions)
+                                      poses[ip].translation_mm, box, cells, dimensions, topology)
     geometry = dict(role="simion_rf_ip_geometry", composition_plan=plan, parent_domain=copy.deepcopy(dict(domain)),
                     numerical_domains={"parent": dict(dimensions=dimensions, cell_mm_xyz=cells,
                         bounds_mm=box, instance_origin_mm={a: box[a+"_min"] for a in "xyz"})},

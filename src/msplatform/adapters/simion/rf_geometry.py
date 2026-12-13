@@ -420,11 +420,11 @@ def _render_scientific_body(
     *, admitted_topology=None,
 ) -> str:
     """Read real members from the provider and reuse the native shape emitters."""
-    from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
-    from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
-
     cell = normalize_cell_mm_xyz(cell_mm_xyz)
     if admitted_topology is None:
+        from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
+        from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
+
         topology = build_electrode_topology(resolved)
         mapping = build_simion_electrode_map(resolved, topology, requested_native_ids=electrode_group_native_ids)
     else:

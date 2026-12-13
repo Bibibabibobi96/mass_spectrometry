@@ -51,6 +51,31 @@ class NativeParticleDataTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "versions disagree"):
                 read_particle_data(root)
 
+    def test_peak_requires_terminal_census_even_with_complete_metadata(self):
+        from msplatform.analysis.native_detector_peak import analyze_native_detector_peak
+        from msplatform.analysis.peak_metrics import AnalysisSettings
+        from msplatform.results.detector_observation import detector_observation
+
+        result, metadata = self.result()
+        mother = [row["particle_id"] for row in result.initial_states]
+        result.data_integrity.update(status="complete",
+            detector_observation=detector_observation("complete", mother))
+        result.events.clear()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_particle_data(root, result, metadata=metadata)
+            def peak():
+                return analyze_native_detector_peak(read_particle_data(root),
+                    species_id=result.initial_states[0]["species_id"], surface_id="detector",
+                    nominal_mass_da=100., settings=AnalysisSettings(), declared_surface_ids=("detector",))
+            self.assertEqual(peak()["summary"]["detector_observed_count"], 0)
+            path = root / "terminal_states.parquet"
+            pq.write_table(pq.read_table(path).slice(1), path)
+            # Structurally readable for failure/recovery, but not a full census.
+            self.assertEqual(len(read_particle_data(root)["terminal_states"]), len(mother) - 1)
+            with self.assertRaisesRegex(ValueError, "complete terminal census"):
+                peak()
+
     def test_execution_metadata_cannot_replace_typed_outputs(self):
         result, metadata = self.result()
         with tempfile.TemporaryDirectory() as directory:
