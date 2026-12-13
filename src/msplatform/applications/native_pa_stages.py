@@ -10,6 +10,7 @@ from msplatform.adapters.simion import pa_family_records as _records
 from msplatform.adapters.simion import coarse_raw_pa as _coarse_raw
 from msplatform.adapters.simion.pa_identity import PAFamilyCacheError
 from msplatform.applications import pa_family_store as _store
+from msplatform.applications import mr_geometry_admission
 
 
 def _pa_operation_source_records():
@@ -76,16 +77,17 @@ def run_store_coarse_raw(*, store, workspace: Path, python_executable: Path, pow
         script, native_resources / 'run_gem2pa.ps1', native_resources / 'short_pa_path_support.ps1',
         native_resources / 'verify_native_analyzer_coarse_raw.lua',
         Path(__file__), Path(__file__).resolve().parents[1]/'inputs/mr_physical_model.py',
-        Path(__file__).resolve().parents[1]/'components/multi_reflection_tof/physical_model.py',
         Path(_coarse_raw.build_analyzer_gem.__code__.co_filename),
+        *mr_geometry_admission.mr_geometry_source_paths(),
     )] + _pa_operation_source_records()
     admitted = read_current_physical_model(contract)
     if any(admitted.source_record[key] != records[1][key] for key in ('bytes', 'sha256')):
         raise ValueError('coarse-raw physical model differs from the captured source')
     authority = read_accelerator_geometry_authority(admitted.document,
         component_contract_path=accelerator_contract, geometry_profile_id=accelerator_profile_id)
-    identity, gem = _coarse_raw.derive(admitted.document, simion, 'SIMION 2020',
-                                      accelerator_geometry_authority=authority)
+    geometry = mr_geometry_admission.resolve_mr_geometry(admitted.document, accelerator_geometry_authority=authority)
+    identity, gem = _coarse_raw.derive(admitted.document, simion, 'SIMION 2020', resolved_geometry=geometry,
+                                      geometry_sources_sha256=mr_geometry_admission.mr_geometry_sources_sha256())
     for record in records:
         verify_record('coarse-raw preparation source', record)
     estimated = 8
@@ -127,7 +129,7 @@ def run_store_corridor_action(*, store, kind: str, request_path: Path, workspace
         script, request_path, Path(mr_corridor_preparation.__file__),
         Path(mr_corridor_geometry.__file__), Path(mr_corridor_identity.__file__),
         Path(native_corridor_plan.__file__), Path(mr_physical_model.__file__),
-        Path(mr_corridor_inputs.__file__),
+        Path(mr_corridor_inputs.__file__), *mr_geometry_admission.mr_geometry_source_paths(),
         package_root / 'components/multi_reflection_tof/physical_model.py',
     }
     for value in parameters.values():

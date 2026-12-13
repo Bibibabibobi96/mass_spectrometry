@@ -238,7 +238,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
     def test_plan5_static_p1_explicit_full_geometry_and_mismatch_refusal(self):
         # Software fixture: load_binding is stubbed by the existing helper; no PA or field qualification.
         from msplatform.assembly.resolve_assembly import compile_assembly_layout
-        from msplatform.adapters.simion.mr_geometry import resolve_accelerator_assembly_transform
+        from msplatform.applications.mr_geometry_admission import resolve_accelerator_assembly_transform
         from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
         from msplatform.components.orthogonal_accelerator.two_zone_geometry import resolve_closed_two_zone_geometry
         from msplatform.components.multi_reflection_tof.provider import resolve_component
@@ -398,7 +398,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
     def test_static_stripe_default_and_explicit_match_use_field_before_clean_phase(self):
         from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans
         from msplatform.assembly.resolve_assembly import compile_assembly_layout
-        from msplatform.adapters.simion.mr_geometry import resolve_accelerator_assembly_transform
+        from msplatform.applications.mr_geometry_admission import resolve_accelerator_assembly_transform
         from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
         from msplatform.components.orthogonal_accelerator.two_zone_geometry import resolve_closed_two_zone_geometry
         from msplatform.components.multi_reflection_tof.provider import resolve_component
@@ -1579,7 +1579,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         result = _resolve_trial_geometry(contract, contract, contract, accelerator_assembly=assembly, accelerator_geometry_authority=geometry_authority(contract))
         shield = result["prism_ground_shields"][0]
         extension = shield["extension_to_accelerator_exit"]
-        from msplatform.adapters.simion.mr_geometry import resolve_accelerator_assembly_transform
+        from msplatform.applications.mr_geometry_admission import resolve_accelerator_assembly_transform
         from msplatform.components.multi_reflection_tof.provider import resolve_component
         placement = resolve_accelerator_assembly_transform(requirements, selected_authority["geometry_profile"],
             selected_authority["geometry_profile_id"], assembly)

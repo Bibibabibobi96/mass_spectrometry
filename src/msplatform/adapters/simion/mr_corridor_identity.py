@@ -10,14 +10,10 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from msplatform.io.file_identity import file_sha256
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.adapters.simion.mr_corridor_geometry import (
-    build_native_corridor_gem,
-)
-from msplatform.adapters.simion.native_corridor_plan import derive_native_corridor_plan
 from msplatform.contracts.machine_contracts import ModelContractError
 
 
@@ -101,14 +97,25 @@ def _corridor_response_identity(response_recipe_path: Path, coarse_raw_path: Pat
     }
 
 
-def build_native_corridor_identity(contract: dict, contract_path: Path, gem_path: Path, simion_executable: Path, simion_release: str, response_recipe_path: Path, coarse_raw_path: Path, *, accelerator_geometry_authority) -> dict[str, Any]:
+def native_corridor_builder_hashes() -> dict[str, str]:
+    """Published identities of sources used to construct a corridor PA family."""
+    adapter_directory = Path(__file__).resolve().parent
+    return {
+        "native_corridor_geometry_generator_sha256": file_sha256(adapter_directory / "mr_corridor_geometry.py"),
+        "native_fast_adjust_assembler_sha256": file_sha256(native_resource_path("assemble_native_fast_adjust_family.lua")),
+        "physical_basis_builder_sha256": file_sha256(native_resource_path("build_component_basis.lua")),
+        "id_remapper_sha256": file_sha256(native_resource_path("remap_pa_electrode_ids.lua")),
+        "dirichlet_builder_sha256": file_sha256(native_resource_path("build_dirichlet_patch_basis.lua")),
+    }
+
+
+def build_native_corridor_identity(plan: Mapping[str, Any], canonical_gem: bytes, gem_path: Path, simion_executable: Path, simion_release: str, response_recipe_path: Path, coarse_raw_path: Path, *, geometry_sources_sha256: str) -> dict[str, Any]:
     """Build the native corridor cache identity from its frozen inputs."""
 
     if not isinstance(simion_release, str) or not simion_release.strip():
         raise ModelContractError("SIMION release label is required for PA cache identity")
     if not gem_path.is_file() or not simion_executable.is_file() or not response_recipe_path.is_file():
         raise ModelContractError("native corridor identity requires existing GEM, recipe, and SIMION executable files")
-    plan = derive_native_corridor_plan(contract, accelerator_geometry_authority=accelerator_geometry_authority)
     response_identity = _corridor_response_identity(
         response_recipe_path, coarse_raw_path
     )
@@ -128,10 +135,8 @@ def build_native_corridor_identity(contract: dict, contract_path: Path, gem_path
         raise ModelContractError(
             "corridor response recipe physical groups differ from the corridor plan"
         )
-    canonical_gem = build_native_corridor_gem(contract, contract_path, accelerator_geometry_authority=accelerator_geometry_authority).encode("utf-8")
     if gem_path.read_bytes() != canonical_gem:
         raise ModelContractError("native corridor GEM differs from the canonical contract-derived GEM")
-    adapter_directory = Path(__file__).resolve().parent
     return {
         "geometry": {"component_role": "mrtof_analyzer_corridor_pa_family",
                      "representation": "contract_derived_component_gem_utf8_lf_v1",
@@ -156,9 +161,6 @@ def build_native_corridor_identity(contract: dict, contract_path: Path, gem_path
                           "response_recipe_identity": response_identity},
         "builder_identity": {"identity_schema": "mrtof_analyzer_corridor_identity_v1",
                              "verification_order": "fast_adjust_before_final_inventory_and_seal_v1",
-                             "native_corridor_geometry_generator_sha256": file_sha256(adapter_directory / "mr_corridor_geometry.py"),
-                             "native_fast_adjust_assembler_sha256": file_sha256(native_resource_path("assemble_native_fast_adjust_family.lua")),
-                             "physical_basis_builder_sha256": file_sha256(native_resource_path("build_component_basis.lua")),
-                             "id_remapper_sha256": file_sha256(native_resource_path("remap_pa_electrode_ids.lua")),
-                             "dirichlet_builder_sha256": file_sha256(native_resource_path("build_dirichlet_patch_basis.lua"))},
+                             **native_corridor_builder_hashes(),
+                             "geometry_sources_sha256": geometry_sources_sha256},
     }

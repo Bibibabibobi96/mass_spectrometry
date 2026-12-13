@@ -7,11 +7,8 @@ import struct
 from typing import Any, Iterable, Mapping
 
 from msplatform.adapters.simion.gem_primitives import extrude_polygon_bands
-from msplatform.components.multi_reflection_tof import physical_model
-from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.contracts.native_grid import _grid_shape
 from msplatform.components.multi_reflection_tof.geometry_contract import CENTRAL_GROUND_ELECTRODE_ID
-from msplatform.components.multi_reflection_tof.mirror_geometry_parameters import derive_mirror_boundaries
 
 IP_PROVIDER = "ion_processor"
 
@@ -186,113 +183,6 @@ def _analyzer_geometry_lines(resolved: dict[str, object], *, native_group_ids: M
         lines.append(f"  e({native_id}) {{ {terms} }}")
     lines.extend(_prism_ground_shield_lines(resolved, id_map))
     return lines
-
-
-def resolve_accelerator_assembly_transform(requirements, profile, profile_id, accelerator_assembly):
-    """Validate the selected OA native supports and project its explicit assembly pose."""
-    from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
-    from msplatform.contracts.rigid_transform import RigidTransform
-    native = resolve_closed_two_zone_electrodes(
-        requirements, geometry_profile_id=profile_id, geometry_profile=profile).to_dict()
-    try:
-        actual = accelerator_assembly["accelerator_resolved_electrodes"]
-        supports = actual["grid_supports"]
-        if (actual["acceleration_direction"] != "-z"
-                or sorted(supports, key=lambda item: item["component_electrode_id"])
-                != sorted(native["grid_supports"], key=lambda item: item["component_electrode_id"])):
-            raise ModelContractError("frozen OA support solids differ from explicit physical authority")
-        translation = actual["local_to_pa_translation_mm"]
-        origin = accelerator_assembly["accelerator_iob_origin_mm"]
-        if len(translation) != 3 or len(origin) != 3:
-            raise ModelContractError("OA projection requires three-dimensional translations")
-        delta = tuple(float(translation[i]) + float(origin[i]) for i in range(3))
-        # The canonical mechanical exit is zero; native z carries its explicit storage margin.
-        delta = (delta[0], delta[1], delta[2] + float(requirements["local_pa"]["exit_z_mm"]))
-        return RigidTransform(
-            "orthogonal_accelerator_exit_origin_v1",
-            "astral.xyz.reflection_z.drift_y.transverse_x.v2",
-            ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), delta)
-    except (KeyError, TypeError, ValueError) as error:
-        raise ModelContractError("P1 extension lacks complete matching OA support/placement authority") from error
-
-
-def resolve_mr_geometry(contract: dict[str, Any], *, accelerator_geometry_authority: Mapping[str, Any],
-                        inherited_dual_stripe_topology_contract: dict[str, Any] | None = None,
-                        accelerator_to_mr=None, accelerator_assembly=None) -> dict[str, Any]:
-    """Validate the explicit OA PA envelope before resolving current MR mechanics.
-
-    This backend operation retains native span/mesh/margin/x-mirror guards.
-    The domain resolver itself remains independent of PA storage coordinates.
-    Source records are verified by their existing consuming workflow boundary.
-    """
-    from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_layout
-    from msplatform.components.multi_reflection_tof.resolved_geometry import resolve_geometry
-
-    if not isinstance(accelerator_geometry_authority, Mapping):
-        raise ModelContractError("new MR geometry requires complete explicit OA geometry authority")
-    try:
-        requirements = accelerator_geometry_authority["accelerator_requirements"]
-        profile = accelerator_geometry_authority["geometry_profile"]
-        profile_id = accelerator_geometry_authority["geometry_profile_id"]
-    except KeyError as error:
-        raise ModelContractError("new MR geometry lacks complete frozen OA geometry authority") from error
-    resolve_closed_two_zone_layout(requirements, geometry_profile_id=profile_id, geometry_profile=profile)
-    if accelerator_assembly is not None:
-        if accelerator_to_mr is not None:
-            raise ModelContractError("OA placement must have one explicit projection authority")
-        accelerator_to_mr = resolve_accelerator_assembly_transform(
-            requirements, profile, profile_id, accelerator_assembly)
-    return resolve_geometry(
-        contract, accelerator_requirements=requirements, geometry_profile=profile, geometry_profile_id=profile_id,
-        inherited_dual_stripe_topology_contract=inherited_dual_stripe_topology_contract,
-        accelerator_to_mr=accelerator_to_mr,
-    )
-
-
-def build_simion_gem(contract: dict[str, Any]) -> str:
-    """Emit a reviewable legacy-GEM electrode map with stable electrode IDs.
-
-    This is a topology source, not an approval to run SIMION: CAD dimensions and
-    full PA bounds remain subject to the project CAD audit and numerical contract.
-    """
-    if contract.get("geometry_authority", {}).get("model") not in {
-        "theory_derived_3d",
-        "manufactured_CAD_geometry__theory_optimized_operating_point",
-    }:
-        raise ModelContractError("SIMION topology needs a qualified Candidate authority")
-    mirror = contract["mirror"]
-    if physical_model._number(mirror.get("beam_slot_width_mm"), "beam_slot_width_mm") != 30.0:
-        raise ModelContractError("CAD mirror beam slot is a fixed 30 mm mechanical constraint")
-    stripe = contract["dual_stripe"]
-    if physical_model._number(stripe.get("beam_slot_width_mm"), "ion_foil_beam_slot_width_mm") != 4.0:
-        raise ModelContractError("CAD Ion-Foil beam slot is a fixed 4 mm mechanical constraint")
-    edges = [physical_model._number(value, "electrode_z_edges_mm") for value in derive_mirror_boundaries(mirror)["active_start_z_mm"]]
-    if len(edges) != 5 or edges != sorted(edges) or edges[0] <= 0.0:
-        raise ModelContractError("five positive ordered mirror electrode edges are required")
-    width = physical_model._number(stripe["maximum_width_mm"], "maximum_width_mm")
-    corridor = physical_model._number(stripe["central_grounded_corridor_mm"], "central_grounded_corridor_mm")
-    lines = [
-        "; MR-TOF Candidate-only topology source for SIMION 2020 legacy GEM.",
-        "; Frame: x transverse focus, y drift, z reflection; central plane is z=0.",
-        "; IDs 1..5 right mirror, 6..10 left mirror, 11..14 physical dual stripes.",
-        "; Stripe pairs (11,12) and (13,14) share independently adjustable voltages.",
-        "pa_define(801,801,1601, planar,none,electrostatic,,,0.25,0.25,0.25, surface=none)",
-        "locate(400,400,800) {",
-    ]
-    for index, edge in enumerate(edges, start=1):
-        lines.append(f"  e({index}) {{ box3D(-{width},-{width},{edge - 2}, {width},{width},{edge + 2}) }}")
-        lines.append(f"  e({index + 5}) {{ box3D(-{width},-{width},{-edge - 2}, {width},{width},{-edge + 2}) }}")
-    half = corridor / 2.0
-    lines.extend([
-        f"  e(11) {{ box3D(-{width},-{width},-{half}, {width},-{width / 2}, {half}) }}",
-        f"  e(12) {{ box3D(-{width},{width / 2},-{half}, {width},{width}, {half}) }}",
-        f"  e(13) {{ box3D(-{width / 2},-{width},-{half}, {width / 2},-{width / 2}, {half}) }}",
-        f"  e(14) {{ box3D(-{width / 2},{width / 2},-{half}, {width / 2},{width}, {half}) }}",
-        "  ; The accelerator, prism, grounded guard, detector and raw-node ideal grids are generated only after CAD audit.",
-        "}",
-        "",
-    ])
-    return "\n".join(lines)
 
 
 def build_collision_overlay_plan(source: dict[str, Any], domain: dict[str, Any]) -> dict[str, Any]:

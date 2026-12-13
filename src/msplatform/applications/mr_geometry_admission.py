@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Mapping
 from typing import Any
+from pathlib import Path
 
 from msplatform.adapters.simion.model_types import CompiledSimionGeometry
 from msplatform.adapters.simion.mr_compiler import render_complete_mr_geometry
@@ -13,7 +14,8 @@ from msplatform.assembly.model import Assembly
 from msplatform.assembly.models.oa_mr import resolve_mr_assembly_geometry
 from msplatform.assembly.resolve_assembly import compile_assembly_layout, assembly_geometry_members
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
-from msplatform.io.file_identity import canonical_json_sha256
+from msplatform.io.file_identity import canonical_json_sha256, file_sha256
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 def compile_admitted_mr_geometry(
@@ -102,3 +104,84 @@ def compile_admitted_mr_geometry(
         upstream_members=upstream_members, rf_members=rf_members,
         oa_geometry=local_assets.get(oa_id), rf_geometry=local_assets.get(rf_id),
     )
+
+
+def resolve_accelerator_assembly_transform(requirements, profile, profile_id, accelerator_assembly):
+    """Validate the selected OA native supports and project its explicit assembly pose."""
+    from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
+    from msplatform.contracts.rigid_transform import RigidTransform
+    native = resolve_closed_two_zone_electrodes(
+        requirements, geometry_profile_id=profile_id, geometry_profile=profile).to_dict()
+    try:
+        actual = accelerator_assembly["accelerator_resolved_electrodes"]
+        supports = actual["grid_supports"]
+        if (actual["acceleration_direction"] != "-z"
+                or sorted(supports, key=lambda item: item["component_electrode_id"])
+                != sorted(native["grid_supports"], key=lambda item: item["component_electrode_id"])):
+            raise ModelContractError("frozen OA support solids differ from explicit physical authority")
+        translation = actual["local_to_pa_translation_mm"]
+        origin = accelerator_assembly["accelerator_iob_origin_mm"]
+        if len(translation) != 3 or len(origin) != 3:
+            raise ModelContractError("OA projection requires three-dimensional translations")
+        delta = tuple(float(translation[i]) + float(origin[i]) for i in range(3))
+        # The canonical mechanical exit is zero; native z carries its explicit storage margin.
+        delta = (delta[0], delta[1], delta[2] + float(requirements["local_pa"]["exit_z_mm"]))
+        return RigidTransform(
+            "orthogonal_accelerator_exit_origin_v1",
+            "astral.xyz.reflection_z.drift_y.transverse_x.v2",
+            ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), delta)
+    except (KeyError, TypeError, ValueError) as error:
+        raise ModelContractError("P1 extension lacks complete matching OA support/placement authority") from error
+
+
+def resolve_mr_geometry(contract: dict[str, Any], *, accelerator_geometry_authority: Mapping[str, Any],
+                        inherited_dual_stripe_topology_contract: dict[str, Any] | None = None,
+                        accelerator_to_mr=None, accelerator_assembly=None) -> dict[str, Any]:
+    """Validate the explicit OA PA envelope before resolving current MR mechanics.
+
+    This application admission retains native span/mesh/margin/x-mirror guards.
+    The domain resolver itself remains independent of PA storage coordinates.
+    Source records are verified by their existing consuming workflow boundary.
+    """
+    from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_layout
+    from msplatform.components.multi_reflection_tof.resolved_geometry import resolve_geometry
+
+    if not isinstance(accelerator_geometry_authority, Mapping):
+        raise ModelContractError("new MR geometry requires complete explicit OA geometry authority")
+    try:
+        requirements = accelerator_geometry_authority["accelerator_requirements"]
+        profile = accelerator_geometry_authority["geometry_profile"]
+        profile_id = accelerator_geometry_authority["geometry_profile_id"]
+    except KeyError as error:
+        raise ModelContractError("new MR geometry lacks complete frozen OA geometry authority") from error
+    resolve_closed_two_zone_layout(requirements, geometry_profile_id=profile_id, geometry_profile=profile)
+    if accelerator_assembly is not None:
+        if accelerator_to_mr is not None:
+            raise ModelContractError("OA placement must have one explicit projection authority")
+        accelerator_to_mr = resolve_accelerator_assembly_transform(
+            requirements, profile, profile_id, accelerator_assembly)
+    return resolve_geometry(
+        contract, accelerator_requirements=requirements, geometry_profile=profile, geometry_profile_id=profile_id,
+        inherited_dual_stripe_topology_contract=inherited_dual_stripe_topology_contract,
+        accelerator_to_mr=accelerator_to_mr,
+    )
+
+
+
+def mr_geometry_source_paths() -> tuple[Path, ...]:
+    # Bind the actual geometry producers before native emission.
+    package = Path(__file__).resolve().parents[1]
+    return (Path(__file__), *(package / name for name in (
+        "components/multi_reflection_tof/resolved_geometry.py",
+        "components/multi_reflection_tof/physical_model.py",
+        "components/multi_reflection_tof/geometry_contract.py",
+        "components/orthogonal_accelerator/two_zone_geometry.py",
+        "adapters/simion/two_zone_electrodes.py",
+        "adapters/simion/mr_geometry.py",
+        "adapters/simion/gem_primitives.py",
+        "contracts/rigid_transform.py",
+    )))
+
+
+def mr_geometry_sources_sha256() -> str:
+    return canonical_json_sha256([file_sha256(path) for path in mr_geometry_source_paths()])

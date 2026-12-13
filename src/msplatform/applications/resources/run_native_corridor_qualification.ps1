@@ -58,6 +58,10 @@ function Invoke-ProjectPython {
   return $lines
 }
 
+function Assert-CurrentNativeCorridorBuilder {
+  Invoke-ProjectPython -Arguments @('-c','import sys;from pathlib import Path;from msplatform.applications.mr_corridor_preparation import require_current_corridor_builder;require_current_corridor_builder(Path(sys.argv[1]))',$frozenDirectory)|Out-Null
+}
+
 function Get-NativeCorridorTransactionArguments {
   param([string]$Owner='',[string]$VerificationEvidence='')
   $arguments=@('-m','msplatform.applications.pa_family_worker','--action','store-advance','--store-root',$storeRoot,
@@ -419,6 +423,7 @@ $freezeAuthorityManifest=Get-Content -LiteralPath $freezeManifestPath -Raw -Enco
   $script:oaGeometryProfileId=[string]$oaAuthority.geometry_profile_id
 
 if($InternalResponseId-gt0){
+  Assert-CurrentNativeCorridorBuilder
   foreach($value in @($InternalBuildDirectory,$InternalScratchDirectory,$InternalCoarseRawGeometryPath,$InternalCoarseBasisDirectory,$InternalCoarseOrigin)){
     if([string]::IsNullOrWhiteSpace($value)){throw 'Internal response worker requires complete transaction paths and coarse origin.'}
   }
@@ -469,6 +474,7 @@ try{
   $cacheKey=[string]$probe.cache_key
   [int64]$remainingPeakBytes=0;$coarseRaw='';$coarseOrigin=''
   if([string]$probe.disposition-eq'miss'){
+    Assert-CurrentNativeCorridorBuilder
     $plan=Get-Content -LiteralPath $planPath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
     $remainingPeakBytes=[int64]$plan.peak_additional_bytes
     $recipe=Get-Content -LiteralPath $recipePath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30

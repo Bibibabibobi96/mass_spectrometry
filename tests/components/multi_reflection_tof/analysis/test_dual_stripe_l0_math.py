@@ -1047,7 +1047,7 @@ class DualStripeOwnershipBoundaryTests(unittest.TestCase):
             ({"nominal": {"energy_per_charge_v": 4000}, "dual_stripe": {}}, (-40, -40), ModelContractError, "distinct"),
             ({"nominal": {"energy_per_charge_v": 4000}, "dual_stripe": {}}, (-40, float("nan")), ModelContractError, "finite"),
         )
-        with patch("msplatform.adapters.simion.mr_geometry.resolve_mr_geometry", side_effect=AssertionError("geometry must follow prefix")) as resolver:
+        with patch("msplatform.applications.mr_geometry_admission.resolve_mr_geometry", side_effect=AssertionError("geometry must follow prefix")) as resolver:
             for contract, biases, error, message in cases:
                 with self.subTest(message=message), self.assertRaisesRegex(error, message):
                     analyze_native_dual_stripe_l0(contract, biases, accelerator_geometry_authority={})
@@ -1059,7 +1059,7 @@ class DualStripeOwnershipBoundaryTests(unittest.TestCase):
 
     def test_pure_and_native_use_same_contract_once_and_return_same_report(self) -> None:
         from msplatform.components.multi_reflection_tof import dual_stripe_l0 as domain
-        from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry
+        from msplatform.applications.mr_geometry_admission import resolve_mr_geometry
         from msplatform.applications.mr_native_dual_stripe import analyze_native_dual_stripe_l0
         contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
         physical = pure_geometry_inputs(contract)
@@ -1069,7 +1069,7 @@ class DualStripeOwnershipBoundaryTests(unittest.TestCase):
             self.assertEqual(resolver.call_count, 1)
             self.assertIs(resolver.call_args.args[0], contract)
             self.assertIs(resolver.call_args.kwargs["geometry_profile"], physical["geometry_profile"])
-        with patch("msplatform.adapters.simion.mr_geometry.resolve_mr_geometry", wraps=resolve_mr_geometry) as resolver:
+        with patch("msplatform.applications.mr_geometry_admission.resolve_mr_geometry", wraps=resolve_mr_geometry) as resolver:
             native = analyze_native_dual_stripe_l0(contract, (-40, 60), accelerator_geometry_authority=authority)
             self.assertEqual(resolver.call_count, 1)
             self.assertIs(resolver.call_args.args[0], contract)

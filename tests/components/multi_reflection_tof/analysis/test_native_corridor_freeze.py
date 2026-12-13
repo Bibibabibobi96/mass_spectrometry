@@ -12,7 +12,8 @@ from unittest.mock import patch
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
 from tests.simion.test_pa_family_cache import write_historical_family
 from msplatform.adapters.simion.native_corridor_plan import derive_native_corridor_plan
-from msplatform.applications.mr_corridor_preparation import freeze_native_corridor_inputs
+from msplatform.applications.mr_geometry_admission import mr_geometry_sources_sha256, resolve_mr_geometry
+from msplatform.applications.mr_corridor_preparation import freeze_native_corridor_inputs, require_current_corridor_builder
 from msplatform.contracts.mr_corridor_freeze import FROZEN_NAMES, IDENTITY_NAME, MANIFEST_NAME
 from msplatform.adapters.simion.mr_corridor_geometry import (
     build_native_corridor_gem,
@@ -61,10 +62,9 @@ class NativeCorridorFreezeTest(unittest.TestCase):
             component_contract_path=Path(expected["source_refs"][0]["path"]),
             geometry_profile_id=expected["geometry_profile_id"],
         )
-        cls.canonical_plan = derive_native_corridor_plan(cls.physical_model.document,
-            accelerator_geometry_authority=cls.geometry_authority)
-        cls.canonical_gem = build_native_corridor_gem(cls.physical_model.document, CONTRACT,
-            accelerator_geometry_authority=cls.geometry_authority)
+        geometry = resolve_mr_geometry(cls.physical_model.document, accelerator_geometry_authority=cls.geometry_authority)
+        cls.canonical_plan = derive_native_corridor_plan(cls.physical_model.document, resolved_geometry=geometry)
+        cls.canonical_gem = build_native_corridor_gem(cls.canonical_plan, geometry, CONTRACT)
 
     def setUp(self) -> None:
         self.temporary = TemporaryDirectory()
@@ -151,6 +151,23 @@ class NativeCorridorFreezeTest(unittest.TestCase):
             canonical_gem_path=self.gem,
             accelerator_geometry_authority=self.geometry_authority,
         )
+
+    def test_old_frozen_inputs_remain_readable_but_changed_writer_cannot_resume(self) -> None:
+        from msplatform.adapters.simion.mr_corridor_identity import native_corridor_builder_hashes
+        from msplatform.results.mr_corridor_inputs import read_frozen_corridor_inputs
+
+        _, output = self._governed_output()
+        self._freeze(output)
+        require_current_corridor_builder(output)
+        frozen = read_frozen_corridor_inputs(output)
+        changed = native_corridor_builder_hashes()
+        name = "native_corridor_geometry_generator_sha256"
+        changed[name] = ("0" if changed[name][0] != "0" else "1") + changed[name][1:]
+        with patch("msplatform.applications.mr_corridor_preparation.native_corridor_builder_hashes",
+                   return_value=changed):
+            with self.assertRaisesRegex(ModelContractError, "writer sources differ"):
+                require_current_corridor_builder(output)
+            self.assertEqual(read_frozen_corridor_inputs(output), frozen)
 
     def test_freeze_is_four_files_and_identical_rerun_is_hit(self) -> None:
         _, output = self._governed_output()
@@ -486,14 +503,14 @@ class NativeCorridorFreezeTest(unittest.TestCase):
         recipe_path.write_text(json.dumps(recipe), encoding="utf-8")
         with self.assertRaisesRegex(ModelContractError, "groups differ"):
             build_native_corridor_identity(
-                self.physical_model.document,
-                CONTRACT,
+                self.canonical_plan,
+                self.canonical_gem.encode("utf-8"),
                 self.gem,
                 self.simion,
                 "SIMION fixture",
                 recipe_path,
                 self.coarse_raw,
-                accelerator_geometry_authority=self.geometry_authority,
+                geometry_sources_sha256=mr_geometry_sources_sha256(),
             )
 
     def test_existing_nonidentical_freeze_fails_closed(self) -> None:

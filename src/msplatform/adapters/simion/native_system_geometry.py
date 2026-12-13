@@ -12,7 +12,6 @@ import re
 
 from msplatform.adapters.simion.mr_geometry import _box, _number
 from msplatform.adapters.simion.mr_geometry import _analyzer_geometry_lines
-from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry as resolve_geometry
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.contracts.native_grid import _grid_shape
 
@@ -297,11 +296,10 @@ def _analyzer_origin(contract: dict[str, object], span: tuple[float, float, floa
     return origin
 
 
-def build_analyzer_gem(contract: dict, *, accelerator_geometry_authority) -> str:
+def build_analyzer_gem(contract: dict, *, resolved_geometry) -> str:
     """Build the non-accelerator PA with contract-owned component mesh defaults."""
     _require_release(contract)
     mesh = contract["simion"]["component_mesh_mm_per_gu"]["analyzer"]
-    resolved = resolve_geometry(contract, accelerator_geometry_authority=accelerator_geometry_authority)
     span_x, span_y, span_z = _span(contract, "analyzer_pa_span_mm")
     origin_x, origin_y, origin_z = _analyzer_origin(contract, (span_x, span_y, span_z))
     lines = [
@@ -320,7 +318,7 @@ def build_analyzer_gem(contract: dict, *, accelerator_geometry_authority) -> str
         "pa_define($(nx),$(ny),$(nz),planar,none,electrostatic,, $(mmgu_x),$(mmgu_y),$(mmgu_z),surface=none)",
         f"locate({_number(-origin_x)},{_number(-origin_y)},{_number(-origin_z)}) {{",
     ]
-    lines.extend(_analyzer_geometry_lines(resolved))
+    lines.extend(_analyzer_geometry_lines(resolved_geometry))
     lines.extend(("}", ""))
     return "\n".join(lines)
 
@@ -334,41 +332,6 @@ def _detector_origin(
     box = resolved_geometry["detector"]["box"]
     center = tuple((float(box[index]) + float(box[index + 3])) / 2.0 for index in range(3))
     return tuple(center[index] - span[index] / 2.0 for index in range(3))
-
-
-def build_detector_gem(contract: dict, *, accelerator_geometry_authority) -> str:
-    """Build a detector-only PA so it cannot be confused with a prism shield."""
-    _require_release(contract)
-    resolved = resolve_geometry(contract, accelerator_geometry_authority=accelerator_geometry_authority)
-    detector = resolved["detector"]
-    if detector.get("separate_pa") is not True:
-        raise ModelContractError("detector must be emitted as a separate PA")
-    span_x, span_y, span_z = _span(contract, "detector_pa_span_mm")
-    origin_x, origin_y, origin_z = _detector_origin(resolved, (span_x, span_y, span_z))
-    box = detector["box"]
-    local_box = [
-        float(box[0]) - origin_x, float(box[1]) - origin_y, float(box[2]) - origin_z,
-        float(box[3]) - origin_x, float(box[4]) - origin_y, float(box[5]) - origin_z,
-    ]
-    lines = [
-        "; MR-TOF detector PA only; independent from analyser/prism PA geometry.",
-        "; Project frame: x transverse, y drift, z fast reflection.",
-        "# local mmgu_x = _G.var and _G.var.mmgu_x or 1.0",
-        "# local mmgu_y = _G.var and _G.var.mmgu_y or 1.0",
-        "# local mmgu_z = _G.var and _G.var.mmgu_z or 1.0",
-        f"# local x_span, y_span, z_span = {_number(span_x)}, {_number(span_y)}, {_number(span_z)}",
-        "# local nx = math.floor(x_span/mmgu_x + 0.5) + 1",
-        "# local ny = math.floor(y_span/mmgu_y + 0.5) + 1",
-        "# local nz = math.floor(z_span/mmgu_z + 0.5) + 1",
-        "pa_define($(nx),$(ny),$(nz),planar,none,electrostatic,, $(mmgu_x),$(mmgu_y),$(mmgu_z),surface=none)",
-        "locate(0,0,0) {",
-        "  ; Detector is grounded only for this geometry-review PA; no analyser/prism solid is present.",
-        f"  e({detector['id']}) {{ {_box(local_box)} }}",
-        "}",
-        "",
-    ]
-    return "\n".join(lines)
-
 
 
 def resolve_static_iob_origins(

@@ -34,7 +34,7 @@ from msplatform.adapters.simion import mr_static_field as _native
 from msplatform.adapters.simion import gem_primitives, native_corridor_plan as _grid_validator
 from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
 from msplatform.applications.mr_field_authority import derive_reference_field_authority
-from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry as resolve_geometry
+from msplatform.applications.mr_geometry_admission import resolve_mr_geometry as resolve_geometry
 from msplatform.inputs.mr_physical_model import read_current_physical_model
 from msplatform.contracts.native_grid import _grid_shape, validate_generation_grid_pitch
 

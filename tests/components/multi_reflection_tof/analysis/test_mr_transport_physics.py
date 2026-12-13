@@ -20,7 +20,6 @@ from msplatform.applications.mr_physical_model import admit_recorded_mr_model
 from msplatform.adapters.simion.native_system_geometry import build_analyzer_gem, resolve_static_iob_origins
 from msplatform.applications.oa_mr_geometry import resolve_accelerator_iob_origin
 from msplatform.assembly.models.oa_mr import resolve_oa_mr_direct_pose
-from msplatform.adapters.simion.mr_geometry import build_simion_gem
 from msplatform.applications.oa_focus_model import derive_focus_pa as derive_oa_provider_plan
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import derive_shielded_rectangular_enclosure
 from msplatform.components.multi_reflection_tof.resolved_geometry import (
@@ -195,7 +194,7 @@ def _contains_csg(sections, slots, point, triangle=None):
 
 class MRTransportPhysicsTests(unittest.TestCase):
     def test_neutral_oa_authority_is_explicit_and_backend_keeps_pa_guards(self) -> None:
-        from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry
+        from msplatform.applications.mr_geometry_admission import resolve_mr_geometry
         contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
         authority = geometry_authority(contract)
         before = copy.deepcopy(authority)
@@ -232,7 +231,9 @@ class MRTransportPhysicsTests(unittest.TestCase):
         contract["simion"]["component_mesh_mm_per_gu"]["analyzer"] = [2, 2, 2]
         before = geometry_fingerprint(resolve_geometry(contract, **pure_geometry_inputs(contract)))
         contract["simion"]["component_mesh_mm_per_gu"]["analyzer"] = [1, 1, 1]
-        gem = build_analyzer_gem(contract, accelerator_geometry_authority=geometry_authority(contract))
+        from msplatform.applications.mr_geometry_admission import resolve_mr_geometry
+        geometry = resolve_mr_geometry(contract, accelerator_geometry_authority=geometry_authority(contract))
+        gem = build_analyzer_gem(contract, resolved_geometry=geometry)
         self.assertIn("# local contract_mmgu_x, contract_mmgu_y, contract_mmgu_z = 1, 1, 1", gem)
         self.assertIn("runtime mesh must equal frozen Candidate contract", gem)
         self.assertEqual(before, geometry_fingerprint(resolve_geometry(contract, **pure_geometry_inputs(contract))))
@@ -241,7 +242,9 @@ class MRTransportPhysicsTests(unittest.TestCase):
         """A 30/4-mm mechanical channel must not render as 32/6 mm at 1 mm/gu."""
         from msplatform.inputs.mr_physical_model import read_current_physical_model
         contract = read_current_physical_model(PROJECT/"config/mr_physical_model_v2.json").document
-        gem = build_analyzer_gem(contract, accelerator_geometry_authority=geometry_authority(contract))
+        from msplatform.applications.mr_geometry_admission import resolve_mr_geometry
+        geometry = resolve_mr_geometry(contract, accelerator_geometry_authority=geometry_authority(contract))
+        gem = build_analyzer_gem(contract, resolved_geometry=geometry)
         # Official ``notin_inside`` retains grid nodes on the exact CAD faces.
         self.assertIn("notin_inside { box3D(-15,-132,106,15,448,163) }", gem)
         self.assertIn("notin_inside { box3D(-2,-132,-108,2,448,108) }", gem)
@@ -597,24 +600,6 @@ class MRTransportPhysicsTests(unittest.TestCase):
         self.assertEqual(boundaries["terminal_electrode_plane_z_mm"], 320.0)
         self.assertEqual(boundaries["E_midpoint_z_mm"], 305.5)
 
-    def test_gem_has_five_mirrored_electrodes_and_two_stripe_voltage_pairs(self) -> None:
-        gem = build_simion_gem(read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document)
-        for electrode_id in range(1, 15):
-            self.assertIn(f"e({electrode_id})", gem)
-        self.assertIn("surface=none", gem)
-
-    def test_rejects_any_mirror_beam_slot_other_than_30_mm(self) -> None:
-        contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
-        contract["mirror"]["beam_slot_width_mm"] = 31.0
-        with self.assertRaises(ModelContractError):
-            build_simion_gem(contract)
-
-    def test_rejects_any_ion_foil_beam_slot_other_than_4_mm(self) -> None:
-        contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
-        contract["dual_stripe"]["beam_slot_width_mm"] = 5.0
-        with self.assertRaises(ModelContractError):
-            build_simion_gem(contract)
-
     def test_resolved_geometry_rejects_a_through_or_missing_ion_foil_slot_bridge(self) -> None:
         contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
         contract["dual_stripe"]["beam_slot_y_bridges_mm"]["from_min_y_mm"] = 0.0
@@ -922,24 +907,11 @@ class MRTransportPhysicsTests(unittest.TestCase):
         self.assertGreater(abs(result["scalar_brent_seed"]["gamma_residual_degrees"]), 0.001)
 
 
-    def test_writer_emits_a_lf_gem_source(self) -> None:
-        from msplatform.adapters.simion import mr_geometry
-        from msplatform.inputs.mr_physical_model import read_current_physical_model
-        self.assertFalse(hasattr(mr_geometry, 'write_gem'))
-        contract = read_current_physical_model(PROJECT/'config/mr_physical_model_v2.json').document
-        self.assertNotIn("\r\n", build_simion_gem(contract))
-
     def test_rejects_wrong_coordinate_frame(self) -> None:
         contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
         contract["coordinate_system"]["frame_id"] = "wrong"
         with self.assertRaises(ModelContractError):
             derive_two_zone_focus(contract)
-
-    def test_rejects_cad_as_the_geometry_authority(self) -> None:
-        contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
-        contract["geometry_authority"]["model"] = "cad_import"
-        with self.assertRaises(ModelContractError):
-            build_simion_gem(contract)
 
     def test_resolved_geometry_has_real_curves_nonoverlapping_stripes_and_bounded_slots(self) -> None:
         contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document

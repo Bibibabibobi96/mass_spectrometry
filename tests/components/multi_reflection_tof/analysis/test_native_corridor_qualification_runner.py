@@ -418,6 +418,7 @@ class CoarseRawPreparationTests(unittest.TestCase):
         import hashlib
         import math
         from msplatform.adapters.simion.coarse_raw_pa import derive
+        from msplatform.applications.mr_geometry_admission import mr_geometry_sources_sha256, resolve_mr_geometry
         from msplatform.applications.native_pa_stages import run_store_coarse_raw
         from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
         from msplatform.storage import ArtifactStore
@@ -435,7 +436,8 @@ class CoarseRawPreparationTests(unittest.TestCase):
             executable_identity = root/'solver-identity.bin'
             executable_identity.write_bytes(b'identity-only input; never executed')
             identity, gem = derive(document, executable_identity, 'SIMION 2020',
-                accelerator_geometry_authority=authority)
+                resolved_geometry=resolve_mr_geometry(document, accelerator_geometry_authority=authority),
+                geometry_sources_sha256=mr_geometry_sources_sha256())
             self.assertEqual(identity['geometry']['grid_shape'], [181, 641, 721])
             self.assertEqual(identity['mesh']['mm_per_gu'], [1.0, 1.0, 1.0])
             self.assertEqual(identity['gem']['sha256'],

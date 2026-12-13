@@ -6,7 +6,7 @@ import copy
 import unittest
 from pathlib import Path
 
-from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry as resolve_geometry
+from msplatform.applications.mr_geometry_admission import resolve_mr_geometry as resolve_geometry
 from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.inputs.mr_physical_model import read_current_physical_model

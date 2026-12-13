@@ -25,7 +25,7 @@ from msplatform.components.multi_reflection_tof.two_prism_transport import two_p
 from msplatform.components.multi_reflection_tof import prism_voltage_coverage as _science
 from msplatform.components.multi_reflection_tof.prism_voltage_coverage import _finite, _positive_integer, _summarize
 from msplatform.applications.oa_mr_trial import load_schema5_native_source_state
-from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry as _resolve_native_geometry
+from msplatform.applications.mr_geometry_admission import resolve_mr_geometry as _resolve_native_geometry
 
 if TYPE_CHECKING:
     from msplatform.execution.context import ExecutionContext
@@ -444,6 +444,7 @@ _PRISM_SOURCES = ('applications/mr_prism_coverage.py',
  'components/orthogonal_accelerator/accelerator_time_focus.py',
  'components/multi_reflection_tof/geometry_contract.py',
  'contracts/rigid_transform.py',
+ 'applications/mr_geometry_admission.py',
  'adapters/simion/mr_geometry.py',
  'adapters/simion/gem_primitives.py',
  'adapters/simion/two_zone_electrodes.py',

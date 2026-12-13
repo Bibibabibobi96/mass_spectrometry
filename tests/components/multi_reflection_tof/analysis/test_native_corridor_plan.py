@@ -8,6 +8,7 @@ import unittest
 
 from msplatform.adapters.simion import native_corridor_plan
 from msplatform.adapters.simion.native_corridor_plan import derive_native_corridor_plan
+from msplatform.applications.mr_geometry_admission import resolve_mr_geometry
 from msplatform.contracts.native_grid import validate_generation_grid_pitch
 from msplatform.adapters.simion.mr_response_bank import (
     NATIVE_RESPONSE_NAMES, RAW_NAME, RECEIPT_NAME, STANDALONE_RESPONSE_NAMES,
@@ -20,6 +21,12 @@ from msplatform.contracts.machine_contracts import ModelContractError
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
 CONTRACT = PROJECT/'config/mr_physical_model_v2.json'
+
+
+def _geometry_inputs(path: Path):
+    document = read_current_physical_model(path).document
+    geometry = resolve_mr_geometry(document, accelerator_geometry_authority=geometry_authority(path))
+    return derive_native_corridor_plan(document, resolved_geometry=geometry), geometry
 
 
 class NativeCorridorPlanTest(unittest.TestCase):
@@ -56,10 +63,10 @@ class NativeCorridorPlanTest(unittest.TestCase):
                 path = Path(directory) / 'contract.json'
                 path.write_text(json.dumps(contract))
                 with self.assertRaisesRegex(ModelContractError, message):
-                    derive_native_corridor_plan(read_current_physical_model(path).document, accelerator_geometry_authority=geometry_authority(path))
+                    _geometry_inputs(path)[0]
 
     def test_native_corridor_is_derived_directly_from_resolved_geometry(self) -> None:
-        plan = derive_native_corridor_plan(read_current_physical_model(CONTRACT).document, accelerator_geometry_authority=geometry_authority(CONTRACT))
+        plan = _geometry_inputs(CONTRACT)[0]
         self.assertEqual(plan['box_project_mm'], [0.0, -147.0, -330.0, 20.0, 463.0, 330.0])
         self.assertNotIn('source_plan', plan)
         self.assertNotIn('source_boxes', plan)
@@ -95,7 +102,7 @@ class NativeCorridorPlanTest(unittest.TestCase):
         self.assertNotIn('mrtof_analyzer_corridor.pa0', names)
 
     def test_corridor_gem_is_emitted_from_resolved_contract(self) -> None:
-        text = build_native_corridor_gem(read_current_physical_model(CONTRACT).document, CONTRACT, accelerator_geometry_authority=geometry_authority(CONTRACT))
+        text = build_native_corridor_gem(*_geometry_inputs(CONTRACT), CONTRACT)
         self.assertIn('grid_shape=81,3051,3301', text)
         self.assertIn('pa_define(81,3051,3301,planar,x,', text)
         self.assertIn('locate(0,147,330)', text)
@@ -112,25 +119,25 @@ class NativeCorridorPlanTest(unittest.TestCase):
             path = Path(directory) / 'contract.json'
             path.write_text(json.dumps(contract), encoding='utf-8')
             with self.assertRaisesRegex(ModelContractError, 'surface mode'):
-                derive_native_corridor_plan(read_current_physical_model(path).document, accelerator_geometry_authority=geometry_authority(path))
+                _geometry_inputs(path)[0]
 
     def test_response_gem_biases_only_requested_physical_electrodes(self) -> None:
         text = build_native_corridor_gem(
-            read_current_physical_model(CONTRACT).document, CONTRACT,
+            *_geometry_inputs(CONTRACT), CONTRACT,
             physical_electrode_voltages_v={2: 10_000.0, 7: 10_000.0},
-        accelerator_geometry_authority=geometry_authority(CONTRACT))
+        )
         self.assertNotIn('e(2)', text)
         self.assertNotIn('e(7)', text)
         self.assertGreaterEqual(text.count('e(10000)'), 2)
         self.assertIn('e(0)', text)
 
     def test_runtime_gem_writes_local_ids_without_a_full_array_remap(self) -> None:
-        plan = derive_native_corridor_plan(read_current_physical_model(CONTRACT).document, accelerator_geometry_authority=geometry_authority(CONTRACT))
+        plan = _geometry_inputs(CONTRACT)[0]
         mapping = {int(key): int(value) for key, value in plan['physical_to_local_electrode_id'].items()}
         text = build_native_corridor_gem(
-            read_current_physical_model(CONTRACT).document, CONTRACT,
+            *_geometry_inputs(CONTRACT), CONTRACT,
             physical_to_local_electrode_id=mapping,
-        accelerator_geometry_authority=geometry_authority(CONTRACT))
+        )
         for identifier in range(1, 9):
             self.assertIn(f'e({identifier})', text)
         self.assertNotIn('e(20)', text)

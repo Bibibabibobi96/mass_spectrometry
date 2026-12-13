@@ -45,7 +45,7 @@ from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
 from msplatform.applications.oa_mr_geometry import resolve_accelerator_iob_origin
 from msplatform.assembly.models.oa_mr import resolve_oa_mr_direct_pose
 from msplatform.adapters.simion.native_system_geometry import resolve_static_iob_origins
-from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry as resolve_geometry
+from msplatform.applications.mr_geometry_admission import resolve_mr_geometry as resolve_geometry
 from msplatform.components.multi_reflection_tof.dual_stripe_l0 import (
     resolve_converging_prism_target, clean_phase_effective_slow_action,
 )
@@ -900,7 +900,7 @@ def materialize_trial(*, accelerator_geometry_authority, contract_path: Path, ac
             "inherited_dual_stripe_topology_contract": trajectory_contract}
         assembly = field_binding["authority"].get("assembly") if field_binding is not None else None
         if assembly is not None:
-            from msplatform.adapters.simion.mr_geometry import resolve_accelerator_assembly_transform
+            from msplatform.applications.mr_geometry_admission import resolve_accelerator_assembly_transform
             placement = resolve_accelerator_assembly_transform(
                 accelerator_geometry_authority["accelerator_requirements"],
                 accelerator_geometry_authority["geometry_profile"],

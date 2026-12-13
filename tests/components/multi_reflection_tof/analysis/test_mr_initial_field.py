@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry
+from msplatform.applications.mr_geometry_admission import resolve_mr_geometry
 from msplatform.applications import mr_initial_field as initial
 from msplatform.applications import mr_native_field as native
 from msplatform.applications import mr_operating_point as operating

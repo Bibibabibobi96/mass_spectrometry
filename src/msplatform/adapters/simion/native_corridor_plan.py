@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 from typing import Any, Mapping
 
-from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry as resolve_geometry
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.contracts.native_grid import _grid_shape, validate_generation_grid_pitch
 
@@ -55,11 +54,10 @@ def _native_mapping(settings: Mapping[str, Any]) -> tuple[dict[str, int], list[i
     return mapping, fixed_ids
 
 
-def derive_native_corridor_plan(contract: Mapping[str, Any], *, accelerator_geometry_authority) -> dict[str, Any]:
+def derive_native_corridor_plan(contract: Mapping[str, Any], *, resolved_geometry: Mapping[str, Any]) -> dict[str, Any]:
     """Return the direct, current native corridor plan without local patches."""
     settings = _native_settings(contract)
     quantum = validate_generation_grid_pitch(contract, settings.get("mesh_mm_per_gu"))
-    resolved = resolve_geometry(contract, accelerator_geometry_authority=accelerator_geometry_authority)
     mesh = _numbers(settings.get("mesh_mm_per_gu"), "native corridor mesh", 3)
     surface_mode = settings.get("surface_mode")
     if surface_mode not in {"none", "fractional"}:
@@ -67,13 +65,13 @@ def derive_native_corridor_plan(contract: Mapping[str, Any], *, accelerator_geom
     margin = _numbers(settings.get("margin_mm"), "native corridor margin", 3)
     if any(value <= 0.0 for value in mesh) or any(value < 0.0 for value in margin):
         raise ModelContractError("native corridor mesh/margin must be nonnegative and nonzero")
-    slot = _numbers(resolved.get("mirror_slot"), "resolved mirror slot", 6)
+    slot = _numbers(resolved_geometry.get("mirror_slot"), "resolved mirror slot", 6)
     if settings.get("x_envelope_rule") != "x_mirrored_positive_half_beam_slot_and_prism_ground_shield_extent_plus_margin":
         raise ModelContractError("native corridor x envelope rule differs")
     if settings.get("mirror_axes") != ["x"]:
         raise ModelContractError("native corridor must use the qualified x mirror plane")
     x_edges = [slot[0], slot[3]]
-    shields = resolved.get("prism_ground_shields")
+    shields = resolved_geometry.get("prism_ground_shields")
     if not isinstance(shields, list) or not shields:
         raise ModelContractError("native corridor Prism ground shields are missing")
     for shield in shields:
@@ -92,7 +90,7 @@ def derive_native_corridor_plan(contract: Mapping[str, Any], *, accelerator_geom
         raise ModelContractError("native corridor y/z geometry roles are missing")
     boxes: list[list[float]] = []
     for role in roles:
-        values = resolved.get(str(role))
+        values = resolved_geometry.get(str(role))
         if not isinstance(values, list):
             raise ModelContractError(f"native corridor geometry role is missing: {role}")
         for item in values:

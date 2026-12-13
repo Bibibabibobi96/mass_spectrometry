@@ -18,6 +18,6 @@ def analyze_native_dual_stripe_l0(contract: dict[str, Any], biases_v: Sequence[f
     )
     stripe, values = _nominal_dual_stripe_response(
         contract, biases_v, axial_energy_per_charge_v=axial_energy_per_charge_v)
-    from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry
+    from msplatform.applications.mr_geometry_admission import resolve_mr_geometry
     resolved = resolve_mr_geometry(contract, accelerator_geometry_authority=accelerator_geometry_authority)
     return _complete_dual_stripe_response(stripe, values, resolved)

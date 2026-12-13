@@ -12,7 +12,8 @@ import math
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from msplatform.adapters.simion.mr_geometry import assembly_grid_plan, ordinary_pa_file_bytes, resolve_mr_geometry
+from msplatform.adapters.simion.mr_geometry import assembly_grid_plan, ordinary_pa_file_bytes
+from msplatform.applications.mr_geometry_admission import resolve_mr_geometry
 from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
 from msplatform.adapters.simion.refine_numerics import native_refine_options, resolve_native_refine_numerics
 from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes

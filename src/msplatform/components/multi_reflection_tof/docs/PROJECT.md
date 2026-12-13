@@ -1042,7 +1042,7 @@ resolver and curve helpers. Geometry construction requires the selected complete
 physical profile and profile ID; it does not search the OA project or import a SIMION layout.
 The research input reader selects an explicit component-contract file and records its bytes.
 Native MR construction separately calls the existing OA layout validator through
-`msplatform.adapters.simion.mr_geometry.resolve_mr_geometry`, retaining PA span, pitch, margin
+`msplatform.applications.mr_geometry_admission.resolve_mr_geometry`, retaining PA span, pitch, margin
 and mirrored-grid alignment checks before generating output. Resolved MR geometry now uses
 schema 2 and a physical OA view; its fingerprint intentionally differs from the former
 PA-translated layout snapshot.

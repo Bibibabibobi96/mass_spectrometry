@@ -12,14 +12,12 @@ import re
 from pathlib import Path
 from collections.abc import Mapping
 
-from msplatform.adapters.simion.native_corridor_plan import derive_native_corridor_plan
-from msplatform.adapters.simion.mr_geometry import _number, _analyzer_geometry_lines, resolve_mr_geometry as resolve_geometry
+from msplatform.adapters.simion.mr_geometry import _number, _analyzer_geometry_lines
 from msplatform.contracts.machine_contracts import ModelContractError
 
 
-def build_native_corridor_gem(contract: Mapping, source_path: Path, *, accelerator_geometry_authority, physical_electrode_voltages_v: Mapping[int, float] | None=None, physical_to_local_electrode_id: Mapping[int, int] | None=None) -> str:
+def build_native_corridor_gem(plan: Mapping, resolved_geometry: Mapping, source_path: Path, *, physical_electrode_voltages_v: Mapping[int, float] | None=None, physical_to_local_electrode_id: Mapping[int, int] | None=None) -> str:
     """Return a corridor GEM clipped by SIMION's derived PA envelope."""
-    plan = derive_native_corridor_plan(contract, accelerator_geometry_authority=accelerator_geometry_authority)
     box = tuple(float(value) for value in plan["box_project_mm"])
     mesh = tuple(float(value) for value in plan["mesh_mm_per_gu"])
     surface_mode = str(plan["surface_mode"])
@@ -28,7 +26,6 @@ def build_native_corridor_gem(contract: Mapping, source_path: Path, *, accelerat
         raise ModelContractError("native corridor plan has an invalid box, mesh or shape")
     if any(value <= 0 for value in mesh) or any(value < 2 for value in shape):
         raise ModelContractError("native corridor mesh and shape must be positive")
-    resolved = resolve_geometry(contract, accelerator_geometry_authority=accelerator_geometry_authority)
     mapping = plan["physical_to_local_electrode_id"]
     required = {str(identifier) for identifier in range(1, 21)}
     if set(mapping) != required:
@@ -54,7 +51,7 @@ def build_native_corridor_gem(contract: Mapping, source_path: Path, *, accelerat
         if any(type(value) is not int or not 0 <= value <= 8 for value in physical_to_local_electrode_id.values()):
             raise ModelContractError("corridor local electrode IDs must be integers in 0..8")
         replacement_values = physical_to_local_electrode_id
-    geometry_lines = _analyzer_geometry_lines(resolved)
+    geometry_lines = _analyzer_geometry_lines(resolved_geometry)
     if replacement_values is not None:
         unknown = set(replacement_values) - set(range(1, 21))
         if unknown:

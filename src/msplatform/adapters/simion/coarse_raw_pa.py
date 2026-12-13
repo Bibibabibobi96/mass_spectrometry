@@ -11,7 +11,7 @@ from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
 from msplatform.adapters.simion.native_system_geometry import build_analyzer_gem
 
 
-def derive(contract: Mapping[str, Any], simion_executable: Path, simion_release: str, *, accelerator_geometry_authority) -> tuple[dict[str, Any], str]:
+def derive(contract: Mapping[str, Any], simion_executable: Path, simion_release: str, *, resolved_geometry: Mapping[str, Any], geometry_sources_sha256: str) -> tuple[dict[str, Any], str]:
     simion = contract["simion"]
     mesh = [float(value) for value in simion["component_mesh_mm_per_gu"]["analyzer"]]
     span = [float(value) for value in simion["analyzer_pa_span_mm"]]
@@ -19,7 +19,7 @@ def derive(contract: Mapping[str, Any], simion_executable: Path, simion_release:
     shape = [int(round(span[index] / mesh[index])) + 1 for index in range(3)]
     if mesh != [1.0, 1.0, 1.0] or origin != [-span[0] / 2.0, -162.0, -span[2] / 2.0]:
         raise ValueError("coarse analyzer must retain the full bilateral 1 mm domain")
-    gem = build_analyzer_gem(contract, accelerator_geometry_authority=accelerator_geometry_authority)
+    gem = build_analyzer_gem(contract, resolved_geometry=resolved_geometry)
     identity = {
         "geometry": {"role": "mrtof_symmetric_full_domain_coarse_raw", "grid_shape": shape},
         "gem": {"sha256": __import__("hashlib").sha256(gem.encode("utf-8")).hexdigest().upper()},
@@ -30,6 +30,7 @@ def derive(contract: Mapping[str, Any], simion_executable: Path, simion_release:
         "simion_identity": {"release": simion_release, "executable_sha256": file_sha256(simion_executable).upper()},
         "refine_policy": {"operation": "gem2pa_raw_geometry_only", "refine_performed": False},
         "builder_identity": {
+            "geometry_sources_sha256": geometry_sources_sha256,
             "geometry_generator_sha256": file_sha256(Path(build_analyzer_gem.__code__.co_filename)).upper(),
             "gem2pa_runner_sha256": file_sha256(Path(str(files("msplatform") / "adapters/simion/resources/run_gem2pa.ps1"))).upper(),
         },

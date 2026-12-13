@@ -1911,7 +1911,7 @@ if __name__ == "__main__":
 
 class CurrentNeutralGeometryAuthorityTests(unittest.TestCase):
     def test_real_schema2_mirror_change_preserves_nonmirror_geometry_and_legacy_bytes(self):
-        from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry
+        from msplatform.applications.mr_geometry_admission import resolve_mr_geometry
         from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
         from msplatform.inputs.mr_physical_model import read_current_physical_model
 

@@ -22,11 +22,13 @@ from msplatform.io.file_identity import file_sha256
 from msplatform.adapters.simion.pa_identity import PAFamilyCacheError, canonical_pa_family_cache_key
 from msplatform.adapters.simion.pa_family_records import validate_store_pa_family_cache
 from msplatform.adapters.simion.native_corridor_plan import derive_native_corridor_plan
+from msplatform.applications.mr_geometry_admission import mr_geometry_sources_sha256, resolve_mr_geometry
 from msplatform.adapters.simion.mr_corridor_geometry import build_native_corridor_gem
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.inputs.mr_physical_model import MrPhysicalModelInput, read_current_physical_model
 from msplatform.adapters.simion.mr_corridor_identity import (
     build_native_corridor_identity,
+    native_corridor_builder_hashes,
     native_corridor_family_filenames,
 )
 from msplatform.contracts.mr_corridor_freeze import IDENTITY_NAME, MANIFEST_NAME, PLAN_NAME, PUBLICATION_NAMES, RECIPE_NAME
@@ -281,7 +283,9 @@ def freeze_native_corridor_inputs(*, accelerator_geometry_authority, physical_mo
         tempfile.mkdtemp(prefix=f".{output_directory.name}.freeze-", dir=output_directory.parent)
     )
     try:
-        plan = derive_native_corridor_plan(physical_model.document, accelerator_geometry_authority=accelerator_geometry_authority)
+        geometry = resolve_mr_geometry(physical_model.document, accelerator_geometry_authority=accelerator_geometry_authority)
+        plan = derive_native_corridor_plan(physical_model.document, resolved_geometry=geometry)
+        canonical_gem = build_native_corridor_gem(plan, geometry, contract_path).encode("utf-8")
         recipe, coarse_raw_path, upstream = _derived_recipe(
             plan,
             coarse_generation_manifest,
@@ -293,18 +297,17 @@ def freeze_native_corridor_inputs(*, accelerator_geometry_authority, physical_mo
         transient_gem = canonical_gem_path is None
         gem_path = stage / ".canonical_corridor.gem" if transient_gem else canonical_gem_path.resolve()
         if transient_gem:
-            gem_path.write_text(
-                build_native_corridor_gem(physical_model.document, contract_path, accelerator_geometry_authority=accelerator_geometry_authority), encoding="utf-8", newline="\n"
-            )
+            gem_path.write_bytes(canonical_gem)
         identity = build_native_corridor_identity(
-            physical_model.document,
-            contract_path,
+            plan,
+            canonical_gem,
             gem_path,
             simion_executable,
             simion_release,
             recipe_path,
             coarse_raw_path,
-         accelerator_geometry_authority=accelerator_geometry_authority)
+            geometry_sources_sha256=mr_geometry_sources_sha256(),
+        )
         identity_path = stage / IDENTITY_NAME
         identity_path.write_bytes(_canonical_json(identity))
         if transient_gem:
@@ -367,6 +370,20 @@ def freeze_native_corridor_inputs(*, accelerator_geometry_authority, physical_mo
             shutil.rmtree(stage)
 
 
+def require_current_corridor_builder(frozen_directory: Path) -> None:
+    """Refuse to add members to a generation frozen under different writer sources."""
+    from msplatform.results.mr_corridor_inputs import read_frozen_corridor_inputs
+
+    identity, _, _, _ = read_frozen_corridor_inputs(frozen_directory)
+    builder = identity.get("builder_identity")
+    if not isinstance(builder, dict) or any(
+        not isinstance(builder.get(name), str) or builder[name].upper() != digest.upper()
+        for name, digest in {**native_corridor_builder_hashes(),
+                             "geometry_sources_sha256": mr_geometry_sources_sha256()}.items()
+    ):
+        raise ModelContractError("native corridor writer sources differ from the frozen generation")
+
+
 def require_frozen_physical_model(physical_model: MrPhysicalModelInput, manifest_path: Path) -> None:
     """Keep the exact admitted author bound to the prepared native PA geometry."""
     manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
@@ -408,12 +425,14 @@ def _geometry(args, model, accelerator_geometry_authority) -> int:
         local_mapping = {int(pair[0]): int(pair[1]) for pair in pairs}
         if len(local_mapping) != len(pairs):
             raise ModelContractError("physical-to-local map contains duplicate physical IDs")
+    geometry = resolve_mr_geometry(model.document, accelerator_geometry_authority=accelerator_geometry_authority)
+    plan = derive_native_corridor_plan(model.document, resolved_geometry=geometry)
     text = build_native_corridor_gem(
-        model.document,
+        plan, geometry,
         Path(model.source_record["path"]),
         physical_electrode_voltages_v=voltages,
         physical_to_local_electrode_id=local_mapping,
-     accelerator_geometry_authority=accelerator_geometry_authority)
+    )
     output = args.output.resolve()
     protected = (args.contract, args.accelerator_component_contract)
     if args.frozen_input_manifest is not None:

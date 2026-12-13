@@ -5,7 +5,7 @@ import copy
 from pathlib import Path
 import unittest
 
-from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry
+from msplatform.applications.mr_geometry_admission import resolve_mr_geometry
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.physical_model import derive_two_zone_focus, derive_two_zone_placement
 from msplatform.components.multi_reflection_tof.physical_model import derive_compact_accelerator_acceptance_design
