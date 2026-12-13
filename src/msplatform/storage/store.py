@@ -5,7 +5,7 @@ and deletion decisions; payload I/O happens outside its short transactions.
 """
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from datetime import datetime, timezone
 from functools import lru_cache
 import hashlib
@@ -1182,15 +1182,14 @@ class ArtifactStore:
         """Reserve unwritten capacity; soft watermark pressure never blocks alone."""
         if type(peak_bytes) is not int or peak_bytes < 0:
             raise ValueError("peak_bytes must be a nonnegative integer")
-        with self._db() as db:
-            used = db.execute("SELECT COALESCE(SUM(size),0) FROM assets WHERE state IN ('ready','delete_pending')").fetchone()[0]
-            used += db.execute("""SELECT COALESCE(SUM(json_extract(item.value, '$.bytes')),0)
-                FROM runs, json_each(runs.records) AS item WHERE runs.state IN ('ready','publishing')""").fetchone()[0]
-        if self.high is not None and used > self.high:
-            try:
-                self.collect(max(0, used - self.low))
-            except TimeoutError:
-                pass
+        if self.high is not None:
+            with self._db() as db:
+                used = db.execute("SELECT COALESCE(SUM(size),0) FROM assets WHERE state IN ('ready','delete_pending')").fetchone()[0]
+                used += db.execute("""SELECT COALESCE(SUM(json_extract(item.value, '$.bytes')),0)
+                    FROM runs, json_each(runs.records) AS item WHERE runs.state IN ('ready','publishing')""").fetchone()[0]
+            if used > self.high:
+                with suppress(TimeoutError):
+                    self.collect(max(0, used - self.low))
         free = shutil.disk_usage(self.root).free
         with self._db() as db:
             remaining = db.execute("SELECT COALESCE(SUM(remaining),0) FROM reservations").fetchone()[0]

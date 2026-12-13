@@ -881,10 +881,9 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
         request["capacity"]["policy"] = copy.deepcopy(capacity["capacity_policy"])
         write_json_atomic(session.execution_request, request)
         write_json_atomic(session.run_config, config)
-        session.add_input("capacity_policy", capacity["capacity_policy"]["frozen_record"])
-        # The callable authority is bound after capture, avoiding a duplicate input rebind.
-        for index, authority in enumerate(commitment_inputs, start=1):
-            session.add_input(f"owner_authority_{index}", dict(authority, retention_role="required_evidence"))
+        session.add_inputs([("capacity_policy", capacity["capacity_policy"]["frozen_record"]),
+            *((f"owner_authority_{index}", dict(authority, retention_role="required_evidence"))
+              for index, authority in enumerate(commitment_inputs, start=1))])
         write_json_atomic(run_root / "summary.json", dict(schema_version=1, status="checkpoint",
             role="run_package_initialization_summary", reason="Run package initialized; action has not executed"))
         write_json_atomic(run_root / "logs/capacity_session.json", capacity)
