@@ -80,7 +80,7 @@ def standalone_rf_samples(design: dict, mapping: dict, domain: dict, *, admitted
     each other-axis interval is obtained from the real quadratic boundary.
     """
     from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
-    from msplatform.components.rf_multipole.round_rod_geometry import points_inside_rods
+    from msplatform.components.round_rod_geometry import points_inside_rods
     import numpy as np
 
     origin, pitch, dims = (domain[k] for k in ('instance_origin_mm', 'cell_mm_xyz', 'dimensions'))

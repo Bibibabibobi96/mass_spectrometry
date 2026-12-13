@@ -78,11 +78,17 @@ def _prepare_frozen_request(session: RunSession, scientific_records: dict) -> tu
     source_root = provider.parent
     # The selected RF provider declares its component package closure; the
     # existing enumerator owns path validation and resource selection.
-    component_roots = [name.replace('.', '/') for name in provider_descriptor('rf_multipole').source_closure]
+    component_roots, component_modules = [], []
+    for name in provider_descriptor('rf_multipole').source_closure:
+        relative = name.replace('.', '/')
+        if (source_root / relative).is_dir():
+            component_roots.append(relative)
+        else:
+            component_modules.append(relative + '.py')
     selected = enumerate_python_sources(source_root, package_roots=[
         'msplatform/analysis', 'msplatform/contracts', 'msplatform/execution', 'msplatform/io',
         'msplatform/particle_release', *component_roots,
-    ], module_paths=['msplatform/components/catalog.py', 'msplatform/components/model.py',
+    ], module_paths=[*component_modules, 'msplatform/components/catalog.py', 'msplatform/components/model.py',
                      'msplatform/components/registry.py', 'msplatform/results/rf_mass_filter_response.py',
                      'msplatform/results/artifacts.py', 'msplatform/applications/operations.py',
                      'msplatform/inputs/rf_mass_filter_l1.py',

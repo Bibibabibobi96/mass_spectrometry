@@ -23,4 +23,4 @@ def members(resolved,interface):
     from msplatform.components.dual_cone_tandem_quadrupole.geometry_members import iter_geometry_members
     return iter_geometry_members(resolved)
 
-DESCRIPTOR=ProviderDescriptor('dual_cone_tandem_quadrupole','dual_cone_tandem_quadrupole',resolve,validate,members,('msplatform.components.dual_cone_tandem_quadrupole','msplatform.components.rf_multipole'))
+DESCRIPTOR=ProviderDescriptor('dual_cone_tandem_quadrupole','dual_cone_tandem_quadrupole',resolve,validate,members,('msplatform.components.dual_cone_tandem_quadrupole','msplatform.components.rf_multipole','msplatform.components.round_rod_geometry'))

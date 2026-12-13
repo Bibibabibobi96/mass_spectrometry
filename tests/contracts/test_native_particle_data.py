@@ -37,6 +37,14 @@ class NativeParticleDataTests(unittest.TestCase):
             self.assertEqual(data["initial_states"], result.initial_states)
             self.assertEqual(data["terminal_states"], result.terminal_states)
             self.assertEqual(data["metadata"]["initial_state_basis"], "native_birth_verified")
+            with h5py.File(root / "trajectories.h5", "r+") as stream:
+                info = json.loads(stream.attrs["msplatform"])
+                self.assertEqual(info["unit_system"], "SI")
+                stream.attrs["msplatform"] = json.dumps({**info, "unit_system": "mm_us"})
+            with self.assertRaisesRegex(ValueError, "trajectory unit system must be SI"):
+                read_particle_data(root)
+            with h5py.File(root / "trajectories.h5", "r+") as stream:
+                stream.attrs["msplatform"] = json.dumps(info)
             execution = json.loads((root / "execution.json").read_text())
             execution["schema_version"] = 1
             (root / "execution.json").write_text(json.dumps(execution))

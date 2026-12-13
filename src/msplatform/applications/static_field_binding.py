@@ -25,7 +25,7 @@ from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS
 from msplatform.components.multi_reflection_tof.operating_authority import load_object as _load_object
 from msplatform.assembly.models.oa_mr_flight import _bunch_center_source_state
-from msplatform.analysis.mr_observations import _collision_geometry_projection
+from msplatform.applications.mr_event_report import _collision_geometry_projection
 
 def _approve_retired_operator_owner(owner: Path) -> dict:
     """Authorize exactly a public receipt's complete five scalar/surface pairs.

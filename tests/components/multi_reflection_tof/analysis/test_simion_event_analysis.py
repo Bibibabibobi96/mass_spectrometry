@@ -19,7 +19,7 @@ from msplatform.analysis.peak_metrics import histogram_half_height_bin_span, pea
 from msplatform.analysis.mr_event_analysis import _mirrored_branch_turn_diagnostics, summarize_events
 from msplatform.applications.mr_event_report import write_recorded_event_report
 from msplatform.results.mr_event_source import SOURCE_COUNT_KEYS, load_particle_source
-from msplatform.analysis.mr_observations import collision_diagnostics
+from msplatform.applications.mr_event_report import collision_diagnostics
 from msplatform.io.mr_event_wire import parse_events
 from msplatform.adapters.simion.resources import native_resource_path
 

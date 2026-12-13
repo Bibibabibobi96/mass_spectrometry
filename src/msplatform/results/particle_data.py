@@ -119,6 +119,8 @@ def read_particle_data(directory: Path) -> dict[str, Any]:
         data[kind] = table.to_pylist()
     with h5py.File(directory / "trajectories.h5", "r") as stream:
         metadata = json.loads(stream.attrs["msplatform"])
+        if metadata.get("unit_system") != "SI":
+            raise ValueError("trajectory unit system must be SI")
         if metadata.get("schema_version") != version or any(metadata.get(k) != common[k] for k in common):
             raise ValueError("trajectory schema/frame/clock mismatch")
         data["trajectories"] = {name: stream[name][:] for name in ("particle_id", "time_s", "position_m", "velocity_m_s")}

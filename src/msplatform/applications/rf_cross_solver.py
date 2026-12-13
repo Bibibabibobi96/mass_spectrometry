@@ -95,11 +95,12 @@ def _cross_solver_action(session, *, mode, records, source_assets, mode_path, po
     readers = resolve_python_module_sources((
         'msplatform.analysis.numerical_observables', 'msplatform.io.rf_transport_observations',
         'msplatform.io.scientific_parquet', 'msplatform.io.manifest_records',
+        'msplatform.contracts.particle_events',
     ))
     implementations = tuple(dict.fromkeys((*implementations, *readers.values())))
     if mode == 'transport_interface_readiness':
         dependencies = resolve_python_module_sources((
-            'msplatform.contracts.particle_physics', 'msplatform.contracts.particle_events',
+            'msplatform.contracts.particle_physics',
             'msplatform.contracts.particle_count', 'msplatform.contracts.particle_count_policy',
             'msplatform.components.rf_multipole.source_validation', 'msplatform.particle_release.numpy_ion11_box',
             'msplatform.io.release_state_table'))

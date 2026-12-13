@@ -88,12 +88,13 @@ def _native_owner_sources(inputs, *, geometry_role=None):
         stages["trace"].update({"assembly/dual_cone_source_placement.py"})
         for paths in stages.values():
             paths.update({"inputs/dual_cone_tracing.py", "applications/dual_cone_native.py",
+                          "components/round_rod_geometry.py",
                           "io/simion_surface_samples.py", "io/scientific_parquet.py"})
     elif inputs["field_source"]["kind"] == "comsol_native":
         bridge = ("applications/scalar_world_tracing.py" if inputs["particle_tracer"] == "simion"
                   else "applications/comsol_tracing.py")
         for paths in stages.values():
-            paths.add(bridge)
+            paths.update({bridge, "assembly/factory.py", "assembly/resolve_assembly.py"})
         if inputs["particle_tracer"] == "simion":
             stages["field"].update({"applications/field_admission.py", "applications/comsol_tracing.py"})
             stages["field"].update({"applications/scalar_tracing_admission.py", "results/comsol_field_source.py",
@@ -119,6 +120,11 @@ def _native_owner_sources(inputs, *, geometry_role=None):
     if geometry_role in {"simion_neutral_world_collision_geometry", "simion_neutral_multi_domain_collision_geometry"}:
         if {"ip_schedule", "ip_schedules"} & inputs.get("drive", {}).keys():
             stages["model"].update({"applications/prepared_model_admission.py", "components/ion_processor/timing.py"})
+    if geometry_role in {"simion_ip_mr_complete_geometry", "simion_neutral_world_collision_geometry",
+                         "simion_neutral_multi_domain_collision_geometry"}:
+        stages["geometry"].update({"assembly/factory.py", "assembly/resolve_assembly.py"})
+    if _simion_assembly_pulse_selected(inputs):
+        stages["geometry"].update({"assembly/factory.py", "assembly/resolve_assembly.py"})
     if geometry_role == "simion_ip_mr_complete_geometry":
         # Tracing/recovery admission consumes the original scalar-source owner.
         stages["trace"].add("applications/ip_mr_scalar_sources.py")

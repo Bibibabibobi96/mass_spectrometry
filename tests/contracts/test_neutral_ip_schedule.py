@@ -24,7 +24,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         model=compile_admitted_prepared_model(geometry,assembly.components_resolved,drive=drive,physics=RF_PHYSICS);doc=require_prepared_model(model);assert len(doc['native_drive_rows'])==len(electrodes);print('REAL_MODEL',len(electrodes),flush=True)
         recompiled=compile_admitted_prepared_model(geometry,assembly.components_resolved,drive=doc['drive'],physics=RF_PHYSICS);assert require_prepared_model(recompiled)==doc
         from msplatform.adapters.simion.prepared_model import compile_prepared_model
-        from msplatform.assembly.resolve_assembly import assembly_geometry_members
+        from msplatform.assembly.factory import assembly_geometry_members
         snap=geometry.frontend_geometry['source_snapshot']
         try:
             compile_prepared_model(geometry,assembly.components_resolved,drive=drive,physics=RF_PHYSICS,

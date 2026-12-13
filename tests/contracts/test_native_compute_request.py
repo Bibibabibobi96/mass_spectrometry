@@ -28,6 +28,7 @@ class NativeComputeRequestTests(unittest.TestCase):
     def _copy_owner_sources(self, package):
         for relative in ("inputs/native_trace_request.py", "inputs/native_trace_contract.py",
                          "inputs/native_trace_assets.py", "assembly/identity.py", "execution/resources/native_run_path.lua",
+                         "assembly/factory.py", "assembly/resolve_assembly.py",
                          "execution/native_worker_evidence.py", "particle_release/realization.py", "applications/comsol_tracing.py",
                          "applications/tracing_recovery.py", "applications/tracing_field_binding.py",
                          "applications/simion_model_execution.py", "applications/simion_tracing_execution.py",
@@ -133,6 +134,14 @@ class NativeComputeRequestTests(unittest.TestCase):
                 self.assertNotEqual(before[0]["geometry"], after[0]["geometry"])
                 self.assertEqual({key: value for key, value in before[0].items() if key != "geometry"},
                                  {key: value for key, value in after[0].items() if key != "geometry"})
+
+                admission = package / "assembly/factory.py"
+                admission.write_bytes(admission.read_bytes() + b"\n# changed admitted projection\n")
+                moved = [project(recipe) for recipe in (direct, pulse, sds, scalar)]
+                self.assertEqual(after[0], moved[0])
+                self.assertEqual(after[2], moved[2])
+                self.assertEqual({name for name in after[1] if after[1][name] != moved[1][name]}, {"geometry"})
+                self.assertTrue(all(after[3][name] != moved[3][name] for name in after[3]))
 
     def test_sds_source_and_native_path_mutations_are_bound_without_rf_owner(self):
         with tempfile.TemporaryDirectory() as directory:

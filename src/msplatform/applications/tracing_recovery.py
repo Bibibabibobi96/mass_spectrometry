@@ -106,6 +106,8 @@ def tracing_applicability(plan):
             scalar_sources = (
                 package / 'applications/ip_mr_tracing_admission.py',
                 package / 'applications/ip_mr_collision.py',
+                package / 'assembly/factory.py',
+                package / 'assembly/resolve_assembly.py',
                 package / 'assembly/ip_mr_collision_priority.py',
                 package / 'adapters/simion/ip_mr_collision.py',
                 package / 'adapters/simion/iob_placement.py',

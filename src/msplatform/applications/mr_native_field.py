@@ -26,7 +26,7 @@ from msplatform.adapters.simion.refine_numerics import (
 from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS, resolve_voltage_authority
 from msplatform.components.multi_reflection_tof.native_field_science import (
     RESPONSE_NORMALIZATION_V, TE1_AXIS, _response_authority, _te1_basis_metadata,
-    check_mirror_parent_bounds,
+    check_mirror_parent_bounds, extend_fine_z_domain,
 )
 
 from msplatform.components.multi_reflection_tof.native_field_science import compile_response_coefficients
@@ -92,7 +92,6 @@ def _resolve_new_geometry(path: Path, source: dict[str, Any], numerical_contract
 def _compile_ip_fine_extension(request: dict[str, Any]) -> dict[str, Any]:
     """Reuse one ordinary operator, rebuilding only its extended IP fine domain."""
     from msplatform.adapters.simion.ip_geometry import render_assembled_ip_gem as _gem
-    from msplatform.components.multi_reflection_tof.native_field_science import extend_fine_z_domain
     from msplatform.adapters.simion.mr_geometry import ordinary_pa_file_bytes, _analyzer_geometry_lines
     required = {"schema_version", "role", "source_binding_path", "source_field_manifest",
                 "numerical_contract_path", "reuse_source_levels", "ion_processor_local_domain_update"}
@@ -901,7 +900,9 @@ def prepare_run(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
     if plan.get("operation") == "compose":
         if not native_refine_identity_matches(plan, numerics):
             raise ValueError("composition stopping differs from frozen operator")
-        return _native.prepare_composition(plan, run_directory, source_binding_path=source_binding_path)
+        mirror_voltages = plan["target_mirror_voltages_v"] if TE1_AXIS in plan["response_basis_paths"] else None
+        return _native.prepare_composition(plan, run_directory, source_binding_path=source_binding_path,
+                                           target_mirror_voltages_v=mirror_voltages)
     layout = (_assembly.ip_source_layout(_admission.load_binding(Path(source_binding_path))) if source_binding_path is not None else
               numerical_contract["simion"]["numerical_profiles"]["native_static_field"].get("target_layout"))
     if (
@@ -935,8 +936,20 @@ def prepare_run(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
         or any(not native_refine_identity_matches(level, numerics) for level in plan["levels"].values())
     ):
         raise ValueError("compiled native stopping differs from its frozen numerical contract")
-    return _native.emit_refinement_inputs(plan, run_directory, source_binding_path=source_binding_path, local_domain_source=
-        _admission.load_binding(inputs / "source_binding.json") if plan.get("local_domain_update") else None)
+    if plan.get("local_domain_update"):
+        frozen_source = inputs / "source_binding.json"
+        source = _admission.load_binding(frozen_source)
+        fine_grid, active = extend_fine_z_domain(source["refinement_windows"][0]["grid"],
+            source["refinement_windows"][0]["active_box_mm"], plan["local_domain_update"]["update"], source["grid"])
+        fine = plan["levels"]["window_0"]
+        if (fine["dimensions"] != fine_grid["dimensions"] or fine["box_mm"][:3] != fine_grid["origin_mm"]
+                or fine["active_box_mm"] != active or plan["candidate_authority"] != source["authority"]):
+            raise ValueError("IP fine extension differs from its frozen source and declared domain update")
+        lineage = copy.deepcopy(plan["local_domain_update"])
+        lineage["source_binding"] = dict(path=str(frozen_source.resolve()), bytes=frozen_source.stat().st_size,
+                                         sha256=file_sha256(frozen_source))
+        _native.write_json(inputs / "ip_fine_domain_update.json", lineage)
+    return _native.emit_refinement_inputs(plan, run_directory, source_binding_path=source_binding_path)
 
 
 def compile_composition(
@@ -1312,8 +1325,11 @@ def field_binding_spec(plan: dict[str, Any], run_directory: Path) -> dict[str, A
         ("ion_processor_collision", "ip_collision"),
         ("detector", "detector"),
     ) if identity and "collision_build" in plan else ()
+    basis = plan.get("response_basis")
+    direction_reference = (run_directory / "inputs/te1_reference.json"
+                           if basis is not None and basis["axis"] == TE1_AXIS else None)
     return _native.binding_spec(plan, run_directory, identity_metadata=identity,
-                                replacement_occupancy=occupancy)
+                                replacement_occupancy=occupancy, direction_reference=direction_reference)
 
 
 def main() -> None:

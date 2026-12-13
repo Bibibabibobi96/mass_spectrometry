@@ -25,7 +25,7 @@
 阵列、接口、屏蔽、RF/DC、分段、电位和来源SHA。solver runner不得接受任意resolved文件或物理标量，
 COMSOL/SIMION也不得反向改写设计。
 
-求解器无关杆阵列由[`round_rod_geometry.py`](../round_rod_geometry.py)统一生成和判定。`build_rod_array`
+求解器无关杆阵列由[`round_rod_geometry.py`](../../round_rod_geometry.py)统一生成和判定。`build_rod_array`
 省略`cross_section`时保持既有圆杆输出；椭圆杆必须显式声明长短半轴及长轴为径向或切向，
 同一 resolved 杆合同由 SIMION GEM 渲染器和项目 COMSOL 杆生成器消费。COMSOL 圆杆仍使用历史
 `Cylinder` 分支，显式椭圆杆使用顶底比例为一的 `ECone`（椭圆柱），

@@ -1,5 +1,5 @@
 """Source-only MR STEP plan, with real canonical OA/MR providers and no CAD."""
-from msplatform.assembly.resolve_assembly import assembly_geometry_members
+from msplatform.assembly.factory import assembly_geometry_members
 import copy
 import unittest
 from msplatform.assembly.factory import assemble

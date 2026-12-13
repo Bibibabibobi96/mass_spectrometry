@@ -359,7 +359,7 @@ def compile_admitted_prepared_model(compiled, components_resolved, *, drive, phy
     if role == 'simion_ip_mr_complete_geometry':
         return _compile_ip_mr_model(compiled, components_resolved, drive=drive, physics=physics)
     if role in {'simion_neutral_world_collision_geometry', 'simion_neutral_multi_domain_collision_geometry'}:
-        from msplatform.assembly.resolve_assembly import assembly_geometry_members
+        from msplatform.assembly.factory import assembly_geometry_members
 
         geometry = compiled.frontend_geometry
         if 'producer_validated_members' in geometry:

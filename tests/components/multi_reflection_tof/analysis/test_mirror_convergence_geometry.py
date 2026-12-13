@@ -13,7 +13,7 @@ from msplatform.components.multi_reflection_tof.resolved_geometry import (
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.inputs.mr_physical_model import read_current_physical_model
 from msplatform.adapters.simion.mr_geometry import _mirror_lines, _mirror_ground_shield_lines
-from msplatform.analysis.mr_observations import collision_diagnostics
+from msplatform.applications.mr_event_report import collision_diagnostics
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"

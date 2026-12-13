@@ -351,7 +351,9 @@ class MassFilterL1Tests(unittest.TestCase):
             document = load_json(package_path)
             package = document['package']
             selected = {entry['relative_path']: entry for entry in package['files']}
-            module = 'msplatform/components/rf_multipole/finite_length_transport.py'
+            module = 'msplatform/components/round_rod_geometry.py'
+            self.assertIn('msplatform/components/rf_multipole/finite_length_transport.py', selected)
+            self.assertNotIn('msplatform/components/rf_multipole/round_rod_geometry.py', selected)
             resource = 'msplatform/execution/resources/frozen_python_package.ps1'
             self.assertIn(module, selected)
             self.assertIn('msplatform/particle_release/numpy_box_cone.py', selected)
@@ -369,7 +371,7 @@ $ErrorActionPreference='Stop'
 $p=Get-Content -LiteralPath $Package -Raw -Encoding UTF8 | ConvertFrom-Json
 $r=Invoke-IsolatedFrozenPythonModule -Python $Python -Package $p.package `
  -Module 'msplatform.applications._rf_mass_filter_l1_worker' -Arguments @('--help') `
- -RequiredModuleNames @('msplatform.components.rf_multipole.finite_length_transport','msplatform.particle_release.numpy_box_cone') `
+ -RequiredModuleNames @('msplatform.components.round_rod_geometry','msplatform.particle_release.numpy_box_cone') `
  -DistributionNames @('numpy','scipy','matplotlib','pyarrow') `
  -ForbiddenRoots @($Forbidden) -ProbeOnly
 $r | ConvertTo-Json -Depth 20 -Compress
@@ -377,11 +379,11 @@ $r | ConvertTo-Json -Depth 20 -Compress
             provider = APPLICATION._source_package_root()
             command = [pwsh, '-NoProfile', '-NonInteractive', '-File', str(driver), str(executor),
                        str(package_path), sys.executable, str(provider.parent)]
-            positive = subprocess.run(command, cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=60)
+            positive = subprocess.run(command, cwd=root, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
             self.assertEqual(positive.returncode, 0, positive.stderr)
             observation = json.loads(positive.stdout)
             origins = {row['name']: Path(row['origin']).resolve() for row in observation['frozen_modules']}
-            self.assertEqual(origins['msplatform.components.rf_multipole.finite_length_transport'],
+            self.assertEqual(origins['msplatform.components.round_rod_geometry'],
                              (root / 'inputs/analysis_code' / module).resolve())
             original = executor.read_bytes()
             try:
@@ -397,12 +399,12 @@ $r | ConvertTo-Json -Depth 20 -Compress
                 executor.write_bytes(original)
             target = Path(selected[module]['path'])
             target.unlink()
-            missing = subprocess.run(command, cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=60)
+            missing = subprocess.run(command, cwd=root, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
             self.assertNotEqual(missing.returncode, 0)
             self.assertIn('Frozen Python dependency is missing', missing.stderr)
             package['files'] = [row for row in package['files'] if row['relative_path'] != module]
             package_path.write_text(json.dumps(document), encoding='utf-8')
-            cold = subprocess.run(command, cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=60)
+            cold = subprocess.run(command, cwd=root, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
             self.assertNotEqual(cold.returncode, 0)
             self.assertIn('required frozen module has no file origin', cold.stderr)
             self.assertTrue(provider.is_dir())

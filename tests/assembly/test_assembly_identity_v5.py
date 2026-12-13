@@ -91,7 +91,7 @@ class AssemblyIdentityTests(unittest.TestCase):
 
     def test_real_detector_uses_component_identity_and_frozen_pose(self):
         from msplatform import assembly, components, examples
-        from msplatform.assembly.resolve_assembly import assembly_geometry_members
+        from msplatform.assembly.factory import assembly_geometry_members
         from msplatform.assembly.detector_surface import resolve_detector_surface
         document = examples.load_example_document('oa_split_tof_native_small_v1')
         parts = {key: components.resolve_component(value)

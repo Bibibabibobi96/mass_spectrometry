@@ -30,7 +30,7 @@ def iter_geometry_members(resolved):
 
 
 def contains_point(design, point, *, admitted_topology=None):
-    from msplatform.components.rf_multipole.round_rod_geometry import points_inside_rods
+    from msplatform.components.round_rod_geometry import points_inside_rods
     import numpy as np
 
     topology = build_electrode_topology(design) if admitted_topology is None else admitted_topology

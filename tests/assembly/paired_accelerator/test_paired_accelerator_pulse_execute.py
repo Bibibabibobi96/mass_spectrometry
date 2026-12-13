@@ -122,12 +122,50 @@ class PairedPulseOwnerTests(unittest.TestCase):
         self.assertEqual(source.count("function Invoke-PairedPulseBaseline {"), 1)
         self.assertIn(". Invoke-PairedPulseBaseline", source)
         body = source.split("function Invoke-PairedPulseBaseline {", 1)[1].split("function Register-PulseInputs {", 1)[0]
-        self.assertTrue(body.strip().startswith("Assert-PairedPulseCapability -ExpectedPhase baseline"))
+        self.assertNotIn("Assert-PairedPulseCapability", body)
+        entry = source.split("function Assert-PairedPulseCapability", 1)[0]
+        self.assertEqual(entry.count("authenticate_phase("), 1)
+        self.assertIn("$spec=$authenticatedSpec|ConvertFrom-Json", entry)
         self.assertIn("Invoke-PairedPulseFlightPhase", body)
         paths = {Path(row["path"]).resolve() for row in _resource_records()}
         self.assertIn(OWNER, paths)
         self.assertNotIn(RETIRED_BASELINE, paths)
         self.assertTrue({REPLAY, IOB} <= paths)
+
+    def test_comsol_dispatch_uses_only_guarded_frozen_scripts(self):
+        script=r'''param($Owner,$Root)
+$ErrorActionPreference='Stop'
+$packageRoot=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Owner))
+. (Join-Path $packageRoot 'execution/resources/payload_file_support.ps1')
+$contract=Get-Content (Join-Path $packageRoot 'execution/resources/runtime_dependencies.json') -Raw|ConvertFrom-Json
+$branch=[regex]::Match((Get-Content -LiteralPath $Owner -Raw),'(?ms)^      \$comsolPackageRoot=.*?^      \. Invoke-PairedPulseComsol')
+if(-not$branch.Success){throw 'COMSOL dispatch fragment missing'}
+$frozen=@{execution_root=(Join-Path $Root 'runtime_snapshot');identities=@()}
+$leaf='src/msplatform/adapters/comsol/launcher/run_paired_pulse.ps1'
+foreach($role in @($contract.providers.files|Where-Object {'paired_accelerator_pulse' -cin $_.consumers -and $_.source_repo_path -cmatch '^src/msplatform/(adapters/comsol/(launcher/|matlab/comsolstartup\.m$)|execution/resources/(host_execution_lease|resource_process_support)\.ps1$)'})){
+  $name=$role.source_repo_path;$target=Join-Path $frozen.execution_root $name
+  $null=New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target)
+  Set-Content -LiteralPath $target -Value $(if($name-eq$leaf){'function Invoke-PairedPulseComsol {$script:launches+=1}'}else{'# inert'})
+  $frozen.identities+=@{source_repo_path=$name;snapshot_path=$target;bytes=(Get-Item -LiteralPath $target).Length;sha256=(Get-FileHash -LiteralPath $target).Hash}
+}
+$packageRoot=Join-Path $Root 'live/src/msplatform'
+$live=Join-Path (Join-Path $Root 'live') $leaf
+$null=New-Item -ItemType Directory -Force -Path (Split-Path -Parent $live)
+Set-Content -LiteralPath $live -Value "throw 'Live COMSOL phase ran'"
+$dispatch=[scriptblock]::Create($branch.Value);$script:launches=0;$paGuards=@()
+try{. $dispatch}finally{foreach($source in $paGuards){$null=Unprotect-ImmutablePaSource -Source $source};$paGuards=@()}
+$delegate=Join-Path $frozen.execution_root 'src/msplatform/adapters/comsol/launcher/resolve_comsol_64.ps1'
+$bytes=[IO.File]::ReadAllBytes($delegate);$bytes[0]=$bytes[0]-bxor 1;[IO.File]::WriteAllBytes($delegate,$bytes)
+$rejected=$false
+try{. $dispatch}catch{if($_.Exception.Message-notmatch'SHA256 differs'){throw};$rejected=$true}
+finally{foreach($source in $paGuards){$null=Unprotect-ImmutablePaSource -Source $source}}
+if($script:launches-ne1-or-not$rejected){throw 'COMSOL frozen-only dispatch or digest guard failed'}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            wrapper=Path(directory)/'frozen_comsol.ps1';wrapper.write_text(script,encoding='utf-8')
+            result=subprocess.run(['pwsh','-NoProfile','-File',str(wrapper),str(OWNER),directory],
+                cwd=ROOT,capture_output=True,text=True,encoding='utf-8',timeout=30)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
     def test_baseline_reuse_rebinds_ancestor_outputs_from_hashtable_cases(self):
         script=r'''param($Owner)

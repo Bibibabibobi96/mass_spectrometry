@@ -99,6 +99,9 @@ class FieldIdealizationSweepStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="field-sweep-store-") as temporary:
             root = Path(temporary)
             project, cases, context, store = self.fixture(root)
+            configured = json.loads(cases.read_text(encoding="utf-8"))
+            configured["cases"][1]["id"] = "__"
+            cases.write_text(json.dumps(configured), encoding="utf-8")
             source_root = Path(project["manifest"]["path"]).parent
             before = {path: path.read_bytes() for path in source_root.rglob("*") if path.is_file()}
             original = RunSession.run_process
@@ -127,12 +130,12 @@ class FieldIdealizationSweepStoreTests(unittest.TestCase):
             self.assertFalse((run / "logs/real.log").exists())
             self.assertFalse((run / "logs/real.stderr.log").exists())
             sealed = {path: path.read_bytes() for path in run.rglob("*") if path.is_file()}
-            self.assertEqual([row["case_id"] for row in summary["cases"]], ["real", "ideal"])
+            self.assertEqual([row["case_id"] for row in summary["cases"]], ["real", "__"])
             self.assertTrue(all(row["detected"] == 2 for row in summary["cases"]))
             self.assertTrue(all(type(row["solve_seconds"]) is float for row in summary["cases"]))
             ion_args = [args[args.index("--particles") + 1] for name, args in observed if name.startswith("fly_")]
             self.assertEqual(len(set(ion_args)), 1)
-            ideal_args = next(args for name, args in observed if name == "fly_ideal")
+            ideal_args = next(args for name, args in observed if name == "fly___")
             self.assertIn("ideal_drift_ez_enable=1", ideal_args)
             self.assertIn("ideal_accel_ez_enable=0", ideal_args)
             self.assertEqual(protected, [True])
@@ -153,6 +156,7 @@ class FieldIdealizationSweepStoreTests(unittest.TestCase):
             analysis_run = store.inspect_run(reanalysis["store_run_id"])
             self.assertFalse((analysis_run / "sweep_summary.csv").exists())
             analysis = json.loads((analysis_run / "summary.json").read_text())
+            self.assertEqual([row["case_id"] for row in analysis["cases"]], ["real", "__"])
             self.assertTrue(all(row["solve_seconds"] is None for row in analysis["cases"]))
             self.assertEqual((analysis_run / "inputs/source.ion").read_bytes(),
                              (run / "simion/oatof_N2.ion").read_bytes())

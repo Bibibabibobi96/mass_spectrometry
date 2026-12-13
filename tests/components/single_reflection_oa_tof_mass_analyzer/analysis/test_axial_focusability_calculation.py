@@ -5,9 +5,11 @@ import json
 import tempfile
 import unittest
 from dataclasses import asdict
+from unittest.mock import patch
 import numpy as np
 from msplatform.storage import ArtifactStore
 from msplatform.compute.api import calculate
+from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.manifest_records import file_record
 from msplatform.inputs.oa_source_assessment import (
     OaSourceAssessmentRequest,
@@ -128,11 +130,18 @@ class AxialCalculationTests(unittest.TestCase):
                 d["parameter_scale"] = d["parameter_scale"].tolist()
             designs = parse_axial_designs(json.loads(json.dumps(document)))
             expected = evaluate_axial_focusability(sources, designs, bootstrap_replicates=10)
-            result = calculate(
-                OaAxialFocusabilityRequest(*runs, designs, 100.0, bootstrap_replicates=10),
-                artifact_store=store,
-                budget_bytes=8000000,
-            )
+            authored = root / "expected_designs.json"
+            write_json_atomic(authored, document, allow_nan=False)
+            forbidden_temp = root / "ambient-temp-must-not-be-used"
+            with patch.object(tempfile, "tempdir", str(forbidden_temp)):
+                result = calculate(
+                    OaAxialFocusabilityRequest(*runs, designs, 100.0, bootstrap_replicates=10),
+                    artifact_store=store,
+                    budget_bytes=8000000,
+                )
+            self.assertFalse(forbidden_temp.exists())
+            published_designs = Path(result["store_run_path"]) / "inputs/designs.json"
+            self.assertEqual(published_designs.read_bytes(), authored.read_bytes())
             report = json.loads(Path(result["report_path"]).read_text())
             rows = read_axial_rows(Path(result["report_path"]).parent, report["rows_product"]).to_pylist()
             self.assertEqual(report["conclusion"], expected["conclusion"])

@@ -19,10 +19,9 @@ from msplatform.applications.mr_bunch_source import (
 from msplatform.components.multi_reflection_tof.mirror_l0 import derive_mirror_l0_slope_tolerance_per_v
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.native_field_science import _te1_reference
-from msplatform.analysis.mr_observations import collision_diagnostics
+from msplatform.applications.mr_event_report import _collision_geometry_projection, collision_diagnostics
 from msplatform.adapters.simion.mr_observations import read_scientific_events
 from msplatform.applications.oa_mr_trial import _resolve_trial_geometry
-from msplatform.analysis.mr_observations import _collision_geometry_projection
 
 import msplatform.analysis.oa_mr_timing as _timing
 

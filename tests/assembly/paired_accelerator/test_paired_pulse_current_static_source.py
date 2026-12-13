@@ -22,8 +22,10 @@ from msplatform.results.paired_static_field_source import read_current_paired_st
 from msplatform.storage import ArtifactStore
 
 
-def publish_current_static_fixture(root, original, artifact_store=None):
+def publish_current_static_fixture(root, original, artifact_store=None, *, legacy_proof=False):
     """Publish explicit inert metadata through actual Store seals, never native facts from a process."""
+    from msplatform.io.paired_field_samples import read_planned_field_points, write_paired_field_points, write_paired_field_samples
+
     store=artifact_store or ArtifactStore(root/'current_store',high_water_bytes=500_000_000,low_water_bytes=400_000_000,safety_bytes=0)
     plan=json.loads((original/'inputs/bvp/paired_accelerator_static_field_plan.json').read_text())
     science=paired_static_pa_identity(plan,gem_sha256=plan['native_geometry_compilation']['gem_record']['sha256'],
@@ -31,17 +33,28 @@ def publish_current_static_fixture(root, original, artifact_store=None):
     key=canonical_pa_family_cache_key(science)
     work=store.new_work()
     contents={'paired_static_on.pa':'INERT not native PA',
-        'verification_points.csv':'point_id,x_mm,y_mm,z_mm\n1,0,0,0\n',
-        'verification_samples.csv':'point_id,x_mm,y_mm,z_mm,Ex_V_per_m,Ey_V_per_m,Ez_V_per_m\n1,0,0,0,1,2,3\n',
         'verification_facts.txt':'schema_version=2\nrole=paired_accelerator_field_sample_facts\nfield_sampler=simion\napi=pa:field_vc\nnative_field_unit=V/gu\nexport_field_unit=V/m\nfield_sign=negative_potential_gradient\npoint_count=1\n',
         'verification_task.lua':'INERT sampling identity, never executed'}
+    points=read_planned_field_points(plan,Path(plan['sample_points']['path']))
+    samples=points.assign(Ex_V_per_m=1.,Ey_V_per_m=2.,Ez_V_per_m=3.)
+    contents['verification_facts.txt']=contents['verification_facts.txt'].replace('point_count=1',f'point_count={len(points)}')
     for name,value in contents.items():(work/name).write_text(value,encoding='utf8')
-    proof=dict(schema_version=1,role='paired_static_pa_sample_verification',point_count=1,sampler_sha256='D'*64)
-    for name,file in (('pa','paired_static_on.pa'),('points','verification_points.csv'),('samples','verification_samples.csv'),('facts','verification_facts.txt'),('task','verification_task.lua')):
+    proof=dict(schema_version=1 if legacy_proof else 2,role='paired_static_pa_sample_verification',
+        point_count=len(points),sampler_sha256='D'*64)
+    suffix='csv' if legacy_proof else 'parquet'
+    point_table,sample_table=(work/f'verification_{kind}.{suffix}' for kind in ('points','samples'))
+    if legacy_proof:
+        points.to_csv(point_table,index=False)
+        samples.to_csv(sample_table,index=False)
+    else:
+        frame=proof['coordinate_frame']=plan['coordinate_frame']
+        write_paired_field_points(point_table,points,coordinate_frame=frame)
+        write_paired_field_samples(sample_table,samples,sampler='simion',coordinate_frame=frame)
+    for name,file in (('pa','paired_static_on.pa'),('points',point_table.name),('samples',sample_table.name),('facts','verification_facts.txt'),('task','verification_task.lua')):
         proof[name+'_sha256']=file_record(work/file)['sha256']
     (work/'verification.json').write_text(json.dumps(proof),encoding='utf8')
     (work/'identity.json').write_text(json.dumps(dict(cache_key=key,identity=science)),encoding='utf8')
-    field_id=store.put_asset('paired_oa_static_pa','paired-oa-static-v1:'+key,work)
+    field_id=store.put_asset('paired_oa_static_pa','paired-oa-static-v'+str(proof['schema_version'])+':'+key,work)
     field_dir=Path(store.asset_status(field_id)['path'])
     with store.inplace_asset('native_stage','inert-current-static-owner') as (_asset,asset,_claim,seal):
         run=asset/'runs/20261202_130000__test__python__current-static'
@@ -67,7 +80,7 @@ def publish_current_static_fixture(root, original, artifact_store=None):
 
 
 class PairedPulseCurrentStaticTests(unittest.TestCase):
-    def fixture(self,root,*,artifact_store=None,particle_ids=None):
+    def fixture(self,root,*,artifact_store=None,particle_ids=None,legacy_proof=False):
         from msplatform.applications.paired_static_preparation import prepare as prepare_static
         from tests.contracts.test_paired_current_prepared_model import current_prepared_fixture
         from tests.contracts.test_paired_current_pulse_observation import CurrentPairedPulseObservationTests
@@ -103,7 +116,7 @@ class PairedPulseCurrentStaticTests(unittest.TestCase):
         shutil.copyfile(Path(__file__).resolve().parents[3]/backend_rel,backend)
         (static/'run_config.json').write_text(json.dumps({'inputs':{'plan':str(static_plan),'backend':str(backend)}}),encoding='utf8')
         (static/'comsol/paired_accelerator_static.mph').write_bytes(b'inert model, never opened by solver')
-        _,static_manifest,model,_=publish_current_static_fixture(root,static,artifact_store=store)
+        _,static_manifest,model,_=publish_current_static_fixture(root,static,artifact_store=store,legacy_proof=legacy_proof)
         off=witness.time+witness.model['drive']['pulse']['width_us']
         author=dict(schema_version=2,role='paired_accelerator_pulse_request',static_field_manifest=static_manifest,
             source=dict(trajectory=trajectory,instance_id=witness.oa,frame_id=witness.frame,capture_time_us=witness.time),
@@ -129,6 +142,29 @@ class PairedPulseCurrentStaticTests(unittest.TestCase):
                 with store._db() as db:self.assertGreater(db.execute('SELECT COUNT(*) FROM claims').fetchone()[0],0)
             native.assert_not_called()
             with store._db() as db:self.assertEqual(db.execute('SELECT COUNT(*) FROM claims').fetchone()[0],0)
+
+    @unittest.skipUnless(__import__('os').name=='nt','Windows immutable source guards')
+    def test_public_pulse_refuses_legacy_cache_proof_before_stage(self):
+        from msplatform.adapters.simion.paired_static_sample_facts import validate_native_facts
+        from msplatform.applications import paired_accelerator_pulse as store_workflow
+        from msplatform.compute.paired_accelerator_pulse import PairedAcceleratorPulseRequest, calculate_paired_accelerator_pulse
+        from msplatform.results.paired_static_cache import valid_cache_evidence
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            path,author,*_=self.fixture(root,legacy_proof=True)
+            store=ArtifactStore(root/'current_store')
+            source=read_current_paired_static_field_source(author['static_field_manifest'])
+            asset=Path(store.asset_status(source['asset_id'])['path'])
+            self.assertTrue(valid_cache_evidence(asset,validate_native_facts=validate_native_facts))
+            with mock.patch.object(store_workflow,'run_managed_stage') as stage, \
+                    mock.patch.object(RunSession,'run_process') as native, \
+                    self.assertRaisesRegex(ValueError,'current paired-static PA proof'):
+                calculate_paired_accelerator_pulse(PairedAcceleratorPulseRequest(file_record(path),'prepare'),
+                    context=SimpleNamespace(workspace=root),artifact_store=store,
+                    run_id='20261203_010000__test__python__pulse-source',committed_new_bytes=10_000_000)
+            stage.assert_not_called()
+            native.assert_not_called()
 
     def test_current_source_metadata_rejects_borrowed_and_old_publication_shape(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from msplatform.contracts.field_intervention import resolve_field_selector, IDEAL_MATRIX_CASES, IDEAL_MATRIX_DISTRIBUTIONS
+from msplatform.contracts.field_intervention import IDEAL_MATRIX_CASES, IDEAL_MATRIX_DISTRIBUTIONS, _case
 
 def _current_case_logs(source, ids):
     """Explicit v2 operation binding; old frozen log layouts remain unchanged."""
@@ -33,13 +33,9 @@ def select_sweep_history(source, manifest):
         raise ValueError('historical diagnostic cases are missing')
     ids = []
     for case in cases:
-        if not isinstance(case, dict):
-            raise ValueError('historical diagnostic case is malformed')
-        name = case.get('id')
-        if (not isinstance(name, str) or not name.isascii()
-                or not name.replace('_', '').isalnum() or name in ids):
+        name, _ = _case(case)
+        if name in ids:
             raise ValueError('historical diagnostic case identity differs')
-        resolve_field_selector(case.get('selector'))
         ids.append(name)
     records = {'case_config.json': config_record,
                'source_run_manifest.json': manifest,

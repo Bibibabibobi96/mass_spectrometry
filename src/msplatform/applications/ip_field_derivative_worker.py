@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from msplatform.execution.inputs import (
-    enumerate_python_sources, freeze_python_package, guard_frozen_python_package,
+    freeze_python_package, guard_frozen_python_package,
 )
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.manifest_records import file_record, freeze_file, guarded_input_records
@@ -60,8 +60,8 @@ def render_verified_derivative(source, *, output, work, launch, account, output_
         authority["observation_owner"] = str(authority["observation_owner"])
 
     provider = Path(str(files("msplatform"))).resolve(strict=True)
-    selected = enumerate_python_sources(provider.parent, package_roots=("msplatform",),
-                                        resource_suffixes=(".json",), require_python_source=True)
+    from msplatform.applications.ip_native_preparation import enumerate_standalone_ip_sources
+    selected = enumerate_standalone_ip_sources(provider.parent, resource_suffixes=(".json",))
     package = freeze_python_package(provider.parent, work / "code", relative_paths=selected)
     request = work / "request.json"
     inventory = work / "inventory.json"

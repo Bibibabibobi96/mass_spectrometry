@@ -487,7 +487,13 @@ def evaluate_recorded_focusability(request: OaAxialFocusabilityRequest, *, artif
                 claim_target=request.claim_target,
             )
 
+            design_input = dict(
+                schema_version=1, role="oa_axial_focusability_designs", mass_to_charge_th=mq,
+                designs=_safe([asdict(x) for x in designs]),
+            )
+
             def build(directory, inputs):
+                write_json_atomic(directory.parent / "inputs/designs.json", design_input, allow_nan=False)
                 metrics = dict(evaluated["metrics"])
                 rows = metrics.pop("rows")
                 return dict(
@@ -506,18 +512,4 @@ def evaluate_recorded_focusability(request: OaAxialFocusabilityRequest, *, artif
                 )
 
             records = {"source_" + str(i) + ".json": item[2]["report"] for i, item in enumerate(admitted)}
-            # Physical design is explicit immutable calculation input, not a legacy author.
-            with __import__("tempfile").TemporaryDirectory(prefix="oa-explicit-design-") as temporary:
-                path = Path(temporary) / "designs.json"
-                write_json_atomic(
-                    path,
-                    dict(
-                        schema_version=1,
-                        role="oa_axial_focusability_designs",
-                        mass_to_charge_th=mq,
-                        designs=_safe([asdict(x) for x in designs]),
-                    ),
-                    allow_nan=False,
-                )
-                records["designs.json"] = file_record(path, "required_evidence")
-                return _publish(artifact_store, budget_bytes, records, build)
+            return _publish(artifact_store, budget_bytes, records, build)

@@ -10,7 +10,7 @@ from matplotlib import pyplot as plt
 
 from msplatform.analysis.mr_trajectory_diagnostics import recorded_stages, summarize_loss_acceptance
 from msplatform.analysis.mr_trajectory_diagnostics import STATE, build_loss_acceptance_figure, prepare_mirror_domain_rows, prepare_loss_rows as _prepare_loss_rows
-from msplatform.analysis.mr_observations import collision_diagnostics, _collision_geometry_projection
+from msplatform.applications.mr_event_report import collision_diagnostics, _collision_geometry_projection
 from msplatform.results.historical_joint_source import iter_trajectory_rows
 
 

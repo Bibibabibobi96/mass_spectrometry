@@ -66,7 +66,7 @@ def _seal_neutral_geometry_for_publication(compiled: CompiledSimionGeometry) -> 
     """Revalidate the current member authority before binding the producer projection."""
     from dataclasses import replace
     from msplatform.adapters.simion import generic_geometry
-    from msplatform.assembly.resolve_assembly import assembly_geometry_members
+    from msplatform.assembly.factory import assembly_geometry_members
 
     geometry = compiled.frontend_geometry
     role = geometry['role']
@@ -109,12 +109,12 @@ def multi_domain_source_paths(compiled):
     from msplatform.components.registry import component_descriptor
     from msplatform.adapters.cadquery import geometry as cadquery_geometry
     from msplatform.components import cad_geometry, geometry_members, shape_query, registry
-    from msplatform.assembly import resolve_assembly
+    from msplatform.assembly import factory, resolve_assembly
     from msplatform.adapters.simion import generic_geometry
     from msplatform.adapters.simion import assembly_geometry
     from msplatform.adapters.simion import gem_primitives
     from msplatform.applications import simion_operations
-    modules=(cadquery_geometry,cad_geometry,geometry_members,shape_query,registry,resolve_assembly,generic_geometry,assembly_geometry,gem_primitives,simion_operations)
+    modules=(cadquery_geometry,cad_geometry,geometry_members,shape_query,registry,factory,resolve_assembly,generic_geometry,assembly_geometry,gem_primitives,simion_operations)
     paths={module.__name__:Path(module.__file__).resolve(strict=True) for module in modules}
     plan=compiled.frontend_geometry['source_snapshot']['composition_plan']
     for name in plan['scope']['instance_ids']:
@@ -289,6 +289,11 @@ def build_geometry(compiled: CompiledSimionGeometry | Mapping[str, Any], *, cont
                 and type(runtime["simion_allow_asynchronous_io"]) is not bool)):
         raise ContractError("SIMION geometry runtime only accepts explicit boolean simion_allow_asynchronous_io")
     provider_sources, planner_sources = {}, {}
+    snapshot_sources = []
+    if projection or compiled.frontend_geometry.get("role") == "simion_neutral_world_collision_geometry":
+        from msplatform.assembly import factory, resolve_assembly
+        snapshot_sources = [file_record(Path(module.__file__), "required_evidence")
+                            for module in (factory, resolve_assembly)]
     surface_validator = None
     # Only derive path-independent action names/relative file lengths here.
     # The owner alone creates the actual run and its existing ASCII projection.
@@ -343,7 +348,7 @@ def build_geometry(compiled: CompiledSimionGeometry | Mapping[str, Any], *, cont
         payload=dict(action="build_geometry", compiled_geometry=compiled_payload, stage_policy=stage),
         committed_new_bytes=stage["limits"]["transient_run_directory_bytes"],
         commitment_inputs=[authority, *([surface_validator] if surface_validator else []),
-                           *provider_sources.values(), *planner_sources.values()],
+                           *provider_sources.values(), *planner_sources.values(), *snapshot_sources],
         retention=stage["artifact_retention"],
         expected_operation_ids=ids,
         operation_dependencies={name: [ids[index-1]] for index, name in enumerate(ids) if index},

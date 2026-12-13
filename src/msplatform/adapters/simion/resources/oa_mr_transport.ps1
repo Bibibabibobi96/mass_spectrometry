@@ -87,24 +87,3 @@ function Invoke-SimionStage {
     throw
   }finally{if($null-ne$logWriter){$logWriter.Dispose()};$process.Dispose()}
 }
-function Remove-TemporarySolverDirectory {
-  param([string]$Path)
-  if([string]::IsNullOrWhiteSpace($Path)-or-not(Test-Path -LiteralPath $Path)){return}
-  $resolved=[IO.Path]::GetFullPath($Path)
-  $temporaryRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
-  if(-not$resolved.StartsWith($temporaryRoot,[StringComparison]::OrdinalIgnoreCase)){throw "Refusing to remove non-temporary solver directory: $resolved"}
-  for($attempt=1;$attempt-le8;$attempt++){
-    try{
-      Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction Stop
-      return
-    }catch{
-      if($attempt-eq8){throw}
-      # SIMION may release its final mapped PA handle shortly after the child
-      # process exits.  Retry only this verified temporary directory; never
-      # widen the deletion target or hide a persistent cleanup failure.
-      [GC]::Collect()
-      [GC]::WaitForPendingFinalizers()
-      Start-Sleep -Milliseconds (250*$attempt)
-    }
-  }
-}

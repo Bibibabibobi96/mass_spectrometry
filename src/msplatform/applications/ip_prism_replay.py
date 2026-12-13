@@ -100,12 +100,14 @@ def _prepare_private_workbenches(run: Path, contract_path: Path) -> dict:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
             identity = file_record(source)
-            if file_record(target)["sha256"] != identity["sha256"]:
+            frozen_record = file_record(target)
+            if frozen_record["sha256"] != identity["sha256"]:
                 raise ValueError("frozen replay evidence differs")
-            records.append(dict(source=identity, frozen=file_record(target)))
+            records.append(dict(source=identity, frozen=frozen_record))
         manifest_identity = file_record(owner/"run_manifest.json")
         shutil.copyfile(owner/"run_manifest.json", frozen/"producer_manifest.json")
-        if file_record(frozen/"producer_manifest.json")["sha256"] != manifest_identity["sha256"]:
+        producer_manifest = file_record(frozen/"producer_manifest.json")
+        if producer_manifest["sha256"] != manifest_identity["sha256"]:
             raise ValueError("frozen replay producer manifest differs")
         if stage_qualification is None and read_json(frozen/"summary.json")["status"] != "success":
             raise ValueError("replay source summary must be successful")
@@ -123,7 +125,7 @@ def _prepare_private_workbenches(run: Path, contract_path: Path) -> dict:
             if state != expected:
                 raise ValueError("saved replay state differs from measured exit/clock")
         inventory = _replay_payload_inventory(owner, field)
-        bindings.append(dict(source_run=str(owner), case_id=case["case_id"], producer_manifest=file_record(frozen/"producer_manifest.json"),
+        bindings.append(dict(source_run=str(owner), case_id=case["case_id"], producer_manifest=producer_manifest,
                              consumed_records=records, stage_qualification=stage_qualification,
                              producer_status=read_json(owner/"run_manifest.json")["status"],
                              payload_source=str(field.parent), payload_inventory=inventory))

@@ -20,4 +20,4 @@ def members(resolved,interface):
     from msplatform.components.rf_multipole.geometry_members import iter_geometry_members
     return iter_geometry_members(resolved)
 
-DESCRIPTOR=ProviderDescriptor('rf_multipole','rf_multipole_ion_optics',resolve,validate,members,('msplatform.components.rf_multipole',))
+DESCRIPTOR=ProviderDescriptor('rf_multipole','rf_multipole_ion_optics',resolve,validate,members,('msplatform.components.rf_multipole','msplatform.components.round_rod_geometry'))

@@ -255,10 +255,9 @@ def read_historical_assembly_plan(plan: dict) -> dict:
     return copy.deepcopy(plan)
 
 
-def assembly_geometry_members(assembly: Mapping[str, Any]) -> tuple[dict, ...]:
+def _project_assembly_geometry_members(assembly: Mapping[str, Any]) -> tuple[tuple[dict, ...], dict]:
     """Resolve complete members and retain each explicit local-to-Assembly pose."""
     from msplatform.components.geometry_members import project_provider_members
-    from msplatform.assembly.models.oa_mr import validate_selected_oa_mr_connections
 
     if not isinstance(assembly, Mapping) or set(assembly) != {'composition_plan', 'components_resolved', 'components_source'}:
         raise ValueError('complete Assembly snapshot with component sources required')
@@ -276,8 +275,7 @@ def assembly_geometry_members(assembly: Mapping[str, Any]) -> tuple[dict, ...]:
         interface = plan['components'][instance]
         resolved = components[instance]
         result.extend(project_provider_members(instance, interface, resolved, sources[instance], poses[instance]))
-    validate_selected_oa_mr_connections(plan, components, sources, poses)
-    return tuple(result)
+    return tuple(result), poses
 
 
 def read_current_assembly_plan(plan: dict) -> dict:

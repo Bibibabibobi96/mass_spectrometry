@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from msplatform.components.rf_multipole.round_rod_geometry import build_rod_array
+from msplatform.components.round_rod_geometry import build_rod_array
 
 
 PROJECT_ID = "dual_cone_tandem_quadrupole"

@@ -10,7 +10,7 @@ import numpy as np
 from msplatform.components.rf_multipole.design_request_files import (
     compile_design_request,
 )
-from msplatform.components.rf_multipole.round_rod_geometry import (
+from msplatform.components.round_rod_geometry import (
     build_rod_array,
     build_round_rod_array,
     points_inside_rods,

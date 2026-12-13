@@ -11,9 +11,6 @@ from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution.retention import file_record
 
 from msplatform.adapters.simion.field_audit_queries import _lua
-from msplatform.analysis.mr_field_audit import (
-    summarize_interface_field_audit, summarize_event_field_audit,
-)
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
 
@@ -178,85 +175,6 @@ print('OA_BUILDER_MOCK=PASS')
                     expected["return_value"] = expected.pop("return")
                 self.assertEqual(actual, expected)
         self.assertEqual(path.read_bytes(), frozen)
-
-    def test_audit_cold_requests_require_current_sources_without_legacy_fallback(self):
-        import copy
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            # Cold audit requests bind the recorded implementations, not live entry points.
-            sources = {}
-            for name in ("application", "native_queries", "analysis"):
-                path = root / (name + ".py")
-                path.write_bytes(b"# Original frozen implementation\n")
-                sources[name] = file_record(path)
-            for filename, role, reader in (
-                ("request.json", "mrtof_interface_field_audit_request", summarize_interface_field_audit),
-                ("event_audit_request.json", "mrtof_actual_probe_event_field_audit_request", summarize_event_field_audit),
-            ):
-                request = dict(schema_version=2, role=role, implementations=sources)
-                path = root / filename
-                incomplete = copy.deepcopy(request)
-                del incomplete["implementations"]["native_queries"]
-                path.write_text(json.dumps(incomplete))
-                with self.assertRaisesRegex(ValueError, "all three actual implementation"):
-                    reader(root)
-                wrong_version = dict(request, schema_version=3)
-                path.write_text(json.dumps(wrong_version))
-                with self.assertRaisesRegex(ValueError, "unsupported MR field audit request"):
-                    reader(root)
-                frozen = Path(sources["native_queries"]["path"])
-                original = frozen.read_bytes()
-                frozen.write_bytes(original + b"# changed source\n")
-                path.write_text(json.dumps(request))
-                with self.assertRaisesRegex(AssertionError, "changed|mismatch"):
-                    reader(root)
-                frozen.write_bytes(original)
-                # Exact v1 is a separate cold-reader arm, never v2 fallback.
-                legacy = dict(schema_version=1, role=role)
-                from msplatform.analysis.mr_field_audit import _verify_preparation_implementations
-                before = json.dumps(legacy).encode()
-                _verify_preparation_implementations(legacy, role)
-                self.assertEqual(json.dumps(legacy).encode(), before)
-
-    def test_recorded_interface_audit_preserves_gauge_vector_and_centroid_ledger(self):
-        import csv
-        from msplatform.contracts.rigid_transform import RigidTransform
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            implementations = {}
-            for name in ("application", "native_queries", "analysis"):
-                recorded = root / (name + ".py")
-                recorded.write_text("# recorded implementation", encoding="utf-8")
-                implementations[name] = file_record(recorded)
-            rotation = RigidTransform("local", "project", ((0, 0, 1), (1, 0, 0), (0, 1, 0)), (0, 0, 0))
-            samples = [("1", 11, 1, 2), ("7", 13, 3, 8), ("center", 12, 2, 4)]
-            points = [dict(sample_id=i, instrument_time_us=t, kinetic_energy_per_charge_ev=k)
-                      for i, t, _, k in samples]
-            (root / "request.json").write_text(json.dumps(dict(
-                role="mrtof_interface_field_audit_request", schema_version=2, implementations=implementations,
-                local_to_mr=rotation.to_contract(), points=points, coverage={}, centroid_definition="mean velocity"
-            )), encoding="utf-8")
-            raw = root / "raw_field_samples.csv"
-            rows = [dict(sample_id=i, source_phi_v=phi, joint_phi_v=101, source_elapsed_us=t-10,
-                         source_rf_differential_v=t, source_ex_local_v_mm=10, source_ey_local_v_mm=0,
-                         source_ez_local_v_mm=0, joint_ex_v_mm=0, joint_ey_v_mm=10, joint_ez_v_mm=0,
-                         **{f"source_electrode_{n}_v": 0 for n in range(1, 16)}) for i, t, phi, _ in samples]
-            with raw.open("w", encoding="utf-8", newline="") as stream:
-                writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
-                writer.writeheader()
-                writer.writerows(rows)
-            original = raw.read_bytes()
-            result = summarize_interface_field_audit(root)
-            self.assertEqual((result["particle_count"], result["mean_delta_phi_constant_v"],
-                              result["max_abs_delta_phi_without_constant_v"], result["max_delta_field_norm_v_mm"]),
-                             (2, 99, 1, 0))
-            self.assertEqual(result["samples"][0]["source_field_mr_v_mm"], [0, 10, 0])
-            self.assertEqual([row["source_elapsed_us"] for row in result["samples"]], [1, 3])
-            self.assertEqual(result["centroid"]["velocity_spread_energy_ev_per_q"], 1)
-            self.assertFalse(result["physical_matching_qualified"])
-            self.assertIsNone(result["tolerance"])
-            self.assertEqual(raw.read_bytes(), original)
 
     def test_interface_audit_rejects_shadowed_route_or_missing_gradient_halo(self):
         grid = dict(origin_mm=[0,-2,-2],pitch_mm=[.1,.1,.1],dimensions=[21,41,41],symmetry='x')

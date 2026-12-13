@@ -53,24 +53,6 @@ def admit_ip_hs1_render_gas(model, plan) -> Mapping[str, float] | None:
     return MappingProxyType(gas_view)
 
 
-def compile_continuous_hs1_gas(baseline: dict, *, environment_author: dict, bath_domain: BoxDomain,
-                               outer_domain: BoxDomain, placement: RigidTransform,
-                               parent_domain: BoxDomain) -> tuple[str, str]:
-    """Compile explicit IP bath and outer fields in the selected native frame."""
-    from msplatform.adapters.simion.gas_runtime import compile_gas_runtime
-    from msplatform.components.ion_processor.gas_regions import (
-        resolve_ip_continuous_environment, validate_continuous_hs1_gas, validate_continuous_parent_coverage)
-    from msplatform.gas.field import prepare_gas_field
-
-    environment = resolve_ip_continuous_environment(environment_author, baseline, bath_domain=bath_domain,
-                                                     outer_domain=outer_domain)
-    bath, outer = environment.fields
-    validate_continuous_hs1_gas(bath, outer, gas_mass_amu=bath.composition[0].mass_amu)
-    validate_continuous_parent_coverage(outer, placement=placement, parent_domain=parent_domain)
-    return (compile_gas_runtime(prepare_gas_field(bath), placement=placement),
-            compile_gas_runtime(prepare_gas_field(outer), placement=placement))
-
-
 def _prepare_ip_hs1(model: CompiledPreparedModel, request: Mapping[str, Any], *, role: str,
                     common_world_domain: BoxDomain | None = None, common_world_frame_id: str | None = None) -> dict[str, Any]:
     """Validate explicit gas and vendor inputs and derive a deterministic runtime."""
@@ -137,13 +119,24 @@ def _prepare_ip_hs1(model: CompiledPreparedModel, request: Mapping[str, Any], *,
     baseline = resolve_ip_schedule_authorities(document['drive'], set(ids))[ids[0]]['baseline']
     if pose.from_frame_id != baseline['clock']['frame_id']:
         raise ValueError('RF-IP HS1 gas frame differs from selected placement')
-    bath, outside = compile_continuous_hs1_gas(baseline, environment_author=environment_author, bath_domain=bath_domain, outer_domain=outer_domain,
-                                                placement=pose, parent_domain=parent)
+    from msplatform.adapters.simion.gas_runtime import compile_gas_runtime
+    from msplatform.components.ion_processor.gas_regions import (
+        project_ip_baseline, project_ip_resolved_gas_view, resolve_ip_continuous_environment,
+        validate_continuous_hs1_gas, validate_continuous_parent_coverage)
+    from msplatform.gas.field import prepare_gas_field
+
+    environment = resolve_ip_continuous_environment(environment_author, baseline, bath_domain=bath_domain,
+                                                     outer_domain=outer_domain)
+    bath_field, outer_field = environment.fields
+    validate_continuous_hs1_gas(bath_field, outer_field, gas_mass_amu=bath_field.composition[0].mass_amu)
+    validate_continuous_parent_coverage(outer_field, placement=pose, parent_domain=parent)
+    bath = compile_gas_runtime(prepare_gas_field(bath_field), placement=pose)
+    outside = compile_gas_runtime(prepare_gas_field(outer_field), placement=pose)
+    gas_environment = environment.to_dict()
+
     def sha(data):
         return hashlib.sha256(data).hexdigest()
-    from msplatform.components.ion_processor.gas_regions import project_ip_baseline, project_ip_resolved_gas_view, resolve_ip_continuous_environment
-    gas_environment = resolve_ip_continuous_environment(environment_author, baseline, bath_domain=bath_domain,
-                                                        outer_domain=outer_domain).to_dict()
+
     native_gas_view = project_ip_resolved_gas_view(gas_environment)
     if native_gas_view != project_ip_baseline(environment_author, baseline)['gas']:
         raise ValueError('IP native gas view differs from its resolved environment')

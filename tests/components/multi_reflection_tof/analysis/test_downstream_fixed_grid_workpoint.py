@@ -216,7 +216,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
 
     def test_sealed_native_history_validates_actual_multiwindow_ancestry(self):
         """Historical projection validates small identities, not retired PA bytes."""
-        from msplatform.analysis.mr_observations import _collision_geometry_projection
+        from msplatform.applications.mr_event_report import _collision_geometry_projection
         module = "msplatform.applications.static_field_binding"
         cases = (([3, 3, 0], None), ([0], None), ([3, 3, 0], "unknown"),
                  ([3, 3, 0], "missing"), ([1, 3, 0], "self"), ([2, 1, 0], "cycle"),
@@ -1362,7 +1362,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
 
     def test_native_history_uses_bound_small_evidence_not_retired_payload(self):
         from msplatform.applications.static_field_binding import load_binding, verify_joint_asset_records
-        from msplatform.analysis.mr_observations import _collision_geometry_projection
+        from msplatform.applications.mr_event_report import _collision_geometry_projection
 
         baseline, _, _ = self._fixture()
         with tempfile.TemporaryDirectory() as temp:

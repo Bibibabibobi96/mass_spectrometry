@@ -18,10 +18,6 @@ from msplatform.adapters.simion import static_field_codec as _codec
 from msplatform.adapters.simion.refine_numerics import (
     resolve_native_refine_numerics, native_refine_options, native_refine_identity_matches,
 )
-from msplatform.components.multi_reflection_tof.native_field_science import (
-    TE1_AXIS,
-)
-
 from msplatform.adapters.simion.standalone_pa_composition import HEADER, PaHeader
 from msplatform.adapters.simion.mr_geometry import _analyzer_geometry_lines
 from msplatform.contracts.native_grid import _grid_shape, validate_generation_grid_pitch
@@ -178,27 +174,14 @@ def prepare_consumer_view(plan, run_directory):
     return plan
 
 
-def emit_refinement_inputs(plan, run_directory, *, local_domain_source, source_binding_path: str | None):
-    """Revalidate local native lineage and emit GEM/plan files without a solver."""
+def emit_refinement_inputs(plan, run_directory, *, source_binding_path: str | None):
+    """Emit admitted refinement GEM and plan files without a solver."""
     inputs = run_directory / "inputs"
     write_json(inputs / "frozen_input.json", plan["candidate_authority"])
     write_json(inputs / "resolved_geometry.json", plan["resolved_geometry"])
     if plan.get("response_level_reuse"):
         write_json(inputs / "ip_fine_response_reuse.json", plan["response_level_reuse"])
     if plan.get("local_domain_update"):
-        from msplatform.components.multi_reflection_tof.native_field_science import extend_fine_z_domain
-        frozen_source = inputs / "source_binding.json"
-        source = local_domain_source
-        fine_grid, active = extend_fine_z_domain(source["refinement_windows"][0]["grid"],
-            source["refinement_windows"][0]["active_box_mm"], plan["local_domain_update"]["update"], source["grid"])
-        fine = plan["levels"]["window_0"]
-        if (fine["dimensions"] != fine_grid["dimensions"] or fine["box_mm"][:3] != fine_grid["origin_mm"]
-                or fine["active_box_mm"] != active or plan["candidate_authority"] != source["authority"]):
-            raise ValueError("IP fine extension differs from its frozen source and declared domain update")
-        lineage = copy.deepcopy(plan["local_domain_update"])
-        lineage["source_binding"] = dict(path=str(frozen_source.resolve()), bytes=frozen_source.stat().st_size,
-                                         sha256=file_sha256(frozen_source))
-        write_json(inputs / "ip_fine_domain_update.json", lineage)
         occupancy = copy.deepcopy(plan["ip_collision_build"])
         directory = run_directory / "simion/ip_collision"
         directory.mkdir(parents=True, exist_ok=True)
@@ -309,7 +292,8 @@ def prepare_replacement_run(plan: dict[str, Any], run_directory: Path) -> dict[s
     return plan
 
 
-def prepare_composition(plan: dict[str, Any], run_directory: Path, *, source_binding_path: str | None) -> dict[str, Any]:
+def prepare_composition(plan: dict[str, Any], run_directory: Path, *, source_binding_path: str | None,
+                        target_mirror_voltages_v: list[float] | None) -> dict[str, Any]:
     """Freeze target metadata only; source solve ancestry is retained separately."""
     inputs = run_directory / "inputs"
     write_json(inputs / "frozen_input.json", plan["candidate_authority"])
@@ -322,8 +306,8 @@ def prepare_composition(plan: dict[str, Any], run_directory: Path, *, source_bin
         plan_path=str((inputs / "plan.json").resolve()),
         receipts={},
     )
-    if TE1_AXIS in plan["response_basis_paths"]:
-        metadata["target_mirror_voltages_v"] = plan["target_mirror_voltages_v"]
+    if target_mirror_voltages_v is not None:
+        metadata["target_mirror_voltages_v"] = target_mirror_voltages_v
     manifest = str((run_directory / "run_manifest.json").resolve())
     for label in plan["execution_order"]:
         directory = run_directory / "simion" / label
@@ -506,7 +490,8 @@ def validate_refined_field_payloads(plan: dict[str, Any], run_directory: Path) -
 
 
 def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata: dict[str, Any],
-                 replacement_occupancy: tuple[tuple[str, str], ...] = ()) -> dict[str, Any]:
+                 replacement_occupancy: tuple[tuple[str, str], ...] = (),
+                 direction_reference: Path | None = None) -> dict[str, Any]:
     """Describe new fields; a geometry rebuild also replaces analyzer collision occupancy."""
     manifest = str((run_directory / "run_manifest.json").resolve())
     is_response = plan.get("role") == "mrtof_mirror_response_basis_plan"
@@ -665,8 +650,8 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
             source_authority_path=str((run_directory / "inputs/source_authority.json").resolve()),
         )
         result["source_binding_path"] = str((run_directory / "inputs/source_binding.json").resolve())
-        if plan["response_basis"]["axis"] == TE1_AXIS:
-            result["direction_reference_path"] = str((run_directory / "inputs/te1_reference.json").resolve())
+        if direction_reference is not None:
+            result["direction_reference_path"] = str(direction_reference.resolve())
     if plan.get("operation") == "compose":
         result["materialization"] = copy.deepcopy(plan["materialization"])
     return result

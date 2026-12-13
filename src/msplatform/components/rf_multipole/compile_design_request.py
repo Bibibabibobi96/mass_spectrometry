@@ -12,7 +12,7 @@ from msplatform.contracts.machine_contracts import ContractError, validate_schem
 from msplatform.components.rf_multipole.axial_acceleration import MODEL_ID, NEUTRAL_MODEL_ID, AxialAccelerationError, resolve_axial_acceleration, segment_rod_array
 from msplatform.components.rf_multipole.connector_geometry import CONNECTOR_SHAPES
 from msplatform.components.rf_multipole.interface_geometry import InterfaceGeometryError, build_axial_interface_layout, build_enclosure_layout
-from msplatform.components.rf_multipole.round_rod_geometry import RoundRodGeometryError, build_round_rod_array
+from msplatform.components.round_rod_geometry import RoundRodGeometryError, build_round_rod_array
 
 # Stable current provenance identifier, not an import or dispatch path.
 COMPILER_NAME = "rf_multipole_design"

@@ -251,7 +251,7 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         self.assertEqual(rejected["contract_status"], "rejected")
 
     def test_step_capability_rejects_zero_thickness_solid_before_owner(self):
-        from msplatform.assembly.resolve_assembly import assembly_geometry_members
+        from msplatform.assembly.factory import assembly_geometry_members
         snapshot = dict(composition_plan=self.assembly.composition_plan,
                         components_resolved=self.assembly.components_resolved,
                         components_source=self.assembly.components_source)
@@ -271,7 +271,7 @@ class PlatformCapabilitiesTests(unittest.TestCase):
     def test_step_naming_rejections_match_public_writer_before_admission(self):
         from msplatform.compute.api import calculate
         from msplatform.compute.cad import CadExportRequest, plan_step_export
-        from msplatform.assembly.resolve_assembly import assembly_geometry_members
+        from msplatform.assembly.factory import assembly_geometry_members
         snapshot = dict(composition_plan=self.assembly.composition_plan,
                         components_resolved=self.assembly.components_resolved,
                         components_source=self.assembly.components_source)

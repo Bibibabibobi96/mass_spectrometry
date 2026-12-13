@@ -47,9 +47,9 @@ def inspect_cad(request: CadInspectionRequest) -> dict[str, Any]:
     import json
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.adapters.cadquery.step import inspect_assembly_step
-    from msplatform.applications.cad_projection import resolve_step_projection
     result, checks = request.result, request.checks
-    source = result if isinstance(result, OpenedArtifact) else artifact_reader.open_artifact(result, expected_kind="cad_geometry")
+    source = (result if isinstance(result, OpenedArtifact) and result.verify_product_record() is not None
+              else artifact_reader.open_artifact(result, expected_kind="cad_geometry"))
     if source.kind != "cad_geometry" or not isinstance(checks, Mapping) or set(checks) != {"schema_version", "kind", "probes"}:
         raise ContractError("STEP inspection requires explicit current checks and cad_geometry")
     if type(checks['schema_version']) is not int or checks['schema_version'] != 1 or checks['kind'] not in {'physical_solids_step_v1', 'exchange_geometry_step_v1'} or not isinstance(checks['probes'],(list,tuple)):
@@ -67,7 +67,15 @@ def inspect_cad(request: CadInspectionRequest) -> dict[str, Any]:
     options = json.loads(source.data_path('export_options').read_text(encoding='utf-8-sig'))
     if report['projection']['options'] != options:
         raise ContractError("STEP report options differ from its frozen input")
-    source_projection = resolve_step_projection(snapshot, representation=representation, options=options)
+    if "export_request" in source.data_records:
+        from msplatform.applications.cad_execution import read_step_projection
+        carrier = json.loads(source.data_path("export_request").read_text(encoding="utf-8-sig"))
+        source_projection = read_step_projection(carrier, snapshot=snapshot, options=options,
+            filename=Path(source.data_records["step"]["path"]).name, representation=representation,
+            snapshot_record=source.data_records["assembly_snapshot"], options_record=source.data_records["export_options"])
+    else:
+        from msplatform.applications.cad_projection import resolve_step_projection
+        source_projection = resolve_step_projection(snapshot, representation=representation, options=options)
     neutral = ({key: source.data_path('neutral_' + key) for key in source_projection['neutral_members']}
                if source_projection['neutral_members'] else None)
     inspection = inspect_assembly_step(source.data_path('step'), source_projection=source_projection, export_report=report,
@@ -173,11 +181,16 @@ def _run_cad_export(request: CadExportRequest, *, context: ExecutionContext,
         if current_managed_native_store() is None:
             raise ContractError('CAD export requires an explicit ArtifactStore or protected parent scope')
     source = file_record(Path(execute_cad_export.__code__.co_filename).resolve(), "required_evidence")
+    snapshot_sources = []
+    if "cad_target" not in snapshot:
+        from msplatform.assembly import factory, resolve_assembly
+        snapshot_sources = [file_record(Path(module.__file__), "required_evidence")
+                            for module in (factory, resolve_assembly)]
     result = run_managed_stage(context,
         descriptor=dict(project="instrument_assembly", mode="cad_only", software=["CadQuery", "OCCT"]),
         run_id=datetime.now().strftime("%Y%m%d_%H%M%S") + "__build__cad__assembly-" + uuid4().hex[:12],
         payload=dict(action="export_cad", assembly=snapshot, options=copy.deepcopy(dict(options)), stage_policy=stage),
-        committed_new_bytes=stage["limits"]["transient_run_directory_bytes"], commitment_inputs=[authority],
+        committed_new_bytes=stage["limits"]["transient_run_directory_bytes"], commitment_inputs=[authority, *snapshot_sources],
         retention=stage["artifact_retention"], expected_operation_ids=("export_step",),
         operation_dependencies={"export_step": ()},
         action=partial(execute_cad_export, snapshot=snapshot, representation=options["representation"], projection=projection,

@@ -555,6 +555,7 @@
       "dependency_profile": "locked",
       "repository_gate_group": "fast",
       "matches": [
+        {"exact": "src/msplatform/components/round_rod_geometry.py", "reason": "rf_multipole_project_changed"},
         {
           "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_simion_continuation_support\\.ps1)$",
           "reason": "rf_recorded_comparison_changed"
@@ -955,6 +956,10 @@
         {
           "exact": "src/msplatform/adapters/simion/dual_cone_input_files.py",
           "reason": "dual_cone_transport_operation_changed"
+        },
+        {
+          "exact": "src/msplatform/components/round_rod_geometry.py",
+          "reason": "dual_cone_shared_rod_geometry_changed"
         },
         {
           "exact": "src/msplatform/adapters/simion/dual_cone_geometry.py",
@@ -3279,8 +3284,12 @@
                 "reason": "generic_sampled_comsol_source_changed"
               },
               {
-                "regex": "^src/msplatform/components/rf_multipole/(?:__init__|registration|compile_design_request|axial_acceleration|connector_geometry|interface_geometry|round_rod_geometry|assembly_interface|electrode_topology|geometry_members|drive)\\.py$",
+                "regex": "^src/msplatform/components/rf_multipole/(?:__init__|registration|compile_design_request|axial_acceleration|connector_geometry|interface_geometry|assembly_interface|electrode_topology|geometry_members|drive)\\.py$",
                 "reason": "canonical_rf_assembly_provider_changed"
+              },
+              {
+                "exact": "src/msplatform/components/round_rod_geometry.py",
+                "reason": "canonical_shared_rod_geometry_changed"
               },
               {
                 "regex": "^src/msplatform/examples/(?:rf_oatof_functional_v1|(?:rf_)?(?:oa_split_tof|split_oatof)_native_small_v1)\\.json$",
@@ -4111,6 +4120,7 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
+        {"exact": "src/msplatform/components/round_rod_geometry.py", "reason": "installed_rf_provider_changed"},
         {"exact": "tests/test_support/standalone_lua.py", "reason": "standalone_lua_test_helper_changed"},
         {"exact": "src/msplatform/contracts/rf_pa_identity.py", "reason": "rf_prepared_reuse_current_consumers"},
         {"exact": "src/msplatform/results/rf_prepared_field_lineage.py", "reason": "rf_prepared_reuse_current_consumers"},
@@ -7392,6 +7402,7 @@
         "rf_multipole_generated_publications"
       ],
       "matches": [
+        {"exact": "src/msplatform/components/round_rod_geometry.py", "reason": "rf_multipole_shared_project_changed"},
         {"exact": "src/msplatform/contracts/rf_pa_identity.py", "reason": "rf_recorded_prepared_convergence_changed"},
         {"exact": "src/msplatform/results/rf_prepared_field_lineage.py", "reason": "rf_recorded_prepared_convergence_changed"},
         {"exact": "src/msplatform/applications/resources/run_finite_3d_transport.ps1", "reason": "rf_finite_comsol_application_stage_changed"},
@@ -8083,6 +8094,7 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
+        {"exact": "src/msplatform/components/round_rod_geometry.py", "reason": "rf_multipole_shared_project_changed"},
         {
           "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_simion_continuation_support\\.ps1)$",
           "reason": "rf_recorded_comparison_changed"
@@ -8229,6 +8241,7 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
+        {"exact": "src/msplatform/components/round_rod_geometry.py", "reason": "rf_multipole_shared_project_changed"},
         {
           "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_simion_continuation_support\\.ps1)$",
           "reason": "rf_recorded_comparison_changed"
@@ -8450,6 +8463,10 @@
         {
           "regex": "^src/msplatform/(?:analysis/ip_(?:diagnostics|section_diagnostics)|applications/ip_(?:diagnostics|population_analysis|post_extraction_diagnostics|native_preparation)|compute/ion_processor|inputs/ion_processor_records|results/ip_(?:diagnostics|recorded_case|particle_state)|contracts/particle_events|adapters/simion/ip_gui_replay)\\.py$",
           "reason": "ip_functional_canonical_product_changed"
+        },
+        {
+          "exact": "src/msplatform/components/round_rod_geometry.py",
+          "reason": "ip_shared_rod_geometry_changed"
         },
         {
           "exact": "src/msplatform/components/ion_processor/section_geometry.py",
@@ -8679,7 +8696,7 @@
           "reason": "shared_ideal_field_dependency_changed"
         },
         {
-          "exact": "src/msplatform/components/rf_multipole/round_rod_geometry.py",
+          "exact": "src/msplatform/components/round_rod_geometry.py",
           "reason": "shared_rod_cross_section_dependency_changed"
         },
         {

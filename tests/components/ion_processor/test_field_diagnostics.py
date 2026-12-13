@@ -1004,6 +1004,7 @@ assert(loadfile(arg[1]))()
             with mock.patch.dict(os.environ, {"SOURCE_DATE_EPOCH": "0"}):
                 actual = render_verified_derivative(moved, output=guarded_output, work=actual_work,
                                                     launch=launch, account=lambda: None, **authority)
+            self.assertFalse((actual_work / "code/msplatform/components/rf_multipole").exists())
             self.assertEqual(cold["fits"], actual["fits"])
             self.assertEqual(cold["native_observations"], actual["native_observations"])
             self.assertEqual(actual["producer"]["visualization"]["actual_source_capture"],

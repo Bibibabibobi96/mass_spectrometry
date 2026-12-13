@@ -8,8 +8,9 @@ from msplatform.components.ion_processor.coordinates import (
     transform_from_config, to_project_position, to_project_vector, to_local_position, to_local_vector,
 )
 from msplatform.components.ion_processor.timing import derive_native_timing
-from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
-from msplatform.components.rf_multipole.event_table import ENUMS, validate_rf_event_rows
+from msplatform.contracts.particle_events import (
+    PARTICLE_STATE_COLUMNS, SECTION_EVENT_STATUSES, SECTION_TERMINAL_REASONS, validate_section_event_rows,
+)
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 
 EVENTS = ["source", "hp_enter", "capture", "transfer", "pre_extraction", "extraction_exit", "terminal"]
@@ -113,7 +114,9 @@ def analyze_population(c, sources, raw, *, upstream_census=None):
         if historical_center is not None and source["particle_id"] == sources[0]["particle_id"]:
             expected[source["particle_id"]].update(zip(
                 ("axial_z_mm", "transverse_x_mm", "transverse_y_mm"), historical_center, strict=True))
-    validation = validate_rf_event_rows(rows,expected,b["electric"]["rf_frequency_hz"],b["clock"]["rf_phase_rad"],enums={**ENUMS,"event":EVENTS,"terminal_reason":[*ENUMS["terminal_reason"],"downstream_domain_exit"]})
+    validation = validate_section_event_rows(rows, expected, b["electric"]["rf_frequency_hz"], b["clock"]["rf_phase_rad"],
+        enums={"event": EVENTS, "status": SECTION_EVENT_STATUSES,
+               "terminal_reason": (*SECTION_TERMINAL_REASONS, "downstream_domain_exit")})
     grouped={event:[r for r in rows if r["event"]==event] for event in EVENTS}
     metrics = {}
     for event, group in grouped.items():

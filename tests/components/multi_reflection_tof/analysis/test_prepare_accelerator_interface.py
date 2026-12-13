@@ -4,10 +4,11 @@ from pathlib import Path
 import tempfile
 import unittest
 import copy
+from importlib.resources import files
 
 from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.retention import file_record
-from msplatform.assembly.accelerator_interface import CONFIG, ION_PROCESSOR, load_selection
+from msplatform.assembly.accelerator_interface import ION_PROCESSOR, load_selection
 from msplatform.results.mr_reference import verified_reference
 from msplatform.applications.mr_interface_proposal import validate_execution_contract
 
@@ -155,7 +156,7 @@ class InterfacePreparationTests(unittest.TestCase):
                 verified_reference(run,log.name,required_status='interrupted')
 
     def test_provider_selection_keeps_oa_default_and_allows_ion_processor(self):
-        registry = CONFIG / 'accelerator_interfaces.json'
+        registry = files("msplatform.components.multi_reflection_tof").joinpath("config/accelerator_interfaces.json")
         self.assertEqual(load_selection(registry, None)[0], 'orthogonal_accelerator')
         self.assertEqual(load_selection(registry, ION_PROCESSOR)[0], ION_PROCESSOR)
         with self.assertRaises(ValueError):

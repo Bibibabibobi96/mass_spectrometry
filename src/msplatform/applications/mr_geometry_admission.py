@@ -12,9 +12,11 @@ from msplatform.adapters.simion.oa_compiler import compile_independent_accelerat
 from msplatform.adapters.simion.rf_compiler import compile_independent_multipoles
 from msplatform.assembly.model import Assembly
 from msplatform.assembly.models.oa_mr import resolve_mr_assembly_geometry
-from msplatform.assembly.resolve_assembly import compile_assembly_layout, assembly_geometry_members
+from msplatform.assembly.factory import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
 from msplatform.components.multi_reflection_tof.assembly_interface import project_electrode_groups
+from msplatform.components.multi_reflection_tof.geometry_members import analyzer_solid_sections, solid_bounds
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
 from msplatform.contracts.machine_contracts import ModelContractError
 
@@ -98,13 +100,22 @@ def compile_admitted_mr_geometry(
     if is_ip:
         for name in selected:
             identities[name]['source_content_sha256'] = canonical_json_sha256(assembly.components[name].source_design).lower()
+    mr_design = components[mr_id]
+    detector_member = {
+        "family": "detector",
+        "index": 0,
+        "part": 0,
+        "bounds_mm": solid_bounds(mr_design["detector"]),
+        "shape": copy.deepcopy(mr_design["detector"]),
+    }
     return render_complete_mr_geometry(
         plan=plan, components=components, oa_id=oa_id, mr_id=mr_id, rf_id=rf_id,
         poses=poses, contract=assembly.components[mr_id].source_design["contract"],
         group_roles=group_roles, identities=identities, domains=domains, mappings=mappings,
         upstream_members=upstream_members, rf_members=rf_members,
         oa_geometry=local_assets.get(oa_id), rf_geometry=local_assets.get(rf_id),
-        electrode_groups=project_electrode_groups(components[mr_id]),
+        electrode_groups=project_electrode_groups(mr_design),
+        members=analyzer_solid_sections(mr_design), detector_member=detector_member,
     )
 
 

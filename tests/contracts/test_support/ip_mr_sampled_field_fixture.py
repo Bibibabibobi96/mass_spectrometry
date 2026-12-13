@@ -212,7 +212,7 @@ def _fixture_geometry():
 
 def _priority_records(root, assembly, compiled):
     """Derive test-only broadphase records; never assert native/CAD qualification."""
-    from msplatform.assembly.resolve_assembly import assembly_geometry_members
+    from msplatform.assembly.factory import assembly_geometry_members
     snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,components_source=assembly.components_source)
     geometry=compiled.frontend_geometry
     boxes={'role':'test_only_numerical_boxes','assets':{}}

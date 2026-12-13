@@ -14,7 +14,7 @@ from typing import Any
 
 from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
 from msplatform.particle_release.release import validate_release_spec
-from msplatform.components.rf_multipole.round_rod_geometry import build_rod_array
+from msplatform.components.round_rod_geometry import build_rod_array
 from msplatform.components.ion_processor.assembly_interface import _guide_solids
 
 

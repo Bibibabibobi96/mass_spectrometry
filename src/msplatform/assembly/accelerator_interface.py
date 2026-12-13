@@ -1,7 +1,6 @@
 """Solver-neutral accelerator/MR provider selection and proposal construction."""
 from __future__ import annotations
 
-from importlib.resources import files
 import json
 from pathlib import Path
 from typing import Any, Mapping
@@ -9,7 +8,6 @@ from typing import Any, Mapping
 PROJECT = "multi_reflection_tof"
 ION_PROCESSOR = "ion_processor"
 MODE = "accelerator_interface_preparation"
-CONFIG = Path(str(files(f"msplatform.components.{PROJECT}"))).resolve() / "config"
 
 
 def _read(path: Path) -> dict[str, Any]:

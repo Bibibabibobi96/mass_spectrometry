@@ -130,7 +130,7 @@ def publish_budget_design_bindings(*, project_root: Path, repository_root: Path)
         if "expected_run_parent_resolved_design_sha256" not in scope:
             continue
         selection = resolve_design_profile(repository_root, EXPECTED_IDENTITY["project_id"], scope["design_profile_id"])
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(prefix=".budget-design-", dir=project_root) as directory:
             frozen = Path(directory)
             for key, source in selection["paths"].items():
                 shutil.copyfile(source, frozen / names[key])

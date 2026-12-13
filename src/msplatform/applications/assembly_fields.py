@@ -506,7 +506,7 @@ def compile_assembly_background_geometry(assembly: Any, *, numerics: Mapping[str
     Numerical sheet rows affect only the PA constraints, not physical members.
     """
     from msplatform.adapters.simion.assembly_geometry import render_assembly_background_gem
-    from msplatform.assembly.resolve_assembly import assembly_geometry_members
+    from msplatform.assembly.factory import assembly_geometry_members
     required = {'domain', 'pitch_mm', 'boundary', 'ideal_surface_rows'}
     if not isinstance(numerics, Mapping) or set(numerics) != required:
         raise ValueError('background geometry requires explicit domain, pitch, boundary and sheet rows')
@@ -541,7 +541,7 @@ def compile_assembly_local_geometry(assembly: Any, *, numerics: Mapping[str, Any
     native rows; original solids keep their source CSG and collision authority.
     """
     from msplatform.adapters.simion.assembly_geometry import render_assembly_local_gem
-    from msplatform.assembly.resolve_assembly import assembly_geometry_members
+    from msplatform.assembly.factory import assembly_geometry_members
     required = {'domain', 'pitch_mm', 'dimensions', 'active_window', 'ideal_surface_rows'}
     if not isinstance(numerics, Mapping) or set(numerics) != required:
         raise ValueError('local geometry requires explicit domain, grid, active window and sheet rows')

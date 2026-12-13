@@ -232,6 +232,12 @@ def open_artifact(reference: Mapping[str, Any] | OpenedArtifact, *, expected_kin
                     or identity["bytes"] != declared["bytes"]
                     or identity["sha256"].lower() != declared["sha256"].lower()):
                 raise ValueError("historical detector source identity is not bound by its producer")
+    if expected_kind == "cad_geometry":
+        roster_has_request = "cad_export_request" in inputs
+        data_has_request = "export_request" in product["data"]
+        if (roster_has_request != data_has_request
+                or (roster_has_request and inputs["cad_export_request"] != product["data"]["export_request"])):
+            raise ValueError("CAD export request differs from the producer input roster")
     bound = [*inputs.values(), *outputs]
     records, paths = {}, {}
     prior_records = opened.data_records if opened is not None else {}

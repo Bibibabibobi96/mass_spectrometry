@@ -10,7 +10,7 @@ import msplatform.assembly.models.oa_mr_flight as _oa_owner_assembly_models_oa_m
 import msplatform.applications.oa_mr_trial as _oa_owner_applications_oa_mr_trial
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import load_geometry_profile
-from msplatform.analysis import mr_observations as _mrtof_observations
+from msplatform.applications import mr_event_report as _mrtof_observations
 
 import hashlib
 import json
@@ -210,7 +210,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
              patch('msplatform.assembly.models.oa_mr_flight._mirror_regions', return_value={"negative": [-300., -100.], "positive": [100., 300.]}), \
              patch('msplatform.applications.oa_mr_trial._accelerator_geometric_exit_reference', autospec=True, return_value=None) as exit_reference, \
              patch(module + "._scalar_field_lua_fields", return_value=""), \
-             patch("msplatform.analysis.mr_observations._collision_geometry_projection", return_value={}):
+             patch("msplatform.applications.mr_event_report._collision_geometry_projection", return_value={}):
             result = _oa_owner_applications_oa_mr_trial.materialize_trial(
                 contract_path=paths["contract"], accelerator_geometry_contract_path=paths["contract"],
                 trajectory_contract_path=paths["trajectory"], reviewed_contract_path=paths["contract"],

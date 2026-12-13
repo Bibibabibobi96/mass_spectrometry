@@ -223,6 +223,42 @@ step.export_assembly_step = write_projection
                             calculate(request, context=session.context, artifact_store=object())
                         self.assertFalse(session.result_dir.exists())
                 self.assertEqual(len(session.calls), 1)
+                if mode == "success":
+                    from msplatform.io.manifest_records import file_record
+
+                    extra = result["manifest_extra_fields"]
+                    data = extra["products"]["cad_geometry"]["data"]
+                    inputs = json.loads(session.run_config.read_text(encoding="utf-8"))["inputs"]
+                    self.assertEqual(Path(inputs["cad_export_request"]), Path(data["export_request"]["path"]))
+                    manifest = dict(schema_version=2, role="simulation_run_manifest", status="success",
+                        inputs={"cad_" + key: value for key, value in data.items() if "cad_" + key in inputs},
+                        outputs=[data["step"], data["report"]], **extra)
+                    child_inspect = bootstrap + """
+from pathlib import Path
+from msplatform.compute.cad import inspect_cad, CadInspectionRequest
+from msplatform.io.manifest_records import file_record
+def cold_read(step_path, *, source_projection, **kwargs):
+    assert source_projection["names"] == {("toy_registered", "body"): "toy_registered.body"}
+    assert source_projection["members"][0]["shape"]["parts"][0]["size_mm"] == [3, 3, 3]
+    return {"ok": True}
+step.inspect_assembly_step = cold_read
+ref = {"manifest": file_record(Path(sys.argv[1])), "product_id": "cad_geometry"}
+try:
+    result = inspect_cad(CadInspectionRequest(ref, dict(schema_version=1,
+        kind="physical_solids_step_v1", probes=[])))
+except ValueError as error:
+    assert sys.argv[2] == "missing" and "producer input roster" in str(error), error
+else:
+    assert sys.argv[2] == "valid" and result["ok"] is True
+"""
+                    manifest_path = root / "run_manifest.json"
+                    for case in ("valid", "missing"):
+                        if case == "missing":
+                            del data["export_request"]
+                        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                        observed = subprocess.run([sys.executable, "-B", "-c", child_inspect,
+                            str(manifest_path), case], cwd=root, capture_output=True, timeout=30, check=False)
+                        self.assertEqual(observed.returncode, 0, observed.stderr.decode("utf-8", errors="replace"))
 
     def test_optional_export_name_is_frozen_and_worker_requires_exact_admitted_leaf(self):
         options = dict(write_pcurves=False,precision_mode=0,name="O'Brien RF")

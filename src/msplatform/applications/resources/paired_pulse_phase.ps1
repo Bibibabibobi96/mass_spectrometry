@@ -5,9 +5,9 @@ $ErrorActionPreference='Stop'
 $packageRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 # Store-bound exact worker identity is mandatory before creating files or native work.
 $started=(Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks
-& $Python -I -B -c 'import sys;from pathlib import Path;from msplatform.execution.paired_pulse_worker import authenticate_phase;authenticate_phase(Path(sys.argv[1]),int(sys.argv[2]),int(sys.argv[3]))' $PhaseSpec $PID $started
+$authenticatedSpec=& $Python -I -B -c 'import json,sys;from pathlib import Path;from msplatform.execution.paired_pulse_worker import authenticate_phase;print(json.dumps(authenticate_phase(Path(sys.argv[1]),int(sys.argv[2]),int(sys.argv[3]))))' $PhaseSpec $PID $started
 if($LASTEXITCODE-ne0){throw 'Paired pulse requires its exact active managed Store phase capability.'}
-$spec=Get-Content -LiteralPath $PhaseSpec -Raw|ConvertFrom-Json -AsHashtable -Depth 100
+$spec=$authenticatedSpec|ConvertFrom-Json -AsHashtable -Depth 100
 $env:MASS_SPECTROMETRY_PAIRED_PULSE_PHASE_SPEC=$PhaseSpec
 $Phase=[string]$spec.phase;$RunId=[string]$spec.run_id;$Request=[string]$spec.request
 $RepoRoot=[string]$spec.repository_root;$SimionExe=[string]$spec.simion_exe
@@ -238,7 +238,6 @@ function Invoke-PairedPulseFlightPhase {
 }
 
 function Invoke-PairedPulseBaseline {
-  Assert-PairedPulseCapability -ExpectedPhase baseline
   $seed=Join-Path $frozen.execution_root 'src/msplatform/adapters/simion/resources/1_instance_seed.iob'
   $runtimeInputs=@('--plan',$planPath,'--code-root',$frozen.execution_root,'--field-pa',$fieldPa,'--seed-iob',$seed)
   $continuationArguments=@{}
@@ -347,13 +346,27 @@ try{
           $paGuards+=@([string]$guard.path);$modelGuards[[string]$model.path]=$true
         }
       }
-      . (Join-Path $packageRoot 'adapters/comsol/launcher/run_paired_pulse.ps1')
+      $comsolPackageRoot=Join-Path $frozen.execution_root 'src/msplatform'
+      # The delegated launcher resolves helpers and its bootstrap relative to its own file.
+      foreach($relative in @(
+        'adapters/comsol/launcher/run_paired_pulse.ps1','adapters/comsol/launcher/resolve_comsol_64.ps1',
+        'adapters/comsol/launcher/run_comsol_r2025b.ps1','adapters/comsol/launcher/livelink_environment.ps1',
+        'adapters/comsol/launcher/livelink_failure_classification.ps1','adapters/comsol/matlab/comsolstartup.m',
+        'execution/resources/host_execution_lease.ps1','execution/resources/resource_process_support.ps1')){
+        $identity=@($frozen.identities|Where-Object source_repo_path -ceq "src/msplatform/$relative")
+        $source=Join-Path $comsolPackageRoot $relative
+        if($identity.Count-ne1-or[IO.Path]::GetFullPath([string]$identity[0].snapshot_path)-ne[IO.Path]::GetFullPath($source)){
+          throw "Paired pulse COMSOL dependency is not bound to the frozen runtime: $relative"
+        }
+        $guard=Protect-ImmutablePaSource -Source $source -ExpectedBytes $identity[0].bytes -ExpectedSha256 $identity[0].sha256
+        $paGuards+=@([string]$guard.path)
+      }
+      . (Join-Path $comsolPackageRoot 'adapters/comsol/launcher/run_paired_pulse.ps1')
       . Invoke-PairedPulseComsol
     }elseif($Phase-eq'comparison'){
       $null=Invoke-PulsePython 'from msplatform.applications.paired_accelerator_pulse import compare_paired_accelerator_pulse;print(json.dumps(compare_paired_accelerator_pulse(*map(Path,sys.argv[1:]))))' @($planPath,(Join-Path $package.artifact_run_dir 'comsol/paired_pulse_observations.parquet'),(Join-Path $package.result_dir 'simion_pulse_baseline.json'),(Join-Path $package.result_dir 'comparison'))
     }else{throw 'Unknown closed paired pulse phase.'}
   }
-  Register-PulseInputs
 }catch{
   $failure=$_;$data=$failure.Exception.Data
   $writerUnknown=$writerUnknown-or[bool]$data['simion_first_batch_writer_unknown']-or[bool]$data['simion_first_batch_drain_error']-or($data.Contains('simion_wave_writer_completion_confirmed')-and-not[bool]$data['simion_wave_writer_completion_confirmed'])-or($data.Contains('observed_process_exit_confirmed')-and-not[bool]$data['observed_process_exit_confirmed'])

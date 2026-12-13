@@ -31,7 +31,8 @@ from msplatform.results.historical_joint_source import (
     write_loss_evidence, read_design_reference, validate_birth_clock_projection, validate_completed_source_batches,
     validate_measured_peak_source_reference, read_joint_json,
 )
-from msplatform.analysis.mr_observations import _prism_phase_space_diagnostic, collision_diagnostics, _collision_geometry_projection, extract_trajectory_samples
+from msplatform.analysis.mr_observations import _prism_phase_space_diagnostic, extract_trajectory_samples
+from msplatform.applications.mr_event_report import _collision_geometry_projection, collision_diagnostics
 from msplatform.applications.static_field_binding import load_binding
 
 

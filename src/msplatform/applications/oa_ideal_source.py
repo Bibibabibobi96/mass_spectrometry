@@ -160,10 +160,7 @@ def _freeze_worker_package(session: Any, frozen: dict[str, dict], *, seed: int,
                      "msplatform/inputs/__init__.py", "msplatform/inputs/oa_ideal_source_experiment.py",
                      "msplatform/applications/oa_ideal_worker.py", "msplatform/applications/oa_ideal_case.py", "msplatform/applications/oa_ideal_worker_context.py",
                      "msplatform/applications/oa_ideal_replay.py", "msplatform/applications/oa_ideal_acceptance.py",
-                     "msplatform/applications/oa_ideal_slope.py", "msplatform/components/catalog.py", "msplatform/components/model.py", "msplatform/components/registry.py",
-                     # assembly.__init__ imports accelerator_interface, whose
-                     # importlib.resources lookup requires the actual MR package.
-                     "msplatform/components/multi_reflection_tof/__init__.py"],
+                     "msplatform/applications/oa_ideal_slope.py", "msplatform/components/catalog.py", "msplatform/components/model.py", "msplatform/components/registry.py"],
         provider_root=provider.name, resource_suffixes=(".json", ".ps1", ".lua", ".m", ".gem", ".iob"),
         require_python_source=True)
     code_root = session.artifact_run_dir / "inputs/analysis_code"

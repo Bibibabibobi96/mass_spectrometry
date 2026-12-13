@@ -1,22 +1,6 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-function Get-ComsolRuntimeWritePaths {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$UserProfile,
-
-        [Parameter(Mandatory = $true)]
-        [string]$TempPath
-    )
-
-    return @(
-        (Join-Path $UserProfile '.comsol\v64\configuration\comsol'),
-        (Join-Path $UserProfile '.comsol\v64\tomcat\logs'),
-        $TempPath
-    )
-}
-
 function Test-ComsolDirectoryWriteAccess {
     param(
         [Parameter(Mandatory = $true)]

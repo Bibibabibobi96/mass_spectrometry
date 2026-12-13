@@ -21,7 +21,6 @@ from msplatform.adapters.simion.gem_domain import _numerical_box
 from msplatform.contracts.transport_interface import normalize_cell_mm_xyz
 from msplatform.adapters.simion.ip_geometry import render_grouped_ip_body
 from msplatform.adapters.simion.ip_compiler import _ip_physical_samples
-from msplatform.components.multi_reflection_tof.geometry_members import solid_bounds, analyzer_solid_sections
 from msplatform.components.shape_query import shape_bounds
 
 
@@ -206,12 +205,12 @@ def _polygon_mirror_witness(solid: Mapping[str, Any], domain: Mapping[str, Any],
 
 
 def _detector_samples(
-    solid: Mapping[str, Any], native_id: int, domain: Mapping[str, Any]
+    member: Mapping[str, Any], native_id: int, domain: Mapping[str, Any]
 ) -> list[dict[str, Any]]:
     origin, pitch, dimensions = (
         domain[key] for key in ("instance_origin_mm", "cell_mm_xyz", "dimensions")
     )
-    box = solid_bounds(solid)
+    box = member["bounds_mm"]
     gu = box_sample(
         _sample_box(box),
         None,
@@ -223,7 +222,6 @@ def _detector_samples(
     )
     if gu is None:
         raise ValueError("MR detector has no represented metal witness")
-    member = {"family": "detector", "index": 0, "bounds_mm": box}
     return [
         dict(label="detector_actual_metal", gu=gu, electrode_id=native_id),
         dict(
@@ -279,7 +277,7 @@ def _ip_asset(selected: Mapping[str, Any], electrode_groups: list[str], domain: 
 
 def render_complete_mr_geometry(*, plan, components, oa_id, mr_id, rf_id, poses, contract,
         group_roles, identities, domains, mappings, upstream_members, rf_members,
-        oa_geometry, rf_geometry, electrode_groups) -> CompiledSimionGeometry:
+        oa_geometry, rf_geometry, electrode_groups, members, detector_member) -> CompiledSimionGeometry:
     """Lower preselected MR-connected geometry into SIMION assets; no Assembly calls."""
     is_ip = oa_geometry is None
     if is_ip:
@@ -293,14 +291,6 @@ def render_complete_mr_geometry(*, plan, components, oa_id, mr_id, rf_id, poses,
     mr_design = components[mr_id]
     analyzer = _domain(domains["analyzer"], contract)
     detector = _domain(domains["detector"], contract)
-    members = analyzer_solid_sections(mr_design)
-    detector_member = {
-        "family": "detector",
-        "index": 0,
-        "part": 0,
-        "bounds_mm": solid_bounds(mr_design["detector"]),
-        "shape": copy.deepcopy(mr_design["detector"]),
-    }
     _require_contained(members, analyzer)
     _require_contained([detector_member], detector)
     names = list(group_roles[mr_id])
@@ -367,7 +357,7 @@ def render_complete_mr_geometry(*, plan, components, oa_id, mr_id, rf_id, poses,
             oa_id: upstream_samples,
             mr_id + "_analyzer": _mr_samples(mr_design, electrode_groups[0], mr_map, analyzer, members),
             mr_id + "_detector": _detector_samples(
-                mr_design["detector"], mr_map[detector_group], detector
+                detector_member, mr_map[detector_group], detector
             ),
         },
         "raw_witness_scope": {

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Iterator, Mapping
 
 from msplatform.assembly.accelerator_interface import (
-    CONFIG, ION_PROCESSOR, MODE, PROJECT, build_interface_proposal, load_selection,
+    ION_PROCESSOR, MODE, PROJECT, build_interface_proposal, load_selection,
 )
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
@@ -39,9 +39,10 @@ def _package_source(relative: str) -> Path:
 
 
 def _source_paths(reference_mr_run: Path, provider: str | None) -> tuple[str, dict[str, Path]]:
-    selected, selection = load_selection(CONFIG / "accelerator_interfaces.json", provider)
+    selection_path = _package_source(f"src/msplatform/components/{PROJECT}/config/accelerator_interfaces.json")
+    selected, selection = load_selection(selection_path, provider)
     sources = {
-        "accelerator_selection": CONFIG / "accelerator_interfaces.json",
+        "accelerator_selection": selection_path,
         "accelerator_dependency": _package_source(selection["dependency_contract"]),
         "reference_manifest": reference_mr_run / "run_manifest.json",
         "reference_trajectory": verified_reference(reference_mr_run, "simion/trajectory_contract.json"),

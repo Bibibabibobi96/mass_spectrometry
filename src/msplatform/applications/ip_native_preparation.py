@@ -201,6 +201,13 @@ def materialize_inputs(run: Path, config: dict[str, Any], *, configuration_files
     return compiled
 
 
+def enumerate_standalone_ip_sources(source_root: Path, *, resource_suffixes: tuple[str, ...]) -> list[str]:
+    """Select the standalone IP worker, not a joined RF–IP Assembly."""
+    selected = enumerate_python_sources(source_root, package_roots=("msplatform",),
+        provider_root="msplatform", resource_suffixes=resource_suffixes, require_python_source=True)
+    return [path for path in selected if not path.startswith("msplatform/components/rf_multipole/")]
+
+
 def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path | None = None,
             source_profile: str = "functional", configuration_directory: Path | None = None) -> None:
     """Freeze contracts, official HS1, RF kernel and shared release for one run."""
@@ -232,9 +239,8 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
         "src/msplatform/execution/resources/host_resource_policy.json"))
     runtime_resources.extend(native["dependencies"])
     runtime_resources.append(native["path_runtime"])
-    source_selection = dict(package_roots=(provider.name,), provider_root=provider.name)
-    core_sources = [resource_root / relative for relative in enumerate_python_sources(
-        resource_root, **source_selection, resource_suffixes=(".schema.json",))]
+    core_sources = [resource_root / relative for relative in enumerate_standalone_ip_sources(
+        resource_root, resource_suffixes=(".schema.json",))]
     runtime_resources.extend(path for path in core_sources if path.suffix != ".py")
     required_resources = [*runtime_resources, *(configuration / name for name in config_files.values()),
         simion_dir / "examples/collision_hs1/collision_hs1.lua"]

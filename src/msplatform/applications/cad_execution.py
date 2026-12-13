@@ -39,6 +39,37 @@ def _projection_sha256(projection, snapshot_record, options_record):
                                       options_sha256=options_record["sha256"]))
 
 
+def read_step_projection(request, *, snapshot, options, filename, representation,
+                         snapshot_record, options_record):
+    """Decode the exact owner-admitted neutral projection without a provider."""
+    if (not isinstance(request, dict) or set(request) != _REQUEST_FIELDS
+            or type(request["schema_version"]) is not int or request["schema_version"] != 2
+            or request["role"] != "assembly_step_export_request"
+            or request["representation"] != representation):
+        raise ValueError("unsupported CAD worker request")
+    for key, record in (("snapshot_record", snapshot_record), ("options_record", options_record)):
+        declared = request[key]
+        if (not isinstance(declared, dict) or declared.get("bytes") != record["bytes"]
+                or str(declared.get("sha256", "")).upper() != record["sha256"].upper()):
+            raise ValueError("CAD projection input differs from its manifest-bound record")
+    carrier = request["projection"]
+    if (not isinstance(carrier, dict) or set(carrier) != _PROJECTION_FIELDS
+            or carrier["filename"] != filename or carrier["representation"] != representation
+            or carrier["step_options"] != options or type(carrier["local_component"]) is not bool
+            or carrier["local_component"] != (snapshot.get("cad_target") == "component")
+            or carrier["neutral_members"] != snapshot.get("neutral_source", {}).get("members", {})):
+        raise ValueError("CAD projection differs from its frozen snapshot or options")
+    members, names = carrier["members"], carrier["names"]
+    if (not isinstance(members, list) or not members or not isinstance(names, list)
+            or len(members) != len(names) or not all(isinstance(name, str) and name for name in names)
+            or len({name.casefold() for name in names}) != len(names)):
+        raise ValueError("CAD projection requires one unique label per admitted member")
+    keys = [(row["instance_id"], row["member_id"]) for row in members]
+    if len(set(keys)) != len(keys):
+        raise ValueError("CAD projection contains duplicate member identities")
+    return dict(carrier, names=dict(zip(keys, names, strict=True)))
+
+
 def export_worker(path: str | Path, expected_projection_sha256: str) -> None:
     """Consume the frozen request using installed imports; no solver/GUI/source."""
     from msplatform.adapters.cadquery.step import export_assembly_step
@@ -73,21 +104,9 @@ def export_worker(path: str | Path, expected_projection_sha256: str) -> None:
     carrier = request["projection"]
     if _projection_sha256(carrier, request["snapshot_record"], request["options_record"]) != expected_projection_sha256:
         raise ValueError("CAD projection differs from its owner binding")
-    if (not isinstance(carrier, dict) or set(carrier) != _PROJECTION_FIELDS
-            or carrier["filename"] != step.name or carrier["representation"] != request["representation"]
-            or carrier["step_options"] != options or type(carrier["local_component"]) is not bool
-            or carrier["local_component"] != (snapshot.get("cad_target") == "component")
-            or carrier["neutral_members"] != snapshot.get("neutral_source", {}).get("members", {})):
-        raise ValueError("CAD projection differs from its frozen snapshot or options")
-    members, names = carrier["members"], carrier["names"]
-    if (not isinstance(members, list) or not members or not isinstance(names, list)
-            or len(members) != len(names) or not all(isinstance(name, str) and name for name in names)
-            or len({name.casefold() for name in names}) != len(names)):
-        raise ValueError("CAD projection requires one unique label per admitted member")
-    keys = [(row["instance_id"], row["member_id"]) for row in members]
-    if len(set(keys)) != len(keys):
-        raise ValueError("CAD projection contains duplicate member identities")
-    source_projection = dict(carrier, names=dict(zip(keys, names, strict=True)))
+    source_projection = read_step_projection(request, snapshot=snapshot, options=options,
+        filename=step.name, representation=request["representation"],
+        snapshot_record=request["snapshot_record"], options_record=request["options_record"])
     neutral = _owned_neutral_paths(root, snapshot)
     extra = {'neutral_paths': neutral} if neutral else {}
     projection = export_assembly_step(source_projection, destination=step, **extra)

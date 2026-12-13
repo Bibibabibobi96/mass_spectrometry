@@ -2,7 +2,7 @@
 from __future__ import annotations
 from msplatform.results.mr_bunch_source import read_bunch_source_state_table
 from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
-from msplatform.analysis import mr_observations as _mrtof_observations
+from msplatform.applications.mr_event_report import _collision_geometry_projection, collision_diagnostics
 import argparse
 import copy
 from msplatform.execution.retention import file_record
@@ -1236,7 +1236,7 @@ def materialize_trial(*, accelerator_geometry_authority, contract_path: Path, ac
         "nonaccelerator_mesh_mm_per_gu": list(
             simion["component_mesh_mm_per_gu"]["analyzer"]
         ),
-        "collision_geometry": _mrtof_observations._collision_geometry_projection(resolved),
+        "collision_geometry": _collision_geometry_projection(resolved),
         "accelerator_geometry_authority": copy.deepcopy(accelerator_geometry_authority),
         "native_corridor_priority_contract": {
             "path": str(priority_path.resolve()), "bytes": priority_path.stat().st_size,
@@ -1472,11 +1472,11 @@ def analyze_trial(*, log_path: Path, trial_receipt_path: Path, output_path: Path
                     "maximum_exit_transverse_velocity_bias_mm_per_us"
                 )
             ),
-            collision_geometry=trial.get("collision_geometry"),
             volume_particle_id_min=trial.get("source_volume_particle_id_min"),
             peak_analysis_contract=trial.get("peak_analysis_contract"),
             cohort_role=trial.get("source_cohort_role"),
         )
+        cohort.update(collision_diagnostics(events, trial.get("collision_geometry")))
         geometric_exit_reference = trial.get("accelerator_geometric_exit_reference")
         geometric_exit_validation = (
             _accelerator_geometric_exit_validation(

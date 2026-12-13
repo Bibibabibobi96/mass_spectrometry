@@ -60,9 +60,9 @@ def guard_current_static_field(store, manifest_record):
             simion_sha256=science.get('simion_identity',{}).get('executable_sha256'),builder_sha256=science.get('builder_identity',{}))
         if (identity!={'cache_key':source['cache_key'],'identity':expected}
                 or canonical_pa_family_cache_key(expected)!=source['cache_key']
-                or type(proof.get('schema_version')) is not int or proof['schema_version']!=1
+                or proof.get('coordinate_frame')!=plan['coordinate_frame']
                 or proof.get('pa_sha256')!=source['field_record']['sha256']
-                or not valid_cache_evidence(asset,validate_native_facts=validate_native_facts)):
+                or not valid_cache_evidence(asset,validate_native_facts=validate_native_facts,allow_legacy=False)):
             raise ValueError('current paired-static PA proof or common BVP identity differs')
         scope=current_managed_native_store()
         source.update(model_asset_id=model['asset_id'],claim_tokens=(model['claim_token'],cache_token))

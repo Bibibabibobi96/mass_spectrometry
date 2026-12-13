@@ -4,7 +4,7 @@ import importlib.util
 import unittest
 from unittest.mock import patch
 from msplatform.adapters.simion.assembly_geometry import _render_assembly_members_gem
-from msplatform.assembly.resolve_assembly import assembly_geometry_members
+from msplatform.assembly.factory import assembly_geometry_members
 
 
 def member(instance, group, name, shape, translation=(0,0,0), rotation=((1,0,0),(0,1,0),(0,0,1))):

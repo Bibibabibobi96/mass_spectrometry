@@ -166,7 +166,7 @@ def run(root, lua_provider):
     import msplatform.components.geometry_members as component_geometry_module
     import msplatform.assembly.resolve_assembly as geometry_members_module
     from msplatform.capabilities import capabilities
-    from msplatform.assembly.resolve_assembly import assembly_geometry_members
+    from msplatform.assembly.factory import assembly_geometry_members
     purelib=Path(sysconfig.get_paths()['purelib']).resolve()
     for module in (assembly,components,simion,generic_geometry,capability_module,component_geometry_module,geometry_members_module):
         assert Path(module.__file__).resolve().is_relative_to(purelib),module.__file__

@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-import argparse
-import csv
-import json
 import math
 from collections import defaultdict
-from pathlib import Path
 from typing import Any
 
 
@@ -118,24 +114,3 @@ def analyze(rows: list[dict[str, str]], contract: dict[str, Any]) -> dict[str, A
         "candidates": candidates,
         "claim_limit": contract["claim_limit"],
     }
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--samples", required=True, type=Path)
-    parser.add_argument("--contract", required=True, type=Path)
-    parser.add_argument("--output", required=True, type=Path)
-    args = parser.parse_args()
-    contract = json.loads(args.contract.read_text(encoding="utf-8-sig"))
-    with args.samples.open(newline="", encoding="utf-8-sig") as stream:
-        rows = list(csv.DictReader(stream))
-    metrics = analyze(rows, contract)
-    args.output.write_text(json.dumps(metrics, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(
-        f"ROUND_ROD_SCREEN=PASS PROJECT={metrics['project_id']} "
-        f"CANDIDATES={len(metrics['candidates'])} MODE=METRICS_ONLY"
-    )
-
-
-if __name__ == "__main__":
-    main()

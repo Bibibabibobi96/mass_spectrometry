@@ -17,7 +17,7 @@ from msplatform.adapters.comsol.assembly_geometry import project_geometry_member
 from msplatform.assembly.electrostatic_domain import ElectrostaticDomain
 from msplatform.assembly.geometry_primitives import world_bounds
 from msplatform.assembly.model import Assembly
-from msplatform.assembly.resolve_assembly import assembly_geometry_members
+from msplatform.assembly.factory import assembly_geometry_members
 from msplatform.contracts.machine_contracts import ContractError, validate_composition_plan_contract
 from msplatform.contracts.pulse import project_pulsed_voltage_groups, validate_pulse_timing, voltage_drive_study
 from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
@@ -169,6 +169,7 @@ def build_geometry(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[fl
     request = resolve_geometry_request(assembly, outer_box_mm=outer_box_mm, geometry_validation=geometry_validation)
     snapshot, projection, validation = request['assembly'], request['projection'], request['validation']
     from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
+    from msplatform.assembly import factory, resolve_assembly
     from msplatform.io.executable_files import missing_executable_files
 
     missing = missing_executable_files(comsol_tool_paths(context.tools))
@@ -187,7 +188,9 @@ def build_geometry(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[fl
         payload=dict(action='build_comsol_geometry', assembly=snapshot, projection=projection,
                      geometry_validation=validation, stage_policy=stage),
         committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[
-            authority, file_record(Path(__file__).resolve(), 'required_evidence')
+            authority, *(file_record(Path(module.__file__), 'required_evidence')
+                         for module in (factory, resolve_assembly)),
+            file_record(Path(__file__).resolve(), 'required_evidence'),
         ],
         retention=stage['artifact_retention'], expected_operation_ids=('build_geometry', 'reopen_geometry'),
         operation_dependencies={'reopen_geometry': ['build_geometry']},

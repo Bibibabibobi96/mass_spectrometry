@@ -130,6 +130,10 @@ run 身份与显示标签分开；未支持的组合明确拒绝，不增加友�
 
 以上游可更换的联合模型为例：Assembly 负责装配和连接；换注入组件或增设上游导引件后，同一分析器调压流程仍消费由当前装配提供的入口粒子、坐标和时钟，不读取旧装配的预设或默认值。是否支持具体组合，以该组合的已验证合同为准。
 
+每个 Component、Assembly、功能模块和具名 compute 能力须能从同一安装包按已声明的依赖独立导入和使用；隔离不等于零依赖。跨模块数据走现有公开类型、参数或显式产物引用；允许经声明的公共依赖，不得导入兄弟模块的私有实现、反向调用上层，或靠无关包、源码工作区及隐式资源凑齐依赖。Assembly 拥有组合、位姿及具名连接的科学准入；通用几何、求解器和执行机制只消费已准入事实，不识别具名 Assembly，也不为隔离而删除其科学校验。
+
+验收按实际变更边界选最小证据：从安装包在工作区外独立导入并调用公开路径，验证没有无关组件或作者目录时仍可使用；涉及装配准入时，同时保留有效组合的正例和不符合当前物理合同的冻结快照拒绝例。只检查静态导入不代替实际调用；不为每个组合另建框架或重复门禁。
+
 CLI 只把用户输入转成具名请求并报告结果，与 Python 入口共用同一个领域应用操作。新增能力不用同时新增 CLI、通用分派和具名转发；只增加明确需要的入口，已承诺的导入路径、签名和拒绝行为不因减层而破坏。不为分派新建注册平台或抽象层。
 
 目录名不提供额外导入权限；具体已声明依赖由
@@ -219,6 +223,79 @@ simulation_repo/
 
 顶层旧根`common/`、`projects/`、`integrations/`已退役；当前生产代码与文档不得要求从这些根执行。
 测试按实现职责归入根`tests/`，历史run和manifest中的原路径保持原字节，只用于追溯。
+
+### 现行模块盘点与隔离边界
+
+下表是 `fd1ec32e` 的 Git 跟踪盘点：名称表示当前落点，职责表示应守的边界，不代表已通过隔离验收。列出全部安装顶层包与直接模块、全部 Component 包及 Assembly 分组；下钻仅在有独立职责处列名，不把每个实现文件当成新模块。活动实现与冻结历史分开。
+
+| `src/msplatform/` 当前落点 | 职责与隔离边界 |
+|---|---|
+| `__init__.py`、`__main__.py`、`cli.py` | 包身份及命令入口；只解析、分派既有 API、呈现结果，不拥有科学或执行策略，不因 import 启动工具。 |
+| `capabilities.py` | 查询版本化能力与缺口；调用现有准入声明，不运行工具，不把支持能力等同验证资格。 |
+| `components` | 部件物理设计、几何、电极、端口与专属科学；只公开合同，不读取其他部件私有实现或应用执行。 |
+| `assembly` | 声明实例、位姿、端口、覆盖与具名联合科学；消费部件公开合同，不复制部件模型，不调用商业软件。 |
+| `compute` | 公开类型和稳定的计算入口；只保留有语义的组合，分派给正式应用，不承担过程、归档或物理定义。 |
+| `applications` | 唯一领域准入与调用编排；连接明确请求、科学所有者、适配器和产物，不另造公共机制。 |
+| `contracts` | 类型、schema、单位及可复验身份；不得反导应用、部件或供应商。 |
+| `inputs` | 解析并校验显式作者输入和产物引用，不默认扫描仓库及作者目录，不触发求解。 |
+| `examples` | 随安装包交付的最小示例和共享见证配置，显式选用；不等于研究默认配置。 |
+| `physics` | 共享常量及物理量关系；只消费中立数据，不知道几何所有者或运行环境。 |
+| `fields` | 场表示、编排所需的中立采样说明及数学操作；不从项目名推断模型或发布范围。 |
+| `gas` | 共享气体状态和气体物理合同；不反导某组件、输出存储或厂商碰撞实现。 |
+| `particle_release` | 根据显式参数生成／校验初始粒子；不读取某组件的私有源默认值，不承担追踪。 |
+| `tracing` | 共享追踪模型、运行语义与物理状态；消费已声明场、边界及源，不认识具体流程。 |
+| `analysis` | 纯分析算法及共享数值判据；输入明确，不为缺数据触发补算或反查项目。 |
+| `visualization` | 由给定数据及显示参数生成图表；不反导科学项目、Store 或求解器。 |
+| `io` | 通用 I/O、文件身份及可验证读写；不定义科学产品、装配、计划或归档策略。 |
+| `results` | 规范产品和已封存结果的公开冷读；不重新求解、发布或判断科学适用性。 |
+| `adapters`（`cadquery`、`comsol`、`simion`） | 独立技术实现：分别编码 CAD、COMSOL 与 SIMION 原生接口；只接收已准入的几何、物理、数值和输入记录，不识别命名装配或反导另一适配器。 |
+| `execution` | 宿主、启动、资源过程、writer/恢复和受管发布；消费显式操作、约束及回调，不做科学选择。 |
+| `storage` | Store 身份、登记、引用、保留、容量与清理；不解释组件、场模型或结果科学含义。 |
+
+| 当前 Component 包 | 独立物理职责（组合仍归 Assembly） |
+|---|---|
+| `orthogonal_accelerator` | OA 二区／三区的几何、驱动与独立源/聚焦合同。 |
+| `single_reflection_tof` | 单反射 TOF 漂移、反射镜、命名电极及探测面。 |
+| `single_reflection_oa_tof` | 历史复合身份和仍有真实消费者的联合科学／记录入口；**不是**新装配可注册的复合部件，不给旧执行增兼容。 |
+| `multi_reflection_tof` | MR 反射镜、棱镜、条带及其电压/几何权威；可替换入口的物理匹配由具名装配负责。 |
+| `rf_multipole` | 四／六／八极杆模型与 RF 场、相位、杆组合同；不拥有其他部件的粒子事件。 |
+| `ion_processor` | 双压力区、RF 导引与捕获/释放、独立 IP 事件；通过已声明入口接收上游状态。 |
+| `dual_cone_tandem_quadrupole` | 双锥串联四极杆及其结构、气体/传输物理；不接管通用杆组或执行。 |
+| `apertured_tube_electron_impact_ion_source` | 开孔长管 EI 源机械与物理参数；不拥有公共 COMSOL 执行。 |
+| `transverse_helical_filament_wehnelt_electron_gun` | Wehnelt 与横置灯丝实体、机械/电学合同；不规定通用电子终态。 |
+| `__init__.py`、`catalog.py`、`model.py`、`registry.py`、`cad_geometry.py`、`geometry_members.py`、`shape_query.py` | `components/` 共享门面、公开组件对象、已知 provider 注册和中立形状/成员投影；不是研究分派或装配策略宿主。 |
+
+| 当前 `assembly/` 分组 | 职责与隔离边界 |
+|---|---|
+| `__init__.py`、`factory.py`、`model.py`、`identity.py`、`resolve_assembly.py` | 显式组装、独立快照、物理身份与通用投影；只在具名准入处做专有匹配，投影不反调具名模型。 |
+| `connection.py`、`port_mating.py`、`containment.py`、`geometry_primitives.py` | 配对、孔口、包含和位姿几何规则；RF–IP、RF–OA 具名入口在此核对应真实连接，不让通用求解器重新推断。 |
+| `electrode_binding.py`、`electrostatic_domain.py`、`detector_surface.py`、`scalar_domain_coverage.py`、`scalar_interiors.py`、`scalar_representation.py` | 投影电极、探测面与连续场作用域/覆盖事实；只输出合同，不决定供应商网格或结果。 |
+| `accelerator_interface.py`、`ip_mr_connection.py`、`ip_mr_scalar_basis.py`、`ip_mr_collision_priority.py`、`dual_cone_source_placement.py` | 加速入口提案、IP–MR 配对/基底/碰撞优先级及双锥源位姿；各只负责选定组合的科学事实，不能被无关装配默认加载。 |
+| `models/` 的 `models/__init__.py`、`models/oa_mr.py`、`models/oa_mr_flight.py`、`models/oa_mr_observations.py`、`models/mr_cad.py`、`models/mr_static_field.py` | OA–MR、IP–MR（及 RF→IP→MR）相关具名机械与飞行观察、MR CAD/静场投影；不混同不同组合的证据或引入运行状态。 |
+| `models/oa_tof/` 的 `__init__.py`、`frontend.py`、`layout.py`、`mechanical_contacts.py`、`split_geometry.py`、`split_fields.py` | OA–SRTOF 及 RF 前端组合选择、几何与局部/全局场合同；消费部件，不跑场或追踪。 |
+| `models/oa_tof/` 的 `accelerator_reflectron.py`、`axial_focusability.py`、`axial_ideal.py`、`conditional_focusability.py`、`design_compilation.py`、`finite_interval_design_compiler.py`、`ideal_root_solver.py`、`ideal_time_of_flight.py` | 联合加速－反射的解析/理想设计与求根；纯科学实现，不受 Solver 或运行配置目录控制。 |
+| `models/oa_tof/` 的 `ideal_acceptance_density.py`、`ideal_acceptance_design.py`、`ideal_acceptance_experiment.py`、`ideal_acceptance_linear_design.py`、`ideal_acceptance_theory.py`、`ideal_source_comparison.py`、`ideal_source_working_points.py` | 联合接受度和源/工作点数值比较；只接收入参，不以某次研究或运行名选方法。 |
+| `models/oa_tof/` 的 `paired_control_derivative.py`、`paired_static_field.py`、`physical_control.py`、`real_field_selection.py`、`real_field_sensitivity.py`、`three_zone_numerics.py`、`three_zone_oracle.py`、`three_zone_resolved_design.py`、`three_zone_response.py`、`three_zone_robustness.py`、`three_zone_search.py`、`two_zone_benchmark.py` | 具名联合静场选择、响应、敏感度及二区/三区对比；不负责原生调度、发布或全仓默认设置。 |
+
+| 当前 `compute/` 公开请求与门面 | 独立能力边界 |
+|---|---|
+| `__init__.py`、`api.py`、`inputs.py`、`capability_planning.py` | 稳定入口、类型及显式预检；不复制分析算法、资源执行或物理设定。 |
+| `cad.py`、`sampling.py`、`simion_layout_registration.py` | 几何导出、场采样和显式技术登记请求；不读取某研究的默认网格或装配。 |
+| `trace_input.py`、`reference_trace.py`、`trajectory_analysis.py` | 连续追踪输入、独立参考追踪及结果分析；以类型和产物相连，不互相绕过准入、重开写入。 |
+| `gas_flow.py`、`ion_processor.py`、`wehnelt_model.py`、`rf_transport.py`、`rf_mass_filter_l1.py` | 具名部件/物理能力请求；只保留已承诺的公开入口，不为同义转发增加实现。 |
+| `oa_focus.py`、`oa_design.py`、`oa_acceptance.py`、`oa_ideal_grid.py`、`oa_mr_timing.py`、`reflectron_compensation.py` | OA、反射器及装配联合计算的公开输入和必要组合；科学判据各归自身所有者。 |
+| `oa_cross_solver_reanalysis.py`、`oa_field_diagnostics.py`、`oa_field_reanalysis.py`、`oa_two_zone_comsol.py`、`oa_two_zone_simion.py`、`paired_accelerator_pulse.py`、`paired_static_field.py` | 具名场诊断、对照和执行请求；分别复用公共产物与适配器，不把技术细节反向带入科学或组件。 |
+
+| 仓库作者、构建与验证区 | 现状及边界 |
+|---|---|
+| `research/` | 仅 `reference_field_response`、`reference_injection_velocity`、`reference_trace`：6 份 TOML、2 份 Markdown。由作者选入现有 API，未发现运行时反向扫描。 |
+| `presets/` | 该快照无 Git 跟踪目录或文件；如确需出现，只持有显式选择的共享作者配置，不自动发现或执行。 |
+| `pyproject.toml`、`requirements-lock.txt`、`requirements-cad-step-lock.txt` | 构建和依赖锁定；只描述可安装性，不能为求解或科学行为补隐式依赖。 |
+| `tests/` | 行为、边界、隔离安装及必要原生对比；运行时不依赖测试夹具。 |
+| `tools/repository/`、`.github/workflows/`、`.githooks/`、`.agents/` | 开发、CI、提交检查及协作；不能成为已安装计算的依赖。 |
+| `docs/`、`README.md`、`AGENTS.md`、`CLAUDE.md`、`.gitattributes`、`.gitignore` | 导航、规范、冻结历史、协作规则与 Git 元数据；不承载生产可执行入口。 |
+
+当前已识别的隔离缺口包括：普通装配导入触及 MR 私有资源、通用几何投影回调 OA–MR 具名检查、IP 事件校验借用 RF 专用边界。区别于可接受的显式科学复用（如具名装配消费组件合同），这些留在 D 验收范围，修复后按实际依赖链独立复验，不凭目录表视为完成。
 
 ### 部件、实例与组装
 

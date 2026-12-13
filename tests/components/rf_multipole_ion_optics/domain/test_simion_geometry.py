@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from msplatform.components.rf_multipole.interface_geometry import build_enclosure_layout
-from msplatform.components.rf_multipole.round_rod_geometry import build_rod_array
+from msplatform.components.round_rod_geometry import build_rod_array
 from msplatform.adapters.simion.rf_geometry import (
     physical_electrode_view, render_axis_mapped_segmented_rod_array_gem,
     render_gem, render_physical_gem, render_grouped_rod_array_gem,

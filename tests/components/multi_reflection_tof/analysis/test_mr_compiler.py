@@ -146,7 +146,7 @@ class CompleteMRGeometryTest(unittest.TestCase):
         unusable["cell_mm_xyz"] = dict.fromkeys("xyz", 1000000.0)
         unusable["dimensions"] = dict.fromkeys(("nx", "ny", "nz"), 2)
         with self.assertRaises(ValueError):
-            _detector_samples(ass.components_resolved[mr_id]["detector"], 1, unusable)
+            _detector_samples(g.frontend_geometry["physical_members"][mr_id][-1], 1, unusable)
         body = _analyzer_geometry_lines(
             ass.components_resolved[mr_id], native_group_ids=permutation, electrode_groups=electrode_groups
         )
@@ -283,6 +283,30 @@ class CompleteMRGeometryTest(unittest.TestCase):
         )
         old_components = {k: (old_oa if k == oa_id else m) for k in cs}
         old_ass = assemble(plan["composition"], old_components)
+        from msplatform.applications.cad_projection import resolve_step_projection
+        from msplatform.applications.comsol_tracing import project_assembly_geometry
+        from msplatform.assembly.factory import assembly_geometry_members
+
+        def snapshot(assembly):
+            return {key: getattr(assembly, key) for key in (
+                'composition_plan', 'components_resolved', 'components_source')}
+
+        def cad(value):
+            return resolve_step_projection(value, representation='physical_solids',
+                                           options={'write_pcurves': True, 'precision_mode': 0})
+
+        def comsol(value):
+            return project_assembly_geometry(value, outer_box_mm={'min': [-10000] * 3, 'max': [10000] * 3})
+
+        clean = snapshot(ass)
+        members = assembly_geometry_members(clean)
+        self.assertEqual(tuple(cad(clean)['members']), members)
+        self.assertEqual(tuple(comsol(clean)['members']), members)
+        invalid = snapshot(old_ass)
+        for consumer in (assembly_geometry_members, cad, comsol):
+            with self.subTest(consumer=consumer), self.assertRaisesRegex(
+                    ValueError, 'selected canonical OA mechanics differ from MR matching authority'):
+                consumer(invalid)
         try:
             compile_admitted_mr_geometry(
                 old_ass,

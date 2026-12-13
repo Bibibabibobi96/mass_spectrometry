@@ -17,6 +17,65 @@ PARTICLE_STATE_COLUMNS = [
 ]
 
 
+SECTION_EVENT_STATUSES = ("alive", "transmitted", "lost", "timeout", "unknown")
+SECTION_TERMINAL_REASONS = (
+    "none", "acceptance_surface", "acceptance_radius", "acceptance_aperture",
+    "electrode", "radial_escape", "backward_escape",
+    "timeout", "solver_stop", "unknown",
+    "time_window_end", "ended_without_loss_evidence", "terminal_cause_unresolved",
+)
+
+
+def _close(actual: float, expected: float, tolerance: float, label: str) -> None:
+    if not math.isfinite(actual) or not math.isfinite(expected) or abs(actual - expected) > tolerance:
+        raise AssertionError(f"{label}: actual={actual:.15g} expected={expected:.15g}")
+
+def validate_section_event_rows(rows, sources, frequency_hz, phase_rad, *, enums,
+                                columns=PARTICLE_STATE_COLUMNS, planes=()):
+    """Validate a component-declared engineering-unit section-event cohort."""
+    by_id: dict[int, dict[str, dict[str, str]]] = {}
+    counts = {event: 0 for event in enums["event"]}
+    for row in rows:
+        particle_id = int(row["particle_id"])
+        event = row["event"]
+        if (event not in enums["event"] or row["status"] not in enums["status"]
+                or row["terminal_reason"] not in enums["terminal_reason"]):
+            raise AssertionError(f"invalid event/status/reason for particle {particle_id}")
+        if event in by_id.setdefault(particle_id, {}):
+            raise AssertionError(f"duplicate event {event} for particle {particle_id}")
+        by_id[particle_id][event] = row
+        counts[event] += 1
+        if not all(math.isfinite(float(row[name])) for name in columns[4:]):
+            raise AssertionError(f"non-finite state value for particle {particle_id} event {event}")
+        if not 0 <= float(row["rf_phase_rad"]) < 2 * math.pi + 1e-12:
+            raise AssertionError("RF phase outside [0, 2pi)")
+        if float(row["kinetic_energy_eV"]) < 0 or float(row["radial_position_mm"]) < 0:
+            raise AssertionError("negative energy or radius")
+
+    if sorted(by_id) != sorted(sources):
+        raise AssertionError("particle IDs do not match the input table")
+    for particle_id, expected in sources.items():
+        events = by_id[particle_id]
+        if "source" not in events or "terminal" not in events:
+            raise AssertionError(f"particle {particle_id} lacks source or terminal event")
+        source = events["source"]
+        for name, value in expected.items():
+            tolerance = 1e-6 if name.startswith("velocity_") else 1e-9
+            _close(float(source[name]), value, tolerance, f"particle {particle_id} source {name}")
+        expected_phase = (2 * math.pi * frequency_hz * float(source["time_us"]) * 1e-6 + phase_rad) % (2 * math.pi)
+        _close(float(source["rf_phase_rad"]), expected_phase, 1e-9, f"particle {particle_id} source RF phase")
+        for event, expected_z, label in planes:
+            if expected_z is not None and event in events:
+                _close(float(events[event]["axial_z_mm"]), expected_z, 1e-9, label)
+    return {
+        "status": "PASS",
+        "particles": len(sources),
+        "rows": len(rows),
+        "event_counts": counts,
+        "source_identity": "PASS",
+        "plane_identity": "PASS",
+    }
+
 # Existing project-world observation columns; distinct from the SI state product.
 PROJECT_PHASE_SPACE_COLUMNS = ("x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us")
 

@@ -45,4 +45,4 @@ def _ip_members(resolved):
     return tuple(result)
 
 
-DESCRIPTOR=ProviderDescriptor('ion_processor','ion_processor',resolve,validate,members,('msplatform.components.ion_processor','msplatform.components.rf_multipole'))
+DESCRIPTOR=ProviderDescriptor('ion_processor','ion_processor',resolve,validate,members,('msplatform.components.ion_processor','msplatform.components.rf_multipole','msplatform.components.round_rod_geometry'))

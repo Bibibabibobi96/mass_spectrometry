@@ -839,6 +839,7 @@ print(json.dumps(dict(alpha=rows[0].interpolation_alpha, lower=rows[0].lower_anc
         _, vendor = self.make_prepare_fixture()
         functional.prepare(self.run, PROJECT, vendor)
         closure = self.run / "inputs/code"
+        self.assertFalse((closure / "src/msplatform/components/rf_multipole").exists())
         detached = Path(self.temporary.name)/"detached"
         for name in ("inputs","simion","results"):(detached/name).mkdir(parents=True)
         functional.write_json(detached/"run_config.json", {"schema_version":1})
@@ -1061,7 +1062,8 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         result = self.analyze_fixture()
         self.assertEqual(result["terminal_reasons"]["downstream_domain_exit"], 1)
         self.assertEqual(result["identity_validation"]["status"], "PASS")
-        self.assertNotIn("downstream_domain_exit", population_analysis.ENUMS["terminal_reason"])
+        from msplatform.contracts.particle_events import SECTION_TERMINAL_REASONS
+        self.assertNotIn("downstream_domain_exit", SECTION_TERMINAL_REASONS)
 
     def test_downstream_exit_rejects_false_plane_direction_and_missing_authority(self) -> None:
         for mutation in ("position", "velocity", "missing", "unbound", "event"):
