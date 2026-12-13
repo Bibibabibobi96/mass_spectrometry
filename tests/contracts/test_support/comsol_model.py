@@ -22,7 +22,7 @@ def inert_native(arguments, *, model_relative_paths, failure=None):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"EXPLICIT_INERT_MPH_NOT_A_COMSOL_MODEL")
     elif failure == "tamper_stage":
-        models[0].write_bytes(b"MODIFIED_BY_INERT_VERIFIER")
+        models[0].write_bytes(models[0].read_bytes()[::-1])
     elif failure == "tamper":
         model.write_bytes(b"MODIFIED_BY_INERT_VERIFIER")
     runtime = Path(value("-RunDir")) / "comsol_tmp"

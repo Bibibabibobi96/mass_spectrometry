@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 from msplatform import cli
 from msplatform.adapters.comsol import model_execution, wehnelt_model
 from msplatform.applications import electron_source_models
+from msplatform.io.file_identity import file_sha256
 from tests.contracts.test_support.comsol_model import InertComsolSession
 
 PROJECT = Path(__file__).resolve().parents[2] / "src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun"
@@ -43,8 +44,12 @@ class WehneltModelTests(unittest.TestCase):
             session = InertComsolSession(Path(directory) / "run", model_relative_paths=wehnelt_model.NATIVE_MODEL.model_relative_paths)
             resolved = build_request.resolve_wehnelt_build_request(*inputs(),
                 mode_id="build_only_smoke", evidence_particle_count=3)
-            result = model_execution.execute_unsolved_model(session, resolved=resolved,
-                limits={"explicit": 1}, spec=wehnelt_model.NATIVE_MODEL)
+            with patch("msplatform.io.manifest_records.file_sha256", wraps=file_sha256) as digest:
+                result = model_execution.execute_unsolved_model(session, resolved=resolved,
+                    limits={"explicit": 1}, spec=wehnelt_model.NATIVE_MODEL)
+            models = [session.run_dir / name for name in wehnelt_model.NATIVE_MODEL.model_relative_paths]
+            reads = [call.args[0] for call in digest.call_args_list if call.args[0] in models]
+            self.assertCountEqual(reads, models * 2)
             self.assertEqual([row[0] for row in session.calls], ["build_model", "verify_model"])
             task = (session.input_dir / "build_model.m").read_text(encoding="utf-8")
             self.assertIn("result=build_wehnelt_model(", task)
@@ -53,7 +58,8 @@ class WehneltModelTests(unittest.TestCase):
             self.assertEqual(product["kind"], "prepared_model")
             self.assertEqual(product["metadata"]["field_status"], "not_solved")
             self.assertEqual(product["metadata"]["scientific_qualification"], "not_granted")
-            self.assertTrue({"model", "model_stage_1", "model_stage_2"} <= product["data"].keys())
+            self.assertEqual([product["data"][key] for key in ("model_stage_1", "model_stage_2", "model")],
+                             session.calls[1][1]["immutable_input_records"][-3:])
             self.assertEqual(len(session.calls[1][1]["immutable_input_records"]),
                              len(session.calls[0][1]["immutable_input_records"]) + 3)
             for path in session.run_dir.rglob("*"):

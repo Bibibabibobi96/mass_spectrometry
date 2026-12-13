@@ -132,10 +132,10 @@ def execute_unsolved_model(session, *, resolved: dict, limits: Mapping[str, Any]
                      "-ReportPath", str(bootstrap), "-StartupAttempts", "1", "-RunId", session.run_id,
                      "-RunDir", str(runtime), "-CompletionPath", str(completion)]
         guards = [*sources, contract_record, task_record]
-        guards.extend(original_models)
         run_private_comsol_process(session, operation, completion=completion, bootstrap=bootstrap,
                                    executable=session.context.powershell_executable, arguments=arguments,
-                                   role="COMSOL", stage="solver", limits=limits, immutable_input_records=guards)
+                                   role="COMSOL", stage="solver", limits=limits,
+                                   immutable_input_records=[*guards, *original_models])
         for record in guards:
             verify_record("COMSOL immutable input", record)
         require_launcher_completion(completion, session.run_id)
@@ -152,8 +152,6 @@ def execute_unsolved_model(session, *, resolved: dict, limits: Mapping[str, Any]
                     or set(value.get("study_tags", [])) != {"std1", "std2"}
                     or set(value.get("solver_tags", [])) != {"sol1", "sol2"}):
                 raise ValueError("COMSOL cold verifier lacks unsolved geometry/mesh/physics/solver evidence")
-            for record in original_models:
-                verify_record("COMSOL model unchanged by cold verification", record)
         else:
             if (value.get("geometry_built") is not True or value.get("mesh_built") is not True
                     or value.get("electrostatics_solved") is not False
@@ -165,9 +163,10 @@ def execute_unsolved_model(session, *, resolved: dict, limits: Mapping[str, Any]
                     field_status="not_solved", source_status="not_requested", scientific_qualification="not_granted",
                     native_reopen_verified=True, compute_calls_requested=0)
     records = {name: file_record(path, "required_evidence") for name, path in reports.items()}
-    records.update(model=file_record(model, "solver_native_binary"), resolved_contract=contract_record)
-    records.update({"model_stage_" + str(index): file_record(path, "solver_native_binary")
-                    for index, path in enumerate(models[:-1], 1)})
+    for record in original_models:
+        verify_record("COMSOL model unchanged by cold verification", record)
+    records.update(model=original_models[-1], resolved_contract=contract_record)
+    records.update({"model_stage_" + str(index): record for index, record in enumerate(original_models[:-1], 1)})
     return dict(status="success", summary=metadata, output_paths=[*map(str, models), *map(str, reports.values())],
         required_output_paths=[*map(str, models), *map(str, reports.values())], retention_preserve_paths=[],
         manifest_extra_fields=dict(products=dict(model=dict(schema_version=1, kind="prepared_model", status="complete",
