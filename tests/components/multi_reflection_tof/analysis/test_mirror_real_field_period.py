@@ -46,7 +46,6 @@ class MirrorRealFieldPeriodTest(unittest.TestCase):
             events = {}
             for particle in probe['particles']:
                 direction = particle['direction_z']
-                kind = particle['probe_kind']
                 first_x = particle['initial_alpha_rad']
                 first_alpha = -particle['initial_x_mm']
                 for phase, turns in (('first_return', 1), ('full_return', 2)):

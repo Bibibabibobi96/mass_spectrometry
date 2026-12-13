@@ -13,7 +13,7 @@ from msplatform.applications.mr_operating_point import (
 )
 from msplatform.compute.api import calculate
 from msplatform.inputs.mr_operations import MrOperatingPointRequest
-from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
+from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
 
 
 def mirror_mesh_fixture():

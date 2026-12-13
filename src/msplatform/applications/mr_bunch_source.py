@@ -20,7 +20,7 @@ from msplatform.results.mr_bunch_source import (
 from msplatform.components.multi_reflection_tof.bunch_source import (
     validate_bunch_receipt_identity, validate_bunch_source_rows,
     deterministic_ideal_bunch_states, bunch_identity,
-    _SAMPLING_METHOD, _SLOW_ENERGY_SAMPLING_METHOD, _SLOW_ENERGY_PAIRS_SAMPLING_METHOD,
+    _SLOW_ENERGY_SAMPLING_METHOD, _SLOW_ENERGY_PAIRS_SAMPLING_METHOD,
     _ABERRATION_SENTINEL_SAMPLING_METHOD, _EXTENDED_ABERRATION_SENTINEL_SAMPLING_METHOD,
     _FORMAL_VOLUME_SAMPLING_METHOD, _GAUSSIAN_VOLUME_SAMPLING_METHOD,
     _CONTROLLED_DIAGNOSTIC_COHORT_ROLE, _FORMAL_VOLUME_COHORT_ROLE,
