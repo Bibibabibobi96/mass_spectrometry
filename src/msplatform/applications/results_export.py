@@ -86,7 +86,8 @@ def export_csv(kind: str, reference: Path | Mapping, output: Path, *,
         target = _export_destination(output, publication)
         regular_run = _claim_publication(held, selected, publication, artifact_root)
         with (guarded_input_records((record,), output_paths=(target,)),
-              csv_tables._open_export_batches(kind, record, table, publication) as (schema, batches)):
+              csv_tables._open_export_batches(kind, record, table, publication,
+                  store_run_id=regular_run[1] if regular_run is not None else None) as (schema, batches)):
             target.parent.mkdir(parents=True, exist_ok=True)
             if _export_destination(output, publication) != target:
                 raise ValueError("CSV export destination changed")

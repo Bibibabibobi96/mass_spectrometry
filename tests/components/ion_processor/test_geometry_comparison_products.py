@@ -52,7 +52,7 @@ class GeometryProductTests(unittest.TestCase):
             stage_variance_budget=intervals,plane_particles=[r for c in spatial for r in c['states']],
             plane_statistics=plane_stats,mother_census=census,all_losses=losses)
         for name,rows in expected.items():
-            table=product.read_geometry_comparison_table(self.result['summary'],name)
+            table=product.read_geometry_comparison_table(self.result['summary'],name,store_run_id=self.result['store_run_id'])
             if name in {'mother_census','all_losses'}:
                 rows=[{k:None if v=='' else float(v) if k not in product._STRINGS|product._INTS|{'extracted'}
                     and isinstance(v,str) else v for k,v in row.items()} for row in rows]
@@ -94,15 +94,21 @@ class GeometryProductTests(unittest.TestCase):
                     manifest['files'][item.relative_to(copied).as_posix()]={k:record[k] for k in ('bytes','sha256')}
                 manifest_path.write_text(json.dumps(manifest),encoding='utf-8')
                 with self.assertRaises(ValueError):
-                    product.read_geometry_comparison_table(file_record(summary_path),'stage_particles')
+                    product.read_geometry_comparison_table(file_record(summary_path),'stage_particles',store_run_id=self.result['store_run_id'])
 
     def test_streamed_batches_keep_schema_values_and_global_identity(self):
-        with product.open_geometry_comparison_table(self.result['summary'],'stage_particles',batch_size=2) as (schema,batches):
+        with product.open_geometry_comparison_table(self.result['summary'],'stage_particles',batch_size=2,store_run_id=self.result['store_run_id']) as (schema,batches):
             parts=list(batches)
         self.assertGreater(len(parts),1)
         self.assertTrue(all(batch.num_rows<=2 for batch in parts))
+
+        self.assertNotEqual(self.published.name, self.result["store_run_id"])
+        with self.assertRaisesRegex(ValueError, "Store identity differs"):
+            with product.open_geometry_comparison_table(self.result["summary"], "stage_particles",
+                                                        batch_size=2, store_run_id="0" * 32):
+                pass
         self.assertEqual(pa.Table.from_batches(parts,schema=schema),
-                         product.read_geometry_comparison_table(self.result['summary'],'stage_particles'))
+                         product.read_geometry_comparison_table(self.result['summary'],'stage_particles',store_run_id=self.result['store_run_id']))
         copied=self.root/'duplicate'/self.published.name
         shutil.copytree(self.published,copied)
         summary_path=copied/'summary.json';summary=json.loads(summary_path.read_text())
@@ -117,12 +123,12 @@ class GeometryProductTests(unittest.TestCase):
             manifest['files'][item.relative_to(copied).as_posix()]={k:record[k] for k in ('bytes','sha256')}
         manifest_path.write_text(json.dumps(manifest),encoding='utf-8')
         with self.assertRaisesRegex(ValueError,'duplicate scientific identity'):
-            with product.open_geometry_comparison_table(file_record(summary_path),'stage_particles',batch_size=2) as (_,batches):
+            with product.open_geometry_comparison_table(file_record(summary_path),'stage_particles',batch_size=2,store_run_id=self.result['store_run_id']) as (_,batches):
                 # Even early consumers must validate the later batches before publication.
                 next(batches)
         for invalid in (True,0,-1,1.0):
             with self.assertRaises(ValueError):
-                with product.open_geometry_comparison_table(self.result['summary'],'stage_particles',batch_size=invalid):
+                with product.open_geometry_comparison_table(self.result['summary'],'stage_particles',batch_size=invalid,store_run_id=self.result['store_run_id']):
                     pass
 
     def test_public_csv_export_uses_selected_store_and_preserves_published_geometry(self):
@@ -140,7 +146,7 @@ class GeometryProductTests(unittest.TestCase):
                 with self.subTest(table=name, target=target), self.assertRaises(SystemExit) as failure:
                     main([*base, '--table', name, '--output', str(target)])
                 self.assertEqual(failure.exception.code, 2)
-        table = product.read_geometry_comparison_table(self.result['summary'], 'plane_particles')
+        table = product.read_geometry_comparison_table(self.result['summary'], 'plane_particles',store_run_id=self.result['store_run_id'])
         with output.open(encoding='utf-8', newline='') as stream:
             rows = list(csv.reader(stream))
         self.assertEqual(rows[0], table.column_names)
@@ -161,5 +167,5 @@ class GeometryProductTests(unittest.TestCase):
             app.compare_ion_processor_geometry(self.request,artifact_store=self.store,budget_bytes=64*1024**2,
                 output_directory=Path(self.request.cases[0].source_manifest['path']).parent)
         with self.assertRaises(ValueError):
-            product.read_geometry_comparison_table(self.result['summary'],'not_a_table')
+            product.read_geometry_comparison_table(self.result['summary'],'not_a_table',store_run_id=self.result['store_run_id'])
         self.assertEqual(self.before,{p:p.read_bytes() for p in self.before})

@@ -178,8 +178,22 @@ class RecordedComparisonTests(unittest.TestCase):
         self.assertEqual(len(list(published.rglob("summary.json"))),1)
         self.assertEqual(set(result["tables"]),set(COLUMNS))
         self.assertEqual(result["common_extracted_ids"],[1,2])
+
+        self.assertNotEqual(published.name, result["store_run_id"])
+        with self.assertRaisesRegex(ValueError, "Store identity differs"):
+            with open_extraction_response_table(result["summary"], "factorial_effects", batch_size=2,
+                                                store_run_id="0" * 32):
+                pass
+        from msplatform.applications.results_export import export_csv
+
+        exported = self.root / "effects.csv"
+        export_csv("ip-extraction-response", result["summary"], exported,
+                   table="factorial_effects", artifact_root=self.root / "store")
+        with exported.open(encoding="utf-8", newline="") as stream:
+            self.assertEqual(list(csv.reader(stream))[0], COLUMNS["factorial_effects"])
         for name, rows in expected.items():
-            with open_extraction_response_table(result["summary"],name,batch_size=2) as (_,batches):
+            with open_extraction_response_table(result["summary"], name, batch_size=2,
+                                                store_run_id=result["store_run_id"]) as (_,batches):
                 actual=[row for batch in batches for row in batch.to_pylist()]
             self.assertEqual(actual,rows,name)
         for path, data in original.items():
@@ -205,12 +219,14 @@ class RecordedComparisonTests(unittest.TestCase):
         from msplatform.results.ip_extraction_response import open_extraction_response_table
         result=application.calculate_extraction_response(self.request(),artifact_store=ArtifactStore(self.root/"store"),budget_bytes=64*1024**2)
         with self.assertRaises(ValueError):
-            with open_extraction_response_table(result["summary"],"not-a-table",batch_size=2):
+            with open_extraction_response_table(result["summary"], "not-a-table", batch_size=2,
+                                                store_run_id=result["store_run_id"]):
                 pass
         path=Path(result["store_run_path"])/result["tables"]["factorial_effects"]["file"]["path"]
         path.write_bytes(path.read_bytes()+b" ")
         with self.assertRaises(ValueError):
-            with open_extraction_response_table(result["summary"],"factorial_effects",batch_size=2):
+            with open_extraction_response_table(result["summary"], "factorial_effects", batch_size=2,
+                                                store_run_id=result["store_run_id"]):
                 pass
 
     def test_current_csvless_spatial_evidence_preserves_crossings(self):
@@ -327,5 +343,6 @@ class RecordedComparisonTests(unittest.TestCase):
             artifact_store=ArtifactStore(self.root/"store"), budget_bytes=64*1024**2)
         self.assertEqual(result["source_run_statuses"]["Cell 0"], "failed")
         self.assertEqual((failed/"run_manifest.json").read_bytes(), original)
-        with open_extraction_response_table(result["summary"], "spatial_plane_particles", batch_size=2) as (_, batches):
+        with open_extraction_response_table(result["summary"], "spatial_plane_particles", batch_size=2,
+                                            store_run_id=result["store_run_id"]) as (_, batches):
             self.assertEqual(sum(batch.num_rows for batch in batches), 24)

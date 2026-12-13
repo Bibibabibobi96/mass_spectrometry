@@ -67,7 +67,8 @@ def _read_export_table(kind: str, record: dict, table_name: str | None, publicat
 
 
 @contextmanager
-def _open_export_batches(kind: str, record: dict, table_name: str | None, publication: Path):
+def _open_export_batches(kind: str, record: dict, table_name: str | None, publication: Path,
+                         *, store_run_id: str | None = None):
     if kind == "oa-truncation":
         from msplatform.results.oa_truncation import open_truncation_metrics
 
@@ -137,12 +138,14 @@ def _open_export_batches(kind: str, record: dict, table_name: str | None, public
     elif kind == "ip-geometry-comparison":
         from msplatform.results.ip_geometry_comparison import open_geometry_comparison_table
 
-        with open_geometry_comparison_table(record, table_name, batch_size=_BATCH_SIZE) as source:
+        with open_geometry_comparison_table(record, table_name, batch_size=_BATCH_SIZE,
+                                            store_run_id=store_run_id) as source:
             yield source
     elif kind == "ip-extraction-response":
         from msplatform.results.ip_extraction_response import open_extraction_response_table
 
-        with open_extraction_response_table(record, table_name, batch_size=_BATCH_SIZE) as source:
+        with open_extraction_response_table(record, table_name, batch_size=_BATCH_SIZE,
+                                            store_run_id=store_run_id) as source:
             yield source
     elif kind == "ip-diagnostics":
         from msplatform.results.ip_diagnostics import open_ip_diagnostic_table

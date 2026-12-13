@@ -11,7 +11,8 @@ from collections.abc import Mapping
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
+from msplatform.io.manifest_records import (file_record, guarded_input_records,
+                                           require_successful_store_run, validate_file_record)
 
 KIND = "ip_geometry_comparison"
 TABLES = ("stage_particles", "stage_statistics", "stage_variance_budget", "plane_particles",
@@ -147,7 +148,7 @@ def write_geometry_tables(run: Path, tables: Mapping, context: dict) -> dict:
 
 
 @contextmanager
-def open_geometry_comparison_table(reference: Mapping, table: str, *, batch_size: int):
+def open_geometry_comparison_table(reference: Mapping, table: str, *, batch_size: int, store_run_id):
     """Hold one published table and stream validated batches, retaining compact IDs."""
     if type(batch_size) is not int or batch_size <= 0:
         raise ValueError("IP geometry batch size must be a positive integer")
@@ -161,9 +162,7 @@ def open_geometry_comparison_table(reference: Mapping, table: str, *, batch_size
     publication_record = file_record(publication, "required_evidence")
     with guarded_input_records([record, publication_record]):
         manifest = json.loads(publication.read_text(encoding="utf-8"))
-        if (type(manifest.get("schema_version")) is not int or manifest["schema_version"] != 1
-                or manifest.get("run_id") != path.parent.name or not isinstance(manifest.get("files"), dict)):
-            raise ValueError("IP geometry table requires its published Store run")
+        require_successful_store_run(manifest, store_run_id, label="IP geometry")
         def bound(relative, value):
             seal = manifest["files"].get(relative)
             if (not isinstance(seal, dict) or seal.get("bytes") != value["bytes"]
@@ -227,7 +226,7 @@ def open_geometry_comparison_table(reference: Mapping, table: str, *, batch_size
                 batches.close()
 
 
-def read_geometry_comparison_table(reference: Mapping, table: str) -> pa.Table:
+def read_geometry_comparison_table(reference: Mapping, table: str, *, store_run_id: str) -> pa.Table:
     """Convenience read for explicit small populations; use open_* for large tables."""
-    with open_geometry_comparison_table(reference, table, batch_size=65536) as (schema, batches):
+    with open_geometry_comparison_table(reference, table, batch_size=65536, store_run_id=store_run_id) as (schema, batches):
         return pa.Table.from_batches(batches, schema=schema)

@@ -9,7 +9,8 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
+from msplatform.io.manifest_records import (file_record, guarded_input_records,
+                                           require_successful_store_run, validate_file_record)
 from msplatform.results.ip_geometry_comparison import PARTICLES, INTERVALS, PLANES, STATISTICS, _units
 
 KIND = "ip_extraction_response"
@@ -75,7 +76,8 @@ def write_extraction_response_tables(run, tables, context):
 
 
 @contextmanager
-def open_extraction_response_table(reference, table, *, batch_size):
+def open_extraction_response_table(reference, table, *, batch_size, store_run_id):
+    """Read an exact table from the caller-admitted Store publication."""
     if table not in COLUMNS or type(batch_size) is not int or batch_size <= 0:
         raise ValueError("unknown extraction response table or invalid batch size")
     record = validate_file_record(reference, "extraction response summary")
@@ -89,8 +91,7 @@ def open_extraction_response_table(reference, table, *, batch_size):
             seal = manifest.get("files", {}).get(relative)
             if not isinstance(seal, dict) or seal.get("bytes") != selected["bytes"] or str(seal.get("sha256")).upper() != selected["sha256"].upper():
                 raise ValueError("extraction response reference differs from published identity")
-        if manifest.get("run_id") != path.parent.name:
-            raise ValueError("extraction response Store identity differs")
+        require_successful_store_run(manifest, store_run_id, label="extraction response")
         bound("summary.json", record)
         summary = json.loads(path.read_text(encoding="utf-8"))
         if summary.get("kind") != KIND or summary.get("schema_version") != 1 or set(summary.get("tables", {})) != set(COLUMNS):

@@ -223,6 +223,15 @@ def owned_portable_file(root: Path, relative: str, *, label: str) -> Path:
     return path
 
 
+def require_successful_store_run(manifest: object, run_id: str | None, *, label: str) -> None:
+    """Require the caller-admitted Store ID; publication directory numbers are labels."""
+    if (not isinstance(run_id, str) or re.fullmatch(r"[0-9a-f]{32}", run_id) is None
+            or not isinstance(manifest, dict) or type(manifest.get("schema_version")) is not int
+            or manifest["schema_version"] != 1 or manifest.get("run_id") != run_id
+            or manifest.get("execution_status") != "succeeded" or not isinstance(manifest.get("files"), dict)):
+        raise ValueError(f"{label} Store identity differs")
+
+
 def bound_store_run_member(root: Path, files: Mapping, relative: str, *, label: str,
                            reference: Mapping | None = None) -> dict[str, Any]:
     """Bind the selected logical member to Store inventory; callers still guard its bytes."""
