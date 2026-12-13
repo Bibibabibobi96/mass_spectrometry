@@ -231,7 +231,7 @@ class ApertureDiagnosticsTests(unittest.TestCase):
         self.assertFalse(list(output.glob("*.csv")))
         metadata = file_record(output / "metadata.json")
         for name, expected_rows in expected_tables.items():
-            actual = read_aperture_table(metadata, name).to_pylist()
+            actual = read_aperture_table(metadata, name, store_run_id=result["store_run_id"]).to_pylist()
             self.assertEqual(len(actual), len(expected_rows))
             for old, new in zip(expected_rows, actual):
                 self.assertEqual(
@@ -241,7 +241,7 @@ class ApertureDiagnosticsTests(unittest.TestCase):
         final = {r["channel"]: r for r in report["downstream_statistics"]}
         typed_final = {
             row["channel"]: row
-            for row in read_aperture_table(metadata, "population_statistics").to_pylist()
+            for row in read_aperture_table(metadata, "population_statistics", store_run_id=result["store_run_id"]).to_pylist()
             if row["plane"] == "downstream"
         }
         self.assertEqual(typed_final["baseline_virtual"]["available_ids"], [1, 2])
@@ -267,16 +267,16 @@ class ApertureDiagnosticsTests(unittest.TestCase):
             "sigma_ky_ev",
         ):
             self.assertIsNotNone(final["baseline_virtual"][key])
-        decisions = read_aperture_table(metadata, "mother_decisions").to_pylist()
+        decisions = read_aperture_table(metadata, "mother_decisions", store_run_id=result["store_run_id"]).to_pylist()
         self.assertEqual(len(decisions), 100)
         self.assertEqual(decisions[1]["physical_outcome"], "solver_stop")
         self.assertEqual(decisions[2]["virtual_decision"], "aperture_rejected")
         self.assertEqual(decisions[-1]["physical_outcome"], "upstream_not_handed_off")
         self.assertIn("physical_terminal_raw_line_sha256", decisions[1])
-        paired = read_aperture_table(metadata, "paired_statistics").to_pylist()
+        paired = read_aperture_table(metadata, "paired_statistics", store_run_id=result["store_run_id"]).to_pylist()
         self.assertTrue(all(r["paired_downstream_ids"] == [1] for r in paired))
         self.assertTrue(all(r["time_sigma_ns"] is None for r in paired))
-        deltas = read_aperture_table(metadata, "paired_particle_deltas").to_pylist()
+        deltas = read_aperture_table(metadata, "paired_particle_deltas", store_run_id=result["store_run_id"]).to_pylist()
         self.assertEqual({int(r["particle_id"]) for r in deltas}, {1})
         self.assertEqual(len(report["figure_names"]), 2)
         self.assertTrue(all((output / name).is_file() for name in report["figure_names"]))
@@ -344,7 +344,7 @@ class ApertureDiagnosticsTests(unittest.TestCase):
                 ),
                 0,
             )
-        canonical = read_aperture_table(file_record(Path(result["metadata"])), "population_statistics").to_pylist()
+        canonical = read_aperture_table(file_record(Path(result["metadata"])), "population_statistics", store_run_id=result["store_run_id"]).to_pylist()
         external = rows(exported)
         self.assertEqual(len(external), len(canonical))
         for expected, actual in zip(canonical, external):
@@ -377,10 +377,10 @@ class ApertureDiagnosticsTests(unittest.TestCase):
             RecordedPrismApertureRequest(self.author), artifact_store=store, budget_bytes=100_000_000
         )
         record = file_record(Path(result["metadata"]))
-        empty = read_aperture_table(record, "paired_particle_deltas")
+        empty = read_aperture_table(record, "paired_particle_deltas", store_run_id=result["store_run_id"])
         self.assertEqual(empty.num_rows, 0)
         self.assertIn("delta_t_ns", empty.column_names)
-        paired = read_aperture_table(record, "paired_statistics").to_pylist()
+        paired = read_aperture_table(record, "paired_statistics", store_run_id=result["store_run_id"]).to_pylist()
         self.assertTrue(all(row["count"] == 0 and row["time_sigma_ns"] is None for row in paired))
 
     def test_public_refusal_before_store_registration_and_no_source_changes(self) -> None:
@@ -408,18 +408,23 @@ class ApertureDiagnosticsTests(unittest.TestCase):
         result = d.analyze_recorded_aperture(
             RecordedPrismApertureRequest(self.author), artifact_store=store, budget_bytes=100_000_000)
         original = Path(result["metadata"])
-        expected = read_aperture_table(file_record(original), "population_statistics")
+        expected = read_aperture_table(file_record(original), "population_statistics", store_run_id=result["store_run_id"])
         restored = self.root / "restored"
         shutil.copytree(store.root, restored)
         original_record = file_record(original)
         restored_metadata = restored / original.relative_to(store.root)
+
+        self.assertNotEqual(restored_metadata.parents[2].name, result["store_run_id"])
+        with self.assertRaisesRegex(ValueError, "Store identity differs"):
+            read_aperture_table(file_record(restored_metadata), "population_statistics", store_run_id="0" * 32)
         store.root.rename(self.root / "offline-store")
         self.baseline.rename(self.root / "offline-baseline")
         self.physical.rename(self.root / "offline-physical")
         reference = dict(original_record, path=str(restored_metadata))
-        self.assertTrue(read_aperture_table(reference, "population_statistics").equals(expected))
+        self.assertTrue(read_aperture_table(reference, "population_statistics", store_run_id=result["store_run_id"]).equals(expected))
         with self.assertRaisesRegex(RuntimeError, "consumer stopped early"):
-            with open_aperture_table(reference, "population_statistics", batch_size=1) as (_, batches):
+            with open_aperture_table(reference, "population_statistics", batch_size=1,
+                                               store_run_id=result["store_run_id"]) as (_, batches):
                 self.assertEqual(next(batches).to_pylist(), expected.slice(0, 1).to_pylist())
                 raise RuntimeError("consumer stopped early")
         self.assertIsNone(next(batches, None))
@@ -457,7 +462,7 @@ class ApertureDiagnosticsTests(unittest.TestCase):
                 manifest.write_text(json.dumps(malformed), encoding="utf-8")
                 reason = "differs from its Store manifest" if case == "swapped" else "source closure differs"
                 with self.assertRaisesRegex(ValueError, reason):
-                    read_aperture_table(bad_reference, "population_statistics")
+                    read_aperture_table(bad_reference, "population_statistics", store_run_id=result["store_run_id"])
         restored_metadata.write_bytes(metadata_bytes)
         manifest.write_bytes(manifest_bytes)
         target = root / first_copy["path"]
@@ -471,15 +476,15 @@ class ApertureDiagnosticsTests(unittest.TestCase):
             if os.name == "nt" else (AssertionError, r"^manifest guarded input SHA-256 changed:")
         )
         with self.assertRaisesRegex(*mismatch):
-            read_aperture_table(reference, "population_statistics")
+            read_aperture_table(reference, "population_statistics", store_run_id=result["store_run_id"])
         target.write_bytes(content)
-        self.assertTrue(read_aperture_table(reference, "population_statistics").equals(expected))
+        self.assertTrue(read_aperture_table(reference, "population_statistics", store_run_id=result["store_run_id"]).equals(expected))
         other = self.root / "same-bytes.csv"
         other.write_bytes(content)
         target.unlink()
         os.link(other, target)
         with self.assertRaisesRegex(ValueError, "linked"):
-            read_aperture_table(reference, "population_statistics")
+            read_aperture_table(reference, "population_statistics", store_run_id=result["store_run_id"])
 
     def test_archived_v1_requires_original_location_even_if_original_bytes_still_exist(self):
         import shutil
@@ -513,11 +518,11 @@ class ApertureDiagnosticsTests(unittest.TestCase):
         )
         metadata = file_record(Path(result["metadata"]))
         with self.assertRaisesRegex(ValueError, "unknown"):
-            read_aperture_table(metadata, "not_a_table")
+            read_aperture_table(metadata, "not_a_table", store_run_id=result["store_run_id"])
         table = Path(result["metadata"]).parent / "mother_decisions.parquet"
         table.write_bytes(table.read_bytes() + b"tampered")
         with self.assertRaises((AssertionError, ValueError)):
-            read_aperture_table(metadata, "mother_decisions")
+            read_aperture_table(metadata, "mother_decisions", store_run_id=result["store_run_id"])
 
     def test_source_or_numerical_or_nonaperture_geometry_changes_rejected(self) -> None:
         for field, value in (("pulse_time_us", 19.0), ("maximum_step_us", 0.01), ("pitch_mm", [0.2, 0.1, 0.1])):

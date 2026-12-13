@@ -7,7 +7,7 @@ import pyarrow as pa
 from msplatform.results.ip_prism_recorded_focus import FIELDS as FOCUS_FIELDS, _publish_recorded_prism_table, _type
 from msplatform.io.manifest_records import (
     bound_store_run_member, file_record, guarded_input_records, owned_portable_file,
-    require_completed_terminal_publication, validate_file_record,
+    require_completed_terminal_publication, require_successful_store_run, validate_file_record,
 )
 from msplatform.io.scientific_parquet import open_batches
 from msplatform.io.strict_json import load_json_object
@@ -122,7 +122,7 @@ def _assert_admitted_source(binding, producer, config, recorded_input):
 
 
 @contextmanager
-def open_distance_table(metadata_record: dict, table_name: str, *, batch_size: int):
+def open_distance_table(metadata_record: dict, table_name: str, *, batch_size: int, store_run_id: str):
     """Read sealed derived data offline; recomputation separately verifies original observations."""
     schema = table_schema(table_name)
     reference = validate_file_record(metadata_record, "recorded distance metadata")
@@ -136,10 +136,7 @@ def open_distance_table(metadata_record: dict, table_name: str, *, batch_size: i
     with guarded_input_records([file_record(manifest), reference]):
         require_completed_terminal_publication(manifest)
         seal = load_json_object(manifest)
-        if (type(seal.get("schema_version")) is not int or seal["schema_version"] != 1
-                or seal.get("run_id") != root.name or seal.get("execution_status") != "succeeded"
-                or not isinstance(seal.get("files"), dict)):
-            raise ValueError("recorded distance requires its exact successful Store manifest")
+        require_successful_store_run(seal, store_run_id, label="recorded distance")
         files = seal["files"]
         bound_store_run_member(root, files, metadata_key, label="recorded distance metadata",
                                reference=reference)
@@ -175,6 +172,6 @@ def open_distance_table(metadata_record: dict, table_name: str, *, batch_size: i
                     yield schema, batches
 
 
-def read_distance_table(metadata_record: dict, table_name: str) -> pa.Table:
-    with open_distance_table(metadata_record, table_name, batch_size=4096) as (schema, batches):
+def read_distance_table(metadata_record: dict, table_name: str, *, store_run_id: str) -> pa.Table:
+    with open_distance_table(metadata_record, table_name, batch_size=4096, store_run_id=store_run_id) as (schema, batches):
         return pa.Table.from_batches(batches, schema=schema)

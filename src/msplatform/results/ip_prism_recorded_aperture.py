@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 import pyarrow as pa
 from msplatform.io.manifest_records import (
-    bound_store_run_member, file_record, guarded_input_records, owned_portable_file, record_path, validate_file_record,
+    bound_store_run_member, file_record, guarded_input_records, owned_portable_file, record_path,
+    require_successful_store_run, validate_file_record,
 )
 from msplatform.io.scientific_parquet import open_batches
 from msplatform.io.strict_json import load_json_object
@@ -293,7 +294,8 @@ def write_aperture_table(path: Path, name: str, rows: list[dict]) -> dict:
 
 
 @contextmanager
-def _portable_members(metadata_record: dict, document: dict, table: dict, table_name: str):
+def _portable_members(metadata_record: dict, document: dict, table: dict, table_name: str,
+                      *, store_run_id: str | None):
     metadata = Path(metadata_record["path"]).absolute()
     root = metadata.parents[2]
     metadata_key = "results/aperture_comparison/metadata.json"
@@ -303,11 +305,8 @@ def _portable_members(metadata_record: dict, document: dict, table: dict, table_
     manifest_record = file_record(manifest_path)
     with guarded_input_records([manifest_record]):
         manifest = load_json_object(manifest_path)
-        files = manifest.get("files")
-        if (type(manifest.get("schema_version")) is not int or manifest["schema_version"] != 1
-                or manifest.get("run_id") != root.name or manifest.get("execution_status") != "succeeded"
-                or not isinstance(files, dict)):
-            raise ValueError("recorded aperture requires its exact successful Store manifest")
+        require_successful_store_run(manifest, store_run_id, label="recorded aperture")
+        files = manifest["files"]
         case_files = {name for name in files if name.startswith("inputs/sources/")}
         expected = case_files | {"inputs/experiment_contract.json", "inputs/resolved_aperture.json", "run_config.json"}
         sources = document["source_records"]
@@ -327,7 +326,8 @@ def _portable_members(metadata_record: dict, document: dict, table: dict, table_
 
 
 @contextmanager
-def open_aperture_table(metadata_record: dict, table_name: str, *, batch_size: int):
+def open_aperture_table(metadata_record: dict, table_name: str, *, batch_size: int,
+                        store_run_id: str | None = None):
     """Cold-read an authenticated complete scientific table without solver execution."""
     with guarded_input_records([metadata_record]):
         metadata = Path(metadata_record["path"]).resolve()
@@ -357,13 +357,13 @@ def open_aperture_table(metadata_record: dict, table_name: str, *, batch_size: i
                 raise ValueError("recorded aperture table identity differs")
             source_scope = nullcontext(([*sources, dict(record, path=str(path))], path))
         else:
-            source_scope = _portable_members(metadata_record, document, record, table_name)
+            source_scope = _portable_members(metadata_record, document, record, table_name, store_run_id=store_run_id)
         with source_scope as (selected, path), guarded_input_records(selected):
             with open_batches(path, schema, rows=record["rows"], batch_size=batch_size,
                               mismatch_message="recorded aperture table schema or row count differs") as batches:
                 yield schema, batches
 
 
-def read_aperture_table(metadata_record: dict, table_name: str) -> pa.Table:
-    with open_aperture_table(metadata_record, table_name, batch_size=4096) as (schema, batches):
+def read_aperture_table(metadata_record: dict, table_name: str, *, store_run_id: str | None = None) -> pa.Table:
+    with open_aperture_table(metadata_record, table_name, batch_size=4096, store_run_id=store_run_id) as (schema, batches):
         return pa.Table.from_batches(batches, schema=schema)

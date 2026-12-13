@@ -107,12 +107,12 @@ def _open_export_batches(kind: str, record: dict, table_name: str | None, public
     elif kind == 'ip-prism-aperture':
         from msplatform.results.ip_prism_recorded_aperture import open_aperture_table
 
-        with open_aperture_table(record, table_name, batch_size=_BATCH_SIZE) as source:
+        with open_aperture_table(record, table_name, batch_size=_BATCH_SIZE, store_run_id=store_run_id) as source:
             yield source
     elif kind == 'ip-prism-distance-observations':
         from msplatform.results.ip_prism_distance_observations import open_distance_table
 
-        with open_distance_table(record, table_name, batch_size=_BATCH_SIZE) as source:
+        with open_distance_table(record, table_name, batch_size=_BATCH_SIZE, store_run_id=store_run_id) as source:
             yield source
     elif kind in {"oa-axis-field", "oa-trajectory-samples"}:
         from msplatform.results.oa_export_comparison import open_report_comparison_batches

@@ -61,10 +61,11 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
             artifact_store=ArtifactStore(Path(temporary.name) / "store"), budget_bytes=2_000_000,
         )
         self.published_metadata = file_record(Path(result["metadata"]))
+        self.published_store_run_id = result["store_run_id"]
         return result["summary"]
 
     def _table_rows(self, name):
-        return read_distance_table(self.published_metadata, name).to_pylist()
+        return read_distance_table(self.published_metadata, name, store_run_id=self.published_store_run_id).to_pylist()
 
     def test_public_store_action_cold_read_no_csv_and_source_unchanged(self):
         from msplatform.compute.api import calculate
@@ -94,9 +95,11 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
             result = calculate(request, artifact_store=store, budget_bytes=2_000_000)
         store.inspect_run(result["store_run_id"])
         metadata = file_record(Path(result["metadata"]))
-        census = read_distance_table(metadata, "mother_census")
+        run_id = result["store_run_id"]
+        self.assertNotEqual(Path(result["store_run_path"]).name, run_id)
+        census = read_distance_table(metadata, "mother_census", store_run_id=run_id)
         self.assertEqual(len(census), 6)
-        with open_distance_table(metadata, "mother_census", batch_size=1) as (schema, batches):
+        with open_distance_table(metadata, "mother_census", batch_size=1, store_run_id=run_id) as (schema, batches):
             self.assertTrue(schema.equals(census.schema, check_metadata=True))
             self.assertEqual(next(batches).to_pylist(), census.slice(0, 1).to_pylist())
         self.assertIsNone(next(batches, None))
@@ -107,11 +110,11 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
             self.assertEqual(next(reader), census.column_names)
             self.assertEqual(list(reader), [['' if row[name] is None else str(row[name]) for name in census.column_names]
                                             for row in census.to_pylist()])
-        self.assertEqual(len(read_distance_table(metadata, "simultaneous_positions")), 20)
+        self.assertEqual(len(read_distance_table(metadata, "simultaneous_positions", store_run_id=run_id)), 20)
         self.assertFalse(list(Path(result["metadata"]).parent.glob("*.csv")))
         self.assertFalse(result["new_solver_execution"])
         with self.assertRaises(ValueError):
-            read_distance_table(metadata, "unknown")
+            read_distance_table(metadata, "unknown", store_run_id=run_id)
         self.assertEqual(original, {p: p.read_bytes() for p in self.run.rglob("*") if p.is_file()})
         from shutil import copytree
         moved = ArtifactStore(Path(temporary.name) / "moved")
@@ -121,7 +124,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         offline = self.run.with_name(self.run.name + "-offline")
         self.run.rename(offline)
         self.addCleanup(offline.rename, self.run)
-        self.assertTrue(read_distance_table(moved_meta, "mother_census").equals(census))
+        self.assertTrue(read_distance_table(moved_meta, "mother_census", store_run_id=run_id).equals(census))
         self.assertFalse(any(path.suffix == ".csv" for path in moved_run.rglob("*")))
         cold_csv = Path(temporary.name) / "cold.csv"
         export_csv('ip-prism-distance-observations', moved_meta, cold_csv, table='mother_census', artifact_root=moved.root)
@@ -134,7 +137,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
             inputs.symlink_to(moved_inputs, target_is_directory=True)
             try:
                 with self.assertRaisesRegex(ValueError, "linked"):
-                    read_distance_table(moved_meta, "mother_census")
+                    read_distance_table(moved_meta, "mother_census", store_run_id=run_id)
             finally:
                 inputs.unlink()
                 moved_inputs.rename(inputs)
@@ -143,7 +146,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
             receipt.symlink_to(moved_receipt)
             try:
                 with self.assertRaisesRegex(ValueError, "linked"):
-                    read_distance_table(moved_meta, "mother_census")
+                    read_distance_table(moved_meta, "mother_census", store_run_id=run_id)
             finally:
                 receipt.unlink()
                 moved_receipt.rename(receipt)
@@ -158,31 +161,31 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
                 return info
             with self.subTest(reparse=reparse.name), patch.object(Path, "lstat", windows_lstat):
                 with self.assertRaisesRegex(ValueError, "linked"):
-                    read_distance_table(moved_meta, "mother_census")
+                    read_distance_table(moved_meta, "mother_census", store_run_id=run_id)
         manifest = moved_run / "run_manifest.json"
         original_manifest = manifest.read_bytes()
         manifest.unlink()
         with self.assertRaisesRegex(ValueError, "recorded distance .* is missing"):
-            read_distance_table(moved_meta, "mother_census")
+            read_distance_table(moved_meta, "mother_census", store_run_id=run_id)
         foreign = json.loads(original_manifest)
         foreign["run_id"] = "0" * 32
         manifest.write_text(json.dumps(foreign))
-        with self.assertRaisesRegex(ValueError, "exact successful Store manifest"):
-            read_distance_table(moved_meta, "mother_census")
+        with self.assertRaisesRegex(ValueError, "Store identity differs"):
+            read_distance_table(moved_meta, "mother_census", store_run_id=run_id)
         manifest.write_bytes(original_manifest)
         receipt = moved_run / "inputs/source_binding.json"
         original_receipt = receipt.read_bytes()
         receipt.unlink()
         with self.assertRaisesRegex(ValueError, "recorded distance .* is missing"):
-            read_distance_table(moved_meta, "mother_census")
+            read_distance_table(moved_meta, "mother_census", store_run_id=run_id)
         receipt.write_bytes(original_receipt + b"tampered")
         with self.assertRaises((ValueError, AssertionError)):
-            read_distance_table(moved_meta, "mother_census")
+            read_distance_table(moved_meta, "mother_census", store_run_id=run_id)
         receipt.write_bytes(original_receipt)
         table = Path(moved_meta["path"]).parent / "mother_census.parquet"
         table.write_bytes(table.read_bytes() + b"tampered")
         with self.assertRaises((ValueError, AssertionError)):
-            read_distance_table(moved_meta, "mother_census")
+            read_distance_table(moved_meta, "mother_census", store_run_id=run_id)
 
     def test_bad_source_and_output_alias_rejected_before_registration(self):
         from msplatform.storage import ArtifactStore
