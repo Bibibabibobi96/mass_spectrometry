@@ -8,7 +8,6 @@ import json
 
 from msplatform.analysis.mr_field_audit import audit_field_coverage
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.execution.retention import file_record
 
 from msplatform.adapters.simion.field_audit_queries import _lua
 

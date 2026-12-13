@@ -5,7 +5,6 @@ particle simulations or evidence for the device's physical performance.
 """
 
 from __future__ import annotations
-from msplatform.components.ion_processor import population_analysis
 from msplatform.components.ion_processor import observation_contracts
 from tests.components.ion_processor.test_support.manifest_fixture import publish_fixture_manifest
 from msplatform.components.ion_processor.native_geometry import native_projection

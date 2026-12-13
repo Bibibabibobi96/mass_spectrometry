@@ -224,7 +224,6 @@ step.export_assembly_step = write_projection
                         self.assertFalse(session.result_dir.exists())
                 self.assertEqual(len(session.calls), 1)
                 if mode == "success":
-                    from msplatform.io.manifest_records import file_record
 
                     extra = result["manifest_extra_fields"]
                     data = extra["products"]["cad_geometry"]["data"]
