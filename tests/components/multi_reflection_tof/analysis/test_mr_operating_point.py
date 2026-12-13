@@ -424,6 +424,15 @@ class OperatingPointTests(unittest.TestCase):
                     calculate(author('B'), artifact_store=store, context=context,
                               approved_native=True, source_revision=revision)
                 self.assertEqual(calls, [('native-boundary', None)])
+                # A new Store instance must resolve the original request ID,
+                # keeping its existing published prefix without redispatch.
+                calls.clear()
+                cold = ArtifactStore(root / 'store')
+                with patch.object(cold, 'native_run_status', return_value={'state': 'ready', 'asset_id': assets[2]}):
+                    with self.assertRaisesRegex(RuntimeError, 'fixture native boundary'):
+                        calculate(MrOperatingPointRequest(resume=contract_b), artifact_store=cold,
+                                  context=context, approved_native=True, source_revision=revision)
+                self.assertEqual(calls, [('native-boundary', None)])
                 calls.clear()
                 with self.assertRaisesRegex(RuntimeError, 'fixture native boundary'):
                     calculate(MrOperatingPointRequest(resume=b_by_step['oa_focus']), artifact_store=store,
