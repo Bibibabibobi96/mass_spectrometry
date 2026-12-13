@@ -435,7 +435,7 @@ def finalize_replay(run: Path, manual_gui_confirmed: bool = False, *,
     count = projection["config"]["source"]["particle_count"]
     state_record = projection["baseline_particle_state_record"]
     with guarded_input_records([state_record]):
-        expected_states = read_particle_state(Path(state_record["path"]))
+        expected_states = read_particle_state(Path(state_record["path"]), config=projection["config"])
     expected_samples = list(read_samples(projection["baseline_samples_record"]))
     validate_gui_source_terminal_rows(expected_states, count)
     if any(row["particle_id"] > count for row in expected_samples):
@@ -479,8 +479,8 @@ def finalize_replay(run: Path, manual_gui_confirmed: bool = False, *,
 
     raw = event_comparison(events)
     samples = sample_comparison("")
-    canonical = compare_private(PARTICLE_STATE_COLUMNS, read_particle_state(particle_state_path(run)),
-                                expected_states)
+    canonical = compare_private(PARTICLE_STATE_COLUMNS,
+                                read_particle_state(particle_state_path(run), config=config), expected_states)
     repeats = [
         dict(repeat_index=index, raw_events=event_comparison(read_native_events(observations[prefix][0])),
              sampled_trajectory=sample_comparison(prefix))

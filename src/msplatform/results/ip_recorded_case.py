@@ -113,7 +113,7 @@ def read_recorded_case(run: Path, label: str, *, include_samples: bool = False,
             raise ValueError("failed source lacks a measured physical summary")
     if "coordinate_transform" not in config:
         raise ValueError("comparison requires declared project XYZ frame")
-    events = (list(project_event_rows(read_particle_state(event_path), config))
+    events = (list(project_event_rows(read_particle_state(event_path, config=config), config))
               if current_events else _table(event_path))
     sources, exits, terminals = {}, {}, {}
     for row in events:

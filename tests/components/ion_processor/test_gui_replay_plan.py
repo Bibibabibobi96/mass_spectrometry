@@ -146,7 +146,8 @@ class GuiReplayPlanTests(unittest.TestCase):
         if relative != "results/particle_state.parquet":
             (run / relative).write_bytes((self.baseline / relative).read_bytes())
             return
-        rows = read_particle_state(self.baseline / "results/particle_state.parquet")
+        baseline_config = json.loads((self.baseline / "inputs/resolved_model.json").read_text(encoding="utf-8"))
+        rows = read_particle_state(self.baseline / "results/particle_state.parquet", config=baseline_config)
         config = json.loads((run / "inputs/resolved_model.json").read_text(encoding="utf-8"))
         write_particle_state(run, rows, config)
 

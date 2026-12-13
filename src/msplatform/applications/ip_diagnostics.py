@@ -54,7 +54,7 @@ def export_sections(run: Path, output_directory: Path, snapshot_table: Path | No
             if target.exists() or target.is_symlink():
                 raise FileExistsError(str(target))
         config = _json(sources[0])
-        states = read_particle_state(canonical)
+        states = read_particle_state(canonical, config=config)
         retained = {int(row['particle_id']) for row in states
                     if row['event'] == 'terminal' and row['terminal_reason'] != 'acceptance_surface'}
         if snapshot.name == 'diagnostics_summary.json':
@@ -107,7 +107,8 @@ def prepare_data(run: Path, *, canonical_state: Path | None = None, observation=
     c = _json(run / "inputs/resolved_model.json")
     contract = _json(run / "inputs/diagnostics.json")
     observation_contracts.validate_diagnostics_config(contract)
-    canonical = read_particle_state(particle_state_path(run) if canonical_state is None else Path(canonical_state))
+    state_path = particle_state_path(run) if canonical_state is None else Path(canonical_state)
+    canonical = read_particle_state(state_path, config=c)
     events = project_event_rows(canonical, c)
     _, samples = observation
     admitted = None
@@ -319,7 +320,7 @@ def prepare_current_force_budget(run: Path, *, config_record: dict, event_record
         # A force audit requires the frozen project transform. The canonical
         # table already holds project velocities in m/s; do not round-trip units.
         frame_id = config["coordinate_transform"]["to_frame_id"]
-        states = read_particle_state(Path(event_ref["path"]))
+        states = read_particle_state(Path(event_ref["path"]), config=config)
         events = (dict(particle_id=row["particle_id"], event=row["event"], reason=row["terminal_reason"],
                        t_us=row["time_us"], x_mm=row["transverse_x_mm"], y_mm=row["transverse_y_mm"],
                        z_mm=row["axial_z_mm"], vx_m_s=row["velocity_x_m_s"], vy_m_s=row["velocity_y_m_s"],

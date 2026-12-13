@@ -104,7 +104,8 @@ class DiagnosticsTests(unittest.TestCase):
 
         if config is None:
             config = json.loads((self.run / "inputs/resolved_model.json").read_text(encoding="utf-8"))
-        return list(project_event_rows(read_particle_state(self.run / "results/particle_state.parquet"), config))
+        return list(project_event_rows(
+            read_particle_state(self.run / "results/particle_state.parquet", config=config), config))
 
     def write_canonical_events(self, events):
         """Publish the current canonical table for these explicit synthetic events."""
@@ -140,11 +141,11 @@ class DiagnosticsTests(unittest.TestCase):
         from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
         current = prepare_data(self.run, historical_sample_record=self.sample_record())
         path = self.run / "results/particle_state.parquet"
-        rows = read_particle_state(path)
-        self.write_csv(self.run / "results/particle_state.csv", rows, PARTICLE_STATE_COLUMNS)
-        path.unlink()
         config_path = self.run / "inputs/resolved_model.json"
         config = json.loads(config_path.read_text())
+        rows = read_particle_state(path, config=config)
+        self.write_csv(self.run / "results/particle_state.csv", rows, PARTICLE_STATE_COLUMNS)
+        path.unlink()
         config.pop("particle_state_format")
         config_path.write_text(json.dumps(config))
         historical = prepare_data(self.run, historical_sample_record=self.sample_record())

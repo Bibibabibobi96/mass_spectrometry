@@ -32,14 +32,16 @@ class IPParticleStateTests(unittest.TestCase):
     def test_typed_cold_read_no_csv_mirror(self):
         path = write_particle_state(self.run, [self.row], self.config)
         self.assertEqual(particle_state_path(self.run), path)
-        self.assertEqual(read_particle_state(path), [self.row])
+        with self.assertRaisesRegex(ValueError, "requires its frozen resolved model"):
+            read_particle_state(path)
+        self.assertEqual(read_particle_state(path, config=self.config), [self.row])
         self.assertFalse((self.run / "results/particle_state.csv").exists())
         info = json.loads(pq.read_schema(path).metadata[b"msplatform"])
         self.assertEqual(info["denominator"]["count"], 1)
         self.assertEqual(info["units"]["velocity_x_m_s"], "m/s")
 
     def test_empty_typed_product(self):
-        self.assertEqual(read_particle_state(write_particle_state(self.run, [], self.config)), [])
+        self.assertEqual(read_particle_state(write_particle_state(self.run, [], self.config), config=self.config), [])
 
     def test_missing_current_never_falls_back_to_csv(self):
         self.write_legacy()
@@ -70,7 +72,7 @@ class IPParticleStateTests(unittest.TestCase):
             particle_state_path(self.run)
         path.write_bytes(b"corrupt")
         with self.assertRaises(Exception):
-            read_particle_state(path)
+            read_particle_state(path, config=self.config)
 
     def test_nonfinite_rejected(self):
         self.row["time_us"] = float("nan")
@@ -85,13 +87,13 @@ class IPParticleStateTests(unittest.TestCase):
         table = table.replace_schema_metadata({b"msplatform": json.dumps(metadata).encode()})
         pq.write_table(table, path)
         with self.assertRaisesRegex(ValueError, "schema"):
-            read_particle_state(path)
+            read_particle_state(path, config=self.config)
 
     def test_gui_comparison_preserves_typed_canonical_state_and_exact_particle_identity(self):
         from msplatform.analysis.ip_gui_replay import compare_replay_rows
 
         path = write_particle_state(self.run, [self.row], self.config)
-        recorded = read_particle_state(path)
+        recorded = read_particle_state(path, config=self.config)
         fields = PARTICLE_STATE_COLUMNS
         self.assertTrue(compare_replay_rows(fields, recorded, fields, [self.row])["passed"])
         self.assertFalse(compare_replay_rows(fields, recorded, fields,
@@ -121,7 +123,7 @@ class IPParticleStateTests(unittest.TestCase):
                 invalid = table.replace_schema_metadata({b"msplatform": json.dumps(metadata).encode()})
                 pq.write_table(invalid, path)
                 with self.assertRaises(ValueError):
-                    read_particle_state(path)
+                    read_particle_state(path, config=self.config)
 
     def test_project_event_decoder_preserves_order_reason_clock_axes_and_units(self):
         from msplatform.results.ip_particle_state import project_event_rows

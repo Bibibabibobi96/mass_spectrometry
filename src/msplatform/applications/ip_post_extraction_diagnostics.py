@@ -53,7 +53,7 @@ def _export_post_extraction(run: Path, output_directory: Path, *, canonical_stat
     hashes={str(p): (str(sample_record['sha256']).lower() if p == sample_path else sha(p)) for p in paths}
     config=json.loads(paths[0].read_text(encoding="utf-8-sig"));contract=json.loads(paths[1].read_text(encoding="utf-8-sig"))
     mass=config['source']['species']['mass_amu'];crossings={};terminal={};sources=set()
-    for raw in project_event_rows(read_particle_state(canonical), config):
+    for raw in project_event_rows(read_particle_state(canonical, config=config), config):
         pid=int(raw['particle_id'])
         if raw['event']=='source':sources.add(pid)
         if raw['event']=='terminal':terminal[pid]=(raw['reason'],numeric(raw))

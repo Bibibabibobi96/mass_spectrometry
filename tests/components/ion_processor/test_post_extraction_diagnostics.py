@@ -72,7 +72,7 @@ class AutomaticTimeTests(unittest.TestCase):
                         canonical.append(state)
                     product = write_particle_state(run, canonical, config)
                     if historical:
-                        rows = read_particle_state(product)
+                        rows = read_particle_state(product, config=config)
                         product.unlink()
                         product = run/'results/particle_state.csv'
                         with product.open('w', newline='') as stream:

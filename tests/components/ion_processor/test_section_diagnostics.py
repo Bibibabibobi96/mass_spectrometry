@@ -189,7 +189,7 @@ class CanonicalSectionEventTests(unittest.TestCase):
                     rows.append(row)
                 product = write_particle_state(run, rows, config)
                 if historical:
-                    rows = read_particle_state(product); product.unlink()
+                    rows = read_particle_state(product, config=config); product.unlink()
                     product = run / 'results/particle_state.csv'
                     with product.open('w', newline='') as stream:
                         writer = csv.DictWriter(stream, fieldnames=PARTICLE_STATE_COLUMNS)

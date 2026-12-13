@@ -1198,7 +1198,7 @@ with section_timing('ip_legacy_analyzer', sys.argv[2]):
             assert ipa_owner.analyze_admitted_population(
                 ipa_current,output_directory=ipa_output,sample_record=None,event_record=ipa_event_record)==ipa_value
             assert {p.name for p in ipa_output.iterdir()}=={'particle_state.parquet','summary.json'}
-            ipa_actual=ipa_read_states(ipa_output/'particle_state.parquet')
+            ipa_actual=ipa_read_states(ipa_output/'particle_state.parquet',config=ipa_config)
             assert len(ipa_actual)==len(ipa_rows)
             assert [int(r['particle_id']) for r in ipa_rows]==[r['particle_id'] for r in ipa_actual]
             for expected,actual in zip(ipa_rows,ipa_actual,strict=True):
@@ -1600,7 +1600,8 @@ with section_timing('ip_general_diagnostics', sys.argv[2]):
     with guarded_input_records([dict(ipg_summary_ref,path=str(ipg_summary_path)),file_record(ipg_canonical)]):
         assert json.loads(ipg_summary_path.read_bytes())==ipg_summary
         assert ipg_canonical.suffix=='.parquet'
-        ipg_source_ids=sorted(row['particle_id'] for row in read_particle_state(ipg_canonical) if row['event']=='source')
+        ipg_states=read_particle_state(ipg_canonical,config=ipg_data['config'])
+        ipg_source_ids=sorted(row['particle_id'] for row in ipg_states if row['event']=='source')
     for ipg_role,ipg_expected in ipg_old['roles'].items():
         ipg_meta=json.loads((ipg_out/(ipg_role+'.metadata.json')).read_text(encoding='utf-8'))
         ipg_old_meta=dict(ipg_expected['metadata'])

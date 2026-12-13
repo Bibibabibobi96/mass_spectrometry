@@ -103,7 +103,8 @@ class RecordedAnalysisStoreTests(unittest.TestCase):
                 expected_state.read_bytes(),
             )
             self.assertEqual(
-                len(read_particle_state(output / "particle_state.parquet")), 7 * config["source"]["particle_count"]
+                len(read_particle_state(output / "particle_state.parquet", config=config)),
+                7 * config["source"]["particle_count"],
             )
             report = json.loads((output / "recorded_analysis.json").read_text(encoding="utf-8"))
             self.assertEqual(report["source_manifest"], file_record(path))
@@ -198,7 +199,8 @@ class RecordedAnalysisStoreTests(unittest.TestCase):
             self.assertEqual(result["summary"], report["summary"])
             self.assertEqual(result["particle_state"], report["particle_state"])
             self.assertEqual(json.loads(summary.read_bytes()), scientific)
-            self.assertEqual(read_particle_state(state), [row])
+            config = json.loads((manifest.parent / "inputs/resolved_model.json").read_text(encoding="utf-8"))
+            self.assertEqual(read_particle_state(state, config=config), [row])
             self.assertEqual(json.loads((output / "run_manifest.json").read_bytes())["required_assets"], [asset])
 
             original = state.read_bytes()

@@ -217,7 +217,7 @@ def _bind_current_recorded_population(run, manifest):
         summary = _read(Path(summary_record["path"]))
         if config.get("particle_state_format") != FORMAT or summary.get("status") not in {"success", "failed"}:
             raise ValueError("IP current recorded population status or typed format differs")
-        read_particle_state(Path(state["path"]))
+        read_particle_state(Path(state["path"]), config=config)
     return config, summary, model, state, summary_record, bound
 
 

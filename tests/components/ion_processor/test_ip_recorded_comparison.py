@@ -214,6 +214,8 @@ class RecordedComparisonTests(unittest.TestCase):
                 pass
 
     def test_current_csvless_spatial_evidence_preserves_crossings(self):
+        import pyarrow.parquet as pq
+
         from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
         from msplatform.io.ip_sample_table import FORMAT, NAME, native_sample_rows, publish_samples
         from msplatform.results.ip_diagnostics import KIND, SNAPSHOTS, write_diagnostic_tables
@@ -253,7 +255,7 @@ class RecordedComparisonTests(unittest.TestCase):
                 snap.update(snapshot=label, particle_id=pid, t_us=time, status="alive", reason="none",
                             electrode_id="", **{key: float(source[key]) for key in application.VALUES})
                 snapshots.append(snap)
-        write_particle_state(run, events, config)
+        state_path = write_particle_state(run, events, config)
         for path in run.rglob("*.csv"):
             path.unlink()
         refs, context = write_diagnostic_tables(run/"results", dict(snapshots=snapshots, census=[]),
@@ -282,6 +284,20 @@ class RecordedComparisonTests(unittest.TestCase):
         for before, after in zip(old, updated, strict=True):
             for key, value in before.items():
                 self.assertEqual(after[key], value-1 if key.endswith("_sample_line") and value is not None else value)
+
+        # Byte identity alone does not bind the typed event axes to the model.
+        table = pq.read_table(state_path)
+        metadata = json.loads(table.schema.metadata[b"msplatform"])
+        frame = metadata["frame"]
+        for different in (dict(frame, frame_id=frame["frame_id"] + "_different"),
+                          dict(frame, axes="axial=x,transverse_x=z,transverse_y=y")):
+            with self.subTest(frame=different):
+                changed = json.dumps({**metadata, "frame": different}).encode()
+                pq.write_table(table.replace_schema_metadata({b"msplatform": changed}), state_path)
+                seal()
+                with self.assertRaisesRegex(ValueError, "IP particle state frame differs"):
+                    application.load_recorded_case(run, "Cell 0", include_samples=True)
+        pq.write_table(table, state_path)
 
         # A usable legacy file, even manifest-bound, cannot rescue current evidence.
         wire.write_bytes(wire_bytes)

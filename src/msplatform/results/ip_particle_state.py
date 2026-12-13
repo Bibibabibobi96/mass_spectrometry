@@ -48,6 +48,15 @@ def particle_state_path(run: Path) -> Path:
     return selected
 
 
+def _state_frame(config: dict) -> dict:
+    transformed = "coordinate_transform" in config
+    return dict(
+        frame_id=config.get("coordinate_transform", {}).get("to_frame_id",
+            config.get("baseline", {}).get("clock", {}).get("frame_id", "unestablished")),
+        axes="axial=z,transverse_x=x,transverse_y=y" if transformed else "axial=x,transverse_x=z,transverse_y=y",
+    )
+
+
 def write_particle_state(run: Path, rows: list[dict], config: dict, *, output_directory: Path | None = None) -> Path:
     """Publish the complete section-event table, without a default CSV mirror."""
     if config.get("particle_state_format") != FORMAT:
@@ -55,12 +64,8 @@ def write_particle_state(run: Path, rows: list[dict], config: dict, *, output_di
     output = run / "results" if output_directory is None else Path(output_directory)
     if (output / "particle_state.csv").exists():
         raise ValueError("refusing to overwrite historical IP particle state")
-    transformed = "coordinate_transform" in config
     metadata = dict(schema_version=1, role=FORMAT, columns=PARTICLE_STATE_COLUMNS,
-        units=UNITS,
-        frame=dict(frame_id=config.get("coordinate_transform", {}).get("to_frame_id",
-                    config.get("baseline", {}).get("clock", {}).get("frame_id", "unestablished")),
-                   axes="axial=z,transverse_x=x,transverse_y=y" if transformed else "axial=x,transverse_x=z,transverse_y=y"),
+        units=UNITS, frame=_state_frame(config),
         clock=dict(basis="instrument_absolute", unit="us", birth_basis="frozen_release_states"),
         species=config["source"]["species"],
         denominator=dict(basis="admitted_source_count", count=config["source"]["particle_count"],
@@ -87,9 +92,11 @@ def _validate_rows(rows):
             raise ValueError("nonfinite IP particle state")
 
 
-def read_particle_state(path: Path) -> list[dict]:
-    """Cold read the typed product or decode the exact historical CSV protocol."""
+def read_particle_state(path: Path, *, config: dict | None = None) -> list[dict]:
+    """Read typed events against their resolved model, or decode exact historical CSV."""
     if path.suffix == ".parquet":
+        if not isinstance(config, dict):
+            raise ValueError("IP Parquet read requires its frozen resolved model")
         table = pq.read_table(path)
         metadata = json.loads((table.schema.metadata or {}).get(b"msplatform", b"{}"))
         if (not isinstance(metadata, dict) or type(metadata.get("schema_version")) is not int
@@ -111,6 +118,8 @@ def read_particle_state(path: Path) -> list[dict]:
                 or denominator.get("weight_basis") != "unweighted_functional_acceptance"
                 or type(denominator.get("count")) is not int or denominator["count"] < 0):
             raise ValueError("invalid IP particle state scientific metadata")
+        if metadata["frame"] != _state_frame(config):
+            raise ValueError("IP particle state frame differs from frozen resolved model")
         rows = table.to_pylist()
     elif path.suffix == ".csv":
         with path.open(encoding="utf-8-sig", newline="") as stream:

@@ -813,7 +813,7 @@ print(json.dumps(dict(alpha=rows[0].interpolation_alpha, lower=rows[0].lower_anc
         self.assertTrue(result["checks"]["lp_occupation"])
         self.assertEqual(result["frame_id"], self.config["coordinate_transform"]["to_frame_id"])
         self.assertEqual(result["metrics"]["pre_extraction"]["slow_sigma_y_mm"], 0.5)
-        canonical = read_particle_state(particle_state_path(self.run))
+        canonical = read_particle_state(particle_state_path(self.run), config=self.config)
         source = canonical[0]
         self.assertAlmostEqual(float(source["transverse_y_mm"]), 1)
         self.assertGreater(float(source["velocity_y_m_s"]), 0)
@@ -1226,7 +1226,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
             selected.append(row)
         self.write_events(selected)
         result = self.analyze_fixture()
-        canonical = read_particle_state(particle_state_path(self.run))
+        canonical = read_particle_state(particle_state_path(self.run), config=self.config)
         terminal = {int(row["particle_id"]): row for row in canonical if row["event"] == "terminal"}
         self.assertEqual([terminal[i]["status"] for i in range(1, 6)],
                          ["timeout", "unknown", "unknown", "lost", "transmitted"])

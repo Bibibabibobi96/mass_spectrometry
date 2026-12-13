@@ -144,8 +144,8 @@ class DiagnosticProductTests(unittest.TestCase):
             selector = metadata["displayed_cohort"]
             state = selector["particle_state"]
             verify_record("figure particle source", state)
-            ids = sorted(row["particle_id"] for row in read_particle_state(Path(state["path"]))
-                         if row["event"] == selector["event"])
+            rows = read_particle_state(Path(state["path"]), config=self.data["config"])
+            ids = sorted(row["particle_id"] for row in rows if row["event"] == selector["event"])
             self.assertEqual(selector["order"], "ascending_particle_id")
             self.assertEqual(ids, sorted(self.data["sources"]))
             self.assertEqual(metadata["source_particle_count"], len(ids))
