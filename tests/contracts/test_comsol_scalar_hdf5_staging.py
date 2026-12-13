@@ -8,7 +8,8 @@ import unittest
 
 import numpy as np
 
-from msplatform.adapters.comsol.assembly_field_export import HEADER, _stage_raw_scalar_hdf5
+from msplatform.adapters.comsol.assembly_field_export import _stage_raw_scalar_hdf5
+from msplatform.adapters.comsol.scalar_wire import WORLD_SCALAR_WIRE_PREFIX_BYTES
 from msplatform.io.cartesian_scalar_grid import iter_cartesian_scalar_grid
 from msplatform.io.manifest_records import file_record
 
@@ -47,7 +48,8 @@ class ComsolScalarHdf5StagingTests(unittest.TestCase):
         self.bootstrap.write_text('STATUS=PASS', encoding='utf-8')
         self.paths = [self.root / name for name in ('field_v.pa', 'field_valid.pa')]
         for path, values in zip(self.paths, (self.potential, self.mask)):
-            path.write_bytes(bytes(HEADER.size) + values.tobytes())
+            # Freeze pre-change MATLAB wire bytes independently of the decoder.
+            path.write_bytes(bytes(56) + values.tobytes())
         self.records = [file_record(path, 'solver_native_binary') for path in self.paths]
 
     def _stage(self):
@@ -87,13 +89,13 @@ class ComsolScalarHdf5StagingTests(unittest.TestCase):
         path = self.paths[0]
         changed = self.potential.copy()
         changed[1] += 1
-        path.write_bytes(bytes(HEADER.size) + changed.tobytes())
+        path.write_bytes(bytes(WORLD_SCALAR_WIRE_PREFIX_BYTES) + changed.tobytes())
         self._assert_unpublished('wire SHA-256 differs')
         changed[13] = 1
-        path.write_bytes(bytes(HEADER.size) + changed.tobytes())
+        path.write_bytes(bytes(WORLD_SCALAR_WIRE_PREFIX_BYTES) + changed.tobytes())
         self.records[0] = file_record(path, 'solver_native_binary')
         self._assert_unpublished('zero invalid storage')
-        self.paths[1].write_bytes(bytes(HEADER.size) + (self.mask * 0.5).tobytes())
+        self.paths[1].write_bytes(bytes(WORLD_SCALAR_WIRE_PREFIX_BYTES) + (self.mask * 0.5).tobytes())
         self._assert_unpublished('validity must contain only zero or one')
 
 

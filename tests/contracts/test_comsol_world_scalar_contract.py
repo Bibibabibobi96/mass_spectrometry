@@ -4,6 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 
+from msplatform.adapters.comsol.scalar_wire import WORLD_SCALAR_WIRE_PREFIX_BYTES
 from msplatform.adapters.comsol import assembly_field_export as subject
 from msplatform.results import comsol_field_source
 from msplatform.contracts.native_process_receipt import validate_writer_completion
@@ -85,7 +86,7 @@ class WorldScalarTests(unittest.TestCase):
                     calls.append((operation,kwargs))
                     for name in ('field_v.pa','field_valid.pa'):
                         data = [1.]*20 + [0.]*7 if name == 'field_valid.pa' else [-1.]*20 + [0.]*7
-                        header = bytes(subject.HEADER.size)
+                        header = bytes(WORLD_SCALAR_WIRE_PREFIX_BYTES)
                         (root/'inputs/world'/name).write_bytes(header + struct.pack('<27d', *data))
                     (root/'logs/export_world_scalar.bootstrap.log').write_text('STATUS=PASS',encoding='utf8')
                     row=dict(grid,status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=int(unexpected_compute),filled_conductor_count=0,coordinate_mapping='world_identity',coordinate_witness={'status':'verified','index':1,'requested_mm':[-1,-1,-1],'actual_mm':[-1,-1,-1],'geometry_length_unit':'mm'},model_path=str(original['model']),vacuum_domains=[1],fem_valid=20,invalid_count=7,solution_readback=self.solution)

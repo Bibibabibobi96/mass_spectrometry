@@ -12,7 +12,7 @@ from typing import Any
 from uuid import uuid4
 
 from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
-from msplatform.adapters.simion.standalone_pa_composition import HEADER
+from msplatform.adapters.comsol.scalar_wire import WORLD_SCALAR_WIRE_PREFIX_BYTES
 from msplatform.adapters.comsol.native_execution import (
     freeze_native_sources, matlab_text, require_launcher_completion, run_private_comsol_process,
 )
@@ -180,7 +180,7 @@ def _export_world_scalar_guarded(solution: Any, *, grid: Mapping[str, Any], cont
     stage, authority = read_stage_policy(context, 'export_assembly_world_scalar', required_roles=('solver_native_binary',))
     if stage.get('runtime'):
         raise ContractError('COMSOL scalar export has no implicit runtime overrides')
-    minimum = sum(2 * (HEADER.size + 8 * value['point_count']) for value in resolved_grids.values())
+    minimum = sum(2 * (WORLD_SCALAR_WIRE_PREFIX_BYTES + 8 * value['point_count']) for value in resolved_grids.values())
     if minimum > stage['limits']['transient_run_directory_bytes']:
         raise ValueError('named grid raw output minimum exceeds configured stage limits')
     reference, origin = comsol_field_source.resolve_model_source_manifests(source, writer_validator=validate_writer_completion)
@@ -277,7 +277,7 @@ def execute_export(session: Any, *, source: Any, manifest_record: Mapping[str, A
     runtime = raw_dir / 'export_world_scalar'; runtime.mkdir()
     matlab = launcher.parent.parent / 'matlab'
     call = 'export_assembly_world_scalar_field(' + ','.join(map(matlab_text, (source.data_locations['model'],
-        frozen['projection']['path'], frozen['reopen_geometry']['path'], grid_path))) + ',' + str(HEADER.size) + ',' + matlab_text(raw_dir) + ')'
+        frozen['projection']['path'], frozen['reopen_geometry']['path'], grid_path))) + ',' + str(WORLD_SCALAR_WIRE_PREFIX_BYTES) + ',' + matlab_text(raw_dir) + ')'
     task.write_text('addpath(' + matlab_text(matlab) + ');\nresult=' + call + ';\n'
         'fid=fopen(' + matlab_text(report) + ",'w','n','UTF-8');\n"
         "assert(fid>=0); cleanup=onCleanup(@() fclose(fid)); fprintf(fid,'%s',jsonencode(result));\n",
@@ -737,7 +737,7 @@ def _stage_raw_scalar_hdf5(
     _check_report(row, grid=grid, baseline=baseline, solution_identity=solution_identity, model=model)
 
     blocks = scalar_wire_blocks(potential_record, validity_record, count=grid['point_count'],
-                                prefix_bytes=HEADER.size, expected_valid_count=row['fem_valid'])
+                                prefix_bytes=WORLD_SCALAR_WIRE_PREFIX_BYTES, expected_valid_count=row['fem_valid'])
     return write_cartesian_scalar_grid(destination, grid=grid, sample_role='raw',
                                        blocks=blocks, block_points=MAX_BLOCK_POINTS)
 

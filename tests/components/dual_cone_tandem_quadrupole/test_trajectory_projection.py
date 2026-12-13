@@ -126,6 +126,29 @@ class TrajectoryProjectionTests(unittest.TestCase):
                 terminals.write_bytes(raw)
             self.assertFalse(rejected.exists())
 
+    def test_downstream_title_uses_resolved_plate_faces(self):
+        from importlib.resources import files
+
+        from matplotlib.figure import Figure
+        from msplatform.components.dual_cone_tandem_quadrupole.geometry import load_baseline, resolve_geometry
+
+        config = files("msplatform.components.dual_cone_tandem_quadrupole").joinpath("config/baseline.json")
+
+        def capture_title(figure, *_args, **_kwargs):
+            titles.append(figure.axes[1].get_title())
+
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(Figure, "savefig", capture_title):
+            titles = []
+            baseline = load_baseline(config)
+            for thickness in (0.50, 0.75):
+                baseline["geometry_mm"]["downstream_aperture_plate"]["thickness_mm"] = thickness
+                projection._render_projection(Path(directory) / "projection.png", resolve_geometry(baseline),
+                    {}, dict(arrived=set(), unknown=set(), timeout=set(), coverage_loss=set()), 0, source_records=())
+            self.assertEqual(titles, [
+                "Downstream detail: rod end 108 mm, aperture plate 110.22–110.72 mm",
+                "Downstream detail: rod end 108 mm, aperture plate 110.22–110.97 mm",
+            ])
+
     def test_portable_read_rejects_source_change_before_output(self):
         import matplotlib.axes
         from msplatform.io import manifest_records

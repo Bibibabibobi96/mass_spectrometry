@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+from msplatform.adapters.comsol.scalar_wire import WORLD_SCALAR_WIRE_PREFIX_BYTES
 from msplatform.adapters.comsol import assembly_field_export as export
 from msplatform.execution.run_session import RunSession
 from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT, iter_cartesian_scalar_grid
@@ -103,7 +104,7 @@ class ManagedNamedRawHdf5Tests(unittest.TestCase):
                             validity[-1] = 0.5
                         for name, array in [('field_v.pa', values), ('field_valid.pa', validity)]:
                             path = work / name
-                            path.write_bytes(bytes(export.HEADER.size) + array.tobytes())
+                            path.write_bytes(bytes(WORLD_SCALAR_WIRE_PREFIX_BYTES) + array.tobytes())
                             wire_paths.append(path)
                         row = dict(grid, status='success', scope='assembly_world_scalar_samples',
                             field_qualification=False, compute_calls=0, filled_conductor_count=0,

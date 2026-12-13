@@ -135,7 +135,9 @@ def prepare_uniform_inputs(request: SDSUniformInputPreparationRequest, *, artifa
             **{name + "_record": file_record(paths[key], "required_evidence") for name, key in (
                 ("environment", "environment_path"), ("geometry", "resolved_path"),
                 ("spec", "uniform_spec_path"), ("interface", "interface_path"))})
-        with TemporaryDirectory(prefix="sds-uniform-wire-") as temporary:
+        output = request.output_dir.resolve()
+        output.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix="sds-uniform-wire-", dir=output) as temporary:
             runtime, manifest_path = Path(temporary) / "field.lua", Path(temporary) / "manifest.json"
             manifest = materialize_gas_runtime(field, runtime, manifest_path, manifest_metadata=metadata)
             values.update(gas_science_path=paths["gas_science_path"], gas_science=gas_science,

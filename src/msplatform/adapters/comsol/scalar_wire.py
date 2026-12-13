@@ -5,6 +5,10 @@ from hashlib import sha256
 from pathlib import Path
 
 
+# Zero-filled reservation in COMSOL's private world-scalar MATLAB wire.
+WORLD_SCALAR_WIRE_PREFIX_BYTES = 56
+
+
 def scalar_wire_blocks(potential_record, validity_record, *, count, prefix_bytes, expected_valid_count):
     import numpy as np
     from msplatform.io.cartesian_scalar_grid import MAX_BLOCK_POINTS

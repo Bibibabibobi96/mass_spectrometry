@@ -22,7 +22,7 @@ function Invoke-FrozenPythonInputs {
         throw "Selected Python inputs implementation is missing: $($Request.inputs_module)"
     }
     $command = @'
-import contextlib, json, pathlib, shutil, sys, tempfile, traceback
+import json, pathlib, sys, traceback
 try:
     request = json.load(sys.stdin)
     selected = pathlib.Path(request['inputs_module']).resolve(strict=True)
@@ -32,32 +32,48 @@ try:
     from msplatform.execution import inputs
     if pathlib.Path(inputs.__file__).resolve() != selected:
         raise RuntimeError('Python package builder escaped its explicitly selected implementation')
-    @contextlib.contextmanager
-    def repository_source(root):
-        root = root.resolve(strict=True)
-        if (root / 'src/msplatform').is_dir() or not (root / 'msplatform').is_dir():
-            yield root
-            return
-        with tempfile.TemporaryDirectory(prefix='msplatform-installed-sources-') as directory:
-            view = pathlib.Path(directory)
-            shutil.copytree(root / 'msplatform', view / 'src/msplatform')
-            yield view
-    with repository_source(pathlib.Path(request['source_root'])) as root:
-        if request['action'] == 'enumerate':
-            selected_paths = set()
-            for selection in request['selections']:
-                selected_paths.update(inputs.enumerate_python_sources(root, **selection))
-            for relative in request['required_resources']:
-                resource = root / relative
-                if not resource.is_file() or not resource.resolve().is_relative_to(root):
-                    raise FileNotFoundError('Selected frozen Python execution resource is missing: ' + str(resource))
-                selected_paths.add(relative)
-            result = sorted(selected_paths)
-        elif request['action'] == 'freeze':
-            result = inputs.freeze_python_package(root, pathlib.Path(request['code_root']),
-                                                 relative_paths=request['relative_paths'])
-        else:
-            raise ValueError('Unsupported internal Python inputs operation')
+    root = pathlib.Path(request['source_root']).resolve(strict=True)
+    installed = not (root / 'src/msplatform').is_dir() and (root / 'msplatform').is_dir()
+
+    def physical(relative):
+        if not installed:
+            return relative
+        relative = relative.replace(chr(92), '/')
+        parts = relative.split('/')
+        if parts[:2] != ['src', 'msplatform'] or any(p in ('', '.', '..') for p in parts):
+            raise ValueError('Installed Python source must be in src/msplatform: ' + relative)
+        name = '/'.join(parts[1:])
+        if not (root / name).resolve().is_relative_to(root / 'msplatform'):
+            raise ValueError('Installed Python source escapes its package: ' + relative)
+        return name
+
+    if request['action'] == 'enumerate':
+        selected_paths = set()
+        for selection in request['selections']:
+            if installed:
+                for key in ('package_roots', 'module_paths'):
+                    if key in selection:
+                        selection[key] = [physical(name) for name in selection[key]]
+                if selection.get('provider_root') is not None:
+                    selection['provider_root'] = physical(selection['provider_root'])
+            paths = inputs.enumerate_python_sources(root, **selection)
+            selected_paths.update(('src/' + path for path in paths) if installed else paths)
+        for relative in request['required_resources']:
+            resource = root / physical(relative)
+            if not resource.is_file() or not resource.resolve().is_relative_to(root):
+                raise FileNotFoundError('Selected frozen Python execution resource is missing: ' + str(resource))
+            selected_paths.add(relative)
+        result = sorted(selected_paths)
+    elif request['action'] == 'freeze':
+        code = pathlib.Path(request['code_root'])
+        result = inputs.freeze_python_package(root, code / 'src' if installed else code,
+                                             relative_paths=[physical(name) for name in request['relative_paths']])
+        if installed:
+            result.update(code_root=str(code), package_roots=inputs.python_import_roots(code))
+            for record in result['files']:
+                record['relative_path'] = 'src/' + record['relative_path']
+    else:
+        raise ValueError('Unsupported internal Python inputs operation')
     print(json.dumps({'ok': True, 'value': result}))
 except Exception as error:
     print(json.dumps({'ok': False, 'error': {'type': type(error).__name__, 'message': str(error), 'traceback': traceback.format_exc()}}))

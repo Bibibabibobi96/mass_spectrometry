@@ -3,7 +3,6 @@ from __future__ import annotations
 from contextlib import ExitStack
 import json
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 from msplatform.contracts.native_process_receipt import validate_writer_completion
@@ -266,32 +265,31 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Mapping[str
             for record in records:
                 sources.enter_context(guarded_file_identity(Path(record["path"]),
                     expected_bytes=record["bytes"], expected_sha256=record["sha256"]))
-            with tempfile.TemporaryDirectory(prefix="rf-store-worker-") as directory:
-                stdout_path = (session.declare_file(session.log_dir/'job_worker.stdout.log','required_evidence')
-                               if use_job else Path(directory)/'stdout.log')
-                stderr_path = (session.declare_file(session.log_dir/'job_worker.stderr.log','required_evidence')
-                               if use_job else Path(directory)/'stderr.log')
-                native_arguments = _project_options(arguments)
-                command = [str(session.context.powershell_executable),
-                    "-NoProfile", "-NonInteractive", "-File", str(script), *native_arguments,
-                    "-StoreWorkerRequest", str(request)]
-                # Python owns the enclosing stage, but cannot infer that the
-                # native child stopped just because the external host exited.
-                session.mark_native_work_writer_uncertain(True)
-                if use_job:
-                    from msplatform.execution.processes import run_job_bound_worker
-                    run_job_bound_worker(session.context,executable=session.context.powershell_executable,
-                        arguments=command[1:],working_directory=session.run_dir,run_directory=session.artifact_run_dir,
-                        stdout_path=stdout_path,stderr_path=stderr_path,
-                        environment=session.environment,run_id=run_id,immutable_input_records=records)
-                    returncode=0
-                else:
-                    completed_process, _ = run_observed_process(command, cwd=session.run_dir,
-                        stdout=stdout_path, stderr=stderr_path,
-                        environment_overrides=session.environment)
-                    returncode=completed_process.returncode
-                stdout = stdout_path.read_text(encoding="utf-8", errors="replace")
-                stderr = stderr_path.read_text(encoding="utf-8", errors="replace")
+            stdout_path = (session.declare_file(session.log_dir/'job_worker.stdout.log','required_evidence')
+                           if use_job else native_work/'rf_worker.stdout.log')
+            stderr_path = (session.declare_file(session.log_dir/'job_worker.stderr.log','required_evidence')
+                           if use_job else native_work/'rf_worker.stderr.log')
+            native_arguments = _project_options(arguments)
+            command = [str(session.context.powershell_executable),
+                "-NoProfile", "-NonInteractive", "-File", str(script), *native_arguments,
+                "-StoreWorkerRequest", str(request)]
+            # Python owns the enclosing stage, but cannot infer that the
+            # native child stopped just because the external host exited.
+            session.mark_native_work_writer_uncertain(True)
+            if use_job:
+                from msplatform.execution.processes import run_job_bound_worker
+                run_job_bound_worker(session.context,executable=session.context.powershell_executable,
+                    arguments=command[1:],working_directory=session.run_dir,run_directory=session.artifact_run_dir,
+                    stdout_path=stdout_path,stderr_path=stderr_path,
+                    environment=session.environment,run_id=run_id,immutable_input_records=records)
+                returncode=0
+            else:
+                completed_process, _ = run_observed_process(command, cwd=session.run_dir,
+                    stdout=stdout_path, stderr=stderr_path,
+                    environment_overrides=session.environment)
+                returncode=completed_process.returncode
+            stdout = stdout_path.read_text(encoding="utf-8", errors="replace")
+            stderr = stderr_path.read_text(encoding="utf-8", errors="replace")
             if stdout:
                 sys.stdout.write(stdout)
             if stderr:
@@ -306,6 +304,10 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Mapping[str
         completed = _read_worker_completion(session, receipt, run_id)
         if failure is not None and completed["status"] == "success":
             raise ValueError("RF worker failed after reporting success")
+        if not use_job:
+            # Private transport diagnostics are replayed above; only a proven stopped writer permits cleanup.
+            stdout_path.unlink(missing_ok=True)
+            stderr_path.unlink(missing_ok=True)
         if refusal_budget is not None:
             _verify_budget_refusal(session, receipt, completed, failure, native_work, baseline, refusal_budget)
         session.mark_native_work_writer_uncertain(False)

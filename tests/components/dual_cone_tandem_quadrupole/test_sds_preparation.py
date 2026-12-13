@@ -58,7 +58,12 @@ class CurrentSDSPreparationTests(unittest.TestCase):
                 gas_science_path=CONFIG / "gas_flow_science.json", source_spec_path=CONFIG / "cylindrical_particle_source.json",
                 uniform_spec_path=CONFIG / "uniform_rear_gas_field.json", collision_sds_dir=sds)
             c0 = prepare_collisionless_inputs(c0_request)
-            uniform = prepare_uniform_inputs(uniform_request)
+            from unittest.mock import patch
+            with patch("msplatform.applications.sds_preparation.TemporaryDirectory",
+                       wraps=tempfile.TemporaryDirectory) as scratch:
+                uniform = prepare_uniform_inputs(uniform_request)
+            scratch.assert_called_once_with(prefix="sds-uniform-wire-", dir=uniform_request.output_dir)
+            self.assertFalse(any(uniform_request.output_dir.glob("sds-uniform-wire-*")))
             for receipt, physical_model in ((c0, "collisionless_c0"), (uniform, "prescribed_uniform_rear_sds")):
                 self.assertEqual(receipt["schema_version"], 2)
                 self.assertEqual(receipt["physical_model"], physical_model)

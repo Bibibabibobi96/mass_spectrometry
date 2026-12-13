@@ -533,14 +533,9 @@ coupled_flight_time_s(...)
 source_position_samples(...)
 ```
 
-从仓库根执行；下列尖括号为必须替换的输入／输出路径，不能原样运行：
-
-```powershell
-python -m msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_coupling `
-  <longitudinal-contract.json> `
-  --write-derived <derived.json> `
-  --write-samples <samples.csv>
-```
+上述接口由 `msplatform.assembly.models.oa_tof.accelerator_reflectron` 提供。
+按显式输入推导时调用该模块的 `derive`；粒子采样调用 `source_position_samples`。
+旧的命令行导出已退役；以下自检只验证解析计算，不生成数据文件。
 
 ## 14. 最低参考测试
 
@@ -562,7 +557,7 @@ python -m msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_cou
 运行轻量自检：
 
 ```powershell
-python -m msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_coupling --self-test
+python -m unittest tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory
 ```
 
 ## 15. 从解析耦合到 Formal 的升级路线

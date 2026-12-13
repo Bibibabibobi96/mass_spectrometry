@@ -596,7 +596,7 @@ arrival_time_samples(...)
 从仓库根运行自检：
 
 ```powershell
-python -m msplatform.components.single_reflection_oa_tof.reflectron_dual_stage_solver --self-test
+python -m unittest tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory
 ```
 
 ## 14. 当前模型的禁止用法

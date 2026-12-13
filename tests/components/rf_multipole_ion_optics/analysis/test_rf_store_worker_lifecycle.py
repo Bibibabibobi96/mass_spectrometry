@@ -520,6 +520,8 @@ if scenario != "missing":
         writers_stopped=scenario != "unknown", exception=None, configuration_contribution=contribution_record)
     (Path(package["result_dir"]) / "store_worker_completion.json").write_text(
         json.dumps(receipt), encoding="utf-8")
+print("inert worker stdout")
+print("inert worker stderr", file=sys.stderr)
 sys.exit(0 if scenario == "success" else 19)
 """
         @contextmanager
@@ -551,6 +553,7 @@ sys.exit(0 if scenario == "success" else 19)
                 script = run / "inert.py"
                 script.write_text(script_source, encoding="utf-8")
                 uncertainty = []
+                stdout, stderr = work/"rf_worker.stdout.log", work/"rf_worker.stderr.log"
                 session = SimpleNamespace(run_config=config, execution_request=request, project="rf", mode="test",
                     artifact_run_dir=run, run_dir=run, input_dir=run/"inputs", result_dir=run/"results",
                     log_dir=run/"logs", artifact_root=run, result_path=run/"result.json", file_roles={}, environment={},
@@ -582,9 +585,13 @@ sys.exit(0 if scenario == "success" else 19)
                     self.assertEqual(sealed["inputs"], {**original["inputs"], "solver": "retained"})
                     self.assertEqual(sealed["parameters"], {"native_science": 42})
                     self.assertEqual(uncertainty, [True, False])
+                    self.assertFalse(stdout.exists())
+                    self.assertFalse(stderr.exists())
                 else:
                     self.assertEqual(config.read_bytes(), json.dumps(original).encode("utf-8"))
                     self.assertEqual(uncertainty, [True])
+                    self.assertEqual(stdout.read_text(encoding="utf-8").strip(), "inert worker stdout")
+                    self.assertEqual(stderr.read_text(encoding="utf-8").strip(), "inert worker stderr")
                     self.assertEqual((work/"scratch").read_text(encoding="utf-8"), "preserved")
 
 

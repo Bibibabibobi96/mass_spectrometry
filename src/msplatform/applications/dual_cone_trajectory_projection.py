@@ -168,7 +168,9 @@ def _render_projection(output, resolved, tracks, groups, unsampled_terminal_coun
         "physical wall loss is not separately identified"
     )
     axes[0].legend()
-    axes[1].set_title("Downstream detail: rod end 108 mm, aperture plate 110.22–110.72 mm")
+    axes[1].set_title(
+        f"Downstream detail: rod end {stage_2_end:.12g} mm, aperture plate {plate_up:.12g}–{plate_down:.12g} mm"
+    )
     reach_edges, reach_counts = axial_reach_profile(tracks, *full_limits)
     axes[2].stairs(reach_counts, reach_edges, color="#0072B2", linewidth=1.5)
     axes[2].axvline(stage_2_end, color="#555555", linestyle="--", linewidth=1.0)

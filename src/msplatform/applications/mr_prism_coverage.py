@@ -675,8 +675,7 @@ def execute_coverage(context: ExecutionContext, *, artifact_store: ArtifactStore
     if arguments.get('RunId') != run_id:
         raise ValueError('MR prism action RunId differs from its Store identity')
     action_record = file_record(Path(__file__), 'required_evidence')
-    records = [*transport.argument_file_records(arguments),
-               file_record(Path(__file__), 'required_evidence'), action_record]
+    records = [*transport.argument_file_records(arguments), action_record, action_record]
     return run_managed_stage(context,
         descriptor=dict(project='multi_reflection_tof', mode='two_prism_segmented_voltage_branch_coverage', software=['Python 3.11', 'SciPy']),
         run_id=run_id, payload=dict(store_managed=True, scientific_child='two_prism_segmented_voltage_branch_coverage'),

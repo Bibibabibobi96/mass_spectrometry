@@ -151,7 +151,7 @@ class SectionDiagnostics:
             else:
                 for eid, xy, txt in [(6, (0, 12.05), (-6.6, 14.3)), (5, (0.75, 7.55), (1.3, 5.3)), (7, (-2.25, 9.1), (-6.8, 8)), (8, (-2.25, 10.5), (-6.8, 11.8)), (10, (2.1, 9.8), (2.7, 11.2)), (11, (-1.5, 9.8), (-6.8, 10)), (14, (3.25, 8.2), (2.7, 6.5))]:
                     self.callout(ax, eid, xy, txt)
-                ax.annotate('-z extraction\n0.8 mm slit', xy=(0, 6.0), xytext=(0, 8.8), ha='center', fontsize=9, color='#0069A8', arrowprops=dict(arrowstyle='->', color='#0069A8', lw=1.2))
+                ax.annotate('-z extraction', xy=(0, 6.0), xytext=(0, 8.8), ha='center', fontsize=9, color='#0069A8', arrowprops=dict(arrowstyle='->', color='#0069A8', lw=1.2))
         fig.suptitle('Electrode atlas | Actual sections and explicit HP corner-electrode projection', fontsize=18)
         fig.text(0.055, 0.025, 'Gray: intersected electrode solid. Amber: E9 corner auxiliary. White: vacuum / aperture. E labels are SIMION electrode groups.\nFrozen simplified CSG model; cross-sections have equal axis scales, longitudinal views do not. E9 projected footprints are shown explicitly, not as central-section solids.', fontsize=10, color='#444')
         self.save(fig, 'structure_sections', dict(planes=dict(longitudinal_x_mm=0, equatorial_z_mm=self.origin_z_mm, cross_section_y_mm=[self.G['guide_length_mm'] + self.G['hp_length_mm'] / 2, self.G['lp_center_mm']]), electrode_y_extents=extents, e9_display='Frozen E9 solids projected in the whole-apparatus side view only; four corners resolved in the HP cross-section'))
@@ -201,7 +201,7 @@ class SectionDiagnostics:
         ax.set_title('Structure reference (x=0 section)', fontsize=11)
         for eid, xy, txt in [(6, (162, 12.05), (163, 13.2)), (5, (162, 7.55), (160.3, 9.2)), (14, (178, 6.55), (172.5, 5.3))]:
             self.callout(ax, eid, xy, txt)
-        ax.annotate('Acceleration / extraction (-z)', xy=(170, 0.4), xytext=(170, 8.9), ha='center', fontsize=10, color='#0069A8', arrowprops=dict(arrowstyle='->', color='#0069A8', lw=1.4))
+        ax.annotate('Acceleration / extraction (-z)', xy=(self.G['lp_center_mm'], 0.4), xytext=(self.G['lp_center_mm'], 8.9), ha='center', fontsize=10, color='#0069A8', arrowprops=dict(arrowstyle='->', color='#0069A8', lw=1.4))
         ax.text(160.2, 3, 'E7 / E8 / E10 / E11 are off-plane\nSee the LP cross-section in the atlas', fontsize=9, color='#555')
         fig.suptitle('LP extraction | Ion packet and physical apertures', fontsize=18)
         fig.text(0.06, 0.923, 'Solid gray sections retain the real apertures. The view includes both edges of the extraction slit.', fontsize=11)
