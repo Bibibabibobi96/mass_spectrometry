@@ -873,6 +873,7 @@ foreach($case in $cases){{
         arguments=standards["command"]["arguments"]
         selected=[arguments[index+1] for index,value in enumerate(arguments) if value=="--path"]
         self.assertIn("src/msplatform/inputs/rf_design.py",selected)
+        self.assertIn("src/msplatform/components/round_rod_geometry.py", selected)
         canonical="src/msplatform/components/rf_multipole/ideal_transport.py"
         actual=self.routed_stages(canonical)
         self.assertTrue({"rf_multipole_domain_tests", "rf_multipole_hexapole_static",
@@ -888,6 +889,7 @@ foreach($case in $cases){{
             "src/msplatform/analysis/particle_styles.py",
             "src/msplatform/analysis/rf_transport_metrics.py",
             "src/msplatform/components/rf_multipole/finite_extraction.py",
+            "src/msplatform/components/round_rod_geometry.py",
             "src/msplatform/adapters/comsol/rf_stationary_field.py",
             "src/msplatform/contracts/rf_pa_identity.py",
             "src/msplatform/results/rf_prepared_field_lineage.py",

@@ -114,7 +114,7 @@ print(module.__file__)
 
     def test_real_neutral_authoring_projects_members_before_the_adapter(self):
         from msplatform.adapters.simion import generic_geometry, geometry_compiler
-        from msplatform.assembly import resolve_assembly as geometry_owner
+        from msplatform.assembly import factory as geometry_owner
         from msplatform.io.file_identity import canonical_json_sha256
 
         self.assertFalse(hasattr(generic_geometry, 'compile_generic_collision_geometry'))
@@ -208,7 +208,7 @@ print(module.__file__)
     def test_public_raw_build_capability_admits_members_before_technical_plan(self):
         from msplatform.adapters.simion import geometry_plan
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
-        from msplatform.assembly import resolve_assembly as geometry_owner
+        from msplatform.assembly import factory as geometry_owner
         from msplatform.capabilities import capabilities
 
         design, world, multi = current_neutral_numerics()
@@ -274,7 +274,7 @@ print(module.__file__)
         from types import SimpleNamespace
         from msplatform.adapters.simion import geometry_plan
         from msplatform.applications.simion_operations import build_geometry
-        from msplatform.assembly import resolve_assembly as geometry_members
+        from msplatform.assembly import factory as geometry_members
 
         plan = geometry_plan.plan_geometry_build
 

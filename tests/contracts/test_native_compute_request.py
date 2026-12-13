@@ -37,6 +37,7 @@ class NativeComputeRequestTests(unittest.TestCase):
                          "results/comsol_field_source.py",
                          "applications/scalar_world_tracing.py", "inputs/dual_cone_tracing.py",
                          "applications/dual_cone_native.py", "assembly/dual_cone_source_placement.py",
+                         "components/round_rod_geometry.py",
                          "io/simion_surface_samples.py", "io/scientific_parquet.py",
                          "applications/assembly_fields.py", "applications/rf_fields.py",
                          "applications/ip_mr_scalar_sources.py", "applications/oa_focus_results.py",

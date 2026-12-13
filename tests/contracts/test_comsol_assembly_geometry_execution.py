@@ -137,7 +137,14 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
             self.assertFalse(hasattr(subject, 'build_geometry'))
             self.assertIs(call['action'].func, subject.execute_geometry)
             self.assertEqual(call['action_record']['path'], str(Path(subject.__file__).resolve()))
-            self.assertEqual(call['commitment_inputs'][1]['path'], str(Path(application.__file__).resolve()))
+            from msplatform.assembly import factory, resolve_assembly
+            from msplatform.io.manifest_records import file_record
+
+            self.assertEqual(call['commitment_inputs'][0], {'identity': 'policy'})
+            self.assertCountEqual(call['commitment_inputs'][1:], [
+                file_record(Path(module.__file__).resolve(), 'required_evidence')
+                for module in (factory, resolve_assembly, application)
+            ])
             self.assertEqual(call['expected_operation_ids'], ('build_geometry', 'reopen_geometry'))
             self.assertEqual(call['operation_dependencies'], {'reopen_geometry': ['build_geometry']})
             self.assertEqual(call['payload']['geometry_validation'], {'position_mm': 1e-6, 'normal_abs': 1e-9})
