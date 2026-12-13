@@ -888,7 +888,7 @@ foreach($record in @($first,$second)){
                            cwd=root, check=True, timeout=60)
             python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
             site = Path(subprocess.check_output([str(python), "-I", "-B", "-c",
-                "import sysconfig;print(sysconfig.get_path('purelib'))"], cwd=root, text=True).strip())
+                "import sysconfig;print(sysconfig.get_path('purelib'))"], cwd=root, text=True, timeout=30).strip())
             environment = dict(os.environ, PYTHONPATH=str(REPO / "src"))
             environment.pop("MASS_SPECTROMETRY_OA_MR_ARTIFACT_STORE_ROOT", None)
             boundary = "OA-MR requires its explicit ArtifactStore root."

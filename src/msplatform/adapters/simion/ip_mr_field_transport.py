@@ -20,6 +20,79 @@ from msplatform.adapters.simion.resources import native_resource_path, structura
 from msplatform.adapters.simion.lua_serialization import lua_value
 
 
+def project_ip_mr_bindings(document, admission, *, native_paths=True):
+    """Check common IP–MR bindings, projecting PA paths only for actual rendering."""
+    if (not isinstance(admission,dict) or admission.get('schema_version') not in (1, 2)
+            or admission.get('role')!='ip_mr_scalar_basis_binding'
+            or admission.get('model_identity_sha256')!=document['model_identity_sha256']):
+        raise ValueError('matching admitted IP閳ユ彈R scalar basis required')
+    bases=admission['bases']
+    rows=[row for row in document['native_drive_rows'] if row['kind']=='ip_schedule']
+    rf=[row for row in document['native_drive_rows'] if row['kind']=='rf']
+    if len(rows)!=15 or {row['schedule_index'] for row in rows}!=set(range(1,16)):
+        raise ValueError('complete explicit IP schedule group mapping required')
+    groups=[dict(instance_id=row['instance_id'],electrode_group_id=row['electrode_group_id'],
+        schedule_index=row['schedule_index'],coefficient='model_drive.evaluate_at.voltage_v') for row in rows]
+    if admission.get('ip_groups')!=groups:
+        raise ValueError('admitted IP group/index mapping differs from model')
+    if rf:
+        signature={(row['waveform'],row['frequency_hz'],row['phase_rad']) for row in rf}
+        if len(signature)!=1:
+            raise ValueError('one admitted RF reference cannot cover multiple RF signatures')
+        row=rf[0];rf_identity=dict(instance_id=row['instance_id'],waveform=row['waveform'],
+            frequency_hz=row['frequency_hz'],phase_rad=row['phase_rad'],coefficient='dimensionless_rf_waveform')
+        if admission.get('rf')!=rf_identity:
+            raise ValueError('admitted RF signature differs from model')
+    elif admission.get('rf') is not None:
+        raise ValueError('admitted RF signature differs from model')
+    expected={'carrier'}|{'ip_'+str(i) for i in range(1,16)}|({'rf_reference'} if rf else set())
+    if set(bases)!=expected:
+        raise ValueError('admitted scalar basis coverage differs from model')
+    records=[]
+    def mask_identity(grid, record):
+        # Optional for legacy/inert bindings; actual admission supplies all fields.
+        if not all(key in record for key in ('sha256','bytes')) or not grid.get('frame_id'):
+            return {}
+        return {'mask_identity': dict(sha256=record['sha256'], bytes=record['bytes'], frame_id=grid['frame_id'])}
+    def project(level):
+        grid, selected = level['grid'], level['records']
+        records.extend(copy.deepcopy(list(selected.values())))
+        if not native_paths:
+            typed = admission['schema_version'] == 2
+            required = {'scalar_grid', 'grid'} if typed else {'field_v', 'field_valid', 'grid'}
+            forbidden = {'field_v', 'field_valid'} if typed else {'scalar_grid'}
+            if not required <= selected.keys() or forbidden & selected.keys():
+                raise ValueError('IP–MR admitted scalar records differ from the basis schema')
+            return {}
+        if not {'field_v', 'field_valid'} <= selected.keys():
+            raise ValueError('IP–MR Program requires the private native PA pair for its scalar grid')
+        return dict(mode='comsol_static_scalar_v', scalar_pa=selected['field_v']['path'],
+                    valid_pa=selected['field_valid']['path'], origin_mm=grid['origin_mm'],
+                    pitch_mm=grid['pitch_mm'], dimensions=grid['dimensions'],
+                    ideal_sheet_projection=level['ideal_sheet_projection'],
+                    **mask_identity(grid, selected['field_valid']))
+
+    def binding(name):
+        item = bases[name]
+        projected = project(item)
+        if item.get('refinement_windows'):
+            projected['refinement_windows'] = [
+                dict(project(level), name=level['name'], active_box_mm=level['active_box_mm'])
+                for level in item['refinement_windows']]
+        return projected
+    terms=[dict(binding=binding('carrier'),coefficient=dict(kind='constant'))]
+    for row in rows:
+        terms.append(dict(binding=binding('ip_'+str(row['schedule_index'])),coefficient=dict(
+            kind='scientific_group_voltage',instance_id=row['instance_id'],electrode_group_id=row['electrode_group_id'])))
+    if rf:
+        row=rf[0]
+        if document['drive']['clock']['phase_reference_instrument_time_us'] != 0:
+            raise ValueError('RF phase reference must be instrument time zero')
+        terms.append(dict(binding=binding('rf_reference'),coefficient=dict(kind='canonical_rf_waveform',
+            waveform=row['waveform'],frequency_hz=row['frequency_hz'],phase_rad=row['phase_rad'])))
+    return dict(model_identity_sha256=document['model_identity_sha256'],bases=terms),records
+
+
 def collision_preparation_source_paths() -> dict[str, Path]:
     """Return the exact technical code used for collision instance placement."""
     from msplatform.adapters.simion import iob_placement

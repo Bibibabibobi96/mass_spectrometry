@@ -108,12 +108,12 @@ class IpMrScalarAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'complete explicit'):
             resolve_ip_mr_scalar_basis(model=model,assembly=assembly,geometry_artifact=geometry,operator=self.operator,samples=missing)
     def test_typed_admission_uses_current_workpoints_before_native_paths_exist(self):
-        from msplatform.adapters.simion.rf_tracing_program import _ip_mr_bindings
+        from msplatform.adapters.simion.ip_mr_field_transport import project_ip_mr_bindings
 
         binding = self.resolve()
         self.assertEqual(binding["schema_version"], 2)
         self.assertEqual(binding["clock"], self.plan["clock"])
-        recipe, records = _ip_mr_bindings(self.model.document, binding, native_paths=False)
+        recipe, records = project_ip_mr_bindings(self.model.document, binding, native_paths=False)
         self.assertEqual(recipe["model_identity_sha256"], self.model.document["model_identity_sha256"])
         self.assertEqual([item["coefficient"] for item in recipe["bases"]], [
             {"kind": "constant"},
@@ -121,8 +121,12 @@ class IpMrScalarAdmissionTests(unittest.TestCase):
                "electrode_group_id": row["electrode_group_id"]} for row in self.plan["ip_unit_volt"]],
         ])
         self.assertEqual(len([rec for rec in records if Path(rec["path"]).suffix == ".h5"]), 16)
+        missing = copy.deepcopy(binding)
+        del missing["bases"]["carrier"]["records"]["scalar_grid"]
+        with self.assertRaisesRegex(ValueError, "records differ from the basis schema"):
+            project_ip_mr_bindings(self.model.document, missing, native_paths=False)
         with self.assertRaisesRegex(ValueError, "requires the private native PA pair"):
-            _ip_mr_bindings(self.model.document, binding)
+            project_ip_mr_bindings(self.model.document, binding)
         legacy = self.sample("legacy_ip_1", self.requests["ip_1"], historical=True)
         with self.assertRaisesRegex(ValueError, "requires canonical HDF5 schema v2"):
             self.resolve(dict(self.samples, ip_1=legacy))

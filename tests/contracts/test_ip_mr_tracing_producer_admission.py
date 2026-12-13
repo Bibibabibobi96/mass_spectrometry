@@ -226,6 +226,20 @@ class SampledTracingProducerTests(unittest.TestCase):
             self.assertEqual(fields.metadata['field_representation'],'assembly_sampled_basis_with_collision_geometry')
             self.assertEqual(fields.metadata['source_status'],'not_requested');self.assertEqual(observed,list(ids))
             self.assertIn('collision_iob_spec',fields.data_records);self.assertIn('zero_particle_format_control',fields.data_records)
+            # Cold-open the actual RF-containing published bundle without the Program renderer.
+            import json
+            import subprocess
+            import sys
+            probe = (
+                "import json,sys;sys.path.insert(0,sys.argv[1]);"
+                "sys.modules['msplatform.adapters.simion.rf_tracing_program']=None;"
+                "from msplatform.applications.ip_mr_tracing_admission import admit_ip_mr_tracing_fields;"
+                "value=admit_ip_mr_tracing_fields(json.loads(sys.argv[2]));"
+                "assert value['basis']['rf'] and len(value['basis']['bases'])==17"
+            )
+            subprocess.run([sys.executable, "-I", "-B", "-c", probe,
+                            str(Path(__file__).resolve().parents[2] / "src"), json.dumps(fields.reference)],
+                           cwd=tmp, check=True, timeout=60)
             from msplatform.applications.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
             from msplatform.adapters.simion.tracing_workbench import plan_ip_mr_tracing_workbench
             from msplatform.adapters.simion.prepared_model import model_geometry
@@ -252,7 +266,7 @@ class SampledTracingProducerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'solution reference differs'):
                 _verified_solution_manifest(sample,other)
             # Distinct metadata is legal but gets a separate real verification.
-            original_project = admission_module._ip_mr_bindings
+            original_project = admission_module.project_ip_mr_bindings
             original_verify = admission_module.verify_record
             checked = []
             def with_duplicate(document, basis, *, native_paths):
@@ -267,15 +281,15 @@ class SampledTracingProducerTests(unittest.TestCase):
             def record_verify(name, record, **kwargs):
                 checked.append((name, dict(record)))
                 return original_verify(name, record, **kwargs)
-            with patch.object(admission_module, '_ip_mr_bindings', side_effect=with_duplicate):
+            with patch.object(admission_module, 'project_ip_mr_bindings', side_effect=with_duplicate):
                 duplicate = admit_ip_mr_tracing_fields(fields.reference)
             self.assertEqual(duplicate['immutable_input_records'], admission['immutable_input_records'])
-            with patch.object(admission_module, '_ip_mr_bindings', side_effect=with_other_role),\
+            with patch.object(admission_module, 'project_ip_mr_bindings', side_effect=with_other_role),\
                  patch.object(admission_module, 'verify_record', side_effect=record_verify):
                 admit_ip_mr_tracing_fields(fields.reference)
             self.assertTrue(any(name == 'IP–MR tracing immutable input' and row.get('retention_role') == 'other_role'
                                 for name, row in checked))
-            with patch.object(admission_module, '_ip_mr_bindings', side_effect=with_conflict):
+            with patch.object(admission_module, 'project_ip_mr_bindings', side_effect=with_conflict):
                 with self.assertRaisesRegex(ValueError, 'conflicting tracing input identities'):
                     admit_ip_mr_tracing_fields(fields.reference)
             self.assertEqual(len(admission['basis']['bases']),17)

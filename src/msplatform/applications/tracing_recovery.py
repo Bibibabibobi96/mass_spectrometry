@@ -49,6 +49,8 @@ def _tracing_native_source_paths(plan):
         resources['rf_tracing_collection.py'] = sources / 'rf_tracing_collection.py'
         resources['rf_tracing_program.py'] = sources / 'rf_tracing_program.py'
         resources['adapters/simion/tracing_workbench.py'] = sources / 'tracing_workbench.py'
+    if plan['flight'].get('tracing_kind') == 'ip_mr':
+        resources['adapters/simion/ip_mr_field_transport.py'] = sources / 'ip_mr_field_transport.py'
     resources['tracing_collection.py'] = sources / 'tracing_collection.py'
     if plan['flight'].get('tracing_kind') not in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
         resources['results/flight_census.py'] = package / 'results/flight_census.py'

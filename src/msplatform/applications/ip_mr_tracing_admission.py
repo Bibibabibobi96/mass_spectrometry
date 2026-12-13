@@ -11,12 +11,11 @@ from msplatform.contracts.gas import BoxDomain
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from msplatform.adapters.simion.ip_mr_field_transport import _priority_projection
+from msplatform.adapters.simion.ip_mr_field_transport import _priority_projection, project_ip_mr_bindings
 from msplatform.applications.ip_mr_collision import compile_ip_mr_priority
 from msplatform.adapters.simion.prepared_model import require_prepared_model
 from msplatform.results.scalar_sample_lineage import read_metadata_product
 from msplatform.results.scalar_sample_lineage import original_sample_source
-from msplatform.adapters.simion.rf_tracing_program import _ip_mr_bindings
 
 
 def _verified_solution_manifest(sample: OpenedArtifact, reference: Mapping[str, Any]) -> dict[str, Any]:
@@ -97,7 +96,7 @@ def admit_ip_mr_tracing_fields(reference: Mapping[str, Any] | OpenedArtifact) ->
     if basis.get('schema_version') != 2:
         raise ValueError('fresh IP–MR scalar tracing requires canonical HDF5 schema v2')
     policy = json.loads(source.data_path('collision_priority').read_text(encoding='utf-8-sig'))
-    _, sample_records = _ip_mr_bindings(document, basis, native_paths=False)
+    _, sample_records = project_ip_mr_bindings(document, basis, native_paths=False)
     evidence = policy.get('evidence_records')
     if not isinstance(evidence, list) or len(evidence) != 3:
         raise ValueError('three collision priority evidence records required')
