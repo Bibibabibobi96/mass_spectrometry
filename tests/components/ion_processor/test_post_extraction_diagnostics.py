@@ -95,6 +95,7 @@ class AutomaticTimeTests(unittest.TestCase):
                     result=m.export_post_extraction(run,out)
                     self.assertEqual(sources,{p:p.read_bytes() for p in run.rglob("*") if p.is_file()})
                     self.assertEqual(result,json.loads((out/"post_extraction_statistics.json").read_text()))
+                    self.assertEqual(result['source_run'],str(run.resolve()))
                     self.assertEqual(result['packet_status'],'available' if extracted else 'no_extracted_ions')
                     self.assertEqual(len(list(out.iterdir())),6)
                     if extracted:
@@ -157,7 +158,7 @@ class AutomaticTimeTests(unittest.TestCase):
                         replay_out=Path(temporary)/'replay-out'
                         with patch.object(m,'table',side_effect=held_table):
                             replay_result=m.export_post_extraction(replay,replay_out)
-                        self.assertEqual(replay_result,result)
+                        self.assertEqual(replay_result,dict(result,source_run=str(replay.resolve())))
                         replay_config=replay/'inputs/resolved_model.json'
                         saved_config=replay_config.read_bytes()
                         injected=json.loads(saved_config);injected['injected_source']={'mother_particle_count':2}

@@ -74,7 +74,7 @@ def _export_post_extraction(run: Path, output_directory: Path, *, canonical_stat
                 raise ValueError('full mother cohort count differs from frozen IP admission')
         elif set(mother) != sources:
             raise ValueError('independent source mother cohort differs from source IDs')
-    mother_scope = dict(mother_particle_count=len(mother) if mother is not None else None,
+    source_scope = dict(source_run=str(RUN), mother_particle_count=len(mother) if mother is not None else None,
         not_admitted_particle_ids=sorted(set(mother)-sources) if mother is not None else None,
         mother_scope='explicit_full_mother' if mother is not None else 'unavailable_upstream_mother_not_supplied')
     omitted=sorted(sources-set(ids))
@@ -86,7 +86,7 @@ def _export_post_extraction(run: Path, output_directory: Path, *, canonical_stat
         for ext in ('png','svg'):
             path=OUT/f'post_extraction_packet.{ext}';fig.savefig(path,dpi=210);outputs.append(dict(path=str(path),sha256=sha(path)))
         plt.close(fig)
-        status=dict(status='no_extracted_ions',packet_status='no_extracted_ions',source_count=source_count,extracted_count=0,source_run=str(RUN),**mother_scope)
+        status=dict(status='no_extracted_ions',packet_status='no_extracted_ions',source_count=source_count,extracted_count=0,**source_scope)
         refs, context = write_post_extraction_tables(OUT, plane_states=[], common_time_states=[], config=config,
             contract=contract, sources=sources, extracted=ids, statistics=status)
         status.update(schema_version=2, kind=KIND, tables=refs, table_context=context)
@@ -123,7 +123,7 @@ def _export_post_extraction(run: Path, output_directory: Path, *, canonical_stat
                interpolation=dict(maximum_gap_us=max((r['bracket_gap_us'] for r in packet),default=None),acceptance_event_upper_brackets=sum(r['upper_is_acceptance'] for r in packet)),
                **{('sample_rows_read' if sample_format else 'sample_csv_rows_read'): sample_rows}, energy_definition='Ei = 0.5 * mass * vi^2; axis energies are nonnegative and retain any bulk drift. Acceleration is -z.',
                scope='Extracted ions conditional on this run source. Common time is automatically selected before the first z=0 arrival. No packet is propagated past termination.')
-    stats.update(mother_scope)
+    stats.update(source_scope)
     refs, context = write_post_extraction_tables(OUT, plane_states=exit_rows, common_time_states=packet, config=config,
         contract=contract, sources=sources, extracted=ids, statistics=stats)
     stats.update(schema_version=2, kind=KIND, tables=refs, table_context=context)

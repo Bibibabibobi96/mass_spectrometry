@@ -155,12 +155,12 @@ class DiagnosticProductTests(unittest.TestCase):
         if (run/"inputs/source_context.json").is_file():
             prepared["source_context.json"] = file_record(run/"inputs/source_context.json")
 
-        def gui_destination(name):
+        def gui_destination(name, source=output):
             target = self.root / name
             (target/"inputs").mkdir(parents=True)
             (target/"results").mkdir()
             for filename in ("particle_state.parquet", NAME):
-                shutil.copyfile(output/filename, target/"results"/filename)
+                shutil.copyfile(source/filename, target/"results"/filename)
             return target
 
         final = gui_destination("gui-logical")
@@ -184,6 +184,54 @@ class DiagnosticProductTests(unittest.TestCase):
         with self.assertRaises((ValueError, AssertionError)):
             application.export_diagnostics(run, rejected, sample_record=bad)
         self.assertFalse(rejected.exists())
+
+        # A recorded extraction event must also survive GUI publication and a cold read.
+        from msplatform.results.ip_post_extraction import TABLES, read_ip_post_extraction_table
+
+        extracted = self.root / "current-with-exit"
+        results = extracted / "results"
+        shutil.copytree(self.control, extracted)
+        fixture = SimpleNamespace(run=extracted)
+        events = fixtures.DiagnosticsTests.read_canonical_events(fixture)
+        for row in events:
+            if row["particle_id"] == 1:
+                row["y_mm"] += 166
+        terminal = next(row for row in events if row["particle_id"] == 1 and row["event"] == "terminal")
+        terminal.update(z_mm=0., vz_mm_us=-1.)
+        events.insert(events.index(terminal), {**terminal, "event": "extraction_exit"})
+        fixtures.DiagnosticsTests.write_canonical_events(fixture, events)
+
+        sample_path = results / NAME
+        sample_path.unlink()
+        rows = list(native_sample_rows(extracted/"simion/samples.csv"))
+        for row in rows:
+            if row["particle_id"] == 1:
+                row["y_mm"] += 166
+        rows.extend(dict(particle_id=1, t_us=t, x_mm=0., y_mm=166+t, z_mm=4-t,
+                         vx_mm_us=0., vy_mm_us=1., vz_mm_us=-1.) for t in (3.99, 3.995))
+        publish_samples(sample_path, rows)
+        application.export_diagnostics(extracted, sample_record=dict(file_record(sample_path), format=FORMAT))
+
+        packet = results / "post_extraction_statistics.json"
+        original = json.loads(packet.read_bytes())
+        accepted = {name: file_record(extracted/"inputs"/name) for name in prepared}
+        target = gui_destination("gui-with-exit", results)
+        publish_gui_population_diagnostics(extracted, target, accepted)
+        public = target / "results" / packet.name
+        rebound = json.loads(public.read_bytes())
+        self.assertEqual((original["source_run"], rebound["source_run"], rebound["extracted_count"]),
+                         (str(extracted), "..", 1))
+        self.assertAlmostEqual(rebound["packet_time_us"], 3.9975)
+        for name in TABLES:
+            expected = read_ip_post_extraction_table(file_record(packet), name)
+            self.assertEqual(expected["particle_id"].to_pylist(), [1])
+            self.assertEqual(read_ip_post_extraction_table(file_record(public), name), expected)
+
+        packet.write_text(json.dumps({**original, "source_run": str(run)}), encoding="utf-8")
+        rejected = gui_destination("gui-wrong-packet-source", results)
+        with self.assertRaisesRegex(ValueError, "records a different original analysis run"):
+            publish_gui_population_diagnostics(extracted, rejected, accepted)
+        self.assertFalse((rejected/"results"/packet.name).exists())
 
     def test_batched_read_and_rehashed_metadata_identity_refusals(self):
         with product.open_ip_diagnostic_table(self.reference, "snapshots", batch_size=2) as (schema, batches):
