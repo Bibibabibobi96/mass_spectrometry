@@ -162,7 +162,9 @@ scientific_events:close();scientific_trajectory:close()
             self.assertIsNone(json.loads(result.stdout))
         runner = (PROJECT.parents[3] / "src/msplatform/applications/resources/oa_mr_continuous_stage.ps1").read_text(encoding="utf-8")
         self.assertIn("$config.parameters.trajectory_recording=$trajectoryRecording", runner)
-        self.assertIn("$manifestOutputs+=@($trajectorySamples,$trajectorySampleReceipt)", runner)
+        self.assertIn("'--contract',$trajectoryContract,'--scientific-event-receipt',$scientificReceipt)", runner)
+        self.assertIn("'--output',([string]$scienceDocument.scientific_event_output.trajectory_path),"
+                      "'--receipt',$trajectorySampleReceipt", runner)
         self.assertIn("'extract-trajectory','--log',$rawLog", runner)
         self.assertNotIn("Complete-RunArtifactPowerShellOwner", runner)
         self.assertNotIn("Apply-RunArtifactRetention", runner)
@@ -178,28 +180,31 @@ $ast=[Management.Automation.Language.Parser]::ParseFile('src/msplatform/applicat
 if($errors.Count){throw ($errors|Out-String)}
 $ownerTry=@($ast.EndBlock.Statements|Where-Object{$_-is[Management.Automation.Language.TryStatementAst]})[-1]
 $deferredHostCompletionNotification=$true;$terminalStatus='success'
-$terminalPublicationClosed=$false
-$writerCompletion=[pscustomobject]@{stopped=$true};$staticPaGuards=@();$continuationEvidenceGuards=[Collections.Generic.List[IO.FileStream]]::new();$temporaryAcceleratorRuntimeSession=$null
-$ownsHostResourceLease=$false;$resourceLease=$null;$ownsCapacitySession=$true;$capacitySession=@{status='active'}
-$batchRuntimeRoot=$null;$temporarySolverDir=$null;$retainGuiWorkbenchFiles=$false
-$failureRecord=$null;$closeoutErrors=[Collections.Generic.List[object]]::new();$python='fixture';$sourceRoot='root'
-$artifactRoot='root';$package=@{artifact_run_dir='run'};$projectId='mr';$trajectoryRetentionReason='review'
+$writerCompletion=[pscustomobject]@{stopped=$true};$staticPaGuards=@();$continuationEvidenceGuards=@();$temporaryAcceleratorRuntimeSession=$null
+$nativeFamilyExecutionAlias=$null;$privateWork=Join-Path $PWD.Path 'inert-writer';$PrivateScalarTransportSha256=''
+$ownsHostResourceLease=$false;$resourceLease=$null
+$failureRecord=$null;$closeoutErrors=[Collections.Generic.List[object]]::new()
 $RunId='fixture';$observed=@{status='bunch_observed'};$hostOutcome='success'
-$owner=@{result_path='outside-result.json'};$ownerOutputs=@();$summary='inert-summary';$artifactRun='fixture-asset'
+$owner=@{result_path='outside-result.json'};$summary='inert-summary';$artifactRun='fixture-asset'
 $nativeOperations=[Collections.Generic.List[object]]::new();$resourceReleases=[Collections.Generic.List[object]]::new()
 $runClock=[Diagnostics.Stopwatch]::StartNew();$nativePhaseTimings=[ordered]@{}
 $calls=[Collections.Generic.List[string]]::new()
 function Write-Host {param($Object);$calls.Add([string]$Object)}
 function Write-Warning {param($Message,$WarningAction)}
 function Get-Content {param($LiteralPath,[switch]$Raw) '{"schema_version":1,"role":"inert_recording_summary"}'}
-function Exit-ArtifactWorkflowCapacitySession {param($Python,$RepoRoot,$Session);$calls.Add('capacity');$Session.status='released'}
 function Invoke-HostExecutionCompletionNotification {param($Outcome,$RunId);$calls.Add('notify:'+ $Outcome)}
-function Remove-RunPackageExecutionAlias {param($Package);$calls.Add('alias_removed')}
 """
                 # Store sealing belongs to the outer Python owner. This action
                 # fixture ends at writer completion and science-summary closure.
                 command += """function Write-RunJson {
  param($Path,$Depth,$Value)
+ if($Path-ceq(Join-Path $privateWork 'writers_stopped.json')){
+  if($Value.role-cne'oa_mr_private_writers_stopped'-or$Value.run_id-cne$RunId-or$Value.transport_sha256-cne''){
+   throw 'Unexpected private writer receipt'
+  }
+  $calls.Add('writers_stopped');return
+ }
+ if($Path-cne$summary){throw 'Unexpected summary path'}
  $calls.Add('summary')
 """
                 command += "throw 'summary fixture failure'" if fail else ""
@@ -214,15 +219,11 @@ function Remove-RunPackageExecutionAlias {param($Package);$calls.Add('alias_remo
                 self.assertEqual(observed["message"], "summary fixture failure" if fail else None)
                 self.assertEqual(observed["outcome"], "failed" if fail else "success")
                 notification = "notify:failed" if fail else "notify:success"
-                self.assertIn(notification, calls)
-                reports = [call for call in calls if call.startswith("MRTOF_TWO_PRISM_TRIAL=")]
+                self.assertEqual(calls[:3], ["writers_stopped", "summary", notification])
+                reports = calls[3:]
                 self.assertEqual(len(reports), 0 if fail else 1)
-                self.assertIn("summary", calls)
-                self.assertLess(calls.index("summary"), calls.index(notification))
                 if reports:
-                    self.assertIn("TRIAL=PASS", reports[0])
-                    self.assertLess(calls.index("summary"), calls.index(reports[0]))
-                    self.assertLess(calls.index(notification), calls.index(reports[0]))
+                    self.assertTrue(reports[0].startswith("MRTOF_TWO_PRISM_TRIAL=PASS"))
 
 
 if __name__ == "__main__":

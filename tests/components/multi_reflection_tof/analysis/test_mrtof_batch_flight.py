@@ -8,15 +8,32 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
-from msplatform.applications.mr_bunch_source import resolve_bunch_source_interval
-from msplatform.applications.mr_bunch_source import materialize_batch_fly2
+from msplatform.applications.mr_bunch_source import (
+    materialize_batch_fly2,
+    materialize_bunch_source,
+    resolve_bunch_source_interval,
+)
 from msplatform.applications.mr_batch_events import (
     merge_rebased_event_logs,
 )
 from msplatform.io.mr_event_wire import parse_events
 from msplatform.execution.simion_dispatch import plan_adaptive_followup, plan_simion_dispatch
+
+
+def _frozen_batch_source(root: Path, *, mass_th: float = 524.0) -> Path:
+    # Batch and single-ion diagnostics select an interval of a standard source.
+    states = [
+        dict(particle_id=particle_id, tob_us=0.0, mass_th=mass_th, charge_e=1, kinetic_energy_ev=5.0,
+             position_workbench_mm=[0.0, -55.0, 36.0] if particle_id == 1 else [float(particle_id), 0.0, 0.0],
+             direction_workbench=[0.0, 1.0, 0.0])
+        for particle_id in range(1, 101)
+    ]
+    receipt_path = root / "bunch_source_receipt.json"
+    materialize_bunch_source(states=states, mother_particle_count=1000, cohort_role="formal_volume",
+        source_profile_id="batch_fixture", frame_id="mr_workbench", state_table_path=root / "states.parquet",
+        fly2_path=root / "source.fly2", receipt_path=receipt_path)
+    return receipt_path
 
 
 class MrtofBatchFlightTest(unittest.TestCase):
@@ -95,61 +112,20 @@ class MrtofBatchFlightTest(unittest.TestCase):
     def test_materializes_one_contiguous_local_id_fly2(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            table = root / "states.csv"
-            table.write_text(
-                "particle_id,tob_us,mass_th,charge_e,kinetic_energy_ev,x_mm,y_mm,z_mm,direction_x,direction_y,direction_z\n"
-                + "\n".join(f"{i},0,100,1,5,{i},0,0,0,1,0" for i in range(1, 5)) + "\n",
-                encoding="utf-8",
-            )
-            receipt = {
-                "source_profile_id": "fixture", "frame_id": "fixture",
-                "sampling_method": "fixture", "particle_count": 4,
-                "cohort_role": "controlled_diagnostic",
-                "mother_particle_count": 4, "prefix_rule": "fixture",
-                "clock_basis": "fixture", "expected_particle_ids_sha256": "A" * 64,
-                "particle_states_sha256": "B" * 64,
-                "state_table": {"path": str(table)},
-            }
-            (root / "receipt.json").write_text("{}\n", encoding="utf-8")
+            receipt = _frozen_batch_source(root, mass_th=100.0)
             output = root / "batch.fly2"
-            with patch(
-                "msplatform.applications.mr_bunch_source.load_verified_bunch_source_receipt",
-                return_value=receipt,
-            ):
-                result = materialize_batch_fly2(
-                    receipt_path=root / "receipt.json", particle_id_min=2,
-                    particle_id_max=3, output_path=output,
-                )
+            result = materialize_batch_fly2(
+                receipt_path=receipt, particle_id_min=2, particle_id_max=3, output_path=output,
+            )
             self.assertEqual(result["simion_particle_id_offset"], 1)
             self.assertEqual(output.read_text(encoding="utf-8").count("standard_beam {"), 2)
 
     def test_resolves_original_ids_97_and_98_without_mutating_the_source(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            table = root / "states.csv"
-            table.write_text(
-                "particle_id,tob_us,mass_th,charge_e,kinetic_energy_ev,x_mm,y_mm,z_mm,direction_x,direction_y,direction_z\n"
-                + "\n".join(f"{i},0,524,1,5,{i},0,0,0,1,0" for i in range(1, 101)) + "\n",
-                encoding="utf-8",
-            )
-            receipt = {
-                "source_profile_id": "fixture", "frame_id": "fixture",
-                "sampling_method": "fixture", "particle_count": 100,
-                "cohort_role": "formal_volume",
-                "mother_particle_count": 1000, "prefix_rule": "fixture",
-                "clock_basis": "fixture", "expected_particle_ids_sha256": "A" * 64,
-                "particle_states_sha256": "B" * 64,
-                "state_table": {"path": str(table)},
-            }
-            (root / "receipt.json").write_text("{}\n", encoding="utf-8")
-            with patch(
-                "msplatform.applications.mr_bunch_source.load_verified_bunch_source_receipt",
-                return_value=receipt,
-            ):
-                selected = resolve_bunch_source_interval(
-                    receipt_path=root / "receipt.json",
-                    particle_id_min=97, particle_id_max=98,
-                )
+            receipt = _frozen_batch_source(root)
+            frozen = {path: path.read_bytes() for path in root.iterdir()}
+            selected = resolve_bunch_source_interval(receipt_path=receipt, particle_id_min=97, particle_id_max=98)
             self.assertEqual(selected["particle_ids"], [97, 98])
             self.assertEqual(
                 [state["position_workbench_mm"][0] for state in selected["states"]],
@@ -159,36 +135,17 @@ class MrtofBatchFlightTest(unittest.TestCase):
             self.assertEqual(
                 selected["source_cohort"]["selection"]["particle_id_min"], 97,
             )
+            self.assertEqual({path: path.read_bytes() for path in root.iterdir()}, frozen)
 
     def test_resolves_one_particle_as_a_contiguous_diagnostic_interval(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            table = root / "states.csv"
-            table.write_text(
-                "particle_id,tob_us,mass_th,charge_e,kinetic_energy_ev,x_mm,y_mm,z_mm,direction_x,direction_y,direction_z\n"
-                "1,0,524,1,5,0,-55,36,0,1,0\n",
-                encoding="utf-8",
-            )
-            receipt = {
-                "source_profile_id": "fixture", "frame_id": "fixture",
-                "sampling_method": "fixture", "particle_count": 1,
-                "cohort_role": "controlled_diagnostic",
-                "mother_particle_count": 100, "prefix_rule": "fixture",
-                "clock_basis": "fixture", "expected_particle_ids_sha256": "A" * 64,
-                "particle_states_sha256": "B" * 64,
-                "state_table": {"path": str(table)},
-            }
-            (root / "receipt.json").write_text("{}\n", encoding="utf-8")
-            with patch(
-                "msplatform.applications.mr_bunch_source.load_verified_bunch_source_receipt",
-                return_value=receipt,
-            ):
-                selected = resolve_bunch_source_interval(
-                    receipt_path=root / "receipt.json",
-                    particle_id_min=1, particle_id_max=1,
-            )
+            receipt = _frozen_batch_source(root)
+            selected = resolve_bunch_source_interval(receipt_path=receipt, particle_id_min=1, particle_id_max=1)
             self.assertEqual(selected["particle_ids"], [1])
             self.assertEqual(len(selected["states"]), 1)
+            self.assertEqual(selected["states"][0]["position_workbench_mm"], [0.0, -55.0, 36.0])
+            self.assertEqual(selected["source_cohort"]["selection"]["role"], "contiguous_frozen_source_diagnostic_selection")
             self.assertEqual(selected["fly2"].count("standard_beam {"), 1)
 
     def test_merge_rebases_local_ids_and_keeps_one_global_completion(self) -> None:

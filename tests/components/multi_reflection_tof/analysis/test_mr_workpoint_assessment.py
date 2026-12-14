@@ -290,12 +290,17 @@ class MrWorkpointAssessmentTests(unittest.TestCase):
             (root / "results").mkdir()
             names = ["P1_P2_positive_mirror_turn_y_mm", "P1_P2_P2_shield_low_field_angle_degrees",
                      "Stripe_slow_turn_y_minus_L_mm", "Stripe_target_phase_y_minus_origin_mm"]
+            target = dict(mode="converging_clean_phase_energy", slow_energy_reference_per_charge_v=5.374)
+            residuals = dict.fromkeys(names, 0.)
+            residuals[names[1]] = 1.0  # Fails the unused legacy angle tolerance.
+            residuals["P1_P2_clean_phase_effective_slow_energy_error_per_charge_v"] = .02
             (root / "results/two_prism_trial_observation.json").write_text(json.dumps({
                 "center_particle_workpoint_validation": {"status": "observed",
-                    "physical_acceptance_residuals": dict.fromkeys(names, 0.)}}), encoding="utf-8")
-            _bind_gate_fixture(root)
+                    "physical_acceptance_residuals": residuals}}), encoding="utf-8")
+            _write_current_screening_materialization(root, dict(
+                prism_handoff_target={**target, "energy_tolerance_per_charge_v": .05234301827428656}))
             contract = {"downstream_fixed_grid_workpoint_profile": {"automatic_iteration": {
-                "acceptance_tolerances": dict.fromkeys(names, .1)}}}
+                "acceptance_tolerances": dict.fromkeys(names, .1)}}, "prism_transport": {"handoff_target": target}}
             script = ("param($Root,$Repo,$Python)\n$ErrorActionPreference='Stop';Set-StrictMode -Version Latest\n"
                       + "$repoRoot=$Repo;$python=$Python;$analysisModule='msplatform.applications.oa_mr_timing'\n"
                       + helpers + "$calls=0\n" + ("$focusContract='" + json.dumps(contract) + "'|ConvertFrom-Json -AsHashtable\n")
@@ -308,13 +313,15 @@ class MrWorkpointAssessmentTests(unittest.TestCase):
                       + "$workpointRun=\"work-$rootAttempt\";$workpointManifest=\"manifest-$rootAttempt\";$handoff=@{id=$rootAttempt}\n"
                       + "$focusContractPath=\"contract-$rootAttempt\";$qualifiedCenterSeedManifest=\"seed-$rootAttempt\"\n"
                       + block + "if($candidateCenterGate.Contains('focus')){throw 'transport feedback leaked into scientific gate'}\n}\n"
-                      + "@{calls=$calls;iterations=$focusIterations.Count;best=$bestFocused.identity;variation=$bestRootVariation;work=$bestWorkpointRun;seed=$bestQualifiedCenterSeedManifest;metric=$bestFocusMetric}|ConvertTo-Json -Compress\n")
+                      + "$centers=@($focusIterations|ForEach-Object{@{attempt=$_.attempt;passed=$_.center_workpoint_satisfied}})\n"
+                      + "@{calls=$calls;iterations=$focusIterations.Count;centers=$centers;best=$bestFocused.identity;variation=$bestRootVariation;work=$bestWorkpointRun;seed=$bestQualifiedCenterSeedManifest;metric=$bestFocusMetric}|ConvertTo-Json -Compress\n")
             path = root / "runner.ps1"
             path.write_text(script, encoding="utf-8", newline="\n")
             result = subprocess.run(["pwsh", "-NoProfile", "-File", str(path), str(root), str(REPO_ROOT), sys.executable],
-                                    cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                                    cwd=REPO_ROOT, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
             self.assertEqual(json.loads(result.stdout), dict(calls=3, iterations=3, best=3,
+                centers=[dict(attempt=attempt, passed=True) for attempt in (1, 2, 3)],
                 variation="variation-3", work="work-3", seed="seed-3", metric=.003))
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
@@ -501,18 +508,9 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
                 with self.assertRaisesRegex(ValueError, "materialization binds another field"):
                     validate_native_requested_field(Path(argv[1]), Path(argv[2]), json.loads(argv[3]), *argv[4:])
 
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
     def test_center_gate_uses_frozen_clean_energy_target_and_preserves_legacy_angle(self):
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        helper = source[source.index("function Read-CenterWorkpointGate {"):
-                        source.index("function Get-QualifiedCenterSeedManifest {")]
-        helper = helper[:helper.index("\nfunction ", 1)]
-        for name in ("Invoke-ProjectPython", "Invoke-CandidatePolicyRequest"):
-            start = source.index("function " + name + " {")
-            helper += source[start:source.index("\nfunction ", start+1)]+"\n"
+        from msplatform.applications.mr_screening_admission import read_center_workpoint_gate
 
-        helper = ("$repoRoot='" + str(REPO_ROOT).replace("'", "''") + "';$python='" + sys.executable.replace("'", "''")
-                  + "';$analysisModule='msplatform.applications.oa_mr_timing'\n" + helper)
         names = ["P1_P2_positive_mirror_turn_y_mm", "P1_P2_P2_shield_low_field_angle_degrees",
                  "Stripe_slow_turn_y_minus_L_mm", "Stripe_target_phase_y_minus_origin_mm"]
         energy = "P1_P2_clean_phase_effective_slow_energy_error_per_charge_v"
@@ -532,21 +530,12 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
                     residuals = dict(zip(names, [0., angle, 0., 0.], strict=True))
                     if value is not None:
                         residuals[energy] = value
-                    (root/"contract.json").write_text(json.dumps(authored))
                     (root/"results/two_prism_trial_observation.json").write_text(json.dumps({
                         "center_particle_workpoint_validation": {"status": "observed", "physical_acceptance_residuals": residuals}}))
-                    (root/"results/two_prism_trial_materialization.json").write_text(json.dumps({
-                        "prism_handoff_target": {**target, "energy_tolerance_per_charge_v": .05234301827428656}}))
-                    _bind_gate_fixture(root)
-                    script = root/"gate.ps1"
-                    script.write_text("param($Root)\n$ErrorActionPreference='Stop';Set-StrictMode -Version Latest\n"+helper+
-                        "\n$c=Get-Content (Join-Path $Root 'contract.json') -Raw|ConvertFrom-Json -AsHashtable\n"
-                        "$g=Read-CenterWorkpointGate -ScreeningResult @{cohort_run_manifest=(Join-Path $Root 'run_manifest.json')} -ContractDocument $c\n"
-                        "$g|ConvertTo-Json -Depth 20\n")
-                    result = subprocess.run(["pwsh", "-NoProfile", "-File", str(script), str(root)],
-                                            cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=20)
-                    self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-                    gate = json.loads(result.stdout)
+                    _write_current_screening_materialization(root, dict(
+                        prism_handoff_target={**target, "energy_tolerance_per_charge_v": .05234301827428656}))
+                    gate = read_center_workpoint_gate(dict(
+                        result=dict(cohort_run_manifest=str(root/"run_manifest.json")), contract=authored))
                     self.assertEqual(gate["passed"], expected)
                     if mode and not expected:
                         self.assertEqual(gate["failed"], [energy])
@@ -1583,11 +1572,10 @@ Write-Output ("CURRENT_INPUT="+$verified)
                 "catch {if($_.Exception.Message-ne'fixture_runner_reached'){throw}}; exit 0"
             )
 
-            def invoke() -> subprocess.CompletedProcess[str]:
+            def invoke() -> subprocess.CompletedProcess[bytes]:
                 return subprocess.run(
                     [shell, "-NoProfile", "-NonInteractive", "-Command", script],
-                    cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                    timeout=30, check=False,
+                    cwd=REPO_ROOT, capture_output=True, timeout=30, check=False,
                 )
 
             for scale in (1.0, 2.0, 0.25):
@@ -1601,7 +1589,7 @@ Write-Output ("CURRENT_INPUT="+$verified)
                     project="instrument_assembly", mode="oa_mr",
                     inputs={"trial_materialization": file_record(materialization)}, outputs=[])), encoding="utf-8")
                 completed = invoke()
-                self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+                self.assertEqual(completed.returncode, 0, (completed.stdout, completed.stderr))
                 self.assertEqual(json.loads(completed.stdout), {"profile": "center_screening", "scale": scale})
             overridden = subprocess.run(
                 [shell, "-NoProfile", "-NonInteractive", "-Command",
@@ -1620,7 +1608,8 @@ Write-Output ("CURRENT_INPUT="+$verified)
             materialization.write_text("{}", encoding="utf-8")
             corrupted = invoke()
             self.assertNotEqual(corrupted.returncode, 0)
-            self.assertIn("changed", corrupted.stderr)
+            self.assertIn(b"guarded file byte count does not match the file record", corrupted.stderr)
+            self.assertEqual(corrupted.stdout.strip(), b"")
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
     def test_optional_prism_policy_is_frozen_validated_and_recorded(self):
@@ -2266,21 +2255,23 @@ $config|ConvertTo-Json -Compress
                 path.write_text("{}", encoding="utf-8")
             children = []
             selected_manifest = None
+            from msplatform.io.manifest_records import file_record
             for ordinal, binding in enumerate(bindings, 1):
                 child = root / f"child{ordinal}"
                 child.mkdir()
-                materialization = child / "two_prism_trial_materialization.json"
-                materialization.write_text(json.dumps({"field_binding": {"mode": "native_static_pa",
-                    "path": str(bindings[1] if duplicate else binding)},
-                    "stripe_biases_v": [-27, 54], "prism_voltages_v": [192, -190]}), encoding="utf-8")
+                value = dict(field_binding=dict(mode="native_static_pa", path=str(bindings[1] if duplicate else binding)),
+                             stripe_biases_v=[-27, 54], prism_voltages_v=[192, -190])
                 manifest = child / "run_manifest.json"
-                from msplatform.io.manifest_records import file_record
-                owner = 'multi_reflection_tof' if historical else 'instrument_assembly'
-                mode = 'finite_3d_two_prism_voltage_trial' if historical else 'oa_mr'
-                config = child / 'run_config.json'
-                config.write_text(json.dumps(dict(project=owner, mode=mode)), encoding='utf-8')
-                manifest.write_text(json.dumps(dict(project=owner, mode=mode, status='success',
-                    run_config=file_record(config), outputs=[file_record(materialization)])), encoding='utf-8')
+                if historical:
+                    materialization = child / "two_prism_trial_materialization.json"
+                    materialization.write_text(json.dumps(value), encoding="utf-8")
+                    owner, mode = 'multi_reflection_tof', 'finite_3d_two_prism_voltage_trial'
+                    config = child / 'run_config.json'
+                    config.write_text(json.dumps(dict(project=owner, mode=mode)), encoding='utf-8')
+                    manifest.write_text(json.dumps(dict(project=owner, mode=mode, status='success',
+                        run_config=file_record(config), outputs=[file_record(materialization)])), encoding='utf-8')
+                else:
+                    materialization = _write_current_screening_materialization(child, value)
                 children.append({"iteration": ordinal, "child_manifest": str(manifest),
                                  "child_manifest_sha256": "0" * 64 if bad_sha else hashlib.sha256(manifest.read_bytes()).hexdigest()})
                 if ordinal == 2:
@@ -2310,16 +2301,17 @@ $config|ConvertTo-Json -Compress
                                     cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
                                     env={**__import__("os").environ, "PYTHONPATH": str(REPO_ROOT / "src")})
             self.assertEqual(result.returncode, 0, result.stderr)
-            return json.loads(result.stdout), str(selected_manifest)
+            return dict(json.loads(result.stdout), diagnostic=result.stderr), str(selected_manifest)
 
     def test_selected_native_child_uses_manifest_output_not_missing_lineage_materialization(self):
+        # A current child binds the canonical materialization as a manifest input.
         result, expected = self._selected_manifest_from_real_lineage_schema()
-        self.assertEqual(result["caught"], "")
+        self.assertEqual(result["caught"], "", result["diagnostic"])
         self.assertEqual(Path(result["selected"]), Path(expected))
 
     def test_noop_reclosure_identifies_its_actual_root_seed_without_fabricating_child(self):
         result, expected = self._selected_manifest_from_real_lineage_schema(seed_only=True)
-        self.assertEqual(result["caught"], "")
+        self.assertEqual(result["caught"], "", result["diagnostic"])
         self.assertEqual(Path(result["selected"]), Path(expected))
 
     def test_te1_reclosure_uses_each_actual_screened_center_not_the_old_qualified_seed(self):
@@ -2331,8 +2323,10 @@ $config|ConvertTo-Json -Compress
     def test_selected_native_child_rejects_changed_materialization_or_duplicate_matches(self):
         result, _ = self._selected_manifest_from_real_lineage_schema(corrupt_output=True)
         self.assertIn("Centre admission failed", result["caught"])
+        self.assertIn("guarded file byte count does not match the file record", result["diagnostic"])
         result, _ = self._selected_manifest_from_real_lineage_schema(duplicate=True)
         self.assertIn("Centre admission failed", result["caught"])
+        self.assertIn("Static handoff does not identify one actual centre child", result["diagnostic"])
 
     def test_selected_center_transport_preserves_historical_owner_and_rejects_bad_identity_or_drive(self):
         result, expected = self._selected_manifest_from_real_lineage_schema(historical=True)
@@ -2349,21 +2343,25 @@ $config|ConvertTo-Json -Compress
         if shell is None:
             self.skipTest('PowerShell 7 required')
         source = RUNNER.read_text(encoding='utf-8-sig')
+        resolver = source[source.index('function Get-WorkpointTrialMaterializationPath {'):
+                          source.index('function Assert-Manifest {')]
         start = source.index('function Get-QualifiedCenterSeedManifest {')
         end = source.index('\nfunction ', start + 1)
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / 'results').mkdir()
-            manifest = root / 'child_manifest.json'
-            manifest.write_text('{}')
-            materialization = root / 'materialization.json'
-            materialization.write_text(json.dumps(dict(stripe_biases_v=[-27, 54], prism_voltages_v=[192, -190])))
+            child = root / 'child'
+            child.mkdir()
+            manifest = child / 'run_manifest.json'
+            materialization = _write_current_screening_materialization(child, dict(
+                stripe_biases_v=[-27, 54], prism_voltages_v=[192, -190]))
             (root / 'results' / 'iteration_lineage.json').write_text(json.dumps(dict(children=[dict(
                 iteration=1, child_manifest=str(manifest), materialization=str(materialization))])))
             for ordinal in (1, 3):
                 handoff = dict(selected_history_ordinal=ordinal, selected_workpoint=dict(voltages_v=[-27,54,192,-190]))
                 script = ("Set-StrictMode -Version Latest;$ErrorActionPreference='Stop';$staticFieldMode=$false;"
-                    + source[start:end] + f"$handoff=ConvertFrom-Json -AsHashtable @'\n{json.dumps(handoff)}\n'@;"
+                    + f"$python='{sys.executable.replace(chr(39), chr(39)*2)}';"
+                    + resolver + source[start:end] + f"$handoff=ConvertFrom-Json -AsHashtable @'\n{json.dumps(handoff)}\n'@;"
                     + f"Get-QualifiedCenterSeedManifest -WorkpointRun '{root}' -Handoff $handoff")
                 result = subprocess.run([shell, '-NoProfile', '-NonInteractive', '-Command', script],
                     cwd=root, capture_output=True, text=True, timeout=30, check=False)

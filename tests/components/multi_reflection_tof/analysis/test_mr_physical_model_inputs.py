@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from msplatform.assembly.resolve_assembly import validate_component_geometry_interface
 from msplatform.inputs.mr_physical_model import read_current_physical_model
 from msplatform.components.multi_reflection_tof.physical_model import validate_physical_model
 from msplatform.components.multi_reflection_tof.provider import resolve_component
@@ -66,6 +67,14 @@ class MRPhysicalModelInputTests(unittest.TestCase):
             placement=asdict(derive_two_zone_placement(first_input.document)),
             energy=asdict(derive_operating_energy_envelope(first_input.document)), component=component)
         expected = json.loads((FIXTURES / "mr_physical_model_v1_science.json").read_text(encoding="utf-8"))
+        # The frozen science fixture predates the current interface header.
+        archived_interface = expected["component"]["assembly_interface"]
+        current_interface = actual["component"]["assembly_interface"]
+        self.assertEqual(validate_component_geometry_interface(archived_interface), 3)
+        self.assertEqual(validate_component_geometry_interface(current_interface), 5)
+        self.assertEqual(archived_interface["project_id"], "multi_reflection_tof")
+        self.assertEqual(current_interface["component_id"], archived_interface["project_id"])
+        archived_interface.update(schema_version=5, component_id=archived_interface.pop("project_id"))
         self.assertEqual(json.loads(json.dumps(actual)), expected)
 
     def test_current_author_rejects_old_versions_roles_and_undefined_bypass(self):

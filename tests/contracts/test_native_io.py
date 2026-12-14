@@ -104,13 +104,16 @@ class NativeIoTests(unittest.TestCase):
                 self.assertNotIn("ASYNC_IO_CONTROL applied=", result.stdout)
 
     def test_existing_tiny_fixture_uses_same_installed_implementation(self):
+        from unittest.mock import patch
         from tests.simion import test_dirichlet_patch_basis as fixture
-        original = [str(fixture.SIMION), *self.original[1:]]
-        self.assertEqual(fixture._fixture_execution_command(original, disable_async_io=False), original)
-        self.assertEqual(fixture._fixture_execution_command(original, disable_async_io=True),
-            apply_native_io_mode(original, allow_asynchronous_io=False))
-        self.assertEqual(fixture._ASYNC_IO_PRELUDE,
-            apply_native_io_mode(original, allow_asynchronous_io=False)[4])
+
+        with patch.object(fixture, "SIMION", Path("inert-dirichlet") / "simion.exe"):
+            original = [str(fixture.SIMION), *self.original[1:]]
+            self.assertEqual(fixture._fixture_execution_command(original, disable_async_io=False), original)
+            self.assertEqual(fixture._fixture_execution_command(original, disable_async_io=True),
+                apply_native_io_mode(original, allow_asynchronous_io=False))
+            self.assertEqual(fixture._ASYNC_IO_PRELUDE,
+                apply_native_io_mode(original, allow_asynchronous_io=False)[4])
 
 
 if __name__ == "__main__":
