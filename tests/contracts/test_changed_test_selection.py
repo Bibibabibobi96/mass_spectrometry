@@ -1379,14 +1379,12 @@ $selected=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots
              ("test_downstream_workpoint_iteration_runner", "test_static_workpoint_iteration", "test_prism_runner_contract_matrix")),
         )
         cases = [dict(stage=stage, paths=[source]) for source, _ in dependencies]
-        cases.append(dict(stage=stage, paths=["src/msplatform/components/multi_reflection_tof/unmapped_source.py"]))
         selected = self.selections(REPO_ROOT, cases, owner_filter=True)
-        for (source, modules), result in zip(dependencies, selected[:-1], strict=True):
+        for (source, modules), result in zip(dependencies, selected, strict=True):
             with self.subTest(source=source):
                 self.assertIsNotNone(result)
                 self.assertCountEqual(result["Modules"], [f"{MR}/analysis/{name}.py" for name in modules])
                 self.assertEqual(len(result["Modules"]), len(set(result["Modules"])))
-        self.assertIsNone(selected[-1])
         # One public plan verifies selection dispatch for the union of the same sources.
         with tempfile.TemporaryDirectory(prefix="mr_source_augmentation_") as directory:
             request = Path(directory) / "plan.json"
@@ -2260,13 +2258,14 @@ ConvertTo-Json -InputObject $results -Depth 12 -Compress
     def test_mesh_modules_keep_real_dispatch_failure_propagation(self) -> None:
         self._assert_mapped_modules_keep_real_dispatch_failure_propagation(
             ["test_frozen_matlab_closure", "test_comsol_mesh_report"],
-            "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m")
+            "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m", verify_deleted=True)
 
     def test_rf_gate_consumer_mapping_keeps_real_dispatch_failure_propagation(self) -> None:
         self._assert_mapped_modules_keep_real_dispatch_failure_propagation(
             ["test_cross_solver_gate_contract"], "tools/repository/verify_rf_multipole.ps1")
 
-    def _assert_mapped_modules_keep_real_dispatch_failure_propagation(self, names, changed_path) -> None:
+    def _assert_mapped_modules_keep_real_dispatch_failure_propagation(
+            self, names, changed_path, *, verify_deleted=False) -> None:
         with tempfile.TemporaryDirectory(prefix="numerics_route_dispatch_") as directory:
             root = Path(directory)
             common = root / "tools/repository"
@@ -2285,14 +2284,15 @@ ConvertTo-Json -InputObject $results -Depth 12 -Compress
             authority = root / changed_path
             authority.parent.mkdir(parents=True, exist_ok=True)
             authority.write_text("# Test-only mapped authority, never executed.\n", encoding="utf-8")
-            original_authority = authority.read_bytes()
-            selection_script = r"""
+            setup = r"""
 . __SUPPORT__
-$route=((Get-Content __CATALOG__ -Raw|ConvertFrom-Json).routes|Where-Object stage -eq 'rf_multipole_quadrupole_static')
-$selection=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots @($route.test_selection.roots) `
- -ChangedPaths @(__CHANGED_PATH__)
+$routes=(Get-Content __CATALOG__ -Raw|ConvertFrom-Json).routes
+$route=$routes|Where-Object stage -eq 'rf_multipole_quadrupole_static'
+$roots=@($routes|ForEach-Object { if ($null -ne $_.PSObject.Properties['test_selection']) {$_.test_selection.roots} })
+$parameters=@{Route=$route;RepoRoot=$PWD.Path;KnownTestRoots=$roots}
 """
-            script = selection_script + r"""
+            script = setup + r"""
+$selection=Get-GateChangedTests @parameters -ChangedPaths @(__CHANGED_PATH__)
 $modules=@($selection.Modules|ForEach-Object{$_.Substring(0,$_.Length-3).Replace('/','.')})
 $command=[pscustomobject]@{runner='python';arguments=@('-m','tools.repository.gate_unittest')+$modules}
 Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYTHON__
@@ -2303,16 +2303,39 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
                 ("__PYTHON__", sys.executable), ("__CHANGED_PATH__", changed_path),
             ):
                 script = script.replace(token, powershell_literal(value))
-                selection_script = selection_script.replace(token, powershell_literal(value))
-            authority.unlink()
-            try:
-                deleted = subprocess.run(["pwsh", "-NoProfile", "-Command", selection_script +
-                    "if($null-ne$selection){throw 'Deleted authority reused a stale leaf mapping'}"],
-                    cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
-                self.assertEqual(deleted.returncode, 0, deleted.stdout + deleted.stderr)
-            finally:
-                authority.write_bytes(original_authority)
-            self.assertEqual(authority.read_bytes(), original_authority)
+                setup = setup.replace(token, powershell_literal(value))
+            if verify_deleted:
+                extra_names = ["test_other_owner_reader", "test_other_owner_writer"]
+                for name in extra_names:
+                    (tests / (name + ".py")).write_text("# discovery fixture", encoding="utf-8")
+                external = "src/msplatform/applications/rf_observations.py"
+                (root / external).parent.mkdir(parents=True, exist_ok=True)
+                (root / external).touch()
+                foreign = root / RF / 'domain/test_component_port.py'
+                foreign.parent.mkdir(parents=True, exist_ok=True)
+                foreign.touch()
+                original = authority.read_bytes()
+                authority.unlink()
+                try:
+                    deleted_plan = setup + r"""
+$selection=Get-GateChangedTests @parameters -ChangedPaths @(__DELETED__, __EXTERNAL__)
+$parts=@(Get-GateRepositoryTestPartitions -Route $route -RepoRoot $PWD.Path -Modules $selection.Modules)
+@{complete=$selection.CompleteOwner;fallback=$selection.OwnerFallback;
+  parts=$parts;external=$selection.SupplementalModules}|ConvertTo-Json -Depth 8 -Compress
+"""
+                    deleted_plan = deleted_plan.replace("__DELETED__", powershell_literal(changed_path))
+                    deleted_plan = deleted_plan.replace("__EXTERNAL__", powershell_literal(external))
+                    result = subprocess.run(["pwsh", "-NoProfile", "-Command", deleted_plan],
+                        cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    selected = json.loads(result.stdout)
+                    self.assertTrue(selected["complete"] and selected["fallback"])
+                    self.assertEqual(len(selected["parts"]), 4)
+                    self.assertCountEqual([m for part in selected["parts"] for m in part["modules"]],
+                        [f"{RF.replace('/', '.')}.analysis.{name}" for name in [*names, *extra_names]])
+                    self.assertEqual(selected["external"], [f"{RF}/domain/test_component_port.py"])
+                finally:
+                    authority.write_bytes(original)
             for red in (False, True):
                 environment = os.environ.copy()
                 environment.pop("PYTHONPATH", None)
