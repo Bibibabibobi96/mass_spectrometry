@@ -260,6 +260,19 @@ class NativeArtifactControlsTests(unittest.TestCase):
         self.host = self.root / "host.sqlite"
         _host(self.host)
 
+    def _blocked_executable(self) -> Path:
+        import win32con
+        import win32file
+
+        # A present, valid image passes preflight; the exclusive handle makes
+        # Windows reject the real launch without an invalid-image dialog.
+        executable = self.root / "blocked.exe"
+        shutil.copyfile(sys.executable, executable)
+        handle = win32file.CreateFile(str(executable), win32con.GENERIC_READ, 0,
+                                     None, win32con.OPEN_EXISTING, 0, None)
+        self.addCleanup(handle.Close)
+        return executable
+
     def test_scoped_source_claim_uses_one_catalog_control(self) -> None:
         from msplatform.execution.native_artifact_controls import (
             current_native_artifact_scope, protect_native_controls, protect_native_source_claims,
@@ -707,13 +720,12 @@ class NativeArtifactControlsTests(unittest.TestCase):
         from msplatform.io.manifest_records import file_record
         budget = self.root / "budget.json"
         budget.write_text('{"bytes":100}', encoding="utf-8")
-        invalid = self.root / "invalid.exe"
-        invalid.write_bytes(b"not a native executable")
+        blocked = self._blocked_executable()
         context = ExecutionContext(workspace=self.root / "study", python_executable=Path(sys.executable),
             powershell_executable=Path(shutil.which("pwsh")), tools={},
             host_state_path=self.root / "actual-host.sqlite", policy_path=resource_path("host_resource_policy.json"))
         def action(session):
-            session.run_process("worker", executable=invalid, arguments=[], role="GATE", stage="store_fixture", limits=None)
+            session.run_process("worker", executable=blocked, arguments=[], role="GATE", stage="store_fixture", limits=None)
         run, work = self.store.begin_run()
         with self.store.run_writer(run):
             self.store.mark_running(run)
@@ -861,8 +873,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
         from msplatform.execution.native_artifact_controls import protect_native_controls
         from msplatform.execution.processes import ProcessExecutionError, run_observed_process
         from msplatform.execution.resources import resource_path
-        invalid = self.root / "invalid.exe"
-        invalid.write_bytes(b"not an executable image")
+        blocked = self._blocked_executable()
         context = ExecutionContext(workspace=self.root, python_executable=Path(sys.executable).resolve(),
             powershell_executable=Path(shutil.which("pwsh")).resolve(), tools={},
             host_state_path=self.root / "actual-host.sqlite", policy_path=resource_path("host_resource_policy.json"))
@@ -873,7 +884,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
                 with protect_native_controls(self.store, run_id=run, claim_ids=(claim,),
                                              reservation_ids=(reservation,), work_directory=work):
                     with self.assertRaises(ProcessExecutionError) as caught:
-                        run_observed_process(context, executable=invalid, arguments=[], working_directory=self.root,
+                        run_observed_process(context, executable=blocked, arguments=[], working_directory=self.root,
                             run_directory=self.root, stdout_path=self.root / "stdout.log", stderr_path=self.root / "stderr.log",
                             usage_path=self.root / "usage.json", role="GATE", stage="native_fixture", run_id="native-fixture",
                             limits=None, operation_id="worker")
@@ -894,8 +905,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
         from msplatform.execution.native_artifact_controls import protect_native_controls
         from msplatform.execution.processes import run_observed_process
         from msplatform.execution.resources import resource_path
-        invalid = self.root / "invalid.exe"
-        invalid.write_bytes(b"not an executable image")
+        blocked = self._blocked_executable()
         context = ExecutionContext(workspace=self.root, python_executable=Path(sys.executable).resolve(),
             powershell_executable=Path(shutil.which("pwsh")).resolve(), tools={},
             host_state_path=self.root / "actual-host.sqlite", policy_path=resource_path("host_resource_policy.json"))
@@ -908,7 +918,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
                             reservation_ids=(reservation,), work_directory=work), patch(
                             "msplatform.storage.native_control_evidence.reconcile_native_receipt",
                             side_effect=RuntimeError("interrupt reconciliation")):
-                        run_observed_process(context, executable=invalid, arguments=[], working_directory=self.root,
+                        run_observed_process(context, executable=blocked, arguments=[], working_directory=self.root,
                             run_directory=self.root, stdout_path=self.root / "stdout.log", stderr_path=self.root / "stderr.log",
                             usage_path=self.root / "usage.json", role="GATE", stage="native_fixture", run_id="native-fixture",
                             limits=None, operation_id="worker")
