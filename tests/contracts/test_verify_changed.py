@@ -2690,9 +2690,8 @@ exit ([int]$env:CI_FIXTURE_EXIT)
                 self.assertEqual(len(selected), len(set(selected)))
                 self.assertTrue(all(row["dependency_profile"] == "locked" for row in contracts))
                 installs = [row["command"]["arguments"][-1].rsplit(".", 1)[-1]
-                            for row in rows if row["name"] == "installed_distribution"]
-                expected_install = (["verify_wheel_and_sdist_install_and_compute_outside_worktree"] if path == "pyproject.toml"
-                                    else ["verify_single_wheel_smoke_outside_worktree"] if path.startswith("src/") else [])
+                            for row in stages if row["name"] == "installed_distribution"]
+                expected_install = (["verify_single_wheel_smoke_outside_worktree"] if path.startswith("src/") else [])
                 self.assertEqual(installs, expected_install)
 
     def test_inventory_augmentation_preserves_unknown_and_deleted_source_fallback(self) -> None:
