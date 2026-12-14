@@ -15,7 +15,7 @@ def validate_trace_path(input_path: str | Path, *, context=None,
         from msplatform.applications.native_tracing import preflight_native
         from msplatform.storage import ArtifactStore
 
-        store = ArtifactStore(artifact_root) if artifact_root else None
+        store = ArtifactStore(artifact_root, create=False) if artifact_root else None
         return {"resolved": resolved, "capabilities": preflight_native(
             resolved, context=context, artifact_store=store, check_host=False)}
     if context is not None:

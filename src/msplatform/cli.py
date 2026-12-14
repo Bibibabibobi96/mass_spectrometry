@@ -2002,7 +2002,7 @@ def _build_parser() -> argparse.ArgumentParser:
     gas_flow.add_argument("--resume-reference", type=Path)
     validate = commands.add_parser("validate", help="resolve SI inputs and check supported capabilities")
     validate.add_argument("trace_input")
-    validate.add_argument("--artifact-root", help="Store holding explicitly referenced native evidence")
+    validate.add_argument("--artifact-root", help="Existing Store holding explicitly referenced native evidence")
     run = commands.add_parser("run", help="trace a captured input and publish complete evidence")
     run.add_argument("trace_input")
     run.add_argument("--artifact-root", required=True)

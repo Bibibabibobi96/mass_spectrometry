@@ -1,6 +1,6 @@
 """Public native preparation contracts; no solver execution is claimed here."""
 from tests.contracts.test_support.ip_mr_requests import current_fixture
-from contextlib import redirect_stdout, ExitStack, contextmanager
+from contextlib import redirect_stderr, redirect_stdout, ExitStack, contextmanager
 import copy
 import io
 import json
@@ -220,6 +220,30 @@ class NativeExecutionTests(unittest.TestCase):
             self.assertIsNone(result["capabilities"]["host_available"])
             self.assertFalse(result["capabilities"]["native_verified"])
             self.assertIn("single_reflection_tof", result["resolved"]["assembly"]["name"])
+
+    def test_public_validate_does_not_initialize_an_artifact_store(self):
+        author = EXAMPLES / "oa_split_tof_native_small_v1.json"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            unopened = root / "missing" / "store"
+            empty = root / "empty"
+            empty.mkdir()
+            partial = root / "partial"
+            partial.mkdir()
+            marker = partial / ".msplatform-store"
+            marker.touch()
+            for store_root, reason in ((unopened, "requires an existing ArtifactStore"),
+                                       (empty, "requires an existing ArtifactStore"),
+                                       (partial, "catalog is missing")):
+                with self.subTest(store_root=store_root):
+                    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as result:
+                        main(["validate", str(author), "--artifact-root", str(store_root)])
+                    self.assertEqual(result.exception.code, 2)
+                    self.assertIn(reason, errors.getvalue())
+            self.assertFalse(unopened.parent.exists())
+            self.assertEqual(list(empty.iterdir()), [])
+            self.assertEqual(list(partial.iterdir()), [marker])
+            self.assertEqual(marker.read_bytes(), b"")
 
     def test_native_dispatch_reads_author_once_and_passes_same_bytes(self):
         with tempfile.TemporaryDirectory() as directory:

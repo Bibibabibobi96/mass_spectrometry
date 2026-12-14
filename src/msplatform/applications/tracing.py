@@ -10,7 +10,7 @@ from msplatform.storage import ArtifactStore
 
 def inspect_results(run_id: str, *, artifact_root: str | Path) -> dict[str, Any]:
     """Admit one managed publication before cold scientific payload interpretation."""
-    store = ArtifactStore(artifact_root)
+    store = ArtifactStore(artifact_root, create=False)
     run_id = store.resolve_run_id(run_id)
     state = store.run_status(run_id)
     if state["publication_status"] != "ready":

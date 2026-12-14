@@ -30,7 +30,7 @@ from msplatform.results.artifacts import open_artifact
 from msplatform.results.model import TraceResult
 from msplatform.results.detector_observation import detector_observation
 from msplatform.results.particle_data import write_particle_data
-from msplatform.compute.trace_input import calculate_trace_input
+from msplatform.compute.trace_input import calculate_trace_input, validate_trace_path
 from msplatform.storage import ArtifactStore
 from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.applications.native_tracing import compile_simion_model
@@ -193,9 +193,23 @@ class CompensatedFullStoreTests(unittest.TestCase):
             axis=open_artifact({'manifest':axis_run['manifest'],'product_id':'axis'},expected_kind='axis_response_samples')
             authored=calculate(ReflectronCompensationRequest(author, axis.reference, 'tof', 'fitted.json'),
                 context=context, artifact_store=store)
-            fitted_recipe=read_trace_author(authored['request_path']).to_dict()
-            from msplatform.applications.native_tracing import preflight_native
-            preflight=preflight_native(fitted_recipe,context=context,artifact_store=store)
+            from msplatform.applications.reflectron_response import fit_sampled_axis
+            axis_asset=store.asset_id_at_path(axis.manifest_location.relative_to(store.root).parents[2])
+            required_claims={source_asset, axis_asset}
+            def active_claims():
+                with store._db() as db:
+                    return set(db.execute("SELECT id,asset_id FROM claims"))
+            before_claims=active_claims()
+            self.assertFalse(required_claims & {asset for _, asset in before_claims})
+            def verify_claims_and_fit(product):
+                self.assertTrue(required_claims <= {asset for _, asset in active_claims()})
+                return fit_sampled_axis(product)
+            with patch('msplatform.applications.reflectron_response.fit_sampled_axis', side_effect=verify_claims_and_fit) as fit_check:
+                checked=validate_trace_path(authored['request_path'],context=context,artifact_root=store.root)
+            fit_check.assert_called()
+            self.assertEqual(active_claims(), before_claims)
+            fitted_recipe=checked['resolved']
+            preflight=checked['capabilities']
             self.assertTrue(preflight['implemented'])
             self.assertFalse(preflight['native_verified'])
             fit=authored['fit']

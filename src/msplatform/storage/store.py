@@ -91,7 +91,7 @@ class ArtifactStore:
     """Own one dedicated artifact root; no operation targets legacy owners."""
 
     def __init__(self, root: str | Path, *, high_water_bytes: int | None = None,
-                 low_water_bytes: int | None = None, safety_bytes: int = 0):
+                 low_water_bytes: int | None = None, safety_bytes: int = 0, create: bool = True):
         root = Path(root).absolute()
         if any((p / ".git").exists() for p in (root, *root.parents)):
             raise ValueError("artifact root must be outside a Git worktree")
@@ -108,11 +108,16 @@ class ArtifactStore:
             raise ValueError("invalid capacity policy")
         if high_water_bytes is not None and not 0 <= low_water_bytes <= high_water_bytes:
             raise ValueError("invalid watermarks")
-        root.mkdir(parents=True, exist_ok=True)
+        if type(create) is not bool:
+            raise ValueError("artifact Store creation requires an explicit boolean")
+        if create:
+            root.mkdir(parents=True, exist_ok=True)
         marker = root / ".msplatform-store"
         catalog = root / "catalog.sqlite"
         owned = os.path.lexists(marker)
         if not owned:
+            if not create:
+                raise ValueError("artifact root requires an existing ArtifactStore")
             if any(root.iterdir()) and not os.path.lexists(marker):
                 raise ValueError("artifact root must be empty or already owned by this store")
             try:
