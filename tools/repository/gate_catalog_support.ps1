@@ -332,7 +332,11 @@ function Read-GateCatalog {
                     }
                 }
             }
-            $route.matches = @($route.matches) + @($packageMatches.ToArray()) + @(
+            # A delivery inventory and its declared test consumers are separate positive inputs.
+            $consumerMatches = @(if ($route.PSObject.Properties['test_selection'] -and $route.test_selection.PSObject.Properties['dependencies']) {
+                $route.test_selection.dependencies | ForEach-Object { $_.matches }
+            })
+            $route.matches = @($route.matches) + $consumerMatches + @($packageMatches.ToArray()) + @(
                 foreach ($sourcePath in $dependencyPaths | Sort-Object -Unique) {
                     [pscustomobject]@{
                         exact = $sourcePath

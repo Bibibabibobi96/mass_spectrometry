@@ -1977,6 +1977,18 @@ $result|ConvertTo-Json -Compress
                         else:
                             self.assertIn("instrument_assembly", stages)
 
+    def test_visualization_uses_actual_test_owners_not_whole_assembly(self) -> None:
+        for path, owner in (
+            ("ip_prism_transport", "multi_reflection_tof_static"),
+            ("oa_cross_solver", "orthogonal_accelerator__single_reflection_tof_static"),
+            ("oa_ideal_source", "orthogonal_accelerator__single_reflection_tof_static"),
+            ("rf_analytic_transport", "rf_multipole_domain_tests"),
+        ):
+            stages = self.routed_stages(f"src/msplatform/visualization/{path}.py")
+            self.assertIn(owner, stages)
+            self.assertNotIn("instrument_assembly", stages)
+        self.assertIn("instrument_assembly", self.routed_stages("src/msplatform/visualization/vector_field_samples.py"))
+
     def test_installed_mesh_resources_real_plan_selects_exact_owner_modules(self) -> None:
         base = 'src/msplatform/adapters/comsol/matlab/'
         names = ('configure_comsol_mesh.m', 'add_comsol_size_feature.m', 'read_comsol_mesh_size_controls.m')
