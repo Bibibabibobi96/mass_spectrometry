@@ -1471,10 +1471,12 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
             write_particle_data(case_path, merged, metadata={"schema_version": 2, **common, "species": inputs["species"]})
             data = read_particle_data(case_path)
             if data["execution_status"] == "succeeded" and data["data_integrity"].get("status") == "complete":
-                _write(case_path / "analysis.json", summarize_species_detection(data))
+                analysis = summarize_species_detection(data)
+                summary = analysis.pop("summary")
+                _write(case_path / "analysis.json", analysis)
             else:
                 _write(case_path / "analysis.json", {"status": "not_applicable", "reason": "incomplete_or_failed_tracing"})
-            summary = summarize_particle_data(data)
+                summary = summarize_particle_data(data)
             _write(case_path / "summary.json", summary)
             case_statuses.append(data["execution_status"])
             if case is not None:
