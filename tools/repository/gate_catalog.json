@@ -5677,7 +5677,6 @@
           "src/msplatform/contracts/mr_corridor_freeze.py"
         ],
         "module_parameter": "ChangedTestModules",
-        "preserve_command": true,
         "dependencies": [
           {
             "matches": [
@@ -7495,7 +7494,6 @@
         ],
         "module_parameter": "ChangedTestModules",
         "scope": "tests/components/rf_multipole_ion_optics/",
-        "preserve_command": true,
         "dependencies": [
           {
             "matches": [{"exact": "src/msplatform/applications/rf_paired_source.py", "reason": "rf_paired_source_publication_changed"}],
@@ -8039,8 +8037,7 @@
           "tests/components/rf_multipole_ion_optics/test_support/",
           "tests/components/rf_multipole_ion_optics/__init__.py"
         ],
-        "module_parameter": "ChangedTestModules",
-        "preserve_command": true
+        "module_parameter": "ChangedTestModules"
       },
       "owner": "rf_multipole_ion_optics"
     },
@@ -8181,8 +8178,7 @@
           "tests/components/rf_multipole_ion_optics/test_support/",
           "tests/components/rf_multipole_ion_optics/__init__.py"
         ],
-        "module_parameter": "ChangedTestModules",
-        "preserve_command": true
+        "module_parameter": "ChangedTestModules"
       },
       "owner": "rf_multipole_ion_optics"
     },

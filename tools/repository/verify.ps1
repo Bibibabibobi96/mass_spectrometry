@@ -495,11 +495,8 @@ foreach ($route in $routes) {
                 -ConsumerRoutes $routes -ChangedStatus $changedStatus -FullScope:($FullScope -or $ownerScope)
         }
         $ownerFallback = $null -ne $testSelection -and $testSelection.OwnerFallback
-        $preserveCommand = $hasTestSelection -and
-            $null -ne $route.test_selection.PSObject.Properties['preserve_command'] -and
-            [bool]$route.test_selection.preserve_command
         if ($null -ne $testSelection -and -not $ownerFallback -and
-            ($preserveCommand -or -not $testSelection.OnlyTestModules) -and
+            ($testSelection.AugmentsOwner -or -not $testSelection.OnlyTestModules) -and
             $null -ne $route.test_selection.PSObject.Properties['module_parameter']) {
             # The project gate merges this list with its own Core modules.  A
             # source change still executes the original project contract gate.

@@ -571,17 +571,15 @@ function Get-GateChangedTests {
     })
     # An augmentation is added to the original owner command. Unknown source
     # must not discard its explicit changed tests, or turn it into a subset.
-    $preservesOwner = $null -ne $selection.PSObject.Properties['preserve_command'] -and
-        [bool]$selection.preserve_command -and
-        $null -ne $selection.PSObject.Properties['module_parameter'] -and
+    $augmentsOwner = $null -ne $selection.PSObject.Properties['module_parameter'] -and
         [string]$selection.module_parameter -ceq 'ChangedTestModules'
-    if ($preservesOwner -and $null -ne $Route.PSObject.Properties['repository_gate_partition']) {
+    if ($augmentsOwner -and $null -ne $Route.PSObject.Properties['repository_gate_partition']) {
         $partition = $Route.repository_gate_partition
-        $preservesOwner = [string]$selection.module_parameter -cne [string]$partition.parameter
+        $augmentsOwner = [string]$selection.module_parameter -cne [string]$partition.parameter
     }
     # A complete partitioned owner must replace Core for changed source identity.
     # An existing explicit path without a Git status does not establish an addition.
-    $ownerFallback = -not $FullScope -and $preservesOwner -and $Route.command.runner -ceq 'powershell' -and
+    $ownerFallback = -not $FullScope -and $augmentsOwner -and $Route.command.runner -ceq 'powershell' -and
         $null -ne $Route.PSObject.Properties['repository_gate_partition'] -and
         $null -ne $Route.PSObject.Properties['repository_gate_command'] -and
         $Route.repository_gate_command.parameters.PSObject.Properties.Match('PreflightOnly').Value -eq $true -and
@@ -594,7 +592,7 @@ function Get-GateChangedTests {
     $FullScope = $FullScope -or $ownerFallback
     $excluded = @(if ($null -ne $selection.PSObject.Properties['exclude_modules']) { $selection.exclude_modules })
     $explicitFallback = $false
-    if (-not $FullScope -and $unmappedProduction.Count -gt 0 -and -not $preservesOwner) {
+    if (-not $FullScope -and $unmappedProduction.Count -gt 0 -and -not $augmentsOwner) {
         # A plain discovery fallback cannot see explicitly mapped consumers
         # outside its roots. Include them even when another input is unknown.
         $explicitFallback = ($excluded.Count -gt 0 -or $mappedModules.Count -gt 0) -and
@@ -664,6 +662,7 @@ function Get-GateChangedTests {
     }
     return [pscustomobject]@{
         Modules = @($modules + $mappedModules | Where-Object {$_-notin$excluded} | Sort-Object -Unique)
+        AugmentsOwner = $augmentsOwner
         SupplementalModules = $supplement
         OwnerFallback = $ownerFallback
         Expanded = -not $explicitFallback -and ($expanded -or $mappedModules.Count -gt 0)
