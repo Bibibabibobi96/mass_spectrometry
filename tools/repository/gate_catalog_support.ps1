@@ -577,32 +577,17 @@ function Get-GateChangedTests {
         $partition = $Route.repository_gate_partition
         $preservesOwner = [string]$selection.module_parameter -cne [string]$partition.parameter
     }
+    $excluded = @(if ($null -ne $selection.PSObject.Properties['exclude_modules']) { $selection.exclude_modules })
+    $explicitFallback = $false
     if (-not $FullScope -and $unmappedProduction.Count -gt 0 -and -not $preservesOwner) {
-        $excluded = @(if ($null -ne $selection.PSObject.Properties['exclude_modules']) { $selection.exclude_modules })
         # A plain discovery fallback cannot see explicitly mapped consumers
         # outside its roots. Include them even when another input is unknown.
-        if (($excluded.Count -gt 0 -or $mappedModules.Count -gt 0) -and [string]$Route.command.runner -eq 'python') {
-            $modules = @(
-                foreach ($root in $roots) {
-                    Get-ChildItem -LiteralPath (Join-Path $RepoRoot $root) -Filter 'test_*.py' -File -Recurse |
-                        ForEach-Object { $_.FullName.Substring($RepoRoot.Length + 1).Replace('\', '/') } |
-                        Where-Object { $_ -notin $excluded }
-                }
-            )
-            return [pscustomobject]@{
-                Modules = @($modules + $mappedModules | Where-Object { $_ -notin $excluded } | Sort-Object -Unique)
-                Expanded = $false
-                CompleteOwner = $false
-                OnlyTestModules = $true
-                DependencyProfile = [string]$Route.dependency_profile
-                Reason = if ($excluded.Count) { 'explicit_discovery_preserves_native_exclusions' }
-                         else { 'explicit_discovery_with_mapped_consumers' }
-            }
-        }
-        return $null
+        $explicitFallback = ($excluded.Count -gt 0 -or $mappedModules.Count -gt 0) -and
+            [string]$Route.command.runner -eq 'python'
+        if (-not $explicitFallback) { return $null }
     }
     if ($FullScope) { $related = @($roots | ForEach-Object { $_ + '__init__.py' }) }
-    if ($related.Count -eq 0 -and $mappedModules.Count -eq 0) { return $null }
+    if (-not $explicitFallback -and $related.Count -eq 0 -and $mappedModules.Count -eq 0) { return $null }
     $modules = @(foreach ($candidate in $related) {
         if ($candidate -match '/test_[^/]+\.py$' -and
             @($roots | Where-Object { $candidate.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 -and
@@ -610,10 +595,10 @@ function Get-GateChangedTests {
             $candidate
         }
     })
-    $expanded = $FullScope -or $modules.Count -ne $related.Count
+    $expanded = $explicitFallback -or $FullScope -or $modules.Count -ne $related.Count
     if ($expanded) {
         $discoveryRoots = @($roots)
-        if ($null -ne $selection.PSObject.Properties['scope'] -and ($FullScope -or @($related | Where-Object {
+        if (-not $explicitFallback -and $null -ne $selection.PSObject.Properties['scope'] -and ($FullScope -or @($related | Where-Object {
             $path = $_
             @($KnownTestRoots | Where-Object {
                 $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase)
@@ -638,19 +623,20 @@ function Get-GateChangedTests {
             }
         )
     }
-    $excluded=@(if($null-ne$selection.PSObject.Properties['exclude_modules']){$selection.exclude_modules})
     return [pscustomobject]@{
         Modules = @($modules + $mappedModules | Where-Object {$_-notin$excluded} | Sort-Object -Unique)
-        Expanded = $expanded -or $mappedModules.Count -gt 0
+        Expanded = -not $explicitFallback -and ($expanded -or $mappedModules.Count -gt 0)
         # Expanded can cover only a project's selected roots. Equality with
         # the sole declared scope proves that every scope member was included.
-        CompleteOwner = $expanded -and $roots.Count -eq 1 -and
+        CompleteOwner = -not $explicitFallback -and $expanded -and $roots.Count -eq 1 -and
             $null -ne $selection.PSObject.Properties['scope'] -and
             ([string]$roots[0]).TrimEnd('/') -ceq ([string]$selection.scope).TrimEnd('/')
-        OnlyTestModules = -not $expanded -and $related.Count -eq $ChangedPaths.Count
-        DependencyProfile = if ($related.Count -eq 0 -and $mappedProfiles.Count -gt 0 -and
+        OnlyTestModules = $explicitFallback -or (-not $expanded -and $related.Count -eq $ChangedPaths.Count)
+        DependencyProfile = if (-not $explicitFallback -and $related.Count -eq 0 -and $mappedProfiles.Count -gt 0 -and
             'locked' -notin $mappedProfiles) { 'stdlib' } else { [string]$Route.dependency_profile }
         Reason = if ($FullScope) { 'full_scope_test_owner_discovery' }
+            elseif ($explicitFallback -and $excluded.Count) { 'explicit_discovery_preserves_native_exclusions' }
+            elseif ($explicitFallback) { 'explicit_discovery_with_mapped_consumers' }
             elseif ($unmappedProduction.Count -gt 0) { 'changed_tests_augment_original_owner_for_unmapped_source' }
             elseif ($mappedModules.Count -gt 0 -and $related.Count -eq 0) { 'declared_owner_module_dependencies' }
             elseif ($expanded) { 'test_owner_discovery_for_deleted_support_or_unknown_path' }

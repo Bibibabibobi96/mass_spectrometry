@@ -1488,6 +1488,7 @@
           {
             "matches": [
               {"regex": "^tests/contracts/test_support/installed_(?:strict_json|workbench_seed|static_field|recorded_birth|sfi_consumer)_probe\\.py$", "reason": "installed_probe_support_changed"},
+              {"exact": "src/msplatform/contracts/schemas/composition_plan.schema.json", "reason": "installed_composition_registry_resource_changed"},
               {"exact": "tests/components/ion_processor/fixtures/ip_exporters_old_witness.json", "reason": "installed_probe_witness_changed"},
               {"exact": "tests/components/rf_multipole_ion_optics/fixtures/rf_convergence_old_witness.json", "reason": "installed_probe_witness_changed"},
               {"exact": "tests/components/ion_processor/fixtures/ip_reader_old_witness.json", "reason": "installed_probe_witness_changed"},
@@ -1525,6 +1526,7 @@
             "matches": [
               {"regex": "^src/msplatform/(?:analysis/reflectron_(?:voltage_fit|compensation)|assembly/(?:resolve_assembly|scalar_interiors)|components/(?:geometry_members|shape_query|ion_processor/convex_geometry)|io/cartesian_scalar_fill|results/(?:oa_two_zone_products|ip_continuation|ip_source|field_solution_product|simion_trajectory)|adapters/(?:simion/(?:scalar_pa_payload|scalar_binding_transport)|comsol/assembly_field_export))\\.py$", "reason": "installed_typed_artifact_consumers_changed"},
               {"regex": "^src/msplatform/(?:particle_release/authoring|applications/(?:native_tracing|simion_operations)|adapters/simion/geometry_compiler)\\.py$", "reason": "installed_recorded_birth_consumers_changed"},
+              {"regex": "^src/msplatform/(?:particle_release/(?:__init__|release)|assembly/__init__|analysis/peak_metrics|contracts/particle_physics)\\.py$", "reason": "installed_core_interface_consumers_changed"},
               {"regex": "^src/msplatform/(?:components/(?:catalog|multi_reflection_tof/(?:provider|physical_model|resolved_geometry|assembly_interface))|adapters/simion/mr_geometry)\\.py$", "reason": "installed_mr_component_interface_changed"},
               {"exact": "src/msplatform/adapters/simion/resources/reflectron_voltage_fit_authoring.json", "reason": "installed_reflectron_authoring_resource_changed"}
             ],
