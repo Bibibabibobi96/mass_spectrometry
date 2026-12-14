@@ -23,7 +23,7 @@ LABEL = "20261203_120000__test__cross__midgrid-comparison"
 
 @contextmanager
 def authorized_table():
-    with tempfile.TemporaryDirectory(prefix=".midgrid_table_test_", dir=app.PROJECT_ROOT / "config") as directory:
+    with tempfile.TemporaryDirectory(prefix="midgrid-table-test-") as directory:
         root = Path(directory)
         request = load_json(app.PROJECT_ROOT / "config/requests/reflectron_midgrid_structural_campaign.json")
         request.update(schema_version=2, status="approved", approval=dict(approved_by="test_owner", approved_on="2026-07-31"))
@@ -41,18 +41,23 @@ def authorized_table():
         table.pop("execution_profile")
         table["authorities"].pop("candidate_workflow")
         table["authorities"].pop("candidate_runtime")
-        table["base_request"] = dict(path=request_path.relative_to(app.PROJECT_ROOT).as_posix(), sha256=sha256(request_path))
-        table["authorities"]["science_profile"] = dict(path=science_path.relative_to(app.PROJECT_ROOT).as_posix(), sha256=sha256(science_path))
+        table["base_request"] = dict(path=request_path.name, sha256=sha256(request_path))
+        table["authorities"]["science_profile"] = dict(path=science_path.name, sha256=sha256(science_path))
         table["authorities"]["solver_numerics"]["path"] = "config/solver_numerics.json"
         for record in table["authorities"].values():
-            record["sha256"] = sha256(app.PROJECT_ROOT / record["path"])
+            target = root / record["path"]
+            if target != science_path:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((app.PROJECT_ROOT / record["path"]).read_bytes())
+            record["sha256"] = sha256(target)
         for axis in table["allowed_variation_axes"]:
             axis["derivation_direction"] = "point_input_to_compiler_derived_fields"
         table["points"] = [dict(sequence=row["sequence"], point_id=row["experiment_id"],
             run_label=row["authorized_run_id"], variation_values=row["variation_values"]) for row in table.pop("experiments")]
         path = root / "table.json"
         path.write_text(json.dumps(table), encoding="utf-8")
-        yield path, table
+        with mock.patch.object(app, "PROJECT_ROOT", root):
+            yield path, table
 
 
 def result(status="success", *, partial=False):
@@ -68,7 +73,10 @@ class MidgridComparisonTests(unittest.TestCase):
             budget_bytes=8_000_000, science_root=REPO_ROOT, submit_point=callback, **kwargs)
 
     def test_selected_point_uses_store_and_relative_frozen_inputs(self):
+        installed_project = app.PROJECT_ROOT
         with authorized_table() as (path, table), tempfile.TemporaryDirectory() as directory:
+            self.assertFalse(path.is_relative_to(installed_project))
+            self.assertEqual(app._project_file(table["base_request"], "base request").parent, path.parent)
             store = ArtifactStore(Path(directory) / "store")
             original = path.read_bytes()
             calls = []

@@ -24,7 +24,7 @@ FROZEN_INPUT_CONTRACT_TESTS = {
     "tests/contracts/" + name for name in (
         "test_batch_processes.py",
         "test_execution_runtime.py", "test_frozen_inputs.py",
-        "test_immutable_input_process.py", "test_installed_scientific_core.py",
+        "test_immutable_input_process.py",
         "test_process_family_identity.py", "test_python_dependency_contract.py",
         "test_scientific_core_boundaries.py",
         "test_execution_module_sources.py",
@@ -1302,10 +1302,9 @@ ConvertTo-Json -Compress -InputObject $paths
     def test_frozen_input_mapping_preserves_missing_unknown_and_full_selection(self):
         with tempfile.TemporaryDirectory(prefix="frozen_leaf_selection_") as directory:
             root = Path(directory)
-            inputs = root / "tests/contracts"
-            inputs.mkdir(parents=True)
             expected = {value for value in FROZEN_INPUT_CONTRACT_TESTS
                     if value.startswith("tests/contracts/")} | {
+                "tests/contracts/test_installed_scientific_core.py",
                 "tests/contracts/test_other_contract.py", "tests/contracts/test_another_contract.py",
             }
             for relative in expected | {"src/msplatform/execution/inputs.py"}:

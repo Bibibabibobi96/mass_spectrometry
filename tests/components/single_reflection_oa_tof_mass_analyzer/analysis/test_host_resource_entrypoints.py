@@ -55,9 +55,21 @@ class HostResourceEntrypointTests(unittest.TestCase):
             target.write_bytes((PROJECT.parents[3] / installed).read_bytes())
             support = root / "common"
             (support / "contracts").mkdir(parents=True)
-            # Resolve real roots with the explicit interpreter, then fail at
-            # the next absent science dependency. No native asset is copied.
-            paths = root / "src/msplatform/execution/resources"
+            # Keep the actual preflight/release owner, but select an explicit
+            # inert theory failure irrespective of packages in site-packages.
+            package = root / "src/msplatform"
+            theory = package / "components/orthogonal_accelerator/accelerator_time_focus.py"
+            theory.parent.mkdir(parents=True)
+            (package / "__init__.py").touch()
+            theory.write_text(
+                "import sys\nfrom pathlib import Path\n"
+                "if sys.argv[1:] == ['--self-test']:\n    print('OA_FIXTURE_SELFTEST=PASS')\n"
+                "elif len(sys.argv) == 2 and Path(sys.argv[1]).name == 'accelerator_grid_aligned_strict_focus.json':\n"
+                "    sys.exit('OA_FIXTURE_THEORY_FAILURE')\n"
+                "else:\n    sys.exit('Unexpected OA fixture invocation')\n",
+                encoding="utf-8",
+            )
+            paths = package / "execution/resources"
             paths.mkdir(parents=True, exist_ok=True)
             (paths / "host_execution_lease.ps1").write_text(lease_stub, encoding="utf-8")
             (paths / "workspace_paths.ps1").write_text(r'''
@@ -258,7 +270,9 @@ function Enter-HostExecutionLease {
 }
 function Invoke-HostResourceTransaction {
  param($StatePath,$Request)
- if($Request.operation-ne'release'){throw 'Unexpected native or scheduler operation'}
+ if($Request.operation-ne'release'-or$Request.token-cne'inert'-or$StatePath-cne'inert'){
+  throw 'Unexpected native or scheduler operation or lease identity'
+ }
  Write-Host 'TEST_RELEASE'
  return @{status='released'}
 }
@@ -273,8 +287,10 @@ function Invoke-HostResourceTransaction {
                 output = self.run_failure("verify_project.ps1", ["-PreflightOnly"],
                                           nested=nested, expect_lease_release=False, lease_stub=lease_stub)
                 self.assertEqual(output.count("TEST_ENTER inherited="), 1, output)
-                self.assertIn("Independent reflectron and joint longitudinal theory tests failed.", output)
-                self.assertIn("ModuleNotFoundError: No module named", output)
+                self.assertIn(f"TEST_ENTER inherited={nested}", output)
+                self.assertIn("OA_FIXTURE_SELFTEST=PASS", output)
+                self.assertIn("OA_FIXTURE_THEORY_FAILURE", output)
+                self.assertIn("Accelerator theory contract gate failed.", output)
                 self.assertEqual(output.count("TEST_RELEASE"), 0 if nested else 1, output)
                 self.assertNotIn("Unexpected native or scheduler operation", output)
 
