@@ -95,7 +95,7 @@ from msplatform.io.rf_transport_observations import STATE_SCHEMA
 
 transmissions=[0.0,0.2,0.92,1.0,0.72,0.24,0.04]
 native_work=Path(os.environ["RFQUAD_MASS_FILTER_NATIVE_WORK"])
-header=STATE_SCHEMA.names[:-2]
+header=STATE_SCHEMA.names
 for index,case in enumerate(scan["cases"],1):
     config=json.loads(Path(case["run_config"]).read_text(encoding="utf-8-sig"))
     count=config["particles"]
@@ -110,9 +110,13 @@ for index,case in enumerate(scan["cases"],1):
         for particle in ids:
             row=dict.fromkeys(header,0.)
             row.update(particle_id=particle,event="source",status="alive",
-                       terminal_reason="none",radial_position_mm=.1,kinetic_energy_eV=2.)
+                       terminal_reason="none",radial_position_mm=.1,kinetic_energy_eV=2.,
+                       acceptance_status="",acceptance_reason="")
             writer.writerow(row)
-            writer.writerow(dict(row,event="terminal",status="transmitted" if particle<=hits else "lost"))
+            accepted=particle<=hits
+            writer.writerow(dict(row,event="terminal",status="transmitted" if accepted else "unknown",
+                terminal_reason="acceptance_surface" if accepted else "terminal_cause_unresolved",
+                acceptance_status="accepted" if accepted else "unresolved",acceptance_reason="none"))
     mapping=dict(native_scope="complete_cohort",source_ids=ids,native_order=ids,release_group_count=1,
                  release_files=[dict(relative_path="runtime/particle_001.txt",source_rows=ids,birth_s=0.)],
                  source_birth_s=[0.]*count,source_weights=[1.]*count,source_color=[0.]*count,

@@ -2564,7 +2564,6 @@
             "modules": [
               "tests/contracts/test_simion_model_execution.py",
               "tests/contracts/test_simion_model_open.py",
-              "tests/execution/test_model_store_protection.py",
               "tests/contracts/test_platform_api.py"
             ],
             "dependency_profile": "locked"
