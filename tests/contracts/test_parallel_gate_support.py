@@ -494,8 +494,13 @@ catch{{if($_.Exception.Message-eq'accepted missing invocation'){{throw}};$reject
     def test_plan_checkout_facts_ignore_installation_but_reject_changed_inputs_and_head(self):
         base,root,environment=self.plan_transport_fixture(git=True)
         plan=base/"plan.json"
+        added = "测试资源.py"
+        (root / added).write_text("# untracked source\n", encoding="utf-8")
         prepared=self.invoke_plan_fixture(root,environment,"-PythonExe",sys.executable,"-PlanOnly","-PlanPath",plan,"-ChangedPath","fixture.policy")
         self.assertEqual(prepared.returncode,0,prepared.stdout+prepared.stderr)
+        checkout = json.loads(plan.read_text(encoding="utf-8-sig"))["checkout"]
+        self.assertEqual(checkout["dirty_paths"], [added])
+        self.assertTrue(checkout["files"][added]["exists"])
         (root/".venv").mkdir();(root/".venv/installed.py").write_text("# ignored installation\n",encoding="utf-8")
         result=self.invoke_plan_fixture(root,environment,"-PlanPath",plan,"-SummaryPath",base/"valid.json")
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)

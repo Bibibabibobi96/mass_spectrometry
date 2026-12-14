@@ -28,26 +28,42 @@ function Get-GatePlanCheckoutState {
        ignored environments and solver payloads are never read or hashed. #>
     param([Parameter(Mandatory)][string]$RepoRoot,[string[]]$Paths=@(),[string[]]$IgnorePaths=@())
     $root=[IO.Path]::GetFullPath($RepoRoot)
-    $head=$null;$dirty=@();$tracked=@()
+    $head=$null;$dirty=@()
     if(Test-Path -LiteralPath (Join-Path $root '.git')){
         $head=(& git -C $root rev-parse --verify HEAD).Trim()
         if($LASTEXITCODE-ne0){throw 'Cannot resolve verification checkout HEAD.'}
-        $changed=(& git -C $root diff --name-only --no-renames -z HEAD)-join "`n"
-        if($LASTEXITCODE-ne0){throw 'Cannot read verification checkout changes.'}
-        $untracked=(& git -C $root ls-files --others --exclude-standard -z)-join "`n"
-        if($LASTEXITCODE-ne0){throw 'Cannot read verification checkout additions.'}
-        $dirty=@(($changed+$untracked)-split [char]0|Where-Object{$_}|Sort-Object -Unique)
-        $listing=(& git -C $root ls-files -z)-join "`n"
-        if($LASTEXITCODE-ne0){throw 'Cannot read verification checkout tracked paths.'}
-        $tracked=@($listing-split [char]0|Where-Object{$_})
+        $encoding=[Console]::OutputEncoding
+        try {
+            [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+            $changed=(& git -C $root diff --name-only --no-renames -z HEAD)-join "`n"
+            if($LASTEXITCODE-ne0){throw 'Cannot read verification checkout changes.'}
+            $listing=(& git -C $root ls-files -t -z --cached --others --exclude-standard)-join "`n"
+            if($LASTEXITCODE-ne0){throw 'Cannot read verification checkout index and additions.'}
+        } finally { [Console]::OutputEncoding=$encoding }
+        $tracked=[Collections.Generic.HashSet[string]]::new([StringComparer]::InvariantCultureIgnoreCase)
+        $dirty=@(
+            $changed -split [char]0 | Where-Object { $_ }
+            foreach ($entry in ($listing -split [char]0)) {
+                if (-not $entry) { continue }
+                if ($entry.StartsWith('? ')) { $entry.Substring(2) }
+                else { [void]$tracked.Add($entry.Substring(2)) }
+            }
+        )
+        $dirty=@($dirty | Sort-Object -Unique)
     }
     $ignored=@($IgnorePaths|Where-Object{$_}|ForEach-Object{[IO.Path]::GetFullPath($_)})
     $dirty=@($dirty|Where-Object{[IO.Path]::GetFullPath((Join-Path $root $_))-notin$ignored})
+    $dirtySet=[Collections.Generic.HashSet[string]]::new([string[]]$dirty,[StringComparer]::InvariantCultureIgnoreCase)
     $files=[ordered]@{}
     $candidates=@($Paths+$dirty|Where-Object{$_}|Sort-Object -Unique)
     foreach($relative in $candidates){
         $path=if([IO.Path]::IsPathRooted($relative)){[IO.Path]::GetFullPath($relative)}else{[IO.Path]::GetFullPath((Join-Path $root $relative))}
         if($path-in$ignored-or-not$path.StartsWith($root.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){continue}
+        if ($null -ne $head) {
+            $key=[IO.Path]::GetRelativePath($root,$path).Replace('\','/')
+            # An unchanged tracked path was already proven by Git; avoid inspecting it again.
+            if ($tracked.Contains($key) -and -not $dirtySet.Contains($key)) { continue }
+        }
         if(Test-Path -LiteralPath $path -PathType Container){
             if($null-ne$head){continue}
             $members=@(Get-ChildItem -LiteralPath $path -Recurse -File|Where-Object{
@@ -58,7 +74,6 @@ function Get-GatePlanCheckoutState {
         foreach($member in $members|Sort-Object -Unique){
             if($member-in$ignored){continue}
             $key=[IO.Path]::GetRelativePath($root,$member).Replace('\','/')
-            if($null-ne$head-and$key-in$tracked-and$key-notin$dirty){continue}
             $info=Get-Item -LiteralPath $member -ErrorAction SilentlyContinue
             $files[$key]=if($null-ne$info){@{exists=$true;bytes=$info.Length;modified_utc_ticks=$info.LastWriteTimeUtc.Ticks}}else{@{exists=$false}}
         }
@@ -68,22 +83,23 @@ function Get-GatePlanCheckoutState {
 
 function Get-GatePlanSourcePaths {
     param([Parameter(Mandatory)][object[]]$Items,[string[]]$ChangedPaths=@())
-    $paths=@('tools/repository/verify.ps1','tools/repository/gate_catalog.json','tools/repository/gate_catalog_support.ps1','tools/repository/parallel_gate_support.ps1')+$ChangedPaths
-    foreach($item in $Items|Where-Object{$_.Run-and$null-ne$_.Command}){
-        if($item.Command.runner-eq'powershell'){
-            $paths+=@([string]$item.Command.script)
-            $parameters = ([pscustomobject]$item.Command).PSObject.Properties['parameters']
-            $arguments = @(if ($null -ne $parameters) { ([pscustomobject]$parameters.Value).PSObject.Properties.Value })
-        }else{$arguments=@($item.Command.arguments)}
-        foreach($argument in $arguments){
-            if($argument-isnot[string]){continue}
-            $value=[string]$argument
-            if($value.StartsWith('-')){continue}
-            if($value.Contains('/')-or$value.EndsWith('.py')){$paths+=@($value)}
-            elseif($value-match '^msplatform\.[A-Za-z0-9_.]+$'){$paths+=@('src/'+$value.Replace('.','/')+'.py')}
-            elseif($value-match '^(?:common|projects|integrations)\.[A-Za-z0-9_.]+$'){$paths+=@($value.Replace('.','/')+'.py')}
+    $paths=@(
+        'tools/repository/verify.ps1','tools/repository/gate_catalog.json','tools/repository/gate_catalog_support.ps1','tools/repository/parallel_gate_support.ps1'
+        $ChangedPaths
+        foreach($item in $Items|Where-Object{$_.Run-and$null-ne$_.Command}){
+            if($item.Command.runner-eq'powershell'){
+                [string]$item.Command.script
+                $parameters = ([pscustomobject]$item.Command).PSObject.Properties['parameters']
+                $arguments = @(if ($null -ne $parameters) { ([pscustomobject]$parameters.Value).PSObject.Properties.Value })
+            }else{$arguments=@($item.Command.arguments)}
+            foreach($value in $arguments){
+                if($value-isnot[string]-or$value.StartsWith('-')){continue}
+                if($value.Contains('/')-or$value.EndsWith('.py')){$value}
+                elseif($value-match '^msplatform\.[A-Za-z0-9_.]+$'){'src/'+$value.Replace('.','/')+'.py'}
+                elseif($value-match '^(?:common|projects|integrations)\.[A-Za-z0-9_.]+$'){$value.Replace('.','/')+'.py'}
+            }
         }
-    }
+    )
     return @($paths|Sort-Object -Unique)
 }
 
