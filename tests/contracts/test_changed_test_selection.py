@@ -1665,7 +1665,11 @@ $selected=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots
             expected = modules + scientific_modules if case['paths'][0] in sources else modules
             self.assertCountEqual(selected['Modules'], expected)
             self.assertFalse(selected['CompleteOwner'])
-        self.assertIsNone(selections[-1])
+        retired = selections[-1]
+        self.assertTrue(retired['OwnerFallback'])
+        self.assertTrue(retired['CompleteOwner'])
+        self.assertFalse(retired['OnlyTestModules'])
+        self.assertTrue(set(modules + scientific_modules) <= set(retired['Modules']))
 
     def test_full_scope_skips_a_missing_discovery_root(self) -> None:
         with tempfile.TemporaryDirectory(prefix="missing_test_root_") as directory:
