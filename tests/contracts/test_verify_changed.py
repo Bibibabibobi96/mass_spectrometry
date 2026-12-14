@@ -921,6 +921,7 @@ foreach($case in $cases){{
             "src/msplatform/io/rf_transport_source.py",
             "src/msplatform/results/rf_run_status.py",
             "src/msplatform/applications/rf_comparison_admission.py",
+            "src/msplatform/applications/rf_paired_source.py",
             "src/msplatform/analysis/mass_response.py",
             "src/msplatform/analysis/particle_census.py",
             "src/msplatform/analysis/particle_styles.py",

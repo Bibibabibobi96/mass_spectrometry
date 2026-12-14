@@ -1,6 +1,7 @@
 """The existing process-owned OS file lock shared by publication and capacity."""
 from __future__ import annotations
 import os
+import stat
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -106,16 +107,35 @@ def shared_process_file_lock(path: Path, *, timeout_seconds: float = 30.0, creat
             primary.add_note(f"Shared publication guard close failed: {secondary!r}")
 
 
+def _require_existing_lock(stream, path: Path) -> None:
+    from msplatform.io.manifest_records import owned_portable_file
+
+    current = owned_portable_file(path.parent, path.name, label="terminal publication lock").lstat()
+    held = os.fstat(stream.fileno())
+    if (not os.path.samestat(held, current) or not stat.S_ISREG(held.st_mode) or held.st_nlink != 1
+            or getattr(held, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise ValueError(f"process lock identity changed: {path}")
+    if held.st_size == 0 or current.st_size == 0:
+        raise ValueError(f"process lock has no writer evidence: {path}")
+
+
 @contextmanager
-def process_file_lock(path: Path, *, timeout_seconds: float = 30.0):
+def process_file_lock(path: Path, *, timeout_seconds: float = 30.0, create: bool = True):
     """Hold an OS-owned exclusive lock, automatically released on exit."""
     if timeout_seconds < 0:
         raise ValueError("process lock timeout must be nonnegative")
     path = path.absolute()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    stream = path.open("a+b")
+    if create:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        from msplatform.io.manifest_records import owned_portable_file
+
+        owned_portable_file(path.parent, path.name, label="terminal publication lock")
+    stream = path.open("a+b" if create else "rb")
     deadline = time.monotonic() + timeout_seconds
     try:
+        if not create:
+            _require_existing_lock(stream, path)
         if os.name == "nt":
             while True:
                 try:
@@ -130,7 +150,9 @@ def process_file_lock(path: Path, *, timeout_seconds: float = 30.0):
                 # Windows byte-range locks may extend beyond EOF. Initialize
                 # only after exclusive acquisition: a shared terminal reader
                 # can legitimately hold the first byte of an empty lock file.
-                if path.stat().st_size == 0:
+                if not create:
+                    _require_existing_lock(stream, path)
+                elif path.stat().st_size == 0:
                     stream.write(b"\0")
                     stream.flush()
                 yield
@@ -147,6 +169,8 @@ def process_file_lock(path: Path, *, timeout_seconds: float = 30.0):
                         raise TimeoutError(f"process lock is held: {path}")
                     time.sleep(0.05)
             try:
+                if not create:
+                    _require_existing_lock(stream, path)
                 yield
             finally:
                 release_exclusive_byte_lock(stream)

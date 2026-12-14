@@ -1,17 +1,19 @@
 """Terminal publication for managed stages."""
 from __future__ import annotations
 import json
+from hashlib import sha256
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 from msplatform.contracts.stage_wire import request_stage_action, stage_wire_version
 from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.execution.terminal_publication import publish_terminal_state, replay_terminal_publication
-from msplatform.io.manifest_records import TERMINAL_JOURNAL_NAME
+from msplatform.io.manifest_records import TERMINAL_JOURNAL_NAME, owned_portable_file
 
 
 def publish_stage_terminal(completion_path: Path, session_path: Path, wait_path: Path | None, *,
         retention_api: Callable[[], tuple[Any, Any, Any, Any]], ceiling: int | None = None,
-        additional_output_paths: Sequence[Path] = ()) -> dict[str, Any]:
+        additional_output_paths: Sequence[Path] = (),
+        published_journal_record: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Publish the original frozen completion with its original aggregate ceiling."""
     completion = json.loads(completion_path.read_text(encoding="utf-8-sig"))
     config_path = Path(completion["run_config"]["path"])
@@ -40,7 +42,15 @@ def publish_stage_terminal(completion_path: Path, session_path: Path, wait_path:
         retention_api=retention_api, output_paths=outputs, virtual_documents={summary_path: summary}, extra_fields=completion["manifest_extra_fields"])
     if any(not item["exists"] for item in manifest["outputs"]): raise ValueError("workflow terminal output is missing")
     journal_path = root / TERMINAL_JOURNAL_NAME
-    journal = json.loads(journal_path.read_text(encoding="utf-8-sig")) if journal_path.exists() else None
+    if published_journal_record is not None:
+        owned_portable_file(root, TERMINAL_JOURNAL_NAME, label="terminal publication journal")
+    journal_bytes = journal_path.read_bytes() if journal_path.exists() else None
+    journal = json.loads(journal_bytes.decode("utf-8-sig")) if journal_bytes is not None else None
+    if published_journal_record is not None and (
+            journal_bytes is None or len(journal_bytes) != published_journal_record["bytes"]
+            or sha256(journal_bytes).hexdigest() != published_journal_record["sha256"]
+            or not isinstance(journal, dict) or not isinstance(journal.get("documents"), dict)):
+        raise ValueError("terminal publication journal differs from verified Store inventory")
     existing = (journal["documents"] if journal is not None else
                 {"summary.json": json.loads(summary_path.read_text(encoding="utf-8-sig")),
                  "run_manifest.json": json.loads((root / "run_manifest.json").read_text(encoding="utf-8-sig"))})
@@ -64,6 +74,8 @@ def publish_stage_terminal(completion_path: Path, session_path: Path, wait_path:
         sizes = [size(summary), size(manifest)] + ([] if journal is not None else [size(intent)])
         if current + sum(sizes) + max(sizes) > ceiling:
             raise ValueError("workflow terminal metadata exceeds admitted run byte ceiling")
-    if journal is not None: replay_terminal_publication(root)
-    else: publish_terminal_state(root, summary, manifest)
+    if journal is not None:
+        replay_terminal_publication(root, published_journal=journal_bytes if published_journal_record is not None else None)
+    else:
+        publish_terminal_state(root, summary, manifest)
     return manifest

@@ -34,6 +34,7 @@ from msplatform.storage.store import NATIVE_STAGE_WRITER_PREDICATE
 
 
 _STORE_STAGE = ContextVar("managed_native_store_stage", default=None)
+_TERMINAL_METADATA = ("retention_actions.json", TERMINAL_LOCK_NAME, TERMINAL_JOURNAL_NAME)
 
 
 def native_stage_failure_reason(completion: Mapping[str, Any]) -> str:
@@ -264,9 +265,12 @@ def recover_managed_native_store_stage(store, asset_id: str, *, context: Executi
     from contextlib import ExitStack
     from msplatform.execution.native_source_guard import _group_binding_operations, _validate_bound_stage_operations
     from msplatform.io.file_identity import guarded_file_identity
-    from msplatform.io.manifest_records import require_completed_terminal_publication, record_path
+    from msplatform.io.manifest_records import owned_portable_file, require_completed_terminal_publication, record_path
+
+    pending_terminal = None
 
     def verify(stage_directory):
+        nonlocal pending_terminal
         runs = stage_directory / "runs"
         candidates = list(runs.iterdir()) if runs.is_dir() else []
         if len(candidates) != 1 or not candidates[0].is_dir():
@@ -277,14 +281,20 @@ def recover_managed_native_store_stage(store, asset_id: str, *, context: Executi
                 or root.resolve(strict=True) != root):
             raise ValueError("native Store stage recovery root differs")
         manifest_path = root / "run_manifest.json"
-        require_completed_terminal_publication(manifest_path)
+        journal = root / TERMINAL_JOURNAL_NAME
+        pending = journal.exists() or journal.is_symlink()
+        if pending:
+            owned_portable_file(root, TERMINAL_JOURNAL_NAME, label="terminal publication journal")
+            owned_portable_file(root, TERMINAL_LOCK_NAME, label="terminal publication lock")
+        else:
+            require_completed_terminal_publication(manifest_path)
         manifest = _json(manifest_path)
-        completion = _json(root / "results/execution_completion.json")
-        request = _json(root / "inputs/execution_request.json")
+        completion_path, request_path = root / "results/execution_completion.json", root / "inputs/execution_request.json"
+        completion, request = _json(completion_path), _json(request_path)
         request_version = stage_wire_version(request, "request")
         if stage_wire_version(completion, "completion") != request_version:
             raise ValueError("native Store stage wire versions differ")
-        descriptor, _ = request_stage_action(request)
+        descriptor, action = request_stage_action(request)
         terminal_status = completion.get("status")
         if (terminal_status not in {"success", "failed", "interrupted", "cancelled"}
                 or manifest.get("status") != terminal_status
@@ -337,6 +347,12 @@ def recover_managed_native_store_stage(store, asset_id: str, *, context: Executi
                 or (terminal_status == "success" and bound_operations != set(expected))):
             raise ValueError("native Store stage binding completion is unavailable")
         records = [*manifest.get("inputs", {}).values(), *manifest.get("outputs", [])]
+        if pending:
+            if (request_version != 2 or action.get("owner_kind") != "managed_action"
+                    or record_path(completion["execution_request"], base_dir=root) != request_path
+                    or record_path(completion["run_config"], base_dir=root) != root / "run_config.json"):
+                raise ValueError("terminal journal lacks the current managed stage authority")
+            records += [manifest["run_config"], file_record(manifest_path, document=manifest)]
         with ExitStack() as guards:
             seen = {}
             for record in records:
@@ -349,13 +365,30 @@ def recover_managed_native_store_stage(store, asset_id: str, *, context: Executi
                 seen[path] = identity
                 guards.enter_context(guarded_file_identity(path, expected_bytes=identity[0], expected_sha256=identity[1]))
             alias = completion_runtime(completion).get("execution_alias")
-            if alias and Path(alias).exists():
+            if pending:
+                if not {completion_path, request_path, root / "run_config.json", root / "summary.json",
+                        root / "retention_actions.json", root / "logs/file_roles.json"} <= seen.keys():
+                    raise ValueError("terminal journal lacks recorded stage evidence")
+                pending_terminal = root, completion, alias
+                terminal_guards.enter_context(guards.pop_all())
+            elif alias and Path(alias).exists():
                 remove_execution_alias(context, Path(alias), root)
         if terminal_status == "success":
             return "ready", None
         return "failed", native_stage_failure_reason(completion)
 
-    return store._recover_inplace_asset(asset_id, verify=verify)
+    def acknowledge(stage_directory, records):
+        if pending_terminal is None:
+            return None
+        root, completion, alias = pending_terminal
+        journal = (root / TERMINAL_JOURNAL_NAME).relative_to(stage_directory).as_posix()
+        _complete_published_stage(root, completion, records[journal])
+        if alias and Path(alias).exists():
+            remove_execution_alias(context, Path(alias), root)
+        return journal
+
+    with ExitStack() as terminal_guards:
+        return store._recover_inplace_asset(asset_id, verify=verify, after_inventory=acknowledge)
 
 
 def _native_stage_bindings(store: Any, asset_id: str) -> list[dict[str, str]]:
@@ -659,12 +692,45 @@ def _json(path: Path) -> dict[str, Any]:
     return value
 
 
-def _retention_api(session: RunSession, completion_api: Callable[[], Any] | None):
-    return (session.classify_file,
-        partial(retention_policy.load_failed_recovery_exemptions,
-                classifier=session.classify_file, completion_api=completion_api),
-        partial(retention_policy.validate_retained_files, classifier=session.classify_file),
+def _retention_api(classifier, completion_api: Callable[[], Any] | None):
+    return (classifier,
+        partial(retention_policy.load_failed_recovery_exemptions, classifier=classifier, completion_api=completion_api),
+        partial(retention_policy.validate_retained_files, classifier=classifier),
         retention_policy.validate_retention)
+
+
+def _terminal_outputs(root, file_roles, adaptive):
+    return [*(Path(name) for name in file_roles if Path(name).parent == root / "logs" and Path(name).is_file()),
+            *([Path(adaptive["path"])] if adaptive is not None else [])]
+
+
+def _complete_published_stage(root: Path, completion: Mapping[str, Any], journal_record: Mapping[str, Any]) -> None:
+    """Acknowledge only the final unlink gap, with sealed evidence still write-guarded."""
+    roles = dict(completion["file_roles"])
+    for name in _TERMINAL_METADATA:
+        if roles.setdefault(str(root / name), "required_evidence") != "required_evidence":
+            raise ValueError("terminal metadata retention role differs")
+    if _json(root / "logs/file_roles.json") != dict(schema_version=1, role="run_session_file_roles",
+            run_id=completion["run_id"], file_roles=roles):
+        raise ValueError("terminal file-role evidence differs from completion")
+
+    def classify(path, **_):
+        name = str(path.resolve())
+        if name not in roles:
+            raise ValueError(f"Run contains an undeclared file: {name}")
+        return roles[name]
+
+    completion_path = root / "results/execution_completion.json"
+    if _json(root / "retention_actions.json").get("status") != "complete":
+        raise ValueError("terminal retention has not completed")
+    # The guarded, already complete receipt takes the read-only resume path.
+    retention_policy.apply_retention(root / "run_config.json", classifier=classify, resume=True,
+        recovery_inputs=(root / "inputs/execution_request.json", completion_path),
+        preserve_paths=map(Path, completion["retention_preserve_paths"]), failed_run=completion["status"] != "success")
+    publish_stage_terminal(completion_path, root / "logs/capacity_session.json", None,
+        retention_api=lambda: _retention_api(classify, None),
+        additional_output_paths=_terminal_outputs(root, roles, completion.get("adaptive_operation_plan")),
+        published_journal_record=journal_record)
 
 
 def validate_recorded_writer_completions(manifest_paths: Sequence[Path]) -> None:
@@ -709,9 +775,8 @@ def _publish(session: RunSession, request: Mapping[str, Any], completion: Mappin
         verify_record(f"owner authority {index}", authority)
     if completion["status"] not in {"success", "failed", "interrupted"}:
         raise ValueError("Workflow completion status differs")
-    session.declare_file(root / "retention_actions.json", "required_evidence")
-    session.declare_file(root / TERMINAL_LOCK_NAME, "required_evidence")
-    session.declare_file(root / TERMINAL_JOURNAL_NAME, "required_evidence")
+    for name in _TERMINAL_METADATA:
+        session.declare_file(root / name, "required_evidence")
     retention_path = root / "retention_actions.json"
     if not retention_path.exists() or _json(retention_path).get("status") != "complete":
         retention_policy.apply_retention(session.run_config,
@@ -720,12 +785,10 @@ def _publish(session: RunSession, request: Mapping[str, Any], completion: Mappin
             failed_run=completion["status"] != "success",
             recovery_inputs=(session.execution_request, completion_path),
             resume=retention_path.exists())
-    adaptive = completion.get("adaptive_operation_plan")
-    adaptive_output = [Path(adaptive["path"])] if adaptive is not None else []
-    observed_logs = [Path(name) for name in session.file_roles
-                     if Path(name).parent == root / "logs" and Path(name).is_file()]
+    outputs = _terminal_outputs(root, session.file_roles, completion.get("adaptive_operation_plan"))
     return publish_stage_terminal(completion_path, root / "logs/capacity_session.json", None,
-        retention_api=lambda: _retention_api(session, completion_api), additional_output_paths=[*observed_logs, *adaptive_output, *getattr(session, "_additional_failed_evidence", ())])
+        retention_api=lambda: _retention_api(session.classify_file, completion_api),
+        additional_output_paths=[*outputs, *getattr(session, "_additional_failed_evidence", ())])
 
 
 def _finalize(session: RunSession, request: dict[str, Any], completion: dict[str, Any], *,
@@ -888,7 +951,7 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
             role="run_package_initialization_summary", reason="Run package initialized; action has not executed"))
         write_json_atomic(run_root / "logs/capacity_session.json", capacity)
         checkpoint = build_run_manifest(session.run_config, "checkpoint",
-            retention_api=lambda: _retention_api(session, completion_api), software=list(descriptor["software"]),
+            retention_api=lambda: _retention_api(session.classify_file, completion_api), software=list(descriptor["software"]),
             output_paths=[run_root / "summary.json"])
         write_json_atomic(run_root / "run_manifest.json", checkpoint)
         _result(session, status="pending", stage="prepared", resume_action="inspect_writer_completion")

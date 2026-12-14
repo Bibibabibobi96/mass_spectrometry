@@ -517,15 +517,19 @@ class NativeArtifactControlsTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows immutable file sharing required")
     def test_store_stage_replays_completed_terminal_after_seal_interruption(self) -> None:
-        from contextlib import ExitStack
+        for gap in ("seal", "journal"):
+            with self.subTest(gap=gap):
+                self._recover_completed_stage_after_interruption(gap)
+
+    def _recover_completed_stage_after_interruption(self, gap: str) -> None:
         from unittest.mock import patch
         from msplatform.adapters.simion import native_completion
         from msplatform.execution import owner
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.native_artifact_controls import protect_native_controls
         from msplatform.execution.resources import resource_path
-        from msplatform.io.manifest_records import file_record
-        budget = self.root / "budget.json"
+        from msplatform.io.manifest_records import TERMINAL_JOURNAL_NAME, file_record
+        budget = self.root / ("budget-" + gap + ".json")
         budget.write_text('{"bytes":100}', encoding="utf-8")
         context = ExecutionContext(workspace=self.root / "study", python_executable=Path(sys.executable),
             powershell_executable=Path(shutil.which("pwsh") or sys.executable), tools={},
@@ -535,28 +539,60 @@ class NativeArtifactControlsTests(unittest.TestCase):
             output.write_bytes(b"original")
             def interrupted(**_kwargs):
                 raise OSError("seal interrupted")
-            session._store_seal = interrupted
+            if gap == "seal":
+                session._store_seal = interrupted
             return dict(status="success", summary={}, output_paths=[str(output)],
                         required_output_paths=[str(output)], retention_preserve_paths=[], manifest_extra_fields={})
+        unlink = Path.unlink
+
+        def interrupt_journal(path, *args, **kwargs):
+            if gap == "journal" and path.name == TERMINAL_JOURNAL_NAME and path.is_relative_to(self.store.root):
+                raise OSError("journal unlink interrupted")
+            return unlink(path, *args, **kwargs)
+
         run, work = self.store.begin_run()
         with self.store.run_writer(run):
             self.store.mark_running(run)
             with ExitStack() as lifetime, self.store.claim_token(self.asset) as (claim, _), self.store.reserve(1000000) as reservation:
                 with protect_native_controls(self.store, run_id=run, claim_ids=(claim,), reservation_ids=(reservation,),
-                        work_directory=work), owner.managed_native_store(self.store, task_key="interrupted-stage", lifetime=lifetime,
-                        account=lambda _path: None), patch.object(owner, "path_capacity", return_value={"legacy_windows_compatible": True}):
-                    with self.assertRaisesRegex(OSError, "seal interrupted"):
+                        work_directory=work), owner.managed_native_store(self.store, task_key="interrupted-stage-" + gap, lifetime=lifetime,
+                        account=lambda _path: None), patch.object(owner, "path_capacity", return_value={"legacy_windows_compatible": True}), \
+                        patch.object(Path, "unlink", interrupt_journal):
+                    message = "seal interrupted" if gap == "seal" else "journal unlink interrupted"
+                    with self.assertRaisesRegex(OSError, message):
                         owner.run_managed_stage(context, descriptor=dict(project="instrument_assembly", mode="test", software=[]),
-                            run_id="20261127_000000__test__python__recover-stage", payload={}, committed_new_bytes=100,
+                            run_id="20261127_000000__test__python__recover-stage-" + gap, payload={}, committed_new_bytes=100,
                             commitment_inputs=[file_record(budget, "required_evidence")],
                             retention={"policy_version": 1, "class": "solver_review", "reason": "inert test"},
                             expected_operation_ids=[], operation_dependencies={}, action=action,
                             action_record=file_record(Path(__file__), "required_evidence"), completion_api=lambda: native_completion)
             self.store.finish_run(run, "failed", reason="owner interrupted")
         with self.store._db() as db:
-            identity, state = db.execute("SELECT id,state FROM assets WHERE key LIKE 'interrupted-stage:%'").fetchone()
+            identity, state = db.execute("SELECT id,state FROM assets WHERE key LIKE ?", ("interrupted-stage-" + gap + ":%",)).fetchone()
         self.assertEqual(state, "publishing")
+        stage = self.store.asset_status(identity)["path"]
+        root, = (stage / "runs").iterdir()
+        journal = root / TERMINAL_JOURNAL_NAME
+        documents = [root / name for name in ("summary.json", "run_manifest.json")]
+        before = [(path.read_bytes(), path.stat().st_mtime_ns) for path in documents]
+        self.assertEqual(journal.exists(), gap == "journal")
+        if gap == "journal":
+            from msplatform.execution.terminal_publication import TERMINAL_LOCK_NAME
+
+            alias = self.root / "terminal-lock-hardlink"
+            original_journal = journal.read_bytes()
+            os.link(root / TERMINAL_LOCK_NAME, alias)
+            try:
+                with self.assertRaisesRegex(ValueError, "terminal publication lock is linked"):
+                    owner.recover_managed_native_store_stage(self.store, identity, context=context)
+                self.assertEqual(self.store.asset_status(identity)["state"], "publishing")
+                self.assertEqual(journal.read_bytes(), original_journal)
+                self.assertEqual([(item.read_bytes(), item.stat().st_mtime_ns) for item in documents], before)
+            finally:
+                alias.unlink()
         self.assertTrue(owner.recover_managed_native_store_stage(self.store, identity, context=context))
+        self.assertFalse(journal.exists())
+        self.assertEqual([(path.read_bytes(), path.stat().st_mtime_ns) for path in documents], before)
         self.assertFalse(owner.recover_managed_native_store_stage(self.store, identity, context=context))
         with self.store.claim_verified(identity) as path:
             self.assertEqual(next(path.rglob("output.bin")).read_bytes(), b"original")

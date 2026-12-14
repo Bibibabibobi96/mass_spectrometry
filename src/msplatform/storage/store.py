@@ -487,7 +487,7 @@ class ArtifactStore:
             if not changed:
                 raise ValueError('in-place asset writer identity differs')
 
-    def _recover_inplace_asset(self, identity: str, *, verify) -> bool:
+    def _recover_inplace_asset(self, identity: str, *, verify, after_inventory=None) -> bool:
         """Replay an explicitly verified terminal stage after its writer lock drains."""
         with self._db() as db:
             row = db.execute("SELECT path,state,work FROM assets WHERE id=?", (identity,)).fetchone()
@@ -511,6 +511,11 @@ class ArtifactStore:
             if state not in {"ready", "failed"} or (state == "failed" and not reason):
                 raise ValueError("native stage terminal proof differs")
             records = _records(path)
+            if after_inventory is not None:
+                # A terminal acknowledgement may retire its exact inventoried journal under this writer lock.
+                retired = after_inventory(path, records)
+                if retired is not None:
+                    del records[retired]
             with self._transaction() as db:
                 changed = db.execute("""UPDATE assets SET state=?,records=?,size=?,failure=?
                     WHERE id=? AND state='publishing' AND work=? AND NOT EXISTS

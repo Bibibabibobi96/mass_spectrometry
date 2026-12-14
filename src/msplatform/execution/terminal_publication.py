@@ -1,12 +1,15 @@
 """The unique replayable summary/manifest journal; no capacity or science policy."""
 from __future__ import annotations
+from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from typing import Any
 from msplatform.execution.file_lock import process_file_lock
 from msplatform.execution.recorded_file_removal import write_json_atomic
 
-from msplatform.io.manifest_records import TERMINAL_JOURNAL_NAME
+from msplatform.io.file_identity import guarded_file_identity
+from msplatform.io.manifest_records import TERMINAL_JOURNAL_NAME, _json_bytes, owned_portable_file
 TERMINAL_LOCK_NAME = ".run_terminal_publication.lock"
 TERMINAL_STATUSES = {"success", "failed", "interrupted", "superseded"}
 
@@ -19,13 +22,17 @@ def _can_replace_provisional(existing: dict[str, Any], target: dict[str, Any], a
                 and existing.get("mode") == target.get("mode"))
 
 
-def _replay_terminal_publication_locked(run_root: Path, *, allow_provisional: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
+def _replay_terminal_publication_locked(run_root: Path, *, allow_provisional: bool = False,
+        published_journal: bytes | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     root = run_root.resolve()
     journal_path = root / TERMINAL_JOURNAL_NAME
-    journal = json.loads(journal_path.read_text(encoding="utf-8-sig"))
+    if published_journal is not None:
+        owned_portable_file(root, TERMINAL_JOURNAL_NAME, label="terminal publication journal")
+    raw = journal_path.read_bytes()
+    journal = json.loads(raw.decode("utf-8-sig"))
     documents = journal.get("documents") if isinstance(journal, dict) else None
     if (
-        journal.get("schema_version") != 1
+        not isinstance(journal, dict) or journal.get("schema_version") != 1
         or journal.get("role") != "run_terminal_publication_journal"
         or not isinstance(documents, dict)
         or set(documents) != {"summary.json", "run_manifest.json"}
@@ -43,19 +50,31 @@ def _replay_terminal_publication_locked(run_root: Path, *, allow_provisional: bo
         if (existing.get("status") in TERMINAL_STATUSES and existing != manifest
                 and not _can_replace_provisional(existing, manifest, allow_provisional)):
             raise ValueError("terminal publication conflicts with the already published manifest")
-    write_json_atomic(root / "summary.json", summary)
-    write_json_atomic(root / "run_manifest.json", manifest)
+    if published_journal is None:
+        write_json_atomic(root / "summary.json", summary)
+        write_json_atomic(root / "run_manifest.json", manifest)
+    elif (raw != published_journal or raw != _json_bytes(journal)
+            or set(journal) != {"schema_version", "role", "run_id", "documents"}
+            or any((root / name).read_bytes() != _json_bytes(value) for name, value in documents.items())):
+        raise ValueError("terminal journal does not match the already published bytes")
+    else:
+        with guarded_file_identity(journal_path, expected_bytes=len(raw), expected_sha256=sha256(raw).hexdigest()):
+            identity = owned_portable_file(root, TERMINAL_JOURNAL_NAME, label="terminal publication journal").lstat()
+        if not os.path.samestat(identity, owned_portable_file(
+                root, TERMINAL_JOURNAL_NAME, label="terminal publication journal").lstat()):
+            raise ValueError("terminal publication journal identity changed")
     journal_path.unlink()
     return summary, manifest
 
 
-def replay_terminal_publication(run_root: Path, *, allow_provisional: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Idempotently replay the sole durable terminal-publication journal."""
+def replay_terminal_publication(run_root: Path, *, allow_provisional: bool = False,
+        published_journal: bytes | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Replay the journal, or acknowledge only exact already-published documents."""
     root = run_root.resolve()
     if not root.is_dir():
         raise FileNotFoundError(f"terminal run directory is missing: {root}")
-    with process_file_lock(root / TERMINAL_LOCK_NAME):
-        return _replay_terminal_publication_locked(root, allow_provisional=allow_provisional)
+    with process_file_lock(root / TERMINAL_LOCK_NAME, create=published_journal is None):
+        return _replay_terminal_publication_locked(root, allow_provisional=allow_provisional, published_journal=published_journal)
 
 
 def publish_terminal_state(
