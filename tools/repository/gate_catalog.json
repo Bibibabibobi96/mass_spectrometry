@@ -2185,14 +2185,6 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:applications/rf_stationary|adapters/comsol/(?:rf_stationary_field|tool_paths)|io/executable_files)\\.py$", "reason": "rf_stationary_selected_tools_changed"}],
-            "modules": [
-              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_field_solve.py",
-              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_store_sources.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
             "matches": [{"regex": "^src/msplatform/(?:(?:contracts|execution)/artifact_naming|results/oa_midgrid_selection)\\.py$", "reason": "artifact_naming_contract_consumers_changed"}],
             "modules": [
               "tests/contracts/test_artifact_naming.py",
@@ -4024,6 +4016,7 @@
         {"exact": "src/msplatform/results/rf_prepared_field_lineage.py", "reason": "rf_prepared_reuse_current_consumers"},
         {"exact": "src/msplatform/io/rf_transport_source.py", "reason": "rf_transport_source_changed"},
         {"exact": "src/msplatform/applications/resources/run_finite_3d_transport.ps1", "reason": "rf_finite_comsol_application_stage_changed"},
+        {"regex": "^src/msplatform/(?:applications/rf_stationary|adapters/comsol/(?:rf_stationary_field|tool_paths)|io/executable_files)\\.py$", "reason": "rf_stationary_selected_tools_changed"},
         {"regex": "^src/msplatform/(?:applications|adapters/simion)/rf_stationary_samples\\.py$", "reason": "rf_stationary_sample_owners_changed"},
         {"regex": "^src/msplatform/(?:applications|adapters/simion)/rf_observations\\.py$", "reason": "rf_exit_observation_owners_changed"},
         {"regex": "^src/msplatform/adapters/simion/(?:rf_source_projection|rf_ion11_source|rf_batch_completion)\\.py$", "reason": "rf_batch_source_and_completion_changed"},
@@ -4369,7 +4362,15 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:applications/rf_stationary(?:_samples)?|(?:contracts|results|adapters/simion)/rf_stationary_samples|components/rf_multipole/stationary_field_sampling)\\.py$", "reason": "rf_stationary_member_output_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:applications/rf_stationary|adapters/comsol/(?:rf_stationary_field|tool_paths)|io/executable_files)\\.py$", "reason": "rf_stationary_selected_tools_changed"}],
+            "modules": [
+              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_field_solve.py",
+              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_store_sources.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/rf_stationary(?:_samples)?|(?:contracts|results|adapters/simion)/rf_stationary_samples|components/rf_multipole/stationary_field_sampling|adapters/comsol/rf_stationary_field)\\.py$", "reason": "rf_stationary_member_output_changed"}],
             "modules": [
               "tests/components/rf_multipole_ion_optics/domain/test_stationary_field_sampling.py",
               "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_field_solve.py"
