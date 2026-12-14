@@ -2061,7 +2061,6 @@ function Read-GateCatalog {param($RepoRoot)
             children=[row for row in document["stages"] if row["name"].startswith("machine_contracts__tests_")]
             selected=[name for row in children for name in row["command"]["arguments"][2:]]
             self.assertCountEqual(selected,["tests.contracts.test_"+name for name in "abc"])
-            self.assertEqual(len(selected),len(set(selected)))
             self.assertFalse(any(row["name"]=="machine_contracts" for row in document["stages"]))
             self.assertTrue(all(row["command"]["python_path_roots"]==[".", "tests/contracts/"] for row in children))
             for failed in (False,True):
@@ -2157,7 +2156,6 @@ if($SelectedTestModules -contains 'tests.components.fixture.tests.test_b'){throw
             self.assertTrue(all(row["requires_stages"] == ["fixture"] for row in parts))
             modules = [m for row in parts for m in row["command"]["parameters"]["SelectedTestModules"]]
             self.assertCountEqual(modules, [f"tests.components.fixture.tests.test_{name}" for name in "abcd"])
-            self.assertEqual(len(modules), len(set(modules)))
             self.assertIn("SHARD_FAILURE", result.stdout + result.stderr)
             env["FIXTURE_PREFLIGHT_FAIL"] = "1"
             failed_summary = root / "preflight_failure.json"

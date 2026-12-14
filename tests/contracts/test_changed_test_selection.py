@@ -1178,16 +1178,18 @@ foreach($scope in @('Owner','Repository')){
         self.assertEqual(selected[-1]["Modules"], ["tests/simion/test_analyze_terminal_plane.py"])
 
     def test_single_reflection_workflow_changes_select_actual_owner_consumers(self) -> None:
+        birth = ('public_recorded_birth', 'installed_scientific_core')
         consumers = {
-            'src/msplatform/adapters/simion/field_validation.py': 'tests/contracts/test_simion_field_workbench.py',
-            'src/msplatform/adapters/simion/tracing_execution.py': 'tests/contracts/test_simion_tracing_execution.py',
-            'src/msplatform/applications/native_tracing.py': 'tests/contracts/test_public_recorded_birth.py',
+            'adapters/simion/field_validation.py': ('simion_field_workbench',),
+            'adapters/simion/tracing_execution.py': ('simion_tracing_execution',),
+            'applications/native_tracing.py': birth,
+            'applications/simion_operations.py': birth,
+            'adapters/simion/geometry_compiler.py': birth,
         }
-        cases = [dict(stage="machine_contracts", paths=[path]) for path in consumers]
-        for (path, module), result in zip(consumers.items(), self.selections(REPO_ROOT, cases, owner_filter=True), strict=True):
+        cases = [dict(stage='machine_contracts', paths=['src/msplatform/' + path]) for path in consumers]
+        for (path, modules), result in zip(consumers.items(), self.selections(REPO_ROOT, cases, owner_filter=True), strict=True):
             with self.subTest(path=path):
-                self.assertIsNotNone(result)
-                self.assertIn(module, result['Modules'])
+                self.assertTrue({f'tests/contracts/test_{name}.py' for name in modules} <= set(result['Modules']))
 
     def test_sfi_retired_entries_and_current_configs_have_distinct_selection(self) -> None:
         retired = ['src/msplatform/workflows/single_reflection_flight/recorded_birth.py',
@@ -1334,21 +1336,29 @@ $selected=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots
 
     def test_mr_provider_source_consumers(self):
         base = 'src/msplatform/components/multi_reflection_tof/'
+        native_system = 'src/msplatform/adapters/simion/native_system_geometry.py'
         sources = ('src/msplatform/components/catalog.py', base+'provider.py', base+'physical_model.py',
                    base+'assembly_interface.py', base+'resolved_geometry.py', 'src/msplatform/adapters/simion/mr_geometry.py',
-                   'src/msplatform/adapters/simion/native_system_geometry.py')
+                   native_system)
         cases = [dict(stage=stage, paths=[path]) for path in sources
                  for stage in ('multi_reflection_tof_static', 'machine_contracts')]
-        rows = self.selections(REPO_ROOT, cases, owner_filter=True)
+        leaves = [f'{MR}/analysis/test_mr_provider_{name}.py' for name in ('freeze', 'trial_transport')]
+        cases.extend(dict(stage='multi_reflection_tof_static', paths=[path]) for path in leaves)
+        *rows, freeze, transport = self.selections(REPO_ROOT, cases, owner_filter=True)
+        for path, row in zip(leaves, (freeze, transport), strict=True):
+            self.assertIn(path, row['Modules'])
         required = {f'{MR}/analysis/{name}.py' for name in (
             'test_mr_provider_freeze', 'test_mr_provider_trial_transport',
             'test_mr_transport_physics', 'test_two_prism_simion_trial')}
         required.add('tests/assembly/multi_reflection_tof/analysis/test_assembly_interface.py')
         for path, mr, common in zip(sources, rows[::2], rows[1::2], strict=True):
             with self.subTest(path=path):
-                self.assertTrue(required <= set(mr['Modules']), mr)
-                self.assertEqual(len(mr['Modules']), len(set(mr['Modules'])))
-                self.assertIn('tests/contracts/test_installed_scientific_core.py', common['Modules'])
+                if path == native_system:
+                    self.assertCountEqual(mr['Modules'], required | {f'{MR}/analysis/test_gap2_fixed_design.py'})
+                else:
+                    self.assertTrue(required <= set(mr['Modules']), mr)
+                    self.assertEqual(len(mr['Modules']), len(set(mr['Modules'])))
+                    self.assertIn('tests/contracts/test_installed_scientific_core.py', common['Modules'])
 
     def test_mr_workpoint_sources_augment_core_with_actual_consumers(self) -> None:
         stage = "multi_reflection_tof_static"

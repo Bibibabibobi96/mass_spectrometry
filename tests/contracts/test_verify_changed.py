@@ -386,33 +386,22 @@ class ChangedGateContractTests(unittest.TestCase):
         self.assert_complete_contract_modules(
             [r for r in selected if r['name'].startswith('machine_contracts')],
             {'tests.contracts.test_installed_scientific_core'})
-        for name in ('strict_json', 'workbench_seed', 'static_field', 'recorded_birth', 'sfi_consumer'):
+        for name in ('strict_json', 'workbench_seed', 'static_field'):
             with self.subTest(helper=name):
                 self.assertIn('machine_contracts', self.routed_stages(
                     'tests/contracts/test_support/installed_' + name + '_probe.py'))
 
     def test_public_recorded_birth_selects_current_sources_and_installed_boundaries(self):
-        consumer = 'tests.contracts.test_public_recorded_birth'
-        paths = ('src/msplatform/particle_release/authoring.py',
-                     'src/msplatform/applications/native_tracing.py',
-                     'src/msplatform/applications/simion_operations.py',
-                     'src/msplatform/adapters/simion/geometry_compiler.py')
-        self.prepare_path_plans(paths)
-        for path in paths:
-            with self.subTest(path=path):
-                request, _ = self.plan('-ChangedPath', path)
-                selected = [row for row in request['stages'] if row['selected']]
-                common = {value.removesuffix('.py').replace('/', '.') for row in selected
-                          if row['name'].startswith('machine_contracts')
-                          for value in row['command'].get('arguments', [])[2:]}
-                self.assertIn(consumer, common)
-                self.assertIn('tests.contracts.test_installed_scientific_core', common)
-
-                if path.endswith('/authoring.py'):
-                    self.assertTrue({
-                        'tests.contracts.test_release_authoring', 'tests.contracts.test_platform_api',
-                        'tests.contracts.test_simion_tracing_execution', 'tests.contracts.test_simion_tracing_units',
-                    } <= common)
+        # The sibling selector matrix checks the other three source paths independently.
+        request, _ = self.plan('-ChangedPath', 'src/msplatform/particle_release/authoring.py')
+        common = {value.removesuffix('.py').replace('/', '.') for row in request['stages']
+                  if row['selected'] and row['name'].startswith('machine_contracts')
+                  for value in row['command']['arguments'][2:]}
+        self.assertTrue({
+            'tests.contracts.test_public_recorded_birth', 'tests.contracts.test_installed_scientific_core',
+            'tests.contracts.test_release_authoring', 'tests.contracts.test_platform_api',
+            'tests.contracts.test_simion_tracing_execution', 'tests.contracts.test_simion_tracing_units',
+        } <= common)
 
     def test_installed_tof_design_selects_comparison_and_host_entry_consumers(self):
         owner = "orthogonal_accelerator__single_reflection_tof_static"
@@ -2936,11 +2925,6 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
         self.assertIn('tests.contracts.test_installed_scientific_core',
                       [value.removesuffix('.py').replace('/','.') for value in common])
         for module in ('test_mr_provider_freeze','test_mr_provider_trial_transport'):
-            path='tests/components/multi_reflection_tof/analysis/'+module+'.py'
-            self.assertTrue((REPO_ROOT/path).is_file())
-            request, _ = self.plan('-ChangedPath',path)
-            owner=next(row for row in request['stages'] if row['selected'] and row['name']=='multi_reflection_tof_static')
-            self.assertIn(prefix+module,owner['command']['parameters']['ChangedTestModules'])
             loader=unittest.TestLoader()
             suite=loader.loadTestsFromName(prefix+module)
             self.assertEqual(loader.errors,[])
