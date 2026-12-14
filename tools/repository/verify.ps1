@@ -173,16 +173,15 @@ function Add-ChangedStageItem {
         [Parameter(Mandatory)][bool]$Run,
         [Parameter(Mandatory)][string]$Reason,
         [Parameter(Mandatory)][ValidateSet('stdlib', 'locked')]
-        [string]$DependencyProfile,
-        [string]$ResourceRole='GATE', [string]$ResourceStage=''
+        [string]$DependencyProfile
     )
     $stageItems[$Name] = [pscustomobject]@{
         Name = $Name
         Run = $Run
         Reason = $Reason
         DependencyProfile = $DependencyProfile
-        ResourceRole = $ResourceRole
-        ResourceStage = $(if($ResourceStage){$ResourceStage}else{$Name})
+        ResourceRole = 'GATE'
+        ResourceStage = $Name
         Command = $null
         RequiresStages = @()
     }

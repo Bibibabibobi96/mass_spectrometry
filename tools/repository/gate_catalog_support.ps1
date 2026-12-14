@@ -96,7 +96,6 @@ function Get-GatePlanSourcePaths {
                 if($value-isnot[string]-or$value.StartsWith('-')){continue}
                 if($value.Contains('/')-or$value.EndsWith('.py')){$value}
                 elseif($value-match '^msplatform\.[A-Za-z0-9_.]+$'){'src/'+$value.Replace('.','/')+'.py'}
-                elseif($value-match '^(?:common|projects|integrations)\.[A-Za-z0-9_.]+$'){$value.Replace('.','/')+'.py'}
             }
         }
     )
