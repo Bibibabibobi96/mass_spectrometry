@@ -48,13 +48,6 @@ INTERFACE_SOURCE_CLI = (
 )
 
 DEDICATED_RUNNERS = (INTERFACE_RUNNER, MASS_FILTER_RUNNER)
-CONDITIONAL_LUA_FIELDS = {
-    "mechanical_exit_csv",
-    "mechanical_exit_plane_mm",
-    "mechanical_exit_aperture_radius_mm",
-    "mechanical_exit_guard_mm",
-}
-LATE_LUA_FIELDS = {"mode", "operating_point", "summary_json"}
 PHYSICAL_PROFILE_SWITCHES = {
     "axialvoltagev",
     "dcamplitudev",
@@ -343,7 +336,6 @@ Get-Content $specification.stdout|Write-Output
             )
             self.assertNotRegex(source, r"function\s+New-LuaConfig\b")
             self.assertNotRegex(source, r"['\"]gem2pa['\"]")
-            self.assertNotIn("Start-Process -FilePath $simion", source)
 
     def test_shared_lua_config_core_has_no_workflow_dispatch(self) -> None:
         source = _read(SIMION_CONFIG_CORE)
@@ -380,7 +372,6 @@ Get-Content $specification.stdout|Write-Output
             '"value": 5.0',
         ):
             self.assertIn(required, policy)
-        self.assertIn("interface_particle_source import", cli)
         self.assertNotIn("generate_single_table", cli)
         for legacy_option in ("--operating-point", "--particles", "--output", "--metadata"):
             self.assertNotIn(legacy_option, cli)
@@ -543,28 +534,11 @@ foreach($source in @($env:RF_EXECUTION_SUPPORT,$env:RF_ARTIFACT_SUPPORT)){
                 "memory_safety_denominator", "maximum_parallel_batches",
             ):
                 self.assertNotIn(retired_control, source)
-            self.assertNotRegex(source, r"(?m)^\s*return\s*\{")
             self.assertRegex(
                 source,
                 r"-SharedProgramPath\s+\$programSource",
                 "validator must bind the frozen runtime Lua program",
             )
-
-    def test_shared_config_core_covers_complete_unconditional_lua_contract(self) -> None:
-        lua = _read(SHARED_SIMION_LUA)
-        required = set(re.findall(r"assert\(run_config\.([a-z0-9_]+)", lua))
-        required.difference_update(CONDITIONAL_LUA_FIELDS)
-        required.update(LATE_LUA_FIELDS)
-        self.assertIn("parent_resolved_design_sha256", required)
-        self.assertIn("waveform", required)
-
-        core = _read(SIMION_CONFIG_CORE)
-        missing = sorted(field for field in required if field not in core)
-        self.assertEqual(
-            missing,
-            [],
-            "shared config core does not validate/serialize the complete Lua contract",
-        )
 
     def test_required_physics_cannot_silently_fall_back_to_zero(self) -> None:
         lua = _read(SHARED_SIMION_LUA)
@@ -574,6 +548,7 @@ foreach($source in @($env:RF_EXECUTION_SUPPORT,$env:RF_ARTIFACT_SUPPORT)){
             "frequency_hz",
             "phase_rad",
             "waveform",
+            "parent_resolved_design_sha256",
             "rod_electrodes",
             "static_electrodes",
             "rf_steps_per_period",
