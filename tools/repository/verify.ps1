@@ -425,7 +425,7 @@ function Test-SelectedPowerShellSubsetCommand {
 function Get-SelectedPartialTestPartitions {
     # Five minutes is the existing complex-software reference, not a timeout.
     # Selection and complete-owner coverage are unchanged by this cost heuristic.
-    param($Route, $Command, $TestSelection, [string]$RepoRoot, [int]$Concurrency, [bool]$SharedPreflight = $false)
+    param($Route, $Command, $TestSelection, [string]$RepoRoot, [int]$Concurrency, [bool]$PartitionPowerShellSubset = $false)
     if ($Concurrency -lt 2 -or $env:MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN -or
         $Command.runner -notin @('python','powershell') -or $null -eq $TestSelection -or $TestSelection.CompleteOwner -or
         $null -eq $Route.PSObject.Properties['repository_gate_partition']) { return @() }
@@ -435,7 +435,7 @@ function Get-SelectedPartialTestPartitions {
             $arguments[1] -cne 'tools.repository.gate_unittest') { return @() }
         $actualModules = @($arguments | Select-Object -Skip 2)
     } else {
-        if (-not $SharedPreflight -or -not (Test-SelectedPowerShellSubsetCommand $Route $Command $TestSelection)) { return @() }
+        if (-not $PartitionPowerShellSubset) { return @() }
         $replacement = [string]$Route.repository_gate_partition.parameter
         $actualModules = @($Command.parameters.$replacement)
     }
@@ -518,17 +518,15 @@ foreach ($route in $routes) {
         } elseif ($null -ne $testSelection -and $testSelection.Expanded) {
             $reason = $testSelection.Reason
         }
-        if (-not $FullScope -and -not $ownerScope -and
-            (Test-SelectedPowerShellSubsetCommand $route $command $testSelection)) {
-            $selectedPowerShellSubsetParents[$name] = $true
-        }
+        $selectedPowerShellSubset = -not $FullScope -and -not $ownerScope -and
+            (Test-SelectedPowerShellSubsetCommand $route $command $testSelection)
+        if ($selectedPowerShellSubset) { $selectedPowerShellSubsetParents[$name] = $true }
         $partitions = @(Get-CompleteOwnerTestPartitions -Route $route -Command $command -TestSelection $testSelection `
             -RepoRoot $repoRoot -FullScope ($FullScope -or $ownerScope))
         if ($partitions.Count) {
-            $command = $(if ($null -ne $route.PSObject.Properties['repository_gate_command']) {
-                $route.repository_gate_command
-            } else { $route.command }) | ConvertTo-Json -Depth 32 | ConvertFrom-Json -Depth 32
+            $command = ($route.PSObject.Properties['repository_gate_command'])?.Value ?? $route.command
             if ($ownerFallback -and $testSelection.SupplementalModules.Count) {
+                $command = $command | ConvertTo-Json -Depth 32 | ConvertFrom-Json -Depth 32
                 $command.parameters | Add-Member -NotePropertyName ([string]$route.test_selection.module_parameter) `
                     -NotePropertyValue @($testSelection.SupplementalModules | ForEach-Object {
                         $_.Substring(0, $_.Length - 3).Replace('/', '.')
@@ -538,7 +536,7 @@ foreach ($route in $routes) {
         if (-not $partitions.Count -and -not $FullScope -and -not $ownerScope) {
             $partitions = @(Get-SelectedPartialTestPartitions -Route $route -Command $command `
                 -TestSelection $testSelection -RepoRoot $repoRoot -Concurrency $MaxConcurrency `
-                -SharedPreflight $stageItems['ruff_changed_python'].Run)
+                -PartitionPowerShellSubset ($selectedPowerShellSubset -and $stageItems['ruff_changed_python'].Run))
             if ($partitions.Count) { $partialPartitionParents[$name] = $true }
         }
         $partialPartitions = $partialPartitionParents.ContainsKey($name)

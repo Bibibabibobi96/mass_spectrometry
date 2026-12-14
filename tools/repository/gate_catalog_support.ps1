@@ -499,12 +499,14 @@ function Get-GateChangedTests {
     $mappedPaths = @()
     $mappedModules = @()
     $mappedProfiles = @()
-    if (-not $FullScope -and $null -ne $selection.PSObject.Properties['dependencies']) {
+    $directConsumers = -not $FullScope -and $PythonExe -and $Route.stage -ceq 'machine_contracts'
+    $dependencies = ($selection.PSObject.Properties['dependencies'])?.Value
+    if (-not $FullScope -and ($directConsumers -or $dependencies)) {
         # Deleted authorities need the full-owner fallback, not stale mappings.
         $existing = @($ChangedPaths | Where-Object {
             Test-Path -LiteralPath (Join-Path $RepoRoot $_) -PathType Leaf
         })
-        foreach ($dependency in $selection.dependencies) {
+        foreach ($dependency in $dependencies) {
             $matched = (Get-ChangedRouteReason -Route $dependency -Paths $existing -CollectPaths).Paths
             if (-not $matched.Count) { continue }
             # Supplemental checks do not establish complete consumer coverage.
@@ -514,11 +516,8 @@ function Get-GateChangedTests {
             $mappedProfiles += [string]$dependency.dependency_profile
         }
     }
-    if (-not $FullScope -and $PythonExe -and $Route.stage -ceq 'machine_contracts') {
-        $sources = @($ChangedPaths | Where-Object {
-            $_ -cmatch '^src/msplatform/.+\.py$' -and
-            (Test-Path -LiteralPath (Join-Path $RepoRoot $_) -PathType Leaf)
-        })
+    if ($directConsumers) {
+        $sources = @($existing | Where-Object { $_ -cmatch '^src/msplatform/.+\.py$' })
         if ($sources.Count) {
             Push-Location -LiteralPath $RepoRoot
             try {
@@ -533,10 +532,7 @@ function Get-GateChangedTests {
         }
         # A concrete dependency in another selected owner is not an unknown
         # machine input. Foundation tests supplement that owner's consumers.
-        $unowned = @($ChangedPaths | Where-Object {
-            $_ -notin $mappedPaths -and $_ -clike 'src/msplatform/*' -and
-            (Test-Path -LiteralPath (Join-Path $RepoRoot $_) -PathType Leaf)
-        })
+        $unowned = @($existing | Where-Object { $_ -notin $mappedPaths -and $_ -clike 'src/msplatform/*' })
         foreach ($ownerRoute in $ConsumerRoutes) {
             if (-not $unowned.Count) { break }
             if ($ownerRoute.stage -ceq $Route.stage) { continue }
@@ -635,14 +631,14 @@ function Get-GateChangedTests {
     }
     if ($expanded) {
         $discoveryRoots = @($roots)
-        if (-not $explicitFallback -and $null -ne $selection.PSObject.Properties['scope'] -and ($FullScope -or @($related | Where-Object {
+        if ($roots.Count -eq 1 -and -not $explicitFallback -and
+            $null -ne $selection.PSObject.Properties['scope'] -and ($FullScope -or @($related | Where-Object {
             $path = $_
             @($KnownTestRoots | Where-Object {
                 $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase)
             }).Count -eq 0
         }).Count -gt 0)) {
-            if ($roots.Count -eq 1) { $discoveryRoots += [string]$selection.scope }
-            else { $discoveryRoots += @($selection.roots) }
+            $discoveryRoots += [string]$selection.scope
         }
         $modules = @(
             foreach ($root in ($discoveryRoots | Sort-Object -Unique)) {
