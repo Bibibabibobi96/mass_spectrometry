@@ -2394,7 +2394,7 @@ $parts=@(Get-GateRepositoryTestPartitions -Route $route -RepoRoot $PWD.Path -Mod
                 all_modules.update(modules)
 
     def test_integration_ip_provider_tests_keep_only_real_fixture_consumers(self) -> None:
-        integration = ["tests/assembly/single_reflection/test_single_reflection_owner_recovery.py"]
+        integration = ["tests/assembly/single_reflection/test_single_reflection_geometry.py"]
         ip = "tests/components/ion_processor/"
         production = "src/msplatform/components/ion_processor/"
         consumers = integration + [

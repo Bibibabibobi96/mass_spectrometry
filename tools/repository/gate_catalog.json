@@ -4692,7 +4692,6 @@
           "test_single_reflection_fields": 2.593645,
           "test_single_reflection_geometry": 2.251395,
           "test_single_reflection_interface_fields": 0.000112,
-          "test_single_reflection_owner_recovery": 17.124386,
           "test_single_reflection_program": 3.097224,
           "test_single_reflection_pulse": 0.363729,
           "test_workflow_finalization_recovery": 49.072669
@@ -4950,7 +4949,6 @@
               "tests/assembly/single_reflection/test_single_reflection_interface_fields.py",
               "tests/assembly/single_reflection/test_single_reflection_iob_verifier.py",
               "tests/assembly/single_reflection/test_native_field_verifier.py",
-              "tests/assembly/single_reflection/test_single_reflection_owner_recovery.py",
               "tests/assembly/single_reflection/test_single_reflection_program.py",
               "tests/assembly/single_reflection/test_single_reflection_pulse.py",
               "tests/assembly/single_reflection/test_single_reflection_zero_gap.py"
@@ -4975,18 +4973,18 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [
-              {
-                "exact": "tests/contracts/test_support/source_copy.py",
-                "reason": "shared_lifecycle_test_fixture_changed"
-              },
-              {
-                "exact": "tests/contracts/test_support/__init__.py",
-                "reason": "shared_lifecycle_test_fixture_changed"
-              }
-            ],
+            "matches": [{"exact": "tests/contracts/test_support/source_copy.py", "reason": "integration_source_copy_fixture_changed"}],
+            "modules": ["tests/execution/test_dependencies.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "tests/contracts/test_support/__init__.py", "reason": "integration_shared_fixture_initializer_changed"}],
             "modules": [
-              "tests/assembly/single_reflection/test_single_reflection_owner_recovery.py"
+              "tests/assembly/accelerator_interface_geometry/test_accelerator_interface_geometry.py",
+              "tests/assembly/single_reflection/test_single_reflection_program.py",
+              "tests/execution/test_dependencies.py",
+              "tests/execution/test_rf_family_guard.py",
+              "tests/execution/test_tracing_ready_guard.py"
             ],
             "dependency_profile": "locked"
           },

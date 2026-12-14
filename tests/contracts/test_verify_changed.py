@@ -2543,7 +2543,13 @@ exit ([int]$env:CI_FIXTURE_EXIT)
         rf = "tests.components.rf_multipole_ion_optics.analysis."
         single = "tests.components.single_reflection_oa_tof_mass_analyzer.analysis."
         expected = {
-            "instrument_assembly": ["tests.assembly.single_reflection.test_single_reflection_owner_recovery"],
+            "instrument_assembly": [
+                "tests.assembly.accelerator_interface_geometry.test_accelerator_interface_geometry",
+                "tests.assembly.single_reflection.test_single_reflection_program",
+                "tests.execution.test_dependencies",
+                "tests.execution.test_rf_family_guard",
+                "tests.execution.test_tracing_ready_guard",
+            ],
             "rf_multipole_quadrupole_static": [rf + name for name in (
                 "test_comsol_owner_finalization", "test_owner_finalization_recovery", "test_simion_powershell_owner")],
             "orthogonal_accelerator__single_reflection_tof_static": [single + "test_managed_oa_pa"],
@@ -2555,10 +2561,12 @@ exit ([int]$env:CI_FIXTURE_EXIT)
                     for parameter in ("SelectedTestModules", "ChangedTestModules")
                     for module in row["command"].get("parameters", {}).get(parameter, [])]
 
-        for filename in ("__init__.py",):
+        for filename in ("__init__.py", "source_copy.py"):
             with self.subTest(fixture=filename):
                 request, _ = self.plan("-ChangedPath", "tests/contracts/test_support/" + filename)
                 for owner, modules in expected.items():
+                    if filename == "source_copy.py" and owner == "instrument_assembly":
+                        modules = ["tests.execution.test_dependencies"]
                     self.assertCountEqual(selected_modules(request, owner), modules, owner)
                 ip = next(row for row in request["stages"] if row["name"] == "ion_processor_static")
                 self.assertTrue(ip["selected"])

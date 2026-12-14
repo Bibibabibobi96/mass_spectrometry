@@ -85,6 +85,8 @@ class PublicTraceEntryTests(unittest.TestCase):
                      'msplatform.backends.simion.rf_tracing_program'):
             self.assertTrue(module_is_retired(name), name)
 
+        self.assertFalse((ROOT / "src/msplatform/workflows/resources/single_reflection_flight.ps1").exists())
+
     def test_reference_implementation_does_not_export_generic_entry_points(self):
         reference = importlib.import_module('msplatform.inputs.reference_trace_contract')
         computation = importlib.import_module('msplatform.compute.reference_trace')
