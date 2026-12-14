@@ -778,11 +778,16 @@ foreach($case in $cases){{
         self.assertIn("EXECUTION_MODE=REPOSITORY", output)
         for plan in (changed, repository):
             self.assertIn("repository_hygiene", {row["name"] for row in plan["stages"]})
-        for stage in ("rf_multipole_quadrupole_static",):
+        for stage in ("rf_multipole_quadrupole_static", "multi_reflection_tof_static"):
             core = next(row for row in changed["stages"] if row["name"] == stage)
             full = next(row for row in repository["stages"] if row["name"] == stage)
             self.assertEqual(core["command"]["parameters"]["Level"], "Core")
             self.assertEqual(full["command"]["parameters"]["Level"], "Static")
+            if stage == "multi_reflection_tof_static":
+                for row in (core, full):
+                    self.assertIn("owner_contracts", row["requires_stages"])
+                    self.assertTrue(row["command"]["parameters"]["OwnerContractsPrevalidated"])
+                self.assertTrue(full["command"]["parameters"]["PreflightOnly"])
         self.assertEqual(len({row["name"] for row in repository["stages"]}), len(repository["stages"]))
 
     def test_sfi_owner_plan_retains_preflight_and_unique_test_shards(self):
@@ -2077,22 +2082,6 @@ $result|ConvertTo-Json -Compress
         stages = {row["name"] for row in plan["stages"] if row["selected"]}
         self.assertTrue(any(name == "instrument_assembly" or name.startswith("instrument_assembly__tests_") for name in stages), stages)
         self.assertNotIn("rf_multipole_to_single_reflection_oatof_integration", stages)
-
-    def test_mrtof_uses_fast_changed_gate_and_complete_solver_free_l2_gate(self) -> None:
-        route = next(
-            item for item in self.routes
-            if item.get("owner_kind") == "component" and item.get("owner") == "multi_reflection_tof"
-        )
-        self.assertEqual(
-            route["command"]["parameters"],
-            {"Level": "Core", "PythonExe": "{python}"},
-        )
-        self.assertEqual(
-            route["repository_gate_command"]["parameters"],
-            {"Level": "Static", "PythonExe": "{python}", "PreflightOnly": True},
-        )
-        self.assertEqual(route["repository_gate_partition"]["parameter"], "SelectedTestModules")
-        self.assertNotIn("SimionExe", json.dumps(route))
 
     def test_l2_mr_partitions_cover_the_actual_owner_discovery_once(self) -> None:
         script = (". ./tools/repository/gate_catalog_support.ps1; "
