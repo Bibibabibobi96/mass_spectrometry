@@ -2591,6 +2591,8 @@ exit ([int]$env:CI_FIXTURE_EXIT)
         self.assertNotIn("rf_multipole_quadrupole_static", mass)
         self.assertNotIn("rf_multipole_generated_publications", mass)
         self.assertIn("rf_multipole_domain_tests", mass)
+        publication = self.routed_stages("src/msplatform/applications/rf_design_publication.py")
+        self.assertIn("rf_multipole_generated_publications", publication)
         variants = {f"rf_multipole_{variant}_static" for variant in ("quadrupole", "hexapole", "octupole")}
         domain_stages = variants | {
             "rf_multipole_generated_publications", "rf_multipole_domain_tests",

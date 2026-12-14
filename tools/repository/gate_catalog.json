@@ -537,6 +537,7 @@
       "stage": "rf_multipole_generated_publications",
       "dependency_profile": "locked",
       "matches": [
+        {"exact": "src/msplatform/applications/rf_design_publication.py", "reason": "rf_design_publication_changed"},
         {"exact": "src/msplatform/components/round_rod_geometry.py", "reason": "rf_multipole_project_changed"},
         {
           "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_simion_continuation_support\\.ps1)$",
@@ -4175,10 +4176,7 @@
             ],
             "modules": [
               "tests/components/rf_multipole_ion_optics/domain/test_family_contract.py",
-              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_field_solve.py",
-              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_store_sources.py",
               "tests/components/rf_multipole_ion_optics/domain/test_round_rod_transport_binding.py",
-              "tests/components/rf_multipole_ion_optics/domain/test_stationary_field_sampling.py",
               "tests/components/rf_multipole_ion_optics/analysis/test_analyze_simion_mass_scan.py",
               "tests/components/rf_multipole_ion_optics/analysis/test_comsol_mass_filter_contract.py",
               "tests/components/rf_multipole_ion_optics/analysis/test_comsol_mass_filter_evaluation.py",
@@ -4189,7 +4187,6 @@
               "tests/components/rf_multipole_ion_optics/analysis/test_rf_l1_response_product.py",
               "tests/components/rf_multipole_ion_optics/analysis/test_rf_l1_store_lifecycle.py",
               "tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_response_product.py",
-              "tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_scan_source.py",
               "tests/components/rf_multipole_ion_optics/analysis/test_rf_response_product.py",
               "tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py",
               "tests/components/rf_multipole_ion_optics/analysis/test_simion_mass_filter_evaluation.py",
@@ -7587,7 +7584,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/applications/_rf_mass_scan_source_worker.py", "reason": "rf_scan_source_worker_actual_consumer_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:applications/_rf_mass_scan_source_worker|particle_release/paired_mass_scan)\\.py$", "reason": "rf_scan_source_worker_actual_consumer_changed"}],
             "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_scan_source.py"],
             "dependency_profile": "locked"
           },
