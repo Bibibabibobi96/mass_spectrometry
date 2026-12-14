@@ -8241,6 +8241,7 @@
       "matches": [
         {"exact": "src/msplatform/analysis/ip_post_extraction_diagnostics.py", "reason": "ion_processor_post_extraction_observation_changed"},
         {"exact": "src/msplatform/results/ip_post_extraction.py", "reason": "ion_processor_post_extraction_product_changed"},
+        {"regex": "^src/msplatform/applications/ip_(?:post_extraction_diagnostics|gui_diagnostic_delivery)\\.py$", "reason": "ion_processor_packet_publication_changed"},
         {"exact": "src/msplatform/applications/results_export.py", "reason": "ip_numbered_run_export_changed"},
         {"exact": "src/msplatform/visualization/ip_field_diagnostics.py", "reason": "ion_processor_field_visualization_changed"},
         {"exact": "src/msplatform/results/ip_frozen_runtime.py", "reason": "ion_processor_frozen_runtime_changed"},
@@ -8419,7 +8420,7 @@
         "scope": "tests/components/ion_processor/",
         "dependencies": [
           {
-            "matches": [{"exact": "src/msplatform/analysis/ip_post_extraction_diagnostics.py", "reason": "ion_processor_post_extraction_observation_changed"}, {"exact": "src/msplatform/results/ip_post_extraction.py", "reason": "ion_processor_post_extraction_product_changed"}],
+            "matches": [{"exact": "src/msplatform/analysis/ip_post_extraction_diagnostics.py", "reason": "ion_processor_post_extraction_observation_changed"}, {"exact": "src/msplatform/results/ip_post_extraction.py", "reason": "ion_processor_post_extraction_product_changed"}, {"exact": "src/msplatform/applications/ip_post_extraction_diagnostics.py", "reason": "ion_processor_packet_publication_changed"}],
             "modules": ["tests/components/ion_processor/test_post_extraction_diagnostics.py"],
             "dependency_profile": "locked"
           },
@@ -8467,11 +8468,15 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/applications/ip_(?:diagnostics|post_extraction_diagnostics|gui_diagnostic_delivery)\\.py$", "reason": "ion_processor_diagnostic_publication_consumers_changed"}],
+            "modules": ["tests/components/ion_processor/test_ip_diagnostic_products.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/applications/ip_diagnostics.py", "reason": "ion_processor_diagnostic_publication_consumers_changed"}],
             "modules": [
               "tests/components/ion_processor/test_diagnostics.py",
               "tests/components/ion_processor/test_default_diagnostics_integration.py",
-              "tests/components/ion_processor/test_ip_diagnostic_products.py",
               "tests/components/ion_processor/test_field_diagnostics.py",
               "tests/components/ion_processor/test_extraction_force_budget.py",
               "tests/components/ion_processor/test_geometry_comparison.py",
