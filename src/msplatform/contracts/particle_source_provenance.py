@@ -6,6 +6,8 @@ uses exact binary64 IDs; this bound does not redefine generic canonical int64 ID
 from __future__ import annotations
 import re
 
+from msplatform.contracts.clock import ClockIdentity, require_same_clock
+
 MAX_EXACT_NATIVE_PARTICLE_ID = 2**53 - 1
 
 def execution_particle_ids(provenance: dict, legacy_count: int) -> list[int]:
@@ -19,30 +21,7 @@ def execution_particle_ids(provenance: dict, legacy_count: int) -> list[int]:
     if provenance.get("schema_version") == 2:
         if provenance.get("role") != "single_reflection_canonical_source_provenance":
             raise ValueError("unknown canonical source provenance role")
-        ids = provenance.get("execution_particle_ids")
-        mother = provenance.get("mother_particle_ids")
-        records = provenance.get("mother_records")
-        fates = provenance.get("mother_fates")
-        for group in (ids, mother):
-            if not isinstance(group, list) or any(type(pid) is not int or pid <= 0 for pid in group) or len(set(group)) != len(group):
-                raise ValueError("canonical source IDs must be explicit positive unique lists")
-        if (not mother or not set(ids) <= set(mother) or not isinstance(records, list)
-                or [row["particle_id"] for row in records] != mother
-                or not isinstance(fates, list) or {row["particle_id"] for row in fates} != set(mother)
-                or len(fates) != len(mother)):
-            raise ValueError("canonical source requires complete original mother records and fates")
-        if len(ids) != provenance.get("particle_count"):
-            raise ValueError("canonical source declared execution count differs")
-        if provenance.get("state_kind") not in {"source_birth", "plane_crossing", "time_snapshot"}:
-            raise ValueError("unsupported canonical source state kind")
-        _validate_clock_records(provenance.get("clock_records"), provenance.get("clock_authority_sha256", ""))
-        events = provenance.get("consumed_plane_events")
-        if not isinstance(events, list) or (provenance["state_kind"] != "plane_crossing" and events):
-            raise ValueError("canonical source consumed-event declaration differs")
-        if provenance["state_kind"] == "plane_crossing" and [row["particle_id"] for row in events] != ids:
-            raise ValueError("plane source must bind one consumed event per actual state")
-        validate_native_particle_ids(ids)
-        return list(ids)
+        return _canonical_execution_ids(provenance)
     if provenance.get("schema_version") != 1 or provenance.get("role") != "single_reflection_source_provenance":
         raise ValueError("unsupported source provenance version/role")
     if provenance.get("source_kind") == "recorded_pre_pulse_state":
@@ -53,6 +32,36 @@ def execution_particle_ids(provenance: dict, legacy_count: int) -> list[int]:
     if provenance.get("source_kind") not in {"recorded_birth", "release_spec"}:
         raise ValueError("unknown legacy source kind")
     return list(range(1, legacy_count + 1))
+
+def _canonical_execution_ids(provenance, *, clock=None):
+    ids = provenance.get("execution_particle_ids")
+    mother = provenance.get("mother_particle_ids")
+    records = provenance.get("mother_records")
+    fates = provenance.get("mother_fates")
+    for group in (ids, mother):
+        if not isinstance(group, list) or any(type(pid) is not int or pid <= 0 for pid in group) or len(set(group)) != len(group):
+            raise ValueError("canonical source IDs must be explicit positive unique lists")
+    if (not mother or not set(ids) <= set(mother) or not isinstance(records, list)
+            or [row["particle_id"] for row in records] != mother
+            or not isinstance(fates, list) or {row["particle_id"] for row in fates} != set(mother)
+            or len(fates) != len(mother)):
+        raise ValueError("canonical source requires complete original mother records and fates")
+    if len(ids) != provenance.get("particle_count"):
+        raise ValueError("canonical source declared execution count differs")
+    if provenance.get("state_kind") not in {"source_birth", "plane_crossing", "time_snapshot"}:
+        raise ValueError("unsupported canonical source state kind")
+    if clock is None:
+        _validate_clock_records(provenance.get("clock_records"), provenance.get("clock_authority_sha256", ""))
+    else:
+        require_same_clock(clock, ClockIdentity(provenance["clock_epoch_id"], provenance["clock_authority_sha256"]))
+    events = provenance.get("consumed_plane_events")
+    if not isinstance(events, list) or (provenance["state_kind"] != "plane_crossing" and events):
+        raise ValueError("canonical source consumed-event declaration differs")
+    if provenance["state_kind"] == "plane_crossing" and [row["particle_id"] for row in events] != ids:
+        raise ValueError("plane source must bind one consumed event per actual state")
+    validate_native_particle_ids(ids)
+    return list(ids)
+
 
 def _validate_clock_records(clock_records, authority_sha256):
     if not isinstance(authority_sha256, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", authority_sha256):

@@ -316,8 +316,10 @@ class PublicRecordedBirthTests(unittest.TestCase):
             def only_small_resources(path, data):
                 self.assertNotEqual(path.name, 'recorded_birth.parquet')
                 return write_bytes(path, data)
-            with patch.object(Path, 'write_bytes', only_small_resources), patch.object(
-                    release_state_table, '_read_release_state_table', wraps=release_state_table._read_release_state_table) as read:
+            with patch.object(native_tracing.tempfile, 'TemporaryDirectory', side_effect=AssertionError(
+                    'scientific recorded-birth preflight must not open TEMP')), patch.object(
+                    Path, 'write_bytes', only_small_resources), patch.object(release_state_table,
+                    '_read_release_state_table', wraps=release_state_table._read_release_state_table) as read:
                 capabilities = preflight_native(recipe)
             self.assertTrue(capabilities['implemented'])
             self.assertFalse(capabilities['native_verified'])

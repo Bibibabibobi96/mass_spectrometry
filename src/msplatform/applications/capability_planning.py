@@ -163,7 +163,7 @@ def select_native_capability_plan(operation: str, result: dict):
     return validator, scope
 
 
-def validate_native_trace_plan(validator, arguments):
+def validate_native_trace_plan(validator, arguments, *, _hs1_source=None):
     """Bind the application-owned admissions only after public argument validation."""
     if {"birth_authority_validator", "discovery_resolver", "neutral_field_admission", "ip_mr_field_admission",
         "focus_authority_validator", "rf_ip_hs1_admission", "ip_mr_hs1_admission",
@@ -176,6 +176,11 @@ def validate_native_trace_plan(validator, arguments):
     from msplatform.applications.neutral_sampled_fields import admit_neutral_sampled_tracing_fields
     from msplatform.applications.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
     from msplatform.applications.oa_focus_model import validate_focus_authority
+    if _hs1_source is not None:
+        from functools import partial
+        from msplatform.applications.ip_hs1_admission import _prepare_ip_hs1
+        prepare_rf_ip_hs1 = partial(_prepare_ip_hs1, role='simion_rf_ip_geometry', _source=_hs1_source)
+        prepare_ip_mr_hs1 = partial(_prepare_ip_hs1, role='simion_ip_mr_complete_geometry', _source=_hs1_source)
     return validator(**arguments, birth_authority_validator=validate_birth_authority,
                      discovery_resolver=resolve_discovery_selection,
                      neutral_field_admission=admit_neutral_sampled_tracing_fields,

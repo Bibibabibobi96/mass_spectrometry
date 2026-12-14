@@ -5,7 +5,9 @@ import math
 import re
 
 from msplatform.contracts.clock import seconds_to_microseconds
-from msplatform.contracts.particle_source_provenance import execution_particle_ids, _validate_clock_records
+from msplatform.contracts.particle_source_provenance import (
+    _canonical_execution_ids, execution_particle_ids, _validate_clock_records,
+)
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.contracts.rigid_transform import PhaseSpaceState, RigidTransform
 
@@ -25,6 +27,14 @@ GLOBAL_COLUMNS = [
 
 
 def project_source_states(states, *, mother, clock, state_kind, clock_records, consumed_plane_events=()):
+    """Project original births and return provenance bound to actual clock files."""
+    if clock_records is None:
+        raise ValueError("canonical source requires both original clock records")
+    return _project_source_states(states, mother=mother, clock=clock, state_kind=state_kind,
+        clock_records=clock_records, consumed_plane_events=consumed_plane_events)
+
+
+def _project_source_states(states, *, mother, clock, state_kind, clock_records, consumed_plane_events=()):
     """Project existing CSV1 states, full mother and explicit clock into SIMION rows.
 
     Only the entire original cohort at its actual original birth times is
@@ -43,7 +53,8 @@ def project_source_states(states, *, mother, clock, state_kind, clock_records, c
     if state_kind != "source_birth":
         raise ValueError("native source projection requires original source_birth states")
     validate_mother(mother)
-    _validate_clock_records(clock_records, clock.authority_sha256)
+    if clock_records is not None:
+        _validate_clock_records(clock_records, clock.authority_sha256)
     canonical = validate_component_particle_state_rows(states).rows if states else []
     ids = [row["particle_id"] for row in canonical]
     if not mother.records or not set(ids) <= set(mother.records):
@@ -72,11 +83,15 @@ def project_source_states(states, *, mother, clock, state_kind, clock_records, c
         item["kinetic_energy_eV"] = format(row["kinetic_energy_eV"], ".17g")
         rows.append({key: item[key] for key in GLOBAL_COLUMNS})
     consumed = validate_consumed_plane_events(consumed_plane_events, state_kind=state_kind, source_rows=rows)
-    provenance = dict(schema_version=2, role="single_reflection_canonical_source_provenance",
-        state_kind=state_kind, consumed_plane_events=consumed, particle_count=len(rows), execution_particle_ids=ids,
+    cohort = dict(state_kind=state_kind, consumed_plane_events=consumed, particle_count=len(rows), execution_particle_ids=ids,
         mother_particle_ids=list(mother.records), mother_records=[{**deepcopy(record), "particle_id": pid} for pid, record in mother.records.items()],
         mother_fates=deepcopy(list(mother.fates)), clock_epoch_id=clock.clock_epoch_id,
-        clock_authority_sha256=clock.authority_sha256, clock_records=deepcopy(clock_records),
+        clock_authority_sha256=clock.authority_sha256)
+    if clock_records is None:
+        _canonical_execution_ids(cohort, clock=clock)
+        return rows, cohort  # Private scientific facts, not execution provenance.
+    provenance = dict(schema_version=2, role="single_reflection_canonical_source_provenance", **cohort,
+        clock_records=deepcopy(clock_records),
         target_frame_id=canonical[0]["frame_id"] if canonical else None,
         state_time_semantics="original_birth_instrument_time")
     execution_particle_ids(provenance, len(rows))

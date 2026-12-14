@@ -476,12 +476,17 @@ def _guarded_focus_authority(inputs, model, *, resource_root, stack):
     return projected["observations"]
 
 
-def _hs1_request(inputs, resource_root, *, materialize=None):
+def _hs1_request(inputs, resource_root, *, snapshot_bytes=None):
     if inputs["gas_environment"]["status"] == "vacuum":
         return None
     from msplatform.contracts.gas import BoxDomain
-    source = Path(resource_root).joinpath if materialize is None else materialize
-    document = json.loads(source("hs1_request.json").read_text(encoding="utf-8-sig"))
+    root = Path(resource_root) if snapshot_bytes is None else None
+    read = (lambda name: (root / name).read_bytes()) if root is not None else snapshot_bytes
+    document = json.loads(read("hs1_request.json").decode("utf-8-sig"))
+    def record(key, name):
+        if root is not None:
+            return file_record(root / name)
+        return dict(document[key], sha256=document[key]["sha256"].upper())
     def box(value):
         if set(value) != {"minimum_mm", "maximum_mm", "lower_closed", "upper_closed"}:
             raise ValueError("HS1 box requires explicit bounds and closure")
@@ -490,8 +495,8 @@ def _hs1_request(inputs, resource_root, *, materialize=None):
     return dict(bath_domain=box(document["bath_domain"]),
         outer_domain=box(document["outer_domain"]),
         numerics=dict(document["numerics"]), environment_instance_id=document["environment_instance_id"],
-        environment_record=file_record(source("hs1_environment.json")),
-        vendor_record=file_record(source("hs1_vendor.lua")))
+        environment_record=record("environment_record", "hs1_environment.json"),
+        vendor_record=record("vendor_record", "hs1_vendor.lua"))
 
 
 def _flight_request(inputs, instrument, particles, *, focus_authority=None):
@@ -747,7 +752,10 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
                                 "dual-solver comparison requires matching exterior and interior field domains",
                                 "actual native fields and particle tracing remain separately qualified"])}
     from msplatform.adapters.simion.assembly_fields import plan_fields_execution
+    from msplatform.adapters.simion.model_execution import _validate_model_clock_epoch
     model = compile_simion_model(inputs)
+    _validate_model_clock_epoch(model.document, lambda: json.loads(base64.b64decode(
+        inputs["resource_snapshots"]["instrument_epoch_v1.json"]["bytes_base64"])).get("instrument_time_us"))
     from msplatform.applications.simion_tracing_plan import (
         _plan_tracing_execution, compile_focus_observation_planes, plan_tracing_execution,
     )
@@ -772,22 +780,27 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
             selected_field = stack.enter_context(guard_simion_native_source(frozen['reference'], expected_kind='field_bundle',
                                              expected_artifact_root=context.workspace/'artifacts', artifact_store=artifact_store))
             _admit_simion_field_reference(inputs, expected_model=model, field_numerics=inputs['numerics']['fields'], artifact=selected_field)
-        directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="msplatform-preflight-"))
-        root = Path(directory)
+        root = None
         snapshots = inputs["resource_snapshots"]
 
         def snapshot_bytes(name):
             return base64.b64decode(snapshots[name]["bytes_base64"])
 
         def materialize(name):
+            nonlocal root
+            if root is None:
+                root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="msplatform-preflight-")))
             path = root / name
             path.write_bytes(snapshot_bytes(name))
             return path
 
         # Both the realization and its independent comparison use the same frozen bytes.
         recorded_birth_snapshot = snapshot_bytes(RECORDED_BIRTH_RESOURCE) if RECORDED_BIRTH_RESOURCE in snapshots else None
-        clocks = {"clock_authority": file_record(materialize("instrument_clock_authority_v1.json")),
-                  "instrument_epoch": file_record(materialize("instrument_epoch_v1.json"))}
+        clocks = None
+        if focus and check_host:
+            # This explicit host probe still goes through the public planner and its file contract.
+            clocks = {"clock_authority": file_record(materialize("instrument_clock_authority_v1.json")),
+                      "instrument_epoch": file_record(materialize("instrument_epoch_v1.json"))}
         focus_authority = None
         focus_testplane_record = None
         focus_planes = []
@@ -805,7 +818,9 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
             focus_testplane_record = file_record(testplane, "required_evidence")
             stack.enter_context(guarded_file_identity(testplane, expected_bytes=focus_testplane_record["bytes"],
                                                        expected_sha256=focus_testplane_record["sha256"]))
-        hs1 = _hs1_request(inputs, root, materialize=materialize)
+        hs1 = _hs1_request(inputs, root, snapshot_bytes=snapshot_bytes)
+        hs1_source = ((snapshot_bytes("hs1_vendor.lua"), snapshot_bytes("hs1_environment.json"))
+                      if hs1 is not None else None)
         for particles in _realize_particle_release(inputs["resolved_release"], resource_root=root,
                                                   recorded_birth_snapshot=recorded_birth_snapshot):
             propagation, observations = _flight_request(inputs, instrument, particles, focus_authority=focus_authority)
@@ -833,11 +848,11 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
                 trace_arguments["neutral_sampled_field_reference"] = selected_field.reference
             if focus_testplane_record is not None:
                 trace_arguments["focus_testplane_record"] = focus_testplane_record
-            planner = plan_tracing_execution
+            planner = plan_tracing_execution if clocks is not None else _plan_tracing_execution
             if recorded_birth_snapshot is not None:
                 trace_arguments["_recorded_birth_snapshot"] = recorded_birth_snapshot
                 planner = _plan_tracing_execution
-            validate_native_trace_plan(planner, trace_arguments)
+            validate_native_trace_plan(planner, trace_arguments, _hs1_source=hs1_source)
     available = _native_host_available(context, check_host=check_host, simion=True)
     return {"field_source": selected[0], "particle_tracer": selected[1], "field_assembly_strategy": selected[2],
             "implemented": True, "host_available": available, "native_verified": False,

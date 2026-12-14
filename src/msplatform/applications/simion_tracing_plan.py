@@ -14,7 +14,7 @@ from msplatform.contracts.particle_state import validate_component_particle_stat
 from msplatform.contracts.rigid_transform import PhaseSpaceState, RigidTransform, relative_transform
 
 from msplatform.adapters.simion.prepared_model import require_prepared_model, model_geometry
-from msplatform.particle_release.source_rows import project_source_states
+from msplatform.particle_release.source_rows import _project_source_states, project_source_states
 from msplatform.adapters.simion.tracing_program import validate_native_flight, validate_propagation_stop
 
 def _require_admission(callback, label):
@@ -181,10 +181,12 @@ def plan_tracing_execution(model, **options):
     """Plan a complete executable cohort with real runtime bindings."""
     if {'scientific_focus_only', '_recorded_birth_snapshot'} & options.keys():
         raise TypeError('Use scientific focus compilation, not a relaxed execution plan')
+    if 'clock_records' in options and options['clock_records'] is None:
+        raise ValueError('canonical source requires both original clock records')
     return _plan_tracing_execution(model, **options)
 
 
-def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propagation: Mapping,
+def _plan_tracing_execution(model, *, particles, clock_records: Mapping | None, propagation: Mapping,
                             observations: Mapping, numerics: Mapping, unit_size=None, batch_counts=(),
                             reused_unit_keys=(), field_manifest_record=None, field_product_id=None, birth_source_authority=None, hs1_request=None, ip_mr_field_reference=None, neutral_sampled_field_reference=None, focus_testplane_record=None,
                             birth_authority_validator: Callable[..., dict] | None = None,
@@ -195,11 +197,12 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
                             ip_mr_hs1_admission: Callable[..., dict] | None = None,
                             neutral_ip_hs1_admission: Callable[..., dict] | None = None,
                             focus_authority_validator: Callable[..., dict] | None = None, scientific_focus_only=False,
-                            _recorded_birth_snapshot=None) -> dict | list:
+                            _recorded_birth_snapshot=None) -> dict | list | None:
     """Validate the complete cohort and an explicit ordinal unit partition.
 
     The shared dispatcher controls real concurrency; units fix replay boundaries. Handoff producer
     references are verified by the execution action, not self-certified here.
+    With no clock files, only private scientific checks run and no execution plan is returned.
     """
     document = require_prepared_model(model)
     raw_geometry = model_geometry(model).frontend_geometry
@@ -350,7 +353,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
                    for i, axis in enumerate('xyz')):
                 raise ValueError('static world birth is outside the explicit field domain')
     require_same_clock(source_clock,clock)
-    native,provenance = project_source_states(rows,mother=mother,clock=clock,state_kind='source_birth',
+    native,provenance = _project_source_states(rows,mother=mother,clock=clock,state_kind='source_birth',
         clock_records=clock_records,consumed_plane_events=consumed)
     if publication is not None:
         ids = [row['particle_id'] for row in rows]
@@ -460,4 +463,4 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
     result['field_manifest_identity'] = ({key:field_manifest_record[key] for key in ('bytes','sha256')}
                                          if field_manifest_record is not None else None)
     result['native_requested'] = bool(result['expected_operation_ids'])
-    return result
+    return result if clock_records is not None else None

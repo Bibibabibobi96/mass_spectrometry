@@ -25,6 +25,29 @@ class PublicRfIpTests(unittest.TestCase):
             self.assertEqual(report["verification_scope"], "scientific_compilation_only")
 
 
+    def test_self_consistent_nonzero_frozen_epoch_is_not_a_supported_native_schedule(self):
+        import base64
+        import copy
+        import json
+        from msplatform.inputs.native_trace_contract import NATIVE_AUTHOR_FIELDS, _snapshot, build_native_inputs
+
+        with tempfile.TemporaryDirectory() as temporary:
+            recipe = read_trace_author(write_rf_ip_author_fixture(Path(temporary))).to_dict()
+            source = {key: copy.deepcopy(recipe[key]) for key in NATIVE_AUTHOR_FIELDS}
+            snapshots = copy.deepcopy(recipe['resource_snapshots'])
+            epoch, authority = 'instrument_epoch_v1.json', 'instrument_clock_authority_v1.json'
+            snapshots[epoch] = _snapshot(b'{"instrument_time_us":3.25}')
+            digest = snapshots[epoch]['sha256']
+            contract = json.loads(base64.b64decode(snapshots[authority]['bytes_base64']))
+            contract['authority']['sha256'] = digest
+            snapshots[authority] = _snapshot(json.dumps(contract).encode('utf-8'))
+            source['release']['clock']['authority_sha256'] = digest
+            source['drive']['ip_schedule']['clock']['authority_sha256'] = digest
+            frozen = build_native_inputs(source, snapshots)
+            self.assertNotEqual(frozen['input_id'], recipe['input_id'])
+            with self.assertRaisesRegex(ValueError, 'requires the existing zero instrument epoch'):
+                preflight_native(frozen, check_host=False)
+
     def test_retired_native_toml_and_nested_json_are_rejected(self):
         import json
         with tempfile.TemporaryDirectory() as temporary:

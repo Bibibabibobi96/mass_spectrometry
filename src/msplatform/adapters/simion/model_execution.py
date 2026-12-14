@@ -21,6 +21,13 @@ MODEL_RESOURCES = ('build_model_iob.lua', 'iob_core.lua', 'model_drive.lua', 'rf
                    'pulse_timing_hook.lua', 'voltage_waveforms.lua')
 
 
+def _validate_model_clock_epoch(document: dict, read_epoch: Callable[[], object]) -> None:
+    """Use the same native schedule rule for frozen snapshots and real clock files."""
+    if 'geometry' in document and document['geometry']['frontend_geometry'].get('role') in {
+            'simion_rf_ip_geometry', 'simion_ip_mr_complete_geometry'}:
+        require_zero_schedule_epoch(read_epoch(), authority='RF–IP model')
+
+
 def _clock_reference(document: dict, reference: Mapping[str, Any]) -> Path:
     """Validate actual byte authorities through the unique canonical validator."""
     if not isinstance(reference, Mapping) or set(reference) != {'contract', 'authority', 'data_root'}:
@@ -38,9 +45,7 @@ def _clock_reference(document: dict, reference: Mapping[str, Any]) -> Path:
     authority = (root/pointer).resolve()
     if authority != Path(reference['authority']['path']).resolve() or not authority.is_relative_to(root.resolve()):
         raise ValueError('model epoch record differs from the actual contract authority path')
-    if 'geometry' in document and document['geometry']['frontend_geometry'].get('role') in {'simion_rf_ip_geometry', 'simion_ip_mr_complete_geometry'}:
-        value = json.loads(authority.read_text(encoding='utf-8-sig')).get('instrument_time_us')
-        require_zero_schedule_epoch(value, authority='RF–IP model')
+    _validate_model_clock_epoch(document, lambda: json.loads(authority.read_text(encoding='utf-8-sig')).get('instrument_time_us'))
     expected = document['drive']['clock']
     require_same_clock(ClockIdentity(expected['clock_epoch_id'], expected['authority_sha256']),
         ClockIdentity(receipt['clock_epoch_id'], receipt['authority_sha256']))

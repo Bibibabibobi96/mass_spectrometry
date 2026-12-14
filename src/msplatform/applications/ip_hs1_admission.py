@@ -54,8 +54,9 @@ def admit_ip_hs1_render_gas(model, plan) -> Mapping[str, float] | None:
 
 
 def _prepare_ip_hs1(model: CompiledPreparedModel, request: Mapping[str, Any], *, role: str,
-                    common_world_domain: BoxDomain | None = None, common_world_frame_id: str | None = None) -> dict[str, Any]:
-    """Validate explicit gas and vendor inputs and derive a deterministic runtime."""
+                    common_world_domain: BoxDomain | None = None, common_world_frame_id: str | None = None,
+                    _source: tuple[bytes, bytes] | None = None) -> dict[str, Any]:
+    """Compile HS1; only private preflight provides already-validated resource bytes."""
     import hashlib
     from dataclasses import asdict
     from msplatform.adapters.simion.collision_hs1 import adapt_hs1_for_repeat_fly
@@ -71,12 +72,15 @@ def _prepare_ip_hs1(model: CompiledPreparedModel, request: Mapping[str, Any], *,
             or type(numerics['seed']) is not int or not 1 <= numerics['seed'] <= 2147483646
             or type(numerics['hs1_steps_per_mfp']) is not int or numerics['hs1_steps_per_mfp'] < 1):
         raise ValueError('RF-IP HS1 requires explicit supported seed and steps')
-    if not isinstance(vendor, Mapping) or not Path(str(vendor.get('path', ''))).is_absolute():
-        raise ValueError('RF-IP HS1 requires the explicit original vendor file record')
-    vendor = validate_file_record(vendor, 'original HS1 vendor')
-    verify_record('original HS1 vendor', vendor)
-    original = Path(vendor['path']).read_bytes()
-    verify_record('original HS1 vendor', dict(vendor))
+    if _source is None:
+        if not isinstance(vendor, Mapping) or not Path(str(vendor.get('path', ''))).is_absolute():
+            raise ValueError('RF-IP HS1 requires the explicit original vendor file record')
+        vendor = validate_file_record(vendor, 'original HS1 vendor')
+        verify_record('original HS1 vendor', vendor)
+        original = Path(vendor['path']).read_bytes()
+        verify_record('original HS1 vendor', dict(vendor))
+    else:
+        original = _source[0]
     adapted = adapt_hs1_for_repeat_fly(original.decode('utf-8-sig'))
     document = require_prepared_model(model)
     geometry = document['geometry']['frontend_geometry']
@@ -95,13 +99,17 @@ def _prepare_ip_hs1(model: CompiledPreparedModel, request: Mapping[str, Any], *,
         raise ValueError('RF-IP HS1 requires one selected IP placement')
     if request['environment_instance_id'] != ids[0]:
         raise ValueError('IP gas environment is bound to a different instance')
-    environment_record = validate_file_record(request['environment_record'], 'IP gas environment author')
-    if not Path(str(environment_record['path'])).is_absolute():
-        raise ValueError('IP gas environment author requires an absolute path')
-    environment_bytes = Path(environment_record['path']).read_bytes()
-    if (len(environment_bytes) != environment_record['bytes']
-            or hashlib.sha256(environment_bytes).hexdigest().lower() != environment_record['sha256'].lower()):
-        raise ValueError('IP gas environment author identity differs')
+    environment_record = request['environment_record']
+    if _source is None:
+        environment_record = validate_file_record(environment_record, 'IP gas environment author')
+        if not Path(str(environment_record['path'])).is_absolute():
+            raise ValueError('IP gas environment author requires an absolute path')
+        environment_bytes = Path(environment_record['path']).read_bytes()
+        if (len(environment_bytes) != environment_record['bytes']
+                or hashlib.sha256(environment_bytes).hexdigest().lower() != environment_record['sha256'].lower()):
+            raise ValueError('IP gas environment author identity differs')
+    else:
+        environment_bytes = _source[1]
     environment_author = json.loads(environment_bytes)
     pose = RigidTransform.from_contract(poses[0])
     if pose.to_frame_id != document['native_frame_id']:
