@@ -4970,11 +4970,6 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "tests/contracts/test_support/source_copy.py", "reason": "integration_source_copy_fixture_changed"}],
-            "modules": ["tests/execution/test_dependencies.py"],
-            "dependency_profile": "locked"
-          },
-          {
             "matches": [{"exact": "tests/contracts/test_support/__init__.py", "reason": "integration_shared_fixture_initializer_changed"}],
             "modules": [
               "tests/assembly/accelerator_interface_geometry/test_accelerator_interface_geometry.py",
@@ -4987,6 +4982,7 @@
           },
           {
             "matches": [
+              {"exact": "tests/contracts/test_support/source_copy.py", "reason": "integration_source_copy_fixture_changed"},
               {"exact": "src/msplatform/analysis/cooling_diagnostics.py", "reason": "retained_velocity_diagnostics_snapshot_changed"},
               {"exact": "src/msplatform/adapters/simion/resources/compose_standalone_pa.lua", "reason": "installed_standalone_pa_authority_changed"},
               {"exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m", "reason": "installed_comsol_mesh_consumer_changed"},
