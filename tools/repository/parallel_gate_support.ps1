@@ -36,12 +36,21 @@ function Read-GateTestOutcomeEvidence {
        Invocation receipts distinguish empty suites from missing/truncated evidence. #>
     param([Parameter(Mandatory,ParameterSetName='File')][string]$LogPath,
         [Parameter(Mandatory,ParameterSetName='Lines')][AllowEmptyCollection()][string[]]$Lines,
-        [Parameter(Mandatory)][string]$Stage, [switch]$RequireInvocation)
+        [Parameter(Mandatory)][string]$Stage, [switch]$RequireInvocation,
+        [Collections.IDictionary]$StageResult)
     $rows = [Collections.Generic.List[object]]::new()
     $receipts = [Collections.Generic.List[object]]::new()
-    $inputLines = if ($PSCmdlet.ParameterSetName -eq 'File') {
-        [IO.File]::ReadLines($LogPath, [Text.Encoding]::UTF8)
-    } else { $Lines }
+    $inputLines = $Lines
+    if ($PSCmdlet.ParameterSetName -eq 'File') {
+        $durations = [Collections.Generic.List[object]]::new()
+        $inputLines = @(foreach ($line in [IO.File]::ReadLines($LogPath, [Text.Encoding]::UTF8)) {
+            if ($null -ne $StageResult -and $line -match 'TEST_DURATION_SECONDS=([0-9.]+) TEST=(\S+)') {
+                $durations.Add(@{test=$Matches[2];elapsed_seconds=[double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture)})
+            }
+            if ($line.StartsWith('TEST_OUTCOME_')) { $line }
+        })
+        if ($durations.Count) { $StageResult.test_durations = @($durations) }
+    }
     foreach ($line in $inputLines) {
         $prefix = if ($line.StartsWith('TEST_OUTCOME_JSON=')) { 'TEST_OUTCOME_JSON=' }
             elseif ($line.StartsWith('TEST_OUTCOME_INVOCATION_JSON=')) { 'TEST_OUTCOME_INVOCATION_JSON=' }
@@ -686,14 +695,8 @@ function Invoke-IndependentGateStageGroup {
                         $result.exit_code = $record.Process.ExitCode
                     }
                     if (Test-Path -LiteralPath $record.LogPath -PathType Leaf) {
-                        $testDurations = @(Get-Content -LiteralPath $record.LogPath -Encoding UTF8 | ForEach-Object {
-                            if ($_ -match 'TEST_DURATION_SECONDS=([0-9.]+) TEST=(\S+)') {
-                                @{ test = $Matches[2]; elapsed_seconds = [double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) }
-                            }
-                        })
-                        if ($testDurations.Count -gt 0) { $result.test_durations = $testDurations }
                         try {
-                            $evidence = Read-GateTestOutcomeEvidence -LogPath $record.LogPath -Stage $recordName `
+                            $evidence = Read-GateTestOutcomeEvidence -LogPath $record.LogPath -Stage $recordName -StageResult $result `
                                 -RequireInvocation:(Test-GateItemUnittestCommand -Item $itemsByName[$recordName])
                             $result.test_outcomes = @($evidence.outcomes)
                             $result.test_outcome_invocations = @($evidence.invocations)
