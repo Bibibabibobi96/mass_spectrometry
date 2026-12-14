@@ -402,7 +402,7 @@
           "reason": "static_field_comparison_consumer_changed"
         },
         {
-          "exact": "tests/analysis/test_static_field_comparison.py",
+          "regex": "^tests/analysis/test_(?:static_)?field_comparison\\.py$",
           "reason": "static_field_comparison_consumer_changed"
         },
         {
@@ -442,7 +442,7 @@
           "-m",
           "tools.repository.gate_unittest",
           "tests.analysis.test_static_field_comparison",
-          "tests.simion.test_field_comparison",
+          "tests.analysis.test_field_comparison",
           "tests.analysis.test_static_field_consumers",
           "tests.analysis.test_compare_vector_field_samples",
           "tests.analysis.test_vector_field_comparison_product"

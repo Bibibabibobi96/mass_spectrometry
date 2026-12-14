@@ -372,7 +372,7 @@ class ChangedGateContractTests(unittest.TestCase):
         module = 'tests.analysis.test_compare_vector_field_samples'
         self.assertEqual(stage[0]['command']['arguments'][2:], [
             'tests.analysis.test_static_field_comparison',
-            'tests.simion.test_field_comparison',
+            'tests.analysis.test_field_comparison',
             'tests.analysis.test_static_field_consumers',
             module,
             'tests.analysis.test_vector_field_comparison_product',
