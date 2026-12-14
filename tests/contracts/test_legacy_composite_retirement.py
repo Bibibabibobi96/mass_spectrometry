@@ -90,7 +90,8 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
 
     def test_legacy_mass_producers_are_absent(self):
         import importlib.util
-        for name in ("msplatform.backends",
+        for name in ("msplatform.assembly.ip_mr_handoff",
+                     "msplatform.backends",
                      "msplatform.backends.simion.mass_spectrum",
                      "msplatform.workflows.single_reflection_flight",
                      "msplatform.workflows.single_reflection_mass_spectrum_study"):

@@ -5629,7 +5629,6 @@
           "test_fixed_grid_mirror_stripe_handoff": 2.09562,
           "test_fixed_mirror_stripe_operating_point": 0.000113,
           "test_ion_processor_assembly": 7.316668,
-          "test_ion_processor_energy_comparison": 0.38626,
           "test_ip_prism_aperture_diagnostics": 4.304261,
           "test_ip_prism_collision_fixture": 0.000172,
           "test_ip_prism_distance_runner": 6.975362,
@@ -6297,14 +6296,13 @@
                 "reason": "mr_reference_evidence_changed"
               },
               {
-                "regex": "^src/msplatform/(?:applications/mr_interface_proposal|results/mr_interface_energy)\\.py$",
+                "regex": "^src/msplatform/applications/mr_interface_proposal\\.py$",
                 "reason": "mr_interface_proposal_and_history_changed"
               }
             ],
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_ip_prism_distance_study.py",
               "tests/components/multi_reflection_tof/analysis/test_ip_prism_aperture_diagnostics.py",
-              "tests/components/multi_reflection_tof/analysis/test_ion_processor_energy_comparison.py",
               "tests/components/multi_reflection_tof/analysis/test_joint_flight_preparation.py",
               "tests/components/multi_reflection_tof/analysis/test_prepare_accelerator_interface.py",
               "tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py"

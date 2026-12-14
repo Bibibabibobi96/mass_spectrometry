@@ -3182,7 +3182,6 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
     def test_mr_reference_and_analysis_contracts_select_actual_consumers(self) -> None:
         direct = [MR + "/analysis/" + name + ".py" for name in (
             "test_ip_prism_distance_study", "test_ip_prism_aperture_diagnostics",
-            "test_ion_processor_energy_comparison",
             "test_joint_flight_preparation", "test_prepare_accelerator_interface",
             "test_recorded_joint_trial")]
         controller_consumers = [MR + "/analysis/" + name + ".py" for name in (
