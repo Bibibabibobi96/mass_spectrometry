@@ -323,9 +323,15 @@ catch{{if($_.Exception.Message-eq'accepted missing invocation'){{throw}};$reject
 
     def test_workflow_manual_comparison_matches_push_plan_and_propagates_real_failure(self):
         base,root,environment=self.plan_transport_fixture(git=True)
+        retired = root / "before name.txt"
+        retired.write_text("relocated input\n", encoding="utf-8")
+        author = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+        for command in (["git", "add", "-A"], [*author, "commit", "--quiet", "--amend", "--no-edit"]):
+            subprocess.run(command, cwd=root, capture_output=True, check=True, timeout=30)
         before=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True,encoding="utf-8",timeout=30).strip()
+        retired.rename(root / "after name.txt")
         (root/"fixture.policy").write_text("changed selection\n",encoding="utf-8")
-        for command in (["git","add","fixture.policy"],["git","-c","user.name=Test","-c","user.email=test@example.invalid","commit","--quiet","-m","Changed"]):
+        for command in (["git", "add", "-A"], [*author, "commit", "--quiet", "-m", "Changed"]):
             subprocess.run(command,cwd=root,capture_output=True,check=True,timeout=30)
         after=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True,encoding="utf-8",timeout=30).strip()
         plans=[]
@@ -337,8 +343,13 @@ catch{{if($_.Exception.Message-eq'accepted missing invocation'){{throw}};$reject
             plans.append(json.loads((destination/"software_gate_plan.json").read_text(encoding="utf-8-sig")))
             self.assertEqual(plans[-1]["resource_context"]["requested_workers"], 4)
             self.assertEqual(plans[-1]["resource_context"]["wait_timeout_seconds"], 1800)
+            status = {"fixture.policy": "M", "before name.txt": "D", "after name.txt": "A"}
+            self.assertEqual(plans[-1]["selection"]["changed_status"], status)
             self.assertEqual(json.loads((destination/"changed_scope.json").read_text(encoding="utf-8-sig")),
-                             {"full_scope":False,"changed_paths":["fixture.policy"]})
+                             {"full_scope":False,"changed_paths":sorted(status)})
+            text_bytes, = [row for row in plans[-1]["stages"] if row["name"] == "repository_text_bytes"]
+            self.assertEqual(text_bytes["command"]["arguments"][1::2], ["--path"] * len(status))
+            self.assertCountEqual(text_bytes["command"]["arguments"][2::2], status)
             self.assertIn("dependency_profile=stdlib",(destination/"outputs").read_text(encoding="utf-8-sig"))
         self.assertEqual(plans[0]["selection"],plans[1]["selection"])
         self.assertEqual(plans[0]["stages"],plans[1]["stages"])

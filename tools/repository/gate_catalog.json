@@ -654,8 +654,8 @@
       "repository_gate_group": "regression",
       "matches": [
         {"regex": "^(?:pyproject\\.toml|MANIFEST\\.in|setup\\.(?:py|cfg)|requirements(?:-cad-step)?-lock\\.txt|\\.gitattributes|\\.github/workflows/(?:release|publish)[^/]*\\.ya?ml)$", "reason": "distribution_definition_changed"},
-        {"regex": "^src/msplatform/(?:.+/)?(?:__init__|__main__|cli|capabilities|registry|registration|resources)\\.py$|^src/msplatform/compute/api\\.py$", "reason": "published_entry_changed"},
-        {"exact": "tests/contracts/test_installed_scientific_core.py", "reason": "distribution_acceptance_driver_changed"}
+        {"exact": "tests/contracts/test_installed_scientific_core.py", "reason": "distribution_acceptance_driver_changed"},
+        {"regex": "^src/msplatform/(?:.+/)?(?:__init__|__main__|cli|capabilities|registry|registration|resources)\\.py$|^src/msplatform/compute/api\\.py$", "reason": "published_entry_changed"}
       ],
       "command": {
         "runner": "python",
@@ -1486,7 +1486,6 @@
           },
           {
             "matches": [
-              {"regex": "^src/msplatform/.+\\.(?:py|schema\\.json|json|gem|ps1|lua|iob)$", "reason": "installed_probe_source_changed"},
               {"regex": "^tests/contracts/test_support/installed_(?:strict_json|workbench_seed|static_field|recorded_birth|sfi_consumer)_probe\\.py$", "reason": "installed_probe_support_changed"},
               {"exact": "tests/components/ion_processor/fixtures/ip_exporters_old_witness.json", "reason": "installed_probe_witness_changed"},
               {"exact": "tests/components/rf_multipole_ion_optics/fixtures/rf_convergence_old_witness.json", "reason": "installed_probe_witness_changed"},
@@ -1864,6 +1863,7 @@
               "tests/contracts/test_python_dependency_contract.py",
               "tests/contracts/test_scientific_core_boundaries.py"
             ],
+            "additive": true,
             "dependency_profile": "locked"
           },
           {

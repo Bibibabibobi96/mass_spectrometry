@@ -8,6 +8,7 @@ from collections import defaultdict
 import json
 from pathlib import Path, PurePosixPath
 import subprocess
+import sys
 import tomllib
 from typing import Any
 
@@ -73,7 +74,7 @@ def historical_d0_bytes(root: Path = REPO_ROOT) -> bytes:
 
 def module_name(path: str) -> str | None:
     pure = PurePosixPath(path)
-    if pure.suffix != ".py" or not path.startswith(("src/msplatform/", "tools/")):
+    if pure.suffix != ".py" or not path.startswith(("src/msplatform/", "tools/", "tests/")):
         return None
     parts = list(pure.with_suffix("").parts)
     if path.startswith("src/"):
@@ -95,16 +96,25 @@ def resolve_import(node: ast.AST, current: str) -> list[str]:
     return [base] if base else []
 
 
-def python_consumers(root: Path, paths: list[str]) -> dict[str, list[str]]:
-    modules = {module_name(path): path for path in paths if module_name(path)}
+def python_consumers(
+    root: Path, paths: list[str], *, consumers: list[str] | None = None,
+) -> dict[str, list[str]]:
+    modules = {module_name(path): path for path in paths
+               if not path.startswith("tests/") and module_name(path)}
     packages = {name.rsplit(".", 1)[0] for name in modules if name}
     result: dict[str, set[str]] = defaultdict(set)
-    for path in paths:
+    for path in paths if consumers is None else consumers:
         current = module_name(path)
-        if current is None or not path.startswith(("src/msplatform/", "tools/")):
+        if current is None or (consumers is None and path.startswith("tests/")):
             continue
         try:
-            tree = ast.parse(read_source(root / path), filename=path)
+            source = read_source(root / path)
+            # A direct test imports the module or its parent package.
+            if consumers is not None and not any(
+                name in source or name.rpartition(".")[0] in source for name in modules
+            ):
+                continue
+            tree = ast.parse(source, filename=path)
         except (SyntaxError, UnicodeError) as error:
             raise ValueError(f"cannot inventory Python source {path}: {error}") from error
         import_context = current + ".__init__" if path.endswith("/__init__.py") else current
@@ -120,6 +130,16 @@ def python_consumers(root: Path, paths: list[str]) -> dict[str, list[str]]:
                     if selected is not None and selected != path:
                         result[selected].add(path)
     return {path: sorted(values) for path, values in result.items()}
+
+
+def direct_contract_tests(root: Path, sources: list[str], roots: list[str]) -> dict[str, list[str]]:
+    """Find source-owned tests by convention and verify the import, not the filename alone."""
+    names = {source: f"test_{PurePosixPath(source).name}" for source in sources}
+    expected = set(names.values())
+    tests = [path.relative_to(root).as_posix()
+             for owner in roots for path in (root / owner).rglob("test_*.py") if path.name in expected]
+    return {source: owners for source, consumers in python_consumers(root, sources, consumers=tests).items()
+            if (owners := [test for test in consumers if PurePosixPath(test).name == names[source]])}
 
 
 def package_memberships(root: Path, paths: list[str]) -> dict[str, list[str]]:
@@ -567,9 +587,15 @@ def serialized(document: dict[str, Any]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, required=True, help="explicit current snapshot path outside the repository")
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--output", type=Path, help="explicit current snapshot path outside the repository")
+    action.add_argument("--direct-test-consumers", action="store_true")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
+    if args.direct_test_consumers:
+        request = json.load(sys.stdin)
+        print(json.dumps(direct_contract_tests(REPO_ROOT, request["sources"], request["roots"])))
+        return
     output = args.output.resolve()
     if output.is_relative_to(REPO_ROOT.resolve()):
         parser.error("current inventory output must be outside the repository")

@@ -16,6 +16,7 @@ from tools.repository.build_architecture_inventory import (
     historical_d0_bytes,
     REQUIRED_FIELDS,
     build_inventory,
+    direct_contract_tests,
     python_consumers,
     selected_paths,
 )
@@ -142,8 +143,11 @@ class ArchitectureInventoryTests(unittest.TestCase):
             for name, text in {
                 "src/msplatform/p/__init__.py": "from .implementation import run\n",
                 "src/msplatform/p/implementation.py": "def run(): return 1\n",
+                "src/msplatform/other.py": "value = 1\n",
                 "src/msplatform/producer.py": "value = 'tests/support/payload.py'\n",
                 "tests/support/payload.py": "value = 1\n",
+                "tests/contracts/test_implementation.py": "from msplatform.p import implementation\n",
+                "tests/contracts/test_other.py": "# from msplatform import other\n",
             }.items():
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -151,6 +155,10 @@ class ArchitectureInventoryTests(unittest.TestCase):
             paths = ["src/msplatform/p/__init__.py", "src/msplatform/p/implementation.py"]
             consumers = python_consumers(root, paths)
             self.assertEqual(consumers[paths[1]], [paths[0]])
+            self.assertEqual(
+                direct_contract_tests(root, [paths[1], "src/msplatform/other.py"], ["tests/contracts/"]),
+                {paths[1]: ["tests/contracts/test_implementation.py"]},
+            )
             (root / "pyproject.toml").write_text(
                 '[tool.setuptools]\n[tool.setuptools.package-data]\n', encoding="utf-8")
             tracked = paths + ["src/msplatform/producer.py", "tests/support/payload.py"]

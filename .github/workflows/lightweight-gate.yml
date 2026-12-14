@@ -121,16 +121,14 @@ jobs:
           PUBLIC_GATE_EVENT_NAME: ${{ github.event_name }}
           PUBLIC_GATE_PUSH_BEFORE: ${{ github.event.before }}
           PUBLIC_GATE_COMPARISON_BASE: ${{ inputs.comparison_base }}
-          PUBLIC_GATE_AFTER: ${{ github.sha }}
         run: |
           $manualComparison = $env:PUBLIC_GATE_EVENT_NAME -eq 'workflow_dispatch'
           $before = if ($manualComparison) { $env:PUBLIC_GATE_COMPARISON_BASE } else { $env:PUBLIC_GATE_PUSH_BEFORE }
-          $after = $env:PUBLIC_GATE_AFTER
           if ($manualComparison -and ($before -notmatch '^[0-9a-f]{40}$' -or $before -match '^[0]+$')) {
             throw 'comparison_base must be a nonzero 40-hex commit.'
           }
           $baseAvailable = $false
-          if ($before -notmatch '^[0]+$') {
+          if ($before -match '^[0-9a-f]{40}$' -and $before -notmatch '^0+$') {
             & git cat-file -e "$before^{commit}" 2>$null
             $baseAvailable = $LASTEXITCODE -eq 0
           }
@@ -145,22 +143,6 @@ jobs:
           if ($manualComparison -and -not $baseAvailable) {
             throw 'comparison_base commit is unavailable; refusing a different scope.'
           }
-          $scope = [ordered]@{ full_scope = $true; changed_paths = @() }
-          if ($baseAvailable) {
-            $changedPaths = @(& git diff --name-only --no-renames --diff-filter=ACMRD "$before..$after")
-            if ($LASTEXITCODE -ne 0) { throw 'Unable to calculate changed paths for the comparison gate.' }
-            if ($changedPaths.Count -gt 0) {
-              $scope.full_scope = $false
-              $scope.changed_paths = $changedPaths
-            } else {
-              if ($manualComparison) { throw 'comparison_base diff is empty; refusing a different scope.' }
-              Write-Warning 'Push diff is empty; using the full gate catalog.'
-            }
-          } else {
-            Write-Warning 'Push base is unavailable; using the full gate catalog.'
-          }
-          $scopePath = Join-Path $env:RUNNER_TEMP 'changed_scope.json'
-          $scope | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $scopePath -Encoding UTF8
           $python = if ($env:pythonLocation) { Join-Path $env:pythonLocation 'python.exe' } else { (Get-Command python -ErrorAction Stop | Select-Object -First 1).Path }
           if ([string]::IsNullOrWhiteSpace($python)) { throw 'Selected Python path is empty.' }
           Write-Output "SELECTED_PYTHON=$python"
@@ -169,11 +151,14 @@ jobs:
             MaxConcurrency = $(if ($env:PUBLIC_GATE_WORKERS -eq 'auto') { 0 } else { [int]$env:PUBLIC_GATE_WORKERS })
           }
           $settings.ResourceWaitTimeoutSeconds = [int]$env:PUBLIC_GATE_RESOURCE_WAIT_TIMEOUT_SECONDS
-          $plan = if ($scope.full_scope) {
-            @(.\tools\repository\verify.ps1 -PythonExe $python -FullScope -PlanOnly -PlanPath $planPath @settings)
+          if ($baseAvailable) {
+            $settings.ComparisonBase = $before
+            $settings.FullScopeIfEmptyComparison = -not $manualComparison
           } else {
-            @(.\tools\repository\verify.ps1 -PythonExe $python -ChangedPath $scope.changed_paths -PlanOnly -PlanPath $planPath @settings)
+            Write-Warning 'Push base is unavailable; using the full gate catalog.'
+            $settings.FullScope = $true
           }
+          $plan = @(.\tools\repository\verify.ps1 -PythonExe $python -PlanOnly -PlanPath $planPath @settings)
           $plan | Write-Output
           $planLine = @($plan | Where-Object { $_ -like 'CHANGED_GATE_PLAN=PASS*' })
           if ($planLine.Count -ne 1 -or $planLine[0] -notmatch 'DEPENDENCY_PROFILE=(stdlib|locked)') {
@@ -181,6 +166,8 @@ jobs:
           }
           "dependency_profile=$($Matches[1])" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           $savedPlan = Get-Content -Raw -LiteralPath $planPath | ConvertFrom-Json -AsHashtable
+          @{ full_scope = $savedPlan.selection.full_scope; changed_paths = @($savedPlan.selection.changed_paths) } |
+            ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'changed_scope.json') -Encoding UTF8
           $inventorySelected = @($savedPlan.stages | Where-Object {
             $command = $_.command
             if ($command.runner -cne 'python') { return $false }

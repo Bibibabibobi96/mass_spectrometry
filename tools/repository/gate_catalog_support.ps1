@@ -466,6 +466,7 @@ function Get-GateChangedTests {
         [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$ChangedPaths,
         [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$KnownTestRoots,
         [Parameter(Mandatory)][string]$RepoRoot,
+        [string]$PythonExe,
         [switch]$FullScope
     )
     if ($null -eq $Route.PSObject.Properties['test_selection']) { return $null }
@@ -489,6 +490,24 @@ function Get-GateChangedTests {
                     $mappedProfiles += [string]$dependency.dependency_profile
                 }
             }
+        }
+    }
+    if (-not $FullScope -and $PythonExe -and $Route.stage -ceq 'machine_contracts') {
+        $sources = @($ChangedPaths | Where-Object {
+            $_ -cmatch '^src/msplatform/.+\.py$' -and
+            (Test-Path -LiteralPath (Join-Path $RepoRoot $_) -PathType Leaf)
+        })
+        if ($sources.Count) {
+            Push-Location -LiteralPath $RepoRoot
+            try {
+                $consumers = @{sources=$sources; roots=$roots} | ConvertTo-Json -Compress |
+                    & $PythonExe -B -X utf8 -m tools.repository.build_architecture_inventory --direct-test-consumers
+                if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve direct Python test consumers.' }
+            } finally { Pop-Location }
+            $consumers = $consumers | ConvertFrom-Json -AsHashtable
+            $mappedPaths += @($consumers.Keys)
+            $mappedModules += @($consumers.Values | ForEach-Object { $_ })
+            if ($consumers.Count) { $mappedProfiles += 'locked' }
         }
     }
     $related = @($ChangedPaths | Where-Object {
@@ -528,8 +547,7 @@ function Get-GateChangedTests {
         $excluded = @(if ($null -ne $selection.PSObject.Properties['exclude_modules']) { $selection.exclude_modules })
         # A plain discovery fallback cannot see explicitly mapped consumers
         # outside its roots. Include them even when another input is unknown.
-        if (($excluded.Count -gt 0 -or ($mappedModules.Count -gt 0 -and
-            $null -eq $Route.PSObject.Properties['repository_gate_partition'])) -and [string]$Route.command.runner -eq 'python') {
+        if (($excluded.Count -gt 0 -or $mappedModules.Count -gt 0) -and [string]$Route.command.runner -eq 'python') {
             $modules = @(
                 foreach ($root in $roots) {
                     Get-ChildItem -LiteralPath (Join-Path $RepoRoot $root) -Filter 'test_*.py' -File -Recurse |

@@ -13,6 +13,8 @@ param(
     [string[]]$Owner = @(),
     [string]$PythonExe = '',
     [string[]]$ChangedPath = @(),
+    [string]$ComparisonBase = '',
+    [switch]$FullScopeIfEmptyComparison,
     [switch]$FullScope,
     [switch]$PlanOnly,
     [string]$SummaryPath = '',
@@ -26,7 +28,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $consumePlan = $InternalRequestPath -and -not $PlanOnly -and -not $InternalStage
-if($consumePlan-and@(@('Scope','Owner','ChangedPath','FullScope')|Where-Object{$PSBoundParameters.ContainsKey($_)}).Count){
+if($consumePlan-and@(@('Scope','Owner','ChangedPath','ComparisonBase','FullScopeIfEmptyComparison','FullScope')|Where-Object{$PSBoundParameters.ContainsKey($_)}).Count){
     throw 'PlanPath execution cannot override the frozen selection.'
 }
 $MaxConcurrency=if($MaxConcurrency-eq'auto'){0}else{[int]$MaxConcurrency}
@@ -35,11 +37,13 @@ $ownerScope = $Scope -eq 'Owner'
 if ($ownerScope -and -not $Owner.Count) { throw 'Owner scope requires at least one explicit Owner.' }
 if (-not $ownerScope -and $Owner.Count) { throw 'Owner is only valid with Owner scope.' }
 if ($repositoryScope -or $ownerScope) {
-    if ($ChangedPath.Count -or $FullScope) { throw 'Owner/Repository scope cannot be combined with ChangedPath or FullScope.' }
+    if ($ChangedPath.Count -or $ComparisonBase -or $FullScope) { throw 'Owner/Repository scope cannot be combined with ChangedPath, ComparisonBase, or FullScope.' }
     # Repository chooses complete Static contracts below. Changed -FullScope
     # retains its existing Core/Static selection; these scopes are distinct.
     if ($repositoryScope) { $FullScope = $true }
 }
+if ($ComparisonBase -and ($ChangedPath.Count -or $FullScope)) { throw 'ComparisonBase cannot be combined with ChangedPath or FullScope.' }
+if ($FullScopeIfEmptyComparison -and -not $ComparisonBase) { throw 'FullScopeIfEmptyComparison requires ComparisonBase.' }
 . (Join-Path $PSScriptRoot '../../src/msplatform/execution/resources/require_powershell7.ps1')
 . (Join-Path $PSScriptRoot 'parallel_gate_support.ps1')
 . (Join-Path $PSScriptRoot 'gate_catalog_support.ps1')
@@ -113,24 +117,43 @@ function Get-ChangedRepositoryPaths {
     if ($LASTEXITCODE -ne 0 -or -not $head) {
         throw 'Changed-files gate cannot determine Git HEAD; pass -ChangedPath explicitly.'
     }
+    $revisions = @($head)
+    $untracked = ''
     $script:changedPathSource = "GIT_DIFF_BASE=HEAD:$head;UNTRACKED=git_ls_files"
+    if ($ComparisonBase) {
+        if ($ComparisonBase -notmatch '^[0-9a-f]{40}$' -or $ComparisonBase -match '^0+$') {
+            throw 'comparison_base must be a nonzero 40-hex commit.'
+        }
+        $kind = & git -C $repoRoot cat-file -t $ComparisonBase 2>$null
+        if ($LASTEXITCODE -ne 0 -or $kind -cne 'commit') {
+            throw 'comparison_base commit is unavailable; refusing a different scope.'
+        }
+        $script:comparisonHead = $head
+        $revisions = @($ComparisonBase, $head)
+        $script:changedPathSource = "GIT_DIFF_BASE=$ComparisonBase;HEAD=$head"
+    }
     $encoding = [Console]::OutputEncoding
     try {
         [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-        $changes = (& git -C $repoRoot diff --name-status --no-renames --diff-filter=ACMRD -z HEAD) -join "`n"
+        $changes = (& git -C $repoRoot diff --name-status --no-renames -z @revisions --) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw 'git diff for changed-files gate failed.' }
-        $untracked = (& git -C $repoRoot ls-files --others --exclude-standard -z) -join "`n"
-        if ($LASTEXITCODE -ne 0) { throw 'git ls-files for changed-files gate failed.' }
+        if (-not $ComparisonBase) {
+            $untracked = (& git -C $repoRoot ls-files --others --exclude-standard -z) -join "`n"
+            if ($LASTEXITCODE -ne 0) { throw 'git ls-files for changed-files gate failed.' }
+        }
     } finally { [Console]::OutputEncoding = $encoding }
     $changes = $changes -split [char]0
-    $untracked = @($untracked -split [char]0 | Where-Object { $_ })
-    $script:addedPackageInputs = $untracked
-    $tracked = @(for ($i=0; $i -lt $changes.Count-1; $i+=2) {
-        $path = $changes[$i+1]
-        if ($changes[$i] -eq 'A') { $script:addedPackageInputs += $path }
-        $path
-    })
-    return @($tracked + $untracked | Sort-Object -Unique)
+    if (($changes.Count % 2) -ne 1 -or $changes[-1]) { throw 'Invalid Git change records.' }
+    for ($i=0; $i -lt $changes.Count-1; $i+=2) {
+        if ($changes[$i] -cnotin @('A','M','D','T') -or -not $changes[$i+1]) {
+            throw 'Git change records include an unmerged or unsupported path.'
+        }
+        $script:changedStatus[$changes[$i+1]] = $changes[$i]
+    }
+    foreach ($path in ($untracked -split [char]0 | Where-Object { $_ })) {
+        if (-not $script:changedStatus.ContainsKey($path)) { $script:changedStatus[$path] = 'A' }
+    }
+    return @($script:changedStatus.Keys | Sort-Object)
 }
 
 function Test-AnyPath {
@@ -221,13 +244,22 @@ if($consumePlan){
 if ($FullScope -and $ChangedPath.Count -gt 0) {
     throw 'FullScope and ChangedPath are mutually exclusive.'
 }
+$changedPaths = @()
+$changedStatus = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+if (-not ($FullScope -or $ownerScope)) {
+    $changedPaths = @(Get-ChangedRepositoryPaths)
+    if ($ComparisonBase -and -not $changedPaths.Count) {
+        if (-not $FullScopeIfEmptyComparison) { throw 'comparison_base diff is empty; refusing a different scope.' }
+        Write-Warning 'Push diff is empty; using the full gate catalog.'
+        $FullScope = $true
+    }
+}
 $routes = @(Read-GateCatalog -RepoRoot $repoRoot)
 if ($ownerScope) {
     $knownOwners = @($routes | ForEach-Object { if ($null -ne $_.PSObject.Properties['owner']) { [string]$_.owner }; [string]$_.stage })
     $unknownOwners = @($Owner | Where-Object { $_ -notin $knownOwners })
     if ($unknownOwners.Count) { throw "Unsupported verification owner: $($unknownOwners -join ',')." }
 }
-$changedPaths = @()
 if ($FullScope) {
     $changedPathSource = 'FULL_SCOPE'
 } elseif ($ownerScope) {
@@ -284,12 +316,11 @@ if ($FullScope) {
         }
     }
     $changedPaths = @($ownerSources | Sort-Object -Unique)
-} else {
-    $changedPaths = @(Get-ChangedRepositoryPaths)
 }
+$fullDistributionReasons = @('distribution_definition_changed', 'distribution_acceptance_driver_changed')
 $distribution = $routes | Where-Object stage -eq 'installed_distribution'
 if ($distribution -and -not $FullScope -and -not $ownerScope -and
-    (Get-ChangedRouteReason -Route $distribution -Paths $changedPaths) -ne 'distribution_definition_changed') {
+    (Get-ChangedRouteReason -Route $distribution -Paths $changedPaths) -notin $fullDistributionReasons) {
     $packagePaths = @($changedPaths | Where-Object { $_ -like 'src/msplatform/*' })
     $dataPaths = @($packagePaths | Where-Object { $_ -notlike '*.py' })
     $packaged = @()
@@ -300,8 +331,8 @@ if ($distribution -and -not $FullScope -and -not $ownerScope -and
     }
     $distribution.matches += @(($packaged + @($packagePaths | Where-Object {
         $file = Join-Path $repoRoot $_
-        $_ -notlike '*/docs/*' -and (-not (Test-Path -LiteralPath $file -PathType Leaf) -or ($_ -like '*.py' -and
-            ($ChangedPath.Count -or $_ -in $script:addedPackageInputs -or
+        $_ -notlike '*/docs/*' -and ($changedStatus[$_] -in @('D','T') -or -not (Test-Path -LiteralPath $file -PathType Leaf) -or ($_ -like '*.py' -and
+            ($changedStatus[$_] -ne 'M' -or
                 (Select-String -Quiet -LiteralPath $file -Pattern 'importlib|pkgutil|__import__|entry_points'))))
     })) | Sort-Object -Unique | ForEach-Object { [pscustomobject]@{exact=$_; reason='installed_member_changed'} })
 }
@@ -332,7 +363,7 @@ $knownTestRoots = @(
 $stageItems = [ordered]@{}
 
 Add-ChangedStageItem 'repository_hygiene' (-not $repositoryScope) 'changed_scope' 'stdlib'
-$narrowTextBytes = $changedPathSource -like 'GIT_DIFF_BASE=HEAD:*' -and -not (Test-AnyPath {
+$narrowTextBytes = $changedPathSource -like 'GIT_DIFF_BASE=*' -and -not (Test-AnyPath {
     $_ -match '(^|/)\.gitattributes$|^tools/repository/(?:verify_repository_text_bytes\.py|verify\.ps1|gate_catalog_support\.ps1)$'
 })
 Add-ChangedStageItem 'repository_text_bytes' (-not $narrowTextBytes -or $changedPaths.Count -gt 0) 'checkout_text_bytes' 'stdlib'
@@ -484,7 +515,7 @@ foreach ($route in $routes) {
     }
     if ($reason) {
         $command = if (($repositoryScope -or $ownerScope -or
-            ($name -eq 'installed_distribution' -and ($FullScope -or $reason -eq 'distribution_definition_changed'))) -and
+            ($name -eq 'installed_distribution' -and ($FullScope -or $reason -in $fullDistributionReasons))) -and
             $null -ne $route.PSObject.Properties['repository_gate_command']) {
             $route.repository_gate_command
         } else { $route.command }
@@ -496,7 +527,7 @@ foreach ($route in $routes) {
         }
         $testSelection = if ($hasTestSelection) {
             Get-GateChangedTests -Route $route -ChangedPaths $ownerChangedPaths `
-                -KnownTestRoots $knownTestRoots -RepoRoot $repoRoot -FullScope:($FullScope -or $ownerScope)
+                -KnownTestRoots $knownTestRoots -RepoRoot $repoRoot -PythonExe $PythonExe -FullScope:($FullScope -or $ownerScope)
         }
         $preserveCommand = $hasTestSelection -and
             $null -ne $route.test_selection.PSObject.Properties['preserve_command'] -and
@@ -804,6 +835,14 @@ foreach($item in $stageItems.Values){
     $item.Action={& $catalogCommandInvoker -Command $plannedCommand -RepoRoot $repoRoot -PythonExe $PythonExe}.GetNewClosure()
 }
 
+if ($ComparisonBase) {
+    $comparisonCheckout = Get-GatePlanCheckoutState -RepoRoot $repoRoot `
+        -Paths @(Get-GatePlanSourcePaths -Items @($stageItems.Values) -ChangedPaths $changedPaths) `
+        -IgnorePaths @($InternalRequestPath,$SummaryPath)
+    if ($comparisonCheckout.head -cne $comparisonHead -or $comparisonCheckout.dirty_paths.Count) {
+        throw 'ComparisonBase requires an unchanged, clean Git checkout.'
+    }
+}
 Write-Output "CHANGED_GATE_INPUT_SOURCE=$changedPathSource"
 Write-Output "SOFTWARE_GATE_SCOPE=$Scope FULL_CHANGED_SCOPE=$([bool]($FullScope -and -not $repositoryScope))"
 Write-Output "CHANGED_GATE_INPUTS=COUNT=$($changedPaths.Count) PATHS=$($changedPaths -join ',')"
@@ -831,11 +870,13 @@ if ($PlanOnly) {
     }
     if ($InternalRequestPath) {
         $selection=@{scope=$Scope;owner=@($Owner);full_scope=[bool]$FullScope;changed_paths=@($changedPaths);
-            input_source=$changedPathSource;documentation_only=[bool]$isDocumentationOnly;execution_order=@($executionOrder);dependency_profile=$dependencyProfile}
+            input_source=$changedPathSource;changed_status=$changedStatus;documentation_only=[bool]$isDocumentationOnly;execution_order=@($executionOrder);dependency_profile=$dependencyProfile}
         $request=New-ResolvedGateStageRequest -Items @($stageItems.Values) -PythonExe $PythonExe -Selection $selection
         $request.resource_context=$resourceContext
         $request.source_paths=@(Get-GatePlanSourcePaths -Items @($stageItems.Values) -ChangedPaths $changedPaths)
-        $request.checkout=Get-GatePlanCheckoutState -RepoRoot $repoRoot -Paths $request.source_paths -IgnorePaths @($InternalRequestPath,$SummaryPath)
+        $request.checkout=if ($ComparisonBase) { $comparisonCheckout } else {
+            Get-GatePlanCheckoutState -RepoRoot $repoRoot -Paths $request.source_paths -IgnorePaths @($InternalRequestPath,$SummaryPath)
+        }
         $planPath=[IO.Path]::GetFullPath($InternalRequestPath)
         [IO.Directory]::CreateDirectory((Split-Path -Parent $planPath))|Out-Null
         Write-GateRunSummary -Summary @{Path=$planPath;Document=$request}
@@ -867,7 +908,7 @@ $gateSummary.Document.resource_context=$resourceContext
 $gateSummary.Document.scope=$Scope;$gateSummary.Document.owner=@($Owner)
 $gateSummary.Document.full_changed_scope=[bool]($FullScope-and-not$repositoryScope)
 $gateSummary.Document.planned_request=$(if($consumePlan){[IO.Path]::GetFullPath($InternalRequestPath)}else{$null})
-$gateSummary.Document.checkout = if ($consumePlan) { $resolvedPlan.checkout } else {
+$gateSummary.Document.checkout = if ($consumePlan) { $resolvedPlan.checkout } elseif ($ComparisonBase) { $comparisonCheckout } else {
     Get-GatePlanCheckoutState -RepoRoot $repoRoot `
         -Paths @(Get-GatePlanSourcePaths -Items @($stageItems.Values) -ChangedPaths $changedPaths) `
         -IgnorePaths @($SummaryPath)
