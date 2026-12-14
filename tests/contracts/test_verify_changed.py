@@ -497,10 +497,11 @@ class ChangedGateContractTests(unittest.TestCase):
                 self.assertTrue(simion)
                 modules = {v.removesuffix(".py").replace("/", ".") for row in simion for v in row["command"]["arguments"][2:]}
                 self.assertIn("tests.simion.test_workbench_seed", modules)
-                if path != 'src/msplatform/adapters/simion/workbench_seed.py':
-                    common = [row for row in rows if row["name"] == "machine_contracts" or row["name"].startswith("machine_contracts__tests_")]
-                    self.assertTrue(common)
-                    self.assertIn("tests.contracts.test_installed_scientific_core", {v.removesuffix(".py").replace("/", ".") for row in common for v in row["command"]["arguments"][2:]})
+                if path.endswith(".iob"):
+                    hygiene, = [row for row in rows if row["name"] == "repository_hygiene"]
+                    self.assertEqual(hygiene["command"]["script"], "tools/repository/verify_repository_hygiene.ps1")
+                    wheel, = [row for row in rows if row["name"] == "installed_distribution"]
+                    self.assertTrue(wheel["command"]["arguments"][-1].endswith(".verify_single_wheel_smoke_outside_worktree"))
 
     def test_installed_detector_census_selects_actual_consumers(self):
         paths = ("src/msplatform/adapters/simion/detector_census.py",
