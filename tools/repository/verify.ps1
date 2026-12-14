@@ -812,7 +812,6 @@ $gateSummary.Document.checkout = if ($consumePlan) { $resolvedPlan.checkout } el
         -Paths @(Get-GatePlanSourcePaths -Items @($stageItems.Values) -ChangedPaths $changedPaths) `
         -IgnorePaths @($SummaryPath)
 }
-Write-GateRunSummary -Summary $gateSummary
 $invokeInlineStage = {
     param($item)
     $stageCommand = $item.Command
