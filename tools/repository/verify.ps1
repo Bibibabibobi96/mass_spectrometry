@@ -189,33 +189,6 @@ function Add-ChangedStageItem {
     }
 }
 
-function Invoke-ChangedStageGroup {
-    param([Parameter(Mandatory)][string[]]$Names)
-    $items = @($Names | Where-Object { $stageItems.Contains($_) } | ForEach-Object { $stageItems[$_] })
-    $request = New-ResolvedGateStageRequest -Items $items -PythonExe $PythonExe
-    Invoke-IndependentGateStageGroup -Items $items `
-        -StopOnFailure:(-not $repositoryScope) `
-        -Summary $gateSummary `
-        -MaxConcurrency $MaxConcurrency -GateScriptPath $PSCommandPath `
-        -PythonExe $PythonExe `
-        -ChildBaseArguments @(
-            '-MaxConcurrency', [string]$MaxConcurrency,
-            '-ResourceWaitTimeoutSeconds', [string]$ResourceWaitTimeoutSeconds
-        ) `
-        -TempNamePrefix $(if ($repositoryScope) { 'repository_gate_gate_' } else { 'changed_gate_' }) `
-        -FailureMessage 'Changed-files gate stages failed' `
-        -RequestPayload $request `
-        -InternalRequestParameter '-InternalRequestPath' `
-        -InvokeInlineStage {
-            param($item)
-            Invoke-RecordedGateStage -Name $item.Name -Reason $item.Reason -Summary $gateSummary -Action $item.Action -ResourceRole $item.ResourceRole -ResourceStage $item.ResourceStage
-        } `
-        -InvokeSkipStage {
-            param($item)
-            Skip-ChangedGateStage $item.Name $item.Reason
-        }
-}
-
 $stageItems=[ordered]@{}
 if($consumePlan){
     $selection=$resolvedPlan.selection
@@ -935,7 +908,29 @@ if ($isDocumentationOnly) {
     return
 }
 
-Invoke-ChangedStageGroup $executionOrder
+$items = @($executionOrder | Where-Object { $stageItems.Contains($_) } | ForEach-Object { $stageItems[$_] })
+$request = New-ResolvedGateStageRequest -Items $items -PythonExe $PythonExe
+Invoke-IndependentGateStageGroup -Items $items `
+    -StopOnFailure:(-not $repositoryScope) `
+    -Summary $gateSummary `
+    -MaxConcurrency $MaxConcurrency -GateScriptPath $PSCommandPath `
+    -PythonExe $PythonExe `
+    -ChildBaseArguments @(
+        '-MaxConcurrency', [string]$MaxConcurrency,
+        '-ResourceWaitTimeoutSeconds', [string]$ResourceWaitTimeoutSeconds
+    ) `
+    -TempNamePrefix $(if ($repositoryScope) { 'repository_gate_gate_' } else { 'changed_gate_' }) `
+    -FailureMessage 'Changed-files gate stages failed' `
+    -RequestPayload $request `
+    -InternalRequestParameter '-InternalRequestPath' `
+    -InvokeInlineStage {
+        param($item)
+        Invoke-RecordedGateStage -Name $item.Name -Reason $item.Reason -Summary $gateSummary -Action $item.Action -ResourceRole $item.ResourceRole -ResourceStage $item.ResourceStage
+    } `
+    -InvokeSkipStage {
+        param($item)
+        Skip-ChangedGateStage $item.Name $item.Reason
+    }
 if ($null -ne $gateFailure) { throw $gateFailure }
 
 Write-Output "SOFTWARE_VERIFICATION=PASS SCOPE=$Scope OWNERS=$($Owner -join ',') PYTHON=$pythonVersion FULL_CHANGED_SCOPE=$([bool]($FullScope-and-not$repositoryScope))"
