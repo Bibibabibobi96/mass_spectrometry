@@ -5562,7 +5562,6 @@
         "measured_seconds": {
           "test_accelerator_component_provider_adapter": 0.006316,
           "test_accelerator_exit_transport_source": 0.025926,
-          "test_assembly_interface": 5.386668,
           "test_bunch_collection_gate": 0.000271,
           "test_bunch_source_and_schedule": 0.998824,
           "test_corridor_field_provider": 20.578549,
@@ -5574,7 +5573,6 @@
           "test_dual_stripe_l0_math": 163.337983,
           "test_fixed_grid_mirror_stripe_handoff": 2.09562,
           "test_fixed_mirror_stripe_operating_point": 0.000113,
-          "test_ion_processor_assembly": 7.316668,
           "test_ip_prism_aperture_diagnostics": 4.304261,
           "test_ip_prism_collision_fixture": 0.000172,
           "test_ip_prism_distance_runner": 6.975362,
