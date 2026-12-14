@@ -3853,18 +3853,6 @@
         "dependencies": [
           {
             "matches": [
-              {
-                "regex": "^src/msplatform/(?:applications/pa_family_(?:store|worker)|adapters/simion/(?:pa_family_records|recorded_pa_family))\\.py$",
-                "reason": "pa_family_store_consumer_changed"
-              }
-            ],
-            "modules": [
-              "tests/execution/test_pa_private_owner.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
               {"exact": "src/msplatform/adapters/simion/workbench_seed.py", "reason": "workbench_seed_consumer_changed"},
               {"exact": "src/msplatform/adapters/simion/resources/1_instance_seed.iob", "reason": "workbench_seed_consumer_changed"},
               {"exact": "src/msplatform/execution/inputs.py", "reason": "frozen_workbench_seed_dependency_changed"}
