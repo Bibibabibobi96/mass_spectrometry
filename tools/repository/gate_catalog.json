@@ -4444,10 +4444,6 @@
           "reason": "integration_schema_changed"
         },
         {
-          "exact": "tests/fixtures/oa_two_three_geometric_v1__read_only_layout_witness.json",
-          "reason": "historical_oa_layout_witness_changed"
-        },
-        {
           "exact": "src/msplatform/contracts/schemas/component_geometry_interface.schema.json",
           "reason": "integration_schema_changed"
         },
@@ -4506,6 +4502,10 @@
       "stage": "instrument_assembly",
       "dependency_profile": "locked",
       "matches": [
+        {
+          "exact": "tests/fixtures/oa_two_three_geometric_v1__read_only_layout_witness.json",
+          "reason": "historical_oa_layout_witness_changed"
+        },
         {"regex": "^src/msplatform/(?:(?:adapters|applications|compute|execution|fields|gas|inputs|io|physics|results|storage|tracing)/.+|cli|capabilities|__main__)\\.py$", "reason": "assembly_runtime_changed"},
         {"regex": "^src/msplatform/analysis/(?:cooling_diagnostics|vector_comparison|flight_(?:checkpoint_diagnostics|snapshot_figures)|peak_metrics|pulse_selection|spectra/widths|oa_.*|mr_.*|ip_.*|paired_static_samples|particle_census|plane_crossings|population_moments|detector_census|trajectory|terminal_plane|reflectron_.*|two_coordinate_control|field_comparison)\\.py$", "reason": "assembly_analysis_changed"},
         {
@@ -4703,6 +4703,11 @@
         "scope": "tests/",
         "module_parameter": "SelectedTestModules",
         "dependencies": [
+          {
+            "matches": [{"exact": "tests/fixtures/oa_two_three_geometric_v1__read_only_layout_witness.json", "reason": "historical_oa_layout_witness_changed"}],
+            "modules": ["tests/assembly/test_assembly_authoring.py", "tests/assembly/test_current_composition.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [
               {
