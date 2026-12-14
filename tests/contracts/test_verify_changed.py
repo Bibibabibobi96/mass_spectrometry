@@ -368,16 +368,30 @@ class ChangedGateContractTests(unittest.TestCase):
         selected = [row for row in request['stages'] if row['selected']]
         stage = [row for row in selected if row['name'] == 'static_field_comparison_tests']
         self.assertEqual(len(stage), 1)
+        module = 'tests.analysis.test_compare_vector_field_samples'
         self.assertEqual(stage[0]['command']['arguments'][2:], [
             'tests.analysis.test_static_field_comparison',
             'tests.simion.test_field_comparison',
             'tests.analysis.test_static_field_consumers',
+            module,
             'tests.contracts.test_vector_field_comparison_product',
         ])
-        modules = {value.removesuffix('.py').replace('/', '.')
-                   for row in selected if row['name'].startswith('machine_contracts')
-                   for value in row['command']['arguments'][2:]}
-        self.assertIn('tests.contracts.test_installed_scientific_core', modules)
+        self.assertEqual(stage[0]['dependency_profile'], 'locked')
+        leaf_path = module.replace('.', '/') + '.py'
+        self.assertEqual(sum(contract_test_path(value) == leaf_path for row in selected
+                             for value in _explicit_test_module_arguments(row['command'])), 1)
+        leaf, _ = self.plan('-ChangedPath', leaf_path)
+        test_rows = [row for row in leaf['stages'] if list(_explicit_test_module_arguments(row['command']))]
+        test_row, = test_rows
+        self.assertEqual(test_row['name'], stage[0]['name'])
+        self.assertEqual(test_row['dependency_profile'], 'locked')
+        self.assertEqual(list(_explicit_test_module_arguments(test_row['command'])), [leaf_path])
+        shared, _ = self.plan('-Scope', 'Owner', '-Owner', 'tests/analysis')
+        shared_stage, = [row for row in shared['stages'] if row['name'] == stage[0]['name']]
+        self.assertEqual(shared_stage['command'], stage[0]['command'])
+        self.assertEqual(shared_stage['dependency_profile'], 'locked')
+        install, = [row for row in selected if row['name'] == 'installed_distribution']
+        self.assertTrue(install['command']['arguments'][-1].endswith('.verify_single_wheel_smoke_outside_worktree'))
         for caller in (
             'src/msplatform/applications/rf_stationary_samples.py',
             'src/msplatform/analysis/vector_comparison.py',
@@ -583,30 +597,6 @@ class ChangedGateContractTests(unittest.TestCase):
                     self.assertFalse(unrelated & selected)
                 else:
                     self.assertTrue(unrelated <= selected)
-
-    def test_source_field_comparison_runs_oa_module_exactly_once(self):
-        module = "tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_compare_vector_field_samples"
-        test_path = module.replace(".", "/") + ".py"
-        common = "static_field_comparison_tests"
-        oa = "orthogonal_accelerator__single_reflection_tof_static"
-        cases = (("src/msplatform/analysis/field_comparison.py", oa, True),
-                 ("src/msplatform/analysis/vector_comparison.py", common, True),
-                 (test_path, oa, False))
-        for path, owner, shared in cases:
-            with self.subTest(path=path):
-                request, _ = self.plan("-ChangedPath", path)
-                stages = request["stages"]
-                self.assertEqual(any(row["name"] == common for row in stages), shared)
-                occurrences = []
-                for row in stages:
-                    command = row["command"]
-                    arguments = command.get("arguments", [])
-                    values = (arguments[2:] if arguments[:2] == ["-m", "tools.repository.gate_unittest"]
-                              else command.get("parameters", {}).get("SelectedTestModules", []))
-                    occurrences.extend(row["name"] for value in values
-                                       if value == module or value == test_path)
-                self.assertEqual(len(occurrences), 1, occurrences)
-                self.assertEqual(occurrences[0].split("__tests_")[0], owner)
 
     def test_installed_source_models_reach_their_original_project_owner(self):
         behavior = {

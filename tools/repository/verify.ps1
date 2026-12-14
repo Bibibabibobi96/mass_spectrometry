@@ -640,29 +640,6 @@ if (Test-AssemblyContractsCoveredByIntegration -Items $stageItems -Routes $route
     $stageItems['assembly_contracts'].Reason = 'executed_in_instrument_assembly'
 }
 
-# The vector comparison test needs only src/, not the OA wrapper's extra
-# test roots. Share it only when the compiled OA source suite actually owns it.
-$comparison = $stageItems['static_field_comparison_tests']
-$oaOwner = 'orthogonal_accelerator__single_reflection_tof_static'
-$vectorTest = 'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_compare_vector_field_samples'
-if ($null -ne $comparison -and $comparison.Run -and
-    (Test-GateItemUnittestCommand $comparison) -and $vectorTest -cin $comparison.Command.arguments -and
-    @($stageItems.Values | Where-Object {
-        $item = $_
-        if (-not $item.Run -or ($item.Name -cne $oaOwner -and $partitionParents[$item.Name] -cne $oaOwner) -or
-            $item.DependencyProfile -cne $comparison.DependencyProfile -or $item.ResourceRole -cne $comparison.ResourceRole) { return $false }
-        if (Test-GateItemUnittestCommand $item) {
-            return $vectorTest -cin @($item.Command.arguments | Select-Object -Skip 2 | ForEach-Object {
-                $_.Replace('/', '.') -creplace '\.py$', ''
-            })
-        }
-        return $item.Command.runner -ceq 'powershell' -and $item.Command.script -ceq 'tools/repository/oatof_verify.ps1' -and
-            $null -ne $item.Command.parameters.PSObject.Properties['SelectedTestModules'] -and
-            $vectorTest -cin $item.Command.parameters.SelectedTestModules
-    }).Count) {
-    $comparison.Command.arguments = @($comparison.Command.arguments | Where-Object { $_ -cne $vectorTest })
-}
-
 # Logical analysis routes remain independently selected. Execute their short
 # unittest modules together, keeping stdlib-only work out of locked batches.
 foreach ($profile in @('stdlib', 'locked')) {

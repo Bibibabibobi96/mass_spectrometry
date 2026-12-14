@@ -598,6 +598,15 @@ function Get-GateChangedTests {
         }
     })
     $expanded = $explicitFallback -or $FullScope -or $modules.Count -ne $related.Count
+    # A complete explicit Python roster is not an instruction to discover the root.
+    if ($expanded -and $null -ne $Route.PSObject.Properties['command'] -and
+        $Route.command.runner -ceq 'python' -and -not ($mappedModules.Count -or $excluded.Count)) {
+        $arguments = @($Route.command.arguments)
+        if ($arguments.Count -gt 2 -and ($arguments[0..1] -join '|') -cin @('-m|unittest','-m|tools.repository.gate_unittest') -and
+            -not @($arguments[2..($arguments.Count-1)] | Where-Object {
+                $_ -cnotmatch '^tests(?:[./][A-Za-z_][A-Za-z0-9_]*)*[./]test_[A-Za-z0-9_]+(?:\.py)?$'
+            }).Count) { return $null }
+    }
     if ($expanded) {
         $discoveryRoots = @($roots)
         if (-not $explicitFallback -and $null -ne $selection.PSObject.Properties['scope'] -and ($FullScope -or @($related | Where-Object {

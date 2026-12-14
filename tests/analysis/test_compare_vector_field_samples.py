@@ -39,7 +39,7 @@ class CompareVectorFieldSamplesTests(unittest.TestCase):
             for a, b in pairs:
                 self.assertEqual(float(a), float(b))
             command = [sys.executable, '-B', '-m', comparison.__name__, str(c), str(s), '--output', str(out)]
-            result = subprocess.run(command, cwd=Path(__file__).resolve().parents[4], capture_output=True,
+            result = subprocess.run(command, cwd=Path(__file__).resolve().parents[2], capture_output=True,
                                     text=True, encoding='utf-8', timeout=60, check=False)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             metrics = json.loads((out/'accelerator_vector_field_metrics.json').read_text())
@@ -51,7 +51,7 @@ class CompareVectorFieldSamplesTests(unittest.TestCase):
             changed = math.nextafter(float(pairs[0][0]), math.inf)
             self.assertNotEqual(changed, float(pairs[0][0]))
             s.write_text(header + f'0,{changed!r},0,0,1,2,3\n1,{pairs[1][1]},0,0,1,2,3\n', encoding='utf-8')
-            result = subprocess.run(command, cwd=Path(__file__).resolve().parents[4], capture_output=True,
+            result = subprocess.run(command, cwd=Path(__file__).resolve().parents[2], capture_output=True,
                                     text=True, encoding='utf-8', timeout=60, check=False)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('coverage differs', result.stderr)

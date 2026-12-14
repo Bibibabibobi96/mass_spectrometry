@@ -429,11 +429,13 @@
           "exact": "src/msplatform/results/vector_field_comparison.py",
           "reason": "vector_field_comparison_product_changed"
         },
+        {"exact": "tests/analysis/test_compare_vector_field_samples.py", "reason": "vector_field_comparison_product_changed"},
         {
           "exact": "tests/contracts/test_vector_field_comparison_product.py",
           "reason": "vector_field_comparison_product_changed"
         }
       ],
+      "test_selection": { "roots": ["tests/analysis/"] },
       "command": {
         "runner": "python",
         "arguments": [
@@ -442,7 +444,7 @@
           "tests.analysis.test_static_field_comparison",
           "tests.simion.test_field_comparison",
           "tests.analysis.test_static_field_consumers",
-          "tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_compare_vector_field_samples",
+          "tests.analysis.test_compare_vector_field_samples",
           "tests.contracts.test_vector_field_comparison_product"
         ]
       },
@@ -7190,7 +7192,6 @@
           "test_axial_ideal_closure": 2.234068,
           "test_candidate_design": 3.346158,
           "test_candidate_legacy_reuse": 0.051711,
-          "test_compare_vector_field_samples": 4.123447,
           "test_comsol_accelerator_projection": 0.011699,
           "test_midgrid_comparison": 8.129428,
           "test_exported_axis_field_integrator": 0.340755,
