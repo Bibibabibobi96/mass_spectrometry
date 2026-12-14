@@ -274,7 +274,8 @@ class PublicRecordedBirthTests(unittest.TestCase):
                                                 'mr':SimpleNamespace(provider_id='multi_reflection_tof')},
                                    composition_plan={'scope':{'instance_ids':['ip','mr']}})
         study={'numerics':{'tracing':{'end_policy':{'maximum_particle_age_us':100.}}}}
-        recipe={**study,'recording':{'observation_times_us':[1.0], 'plane_observations':[]},
+        # Partial post-admission planner fixture, with no OA campaign.
+        recipe={**study,'model_input_sources':{},'recording':{'observation_times_us':[1.0], 'plane_observations':[]},
                 'gas_environment':{'status':'vacuum'}}
         particles = {'rows': [{'particle_id': 1}]}
         for role, publication in (
@@ -316,7 +317,7 @@ class PublicRecordedBirthTests(unittest.TestCase):
             def only_small_resources(path, data):
                 self.assertNotEqual(path.name, 'recorded_birth.parquet')
                 return write_bytes(path, data)
-            with patch.object(native_tracing.tempfile, 'TemporaryDirectory', side_effect=AssertionError(
+            with patch('tempfile.TemporaryDirectory', side_effect=AssertionError(
                     'scientific recorded-birth preflight must not open TEMP')), patch.object(
                     Path, 'write_bytes', only_small_resources), patch.object(release_state_table,
                     '_read_release_state_table', wraps=release_state_table._read_release_state_table) as read:

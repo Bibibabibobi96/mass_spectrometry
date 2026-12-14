@@ -184,7 +184,8 @@ class SampledTracingProducerTests(unittest.TestCase):
         from types import SimpleNamespace
         from msplatform.applications.native_tracing import _flight_request
 
-        inputs=dict(recording=dict(plane_observations=[],observation_times_us=[1.]),
+        # Partial post-admission planner fixture, with no OA campaign.
+        inputs=dict(model_input_sources={},recording=dict(plane_observations=[],observation_times_us=[1.]),
             numerics=dict(tracing=dict(end_policy=dict(maximum_particle_age_us=200.))),
             gas_environment=dict(status='hs1'),resolved_release=dict(role='canonical_recorded_birth_request'))
         for providers in (('ion_processor','multi_reflection_tof'),

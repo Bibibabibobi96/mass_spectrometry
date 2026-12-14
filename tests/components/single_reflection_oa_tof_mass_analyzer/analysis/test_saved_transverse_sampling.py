@@ -99,7 +99,8 @@ class SavedTransverseSamplingTests(unittest.TestCase):
         from msplatform.storage import ArtifactStore
         # This is a front-door wiring proof. Source admission is covered separately;
         # the two owner/native seams are controlled and no managed stage is started.
-        manifest=self.root/'run_manifest.json';manifest.write_text('{}',encoding='utf-8')
+        manifest=self.root/'formal/comsol/run_manifest.json';manifest.parent.mkdir(parents=True)
+        manifest.write_text('{}',encoding='utf-8')
         reference=dict(manifest=file_record(manifest),product_id='saved_model')
         selection=self.root/'reference.json';selection.write_text(json.dumps(reference),encoding='utf-8')
         limits=dict(wall_clock_seconds=60,transient_run_directory_bytes=104857600,
@@ -181,8 +182,10 @@ class SavedTransverseSamplingTests(unittest.TestCase):
         for path,raw in before.items():self.assertEqual(path.read_bytes(),raw)
 
     def test_existing_run_session_receives_exact_native_abi_and_failure_preserves_source(self):
-        model=self.root/'source.mph';model.write_bytes(b'INERT MODEL NOT OPENED BY A VENDOR')
-        contract=self.root/'resolved.json';contract.write_text(json.dumps(self.contract),encoding='utf-8')
+        working=self.root/'formal-working';working.mkdir()
+        model=working/'source.mph';model.write_bytes(b'INERT MODEL NOT OPENED BY A VENDOR')
+        contract=working/'resolved.json';contract.write_text(json.dumps(self.contract),encoding='utf-8')
+        matlab,launcher=working/'matlab-code',working/'launcher.ps1'
         before=model.read_bytes()
         owner=self
         from msplatform.applications.oa_accelerator_field import _write_transverse_field
@@ -208,20 +211,34 @@ class SavedTransverseSamplingTests(unittest.TestCase):
             def run_process(self,operation,**kwargs):
                 self.calls.append((operation,kwargs));owner.assertEqual(operation,'sample_transverse')
                 owner.assertEqual(kwargs['role'],'COMSOL')
-                args=kwargs['arguments'];task=Path(args[args.index('-TaskScript')+1])
-                owner.assertEqual(args[args.index('-StartupAttempts')+1], '1')
-                text=task.read_text(encoding='utf-8');owner.assertIn(str(model),text)
-                owner.assertIn(str(contract),text);owner.assertNotIn('formal',text)
-                owner.assertIn(file_record(model),kwargs['immutable_input_records'])
+                task=self.input_dir/'sample_transverse.m'
+                report=self.log_dir/'transverse_sampling.txt'
+                completion=self.log_dir/'transverse_sampling.launcher.json'
+                receipt=self.run_dir/'results/transverse_sampling_receipt.json'
                 output=self.private/'accelerator_transverse_field_samples.native.csv'
-                owner.assertIn(str(output),text)
+                runtime=self.private/'sample_transverse'
+                args=kwargs['arguments']
+                for flag, value in {
+                    '-File': launcher, '-WorkingDirectory': self.run_dir,
+                    '-ComsolLauncherPath': self.context.tools['comsol_launcher'], '-MatlabRootPath': self.context.tools['matlab_root'],
+                    '-TaskScript': task, '-ReportPath': report, '-CompletionPath': completion,
+                    '-RunDir': runtime, '-RunId': self.run_id, '-StartupAttempts': '1',
+                }.items():
+                    owner.assertEqual(args.count(flag),1,flag)
+                    owner.assertEqual(args[args.index(flag)+1],str(value),flag)
+                paths=(matlab,model,contract,output,report,receipt)
+                owner.assertTrue(all(path.is_absolute() for path in paths))
+                directory,*arguments=["'"+str(path).replace("'","''")+"'" for path in paths]
+                owner.assertEqual(task.read_text(encoding='utf-8').splitlines(),[
+                    'addpath('+directory+');',
+                    'export_accelerator_transverse_field_uniformity('+','.join(arguments)+');',
+                ])
+                owner.assertEqual(kwargs['immutable_input_records'],[file_record(path) for path in (model,contract,task)])
                 owner.assertIs(kwargs['run_in_native_work'], True)
                 owner.assertIsNone(self.uncertain)
-                runtime=Path(args[args.index('-RunDir')+1])
-                owner.assertEqual(runtime,self.private/'sample_transverse')
                 temp=runtime/'comsol_tmp';temp.mkdir()
                 (temp/'inert.tmp').write_text('vendor scratch',encoding='utf-8')
-                log=Path(args[args.index('-ReportPath')+1]+'.launcher.attempt1.stdout.log')
+                log=report.with_suffix('.txt.launcher.attempt1.stdout.log')
                 log.write_text('inert diagnostic',encoding='utf-8')
                 if self.fail:
                     output.write_text('partial private wire',encoding='utf-8')
@@ -232,18 +249,18 @@ class SavedTransverseSamplingTests(unittest.TestCase):
                 proof=dict(schema_version=1,role='oa_saved_static_on_transverse_query',dataset='dset1',solution='sol1',
                     geometry_unit='mm',field_unit='V/m',potential_unit='V',static_on_verified=True,geometry_verified=True,
                     field_solve_count=0,particle_solve_count=0,y_count=31,z_count=98,row_count=3038)
-                (self.run_dir/'results/transverse_sampling_receipt.json').write_text(json.dumps(proof),encoding='utf-8')
+                receipt.write_text(json.dumps(proof),encoding='utf-8')
                 launch_receipt = dict(schema_version=1, role='comsol_launcher_completion', run_id=self.run_id,
                     operations=[dict(operation_id='launcher-attempt-1', observation=dict(exit_confirmed=True,
                         returncode=0, process_id=111, process_started_at_utc_ticks=222))],
                     host_release=dict(inherited=False, token='fixture',
                         result=dict(status='released', token='fixture'), error=None))
-                Path(args[args.index('-CompletionPath')+1]).write_text(json.dumps(launch_receipt), encoding='utf-8')
-                Path(args[args.index('-ReportPath')+1]).write_text('known sampled inert fixture', encoding='utf-8')
+                completion.write_text(json.dumps(launch_receipt), encoding='utf-8')
+                report.write_text('known sampled inert fixture', encoding='utf-8')
         for fail in (False,True):
-            session=Session(self.root/str(fail),fail)
-            kwargs=dict(model_record=file_record(model),contract_path=contract,matlab=self.root/'matlab-code',
-                launcher=self.root/'launcher.ps1',sources=[],limits={})
+            session=Session(working/str(fail),fail)
+            kwargs=dict(model_record=file_record(model),contract_path=contract,matlab=matlab,
+                launcher=launcher,sources=[],limits={})
             if fail:
                 with self.assertRaisesRegex(RuntimeError,'inert native process failure'):adapter.sample_saved_field(session,**kwargs)
                 self.assertTrue(session.uncertain)

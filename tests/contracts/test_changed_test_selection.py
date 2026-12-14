@@ -2566,7 +2566,8 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         self.assertEqual(mr["script"], "tools/repository/mr_verify.ps1")
         self.assertEqual(mr["parameters"]["Level"], "Core")
         self.assertEqual(mr["parameters"]["ChangedTestModules"], [
-            "tests.components.multi_reflection_tof.analysis.test_mr_repository_gate"])
+            "tests.components.multi_reflection_tof.analysis.test_mr_repository_gate",
+            "tests.components.multi_reflection_tof.analysis.test_scientific_event_io"])
         for name in ("simion_dirichlet_native", "livelink_environment", "livelink_resource_stages_tests"):
             self.assertNotIn(name, stages)
 

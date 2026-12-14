@@ -180,11 +180,9 @@ def compile_focus_observation_planes(model, *, particles, propagation, observati
 
 def plan_tracing_execution(model, **options):
     """Plan a complete executable cohort with real runtime bindings."""
-    if {'_focus_plane_facts', '_recorded_birth_snapshot'} & options.keys():
+    if {'_focus_plane_facts', '_recorded_birth_snapshot', '_require_clock_records'} & options.keys():
         raise TypeError('Use scientific focus compilation, not a relaxed execution plan')
-    if 'clock_records' in options and options['clock_records'] is None:
-        raise ValueError('canonical source requires both original clock records')
-    return _plan_tracing_execution(model, **options)
+    return _plan_tracing_execution(model, _require_clock_records=True, **options)
 
 
 def _plan_tracing_execution(model, *, particles, clock_records: Mapping | None, propagation: Mapping,
@@ -198,7 +196,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping | None, 
                             ip_mr_hs1_admission: Callable[..., dict] | None = None,
                             neutral_ip_hs1_admission: Callable[..., dict] | None = None,
                             focus_authority_validator: Callable[..., dict] | None = None, _focus_plane_facts=None,
-                            _recorded_birth_snapshot=None) -> dict | list | None:
+                            _recorded_birth_snapshot=None, _require_clock_records=False) -> dict | list | None:
     """Validate the complete cohort and an explicit ordinal unit partition.
 
     The shared dispatcher controls real concurrency; units fix replay boundaries. Handoff producer
@@ -219,17 +217,19 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping | None, 
     neutral_sampled = neutral_sampled_field_reference is not None
     if raw_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry' and not neutral_sampled:
         raise ValueError('multi-domain tracing requires its published sampled FieldBundle')
+    if neutral_sampled and not static_world:
+        raise ValueError('neutral sampled field requires its world collision geometry')
+    if ip_mr and ip_mr_field_reference is None:
+        raise ValueError('IP–MR tracing requires a published common-field binding')
+    if _require_clock_records and clock_records is None:
+        raise ValueError('canonical source requires both original clock records')
     if neutral_sampled:
-        if not static_world:
-            raise ValueError('neutral sampled field requires its world collision geometry')
         neutral_admission = _require_admission(neutral_field_admission, 'neutral field')(neutral_sampled_field_reference)
         if require_prepared_model(neutral_admission['model']) != document:
             raise ValueError('neutral sampled field and model differ')
         if field_manifest_record is not None and any(str(field_manifest_record[k]).lower() != str(neutral_admission['source'].reference['manifest'][k]).lower() for k in ('bytes', 'sha256')):
             raise ValueError('neutral sampled field manifest differs')
     if ip_mr:
-        if ip_mr_field_reference is None:
-            raise ValueError('IP–MR tracing requires a published common-field binding')
         admission = _require_admission(ip_mr_field_admission, 'IP-MR field')(ip_mr_field_reference)
         if require_prepared_model(admission['model'])['model_identity_sha256'] != document['model_identity_sha256']:
             raise ValueError('IP鈥揗R field and tracing model identities differ')

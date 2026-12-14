@@ -232,7 +232,7 @@ class ManagedOaPaTests(unittest.TestCase):
         from msplatform.adapters.simion.oatof_inputs import render_fly2, render_resolved_lua
         from msplatform.applications.oa_geometry_publication import render_program
 
-        with tempfile.TemporaryDirectory(prefix="oa-detached-build-") as directory:
+        with tempfile.TemporaryDirectory(prefix="formal-oa-build-") as directory:
             root = Path(directory)
             project = REPO / "src/msplatform/components/single_reflection_oa_tof"
             artifacts = root / "artifacts"
@@ -255,13 +255,16 @@ class ManagedOaPaTests(unittest.TestCase):
                 "oatof_ideal_grounded.fly2": render_fly2(contract, particle_source_seed=7),
             }.items():
                 (inputs / name).write_text(payload, encoding="utf-8")
-            (inputs / "template.iob").write_text("software fixture; not opened before first native", encoding="utf-8")
-            (inputs / "template.con").write_text("software fixture", encoding="utf-8")
+            historical = root / "historical" / "formal" / "simion"
+            historical.mkdir(parents=True)
+            for stem in (inputs / "oa_layout", historical / "oa_layout", historical / "oatof_ideal_grounded"):
+                for suffix in (".iob", ".con"):
+                    stem.with_suffix(suffix).write_text("inert template; not opened before first native", encoding="utf-8")
             plan = compile_component_pa_plan(contract, repository_root=REPO, simion_exe=Path(sys.executable))
             (inputs / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
             driver = root / "driver.ps1"
             driver.write_text(r'''
-param($LiveRepo,$FrozenRepo,$Python,$ArtifactProject,$Inputs,$Builder,$Report,$PackagePath)
+param($LiveRepo,$FrozenRepo,$Python,$ArtifactProject,$Inputs,$Historical,$Builder,$Report,$PackagePath)
 $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
 . (Join-Path $LiveRepo 'src/msplatform/execution/resources/run_artifact_support.ps1')
 # The test-owned Store stage authorizes this exact run. Native execution is an
@@ -288,16 +291,31 @@ try{
  $ownedSource=Join-Path $run 'inputs/source_N100.ion'
  Copy-VerifiedRunInput -Source (Join-Path $Inputs 'source_N100.ion') -Destination $ownedSource|Out-Null
  $completion=Join-Path $run 'builder_completion.json'
- $failure=$null
  $env:PYTHONPATH=(Join-Path $FrozenRepo 'src');$env:PYTHONDONTWRITEBYTECODE='1'
- try{
-  & $Builder -SimionExe $Python -OutputDir (Join-Path $run 'simion') -ArtifactProjectRoot $builderArtifactRoot `
-   -RunId $runId -ContractPath (Join-Path $Inputs 'resolved.json') -BaselinePath (Join-Path $Inputs 'baseline.json') `
-   -GeneratedTextDir $Inputs -TemplateIob (Join-Path $Inputs 'template.iob') -ParticleSeed 7 -ParticleCount 100 -SourceIonPath $ownedSource `
-   -StoreCapacitySessionPath $sessionPath -ComponentPlanPath (Join-Path $Inputs 'plan.json') `
-   -CompletionPath $completion -ContextSha256 ('a'*64) -DeferRunFinalization
- }catch{$failure=$_.Exception.Message}
- @{failure=$failure;completion=$completion;run=$run}|ConvertTo-Json|Set-Content -LiteralPath $Report -Encoding utf8
+ $build=@{SimionExe=$Python;OutputDir=(Join-Path $run 'simion');ArtifactProjectRoot=$builderArtifactRoot;
+   RunId=$runId;ContractPath=(Join-Path $Inputs 'resolved.json');BaselinePath=(Join-Path $Inputs 'baseline.json');
+   GeneratedTextDir=$Inputs;ParticleSeed=7;ParticleCount=100;SourceIonPath=$ownedSource;
+   StoreCapacitySessionPath=$sessionPath;ComponentPlanPath=(Join-Path $Inputs 'plan.json');
+   ContextSha256=('a'*64);DeferRunFinalization=$true}
+ function Invoke-FixtureBuilder($Template,$Receipt) {
+   try{& $Builder @build -TemplateIob $Template -CompletionPath $Receipt | Out-Host}
+   catch{return $_.Exception.Message}
+ }
+ $templateDir=Join-Path $run 'inputs/template'
+ $aliasIob=Join-Path $package.run_dir 'inputs/template/oa_layout.iob'
+ $releaseReceipt=Join-Path $run 'historical_completion.json'
+ $linkReceipt=Join-Path $run 'linked_completion.json'
+ $external=Invoke-FixtureBuilder (Join-Path $Historical 'oatof_ideal_grounded.iob') $releaseReceipt
+ New-Item -ItemType Junction -Path $templateDir -Target $Historical|Out-Null
+ try{$linked=Invoke-FixtureBuilder $aliasIob $linkReceipt}
+ finally{[IO.Directory]::Delete($templateDir)}
+ foreach($name in @('oa_layout.iob','oa_layout.con')){
+   Copy-VerifiedRunInput -Source (Join-Path $Inputs $name) -Destination (Join-Path $templateDir $name)|Out-Null
+ }
+ $failure=Invoke-FixtureBuilder $aliasIob $completion
+ @{failure=$failure;completion=$completion;run=$run;short_template_path=($package.run_dir-ne$run);
+   external=$external;release_receipt=$releaseReceipt;linked=$linked;link_receipt=$linkReceipt}|
+   ConvertTo-Json|Set-Content -LiteralPath $Report -Encoding utf8
 }finally{
  Remove-Item Alias:Enter-HostExecutionLease,Alias:Update-HostResourceStage,Alias:Exit-HostResourceStage -ErrorAction SilentlyContinue
 }
@@ -307,11 +325,19 @@ try{
                 run_id='20261029_010000__test__simion__detached-builder-boundary',
                 mode='detached_builder_fixture', driver=driver,
                 driver_arguments=[REPO, closure['code_root'], sys.executable, artifact_project,
-                    inputs, frozen_builder, report],
+                    inputs, historical, frozen_builder, report],
                 environment={**os.environ, 'PYTHONDONTWRITEBYTECODE':'1',
                     'SIMULATION_PYTHON_EXE':sys.executable})
             self.assertEqual(process['returncode'], 0, process['stdout']+process['stderr'])
             result = json.loads(report.read_text(encoding="utf-8-sig"))
+            self.assertTrue(result["short_template_path"], result)
+            self.assertEqual(result["external"], "Runtime TemplateIob must be a frozen input of this managed run.")
+            self.assertEqual(result["linked"], "Frozen OA template or component PA plan validation failed.")
+            self.assertIn("managed OA layout iob is linked", process["stdout"] + process["stderr"])
+            for name in ("release_receipt", "link_receipt"):
+                rejected = json.loads(Path(result[name]).read_text(encoding="utf-8-sig"))
+                self.assertEqual(rejected["operations"], [])
+                self.assertIsNone(rejected["host_release"])
             self.assertIn("worker=1, native=2", result["failure"], result)
             completion = json.loads(Path(result["completion"]).read_text(encoding="utf-8-sig"))
             native = [item for item in completion["operations"] if item.get("operation_kind") != "python_metadata"]

@@ -102,8 +102,13 @@ if(-not$CompletionPath.StartsWith(($expectedRunRoot+[IO.Path]::DirectorySeparato
 }
 if(Test-Path -LiteralPath $CompletionPath){throw 'Build completion already exists; use a fresh run.'}
 try {
-if ([string]::IsNullOrWhiteSpace($TemplateIob)) { throw 'Runtime build requires an explicit frozen non-release TemplateIob.' }
-if ($TemplateIob -match '(?i)formal') { throw 'Runtime TemplateIob must not reference a historical release path.' }
+if (-not [IO.Path]::IsPathFullyQualified($TemplateIob)) { throw 'Runtime build requires an explicit absolute TemplateIob.' }
+$template = [IO.Path]::GetFullPath($TemplateIob)
+if (-not [string]::Equals([IO.Path]::GetDirectoryName($template),
+    [IO.Path]::Combine($expectedRunRoot,'inputs','template'),[StringComparison]::OrdinalIgnoreCase)) {
+  throw 'Runtime TemplateIob must be a frozen input of this managed run.'
+}
+$templateCon = [IO.Path]::ChangeExtension($template, '.con')
 if (-not $DeferRunFinalization) {
   throw 'PA construction requires an active Store capacity session for this managed OA run.'
 }
@@ -148,13 +153,21 @@ $planCode=@'
 import json,sys
 from pathlib import Path
 from msplatform.adapters.simion.oa_component_pa import compile_component_pa_plan
-contract,plan,repo,exe=map(Path,sys.argv[1:])
+from msplatform.contracts.simion_layout import OA_LAYOUT_KIND
+from msplatform.io.manifest_records import owned_portable_file
+from msplatform.results.simion_layout_registration import layout_bundle_names
+contract,plan,repo,exe,run,template=map(Path,sys.argv[1:])
+layout=layout_bundle_names(OA_LAYOUT_KIND)
+if template != run/'inputs/template'/layout['iob']:
+    raise ValueError('Runtime TemplateIob differs from the registered OA layout basename')
+for kind in ('iob','con'):
+    owned_portable_file(run,'inputs/template/'+layout[kind],label='managed OA layout '+kind)
 actual=compile_component_pa_plan(json.loads(contract.read_text(encoding='utf-8-sig')),repository_root=repo,simion_exe=exe)
 assert actual==json.loads(plan.read_text(encoding='utf-8-sig')), 'frozen component plan differs from the actual builder sources or geometry'
 '@
 Invoke-RunToolRootContext -RepoRoot $repoRoot -Operation {
-  & $python -B -c $planCode $contractPath $ComponentPlanPath $repoRoot $SimionExe
-  if($LASTEXITCODE-ne0){throw 'Frozen component PA plan validation failed.'}
+  & $python -B -c $planCode $contractPath $ComponentPlanPath $repoRoot $SimionExe $expectedRunRoot $template
+  if($LASTEXITCODE-ne0){throw 'Frozen OA template or component PA plan validation failed.'}
 }
 $componentPlan=Get-Content -LiteralPath $ComponentPlanPath -Raw|ConvertFrom-Json -Depth 80
 $producerHandoffs=@{}
@@ -644,15 +657,6 @@ Copy-Item -LiteralPath $resolvedLua -Destination (Join-Path $outputFull 'oatof_r
 & $python -m msplatform.contracts.artifact_naming run $RunId
 if ($LASTEXITCODE -ne 0) { throw "Invalid run_id: $RunId" }
 
-$template = [IO.Path]::GetFullPath($TemplateIob)
-if (-not (Test-Path -LiteralPath $template -PathType Leaf)) {
-  throw "Four-instance template IOB is unavailable: $template"
-}
-$template = (Resolve-Path -LiteralPath $template).Path
-$templateCon = [IO.Path]::ChangeExtension($template, '.con')
-if (-not (Test-Path -LiteralPath $templateCon -PathType Leaf)) {
-  throw "Four-instance template GUI configuration is unavailable: $templateCon"
-}
 $iobOutput = Join-Path $outputFull 'oatof_ideal_grounded.iob'
 # Seed the final IOB/CON themselves from the GUI layout template.  Opening the
 # copy beside the new PA files makes relative references resolve locally; the

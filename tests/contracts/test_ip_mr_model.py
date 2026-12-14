@@ -198,6 +198,12 @@ class RfIpMrModelTests(unittest.TestCase):
             plan_tracing_execution(model,particles=None,clock_records=None,
                 propagation={'scope':'continuous_assembly'},
                 observations=None,numerics=None)
+        with self.assertRaisesRegex(ValueError,'canonical source requires both original clock records'):
+            plan_tracing_execution(model,particles=None,clock_records=None,
+                propagation={'scope':'continuous_assembly'},observations=None,numerics=None,
+                ip_mr_field_reference=object(),ip_mr_field_admission=self.fail)
+        with self.assertRaisesRegex(TypeError,'not a relaxed execution plan'):
+            plan_tracing_execution(model,_require_clock_records=False)
 
     def test_retired_relaunch_is_refused_before_missing_field(self):
         from msplatform.applications.simion_tracing_plan import plan_tracing_execution

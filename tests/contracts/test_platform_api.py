@@ -147,6 +147,10 @@ class PlatformApiTests(unittest.TestCase):
                         source_instance_id=model.document['geometry']['frontend_geometry']['tof_instance_id'],
                         surface_id='detector_active_face', max_records=len(ids))]),
                     numerics=dict(maximum_step_us=.001, trajectory_quality=17, rf_steps_per_period=80))
+                self.assertEqual(plan['source_provenance']['clock_records'], clock_records)
+                with self.assertRaisesRegex(ValueError, 'canonical source requires both original clock records'):
+                    plan_tracing_execution(model, particles=packet, clock_records=None,
+                        propagation=plan['propagation'], observations=plan['observations'], numerics=plan['numerics'])
             self.assertEqual([row['particle_id'] for row in plan['rows']], ids)
             self.assertEqual(len(plan['source_provenance']['mother_records']), len(ids))
             for before, after in zip(original, packet['rows'], strict=True):

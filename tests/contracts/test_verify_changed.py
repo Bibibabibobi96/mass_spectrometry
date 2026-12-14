@@ -871,7 +871,10 @@ foreach($case in $cases){{
         self.assertIn("--path", standards)
         selected = [standards[index+1] for index,value in enumerate(standards) if value=="--path"]
         self.assertTrue(selected)
+        writer = "src/msplatform/adapters/simion/resources/scientific_event_csv.lua"
+        self.assertEqual(selected.count(writer), 1)
         standards_dependencies = {
+            writer,
             "src/msplatform/applications/resources/component_focus_flight_action.ps1",
             "src/msplatform/applications/resources/focus_python.ps1",
             "tools/repository/oa_verify.ps1",
