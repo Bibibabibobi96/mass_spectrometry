@@ -5555,7 +5555,8 @@
         "script": "tools/repository/mr_verify.ps1",
         "parameters": {
           "Level": "Core",
-          "PythonExe": "{python}"
+          "PythonExe": "{python}",
+          "OwnerContractsPrevalidated": true
         }
       },
       "repository_gate_command": {
@@ -5564,7 +5565,8 @@
         "parameters": {
           "Level": "Static",
           "PythonExe": "{python}",
-          "PreflightOnly": true
+          "PreflightOnly": true,
+          "OwnerContractsPrevalidated": true
         }
       },
       "repository_gate_partition": {
@@ -6485,7 +6487,7 @@
           }
         ]
       },
-      "uses_owner_contracts": true,
+      "requires_stages": ["owner_contracts"],
       "owner": "multi_reflection_tof"
     },
     {

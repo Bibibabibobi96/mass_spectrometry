@@ -54,7 +54,7 @@ try {
     if (-not ($PreflightValidated -or $OwnerContractsPrevalidated)) {
       & $python -m tools.repository.owner_contracts --validate-owners
       if ($LASTEXITCODE -ne 0) { throw 'MR-TOF owner source contracts are invalid.' }
-    } elseif ($OwnerContractsPrevalidated) {
+    } elseif ($OwnerContractsPrevalidated -and -not $PreflightValidated) {
       'OWNER_CONTRACTS=PREVALIDATED'
     }
 

@@ -614,22 +614,6 @@ while ($prerequisitesAdded) {
     }
 }
 
-$ownerContractConsumers = @($routes | Where-Object {
-    $null -ne $_.PSObject.Properties['uses_owner_contracts'] -and $_.uses_owner_contracts -and
-    $stageItems[[string]$_.stage].Run -and $stageItems[[string]$_.stage].Command.runner -eq 'powershell'
-} | ForEach-Object { [string]$_.stage })
-if ($ownerContractConsumers.Count) {
-    $ownerContractRoute = $routes | Where-Object stage -eq 'owner_contracts' | Select-Object -First 1
-    if (-not $stageItems['owner_contracts'].Run) {
-        $command = ConvertTo-GateExecutionCommand -Command $ownerContractRoute.command
-        Add-ChangedStageItem 'owner_contracts' $true 'selected_owner_contract_prerequisite' 'locked'
-        $stageItems['owner_contracts'].Command = $command
-    }
-    foreach ($name in $ownerContractConsumers) {
-        $stageItems[$name].Command.parameters | Add-Member -NotePropertyName OwnerContractsPrevalidated -NotePropertyValue $true -Force
-    }
-}
-
 foreach ($route in $routes) {
     $item = $stageItems[[string]$route.stage]
     if (-not $item.Run -and -not $partialPartitionParents.ContainsKey([string]$route.stage)) { continue }
@@ -641,9 +625,6 @@ foreach ($route in $routes) {
         @()
     }
     $item.RequiresStages = $requiredStages
-    if ([string]$route.stage -in $ownerContractConsumers) {
-        $item.RequiresStages = @($requiredStages + 'owner_contracts' | Sort-Object -Unique)
-    }
     foreach ($requiredStage in $requiredStages) {
         if (-not $stageItems[[string]$requiredStage].Run) {
             throw "Selected gate stage is missing prerequisite: $($route.stage) -> $requiredStage"

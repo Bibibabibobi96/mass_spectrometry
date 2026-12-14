@@ -334,10 +334,12 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
 
     def test_mr_selected_partition_accepts_assembly_test_module(self):
         module = "tests.assembly.multi_reflection_tof.analysis.test_assembly_interface"
-        result = self.run_gate(MR, "-SelectedTestModules", module, "-PreflightValidated")
+        result = self.run_gate(MR, "-SelectedTestModules", module, "-PreflightValidated", "-OwnerContractsPrevalidated")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         calls = [row for row in self.calls() if row[0] == "gate_unittest"]
         self.assertEqual(calls, [["gate_unittest", module]])
+        self.assertFalse(any(row[0] == "owner_contracts" for row in self.calls()))
+        self.assertNotIn("OWNER_CONTRACTS=PREVALIDATED", result.stdout)
         self.assertIn("MRTOF_TEST_PARTITION=PASS", result.stdout)
 
 
