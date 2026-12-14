@@ -2237,7 +2237,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:inputs/oa_peak_comparison|applications/oa_peak_analysis|results/oa_peak_comparison_tables)\\.py$",
+                "regex": "^src/msplatform/(?:analysis/single_reflection_peak_analysis|inputs/oa_peak_comparison|applications/oa_peak_analysis|results/oa_peak_comparison_tables)\\.py$",
                 "reason": "oa_typed_peak_product_changed"
               }
             ],

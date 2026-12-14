@@ -82,6 +82,7 @@ class ChangedGateContractTests(unittest.TestCase):
         ip = 'tests.components.ion_processor.'
         cases = (
             ('results/ip_geometry_comparison.py', ()),
+            ('analysis/single_reflection_peak_analysis.py', ('tests.contracts.test_oa_peak_comparison_store',)),
             ('inputs/oa_peak_comparison.py', ('tests.contracts.test_oa_peak_comparison_store',)),
             ('results/oa_peak_comparison_tables.py', ('tests.contracts.test_oa_peak_comparison_store',)),
             ('inputs/oa_export_comparison.py', ('tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_field_comparison_contracts',)),
