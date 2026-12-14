@@ -1048,11 +1048,13 @@ class StoppedRegionalBuildEvidenceTests(unittest.TestCase):
                 store_owner._require_stopped_regional_build(FixtureStore(), 'family-claim', 'stage-claim', manifest)
 
     @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell required')
+    @patch.dict(os.environ, {'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': ''})
     def test_stopped_inventory_reopens_under_original_claim(self):
         from dataclasses import replace
         from msplatform.execution.completion import no_particle_batch_completion_api
         from msplatform.execution.native_artifact_controls import protect_native_source_claims
         from msplatform.execution.owner import current_managed_native_store, run_managed_stage
+        from msplatform.execution.processes import ProcessExecutionError
         from tests.contracts.test_execution_runtime import NormalOwnerTests
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -1088,7 +1090,9 @@ class StoppedRegionalBuildEvidenceTests(unittest.TestCase):
                         session.run_process('verify_regional_family', executable=Path(sys.executable),
                             arguments=['-c', 'raise SystemExit(7)'], role='GATE',
                             stage='software_tests', limits=None)
-                    except BaseException as failure:
+                    except ProcessExecutionError as failure:
+                        if not failure.observed_process_exit_confirmed or failure.observed_process_returncode != 7:
+                            raise
                         snapshot = store_owner.snapshot_stopped_pa_builder(store, asset_id=item['asset_id'],
                             claim_id=item['claim_id'], directory=item['directory'], identity=family,
                             filenames=names, session=session, operation_id='verify_regional_family')
@@ -1102,8 +1106,10 @@ class StoppedRegionalBuildEvidenceTests(unittest.TestCase):
                 operation_dependencies={'verify_regional_family': ['build_regional_family']},
                 action_record=file_record(Path(__file__), 'required_evidence'),
                 completion_api=no_particle_batch_completion_api)
-            with self.assertRaises(Exception):
+            with self.assertRaises(ProcessExecutionError) as failed:
                 run_managed_stage(context, **args)
+            self.assertEqual((failed.exception.observed_process_exit_confirmed,
+                              failed.exception.observed_process_returncode), (True, 7))
             manifest_path = next(store.root.glob('assets/native_stage/*/*/runs/*/run_manifest.json'))
             manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
             snapshot = next(item for item in manifest['outputs']
@@ -1166,8 +1172,10 @@ class StoppedRegionalBuildEvidenceTests(unittest.TestCase):
             successor = dict(args, action=reopen, run_id='20261212_100001__test__python__regional-reopen',
                              expected_operation_ids=('verify_regional_family',), operation_dependencies={})
             from functools import partial
-            with self.assertRaises(Exception):
+            with self.assertRaises(ProcessExecutionError) as failed:
                 run_managed_stage(context, **dict(successor, action=partial(reopen, fail=True)))
+            self.assertEqual((failed.exception.observed_process_exit_confirmed,
+                              failed.exception.observed_process_returncode), (True, 7))
             failed_run = next(store.root.glob('assets/native_stage/*/*/runs/'
                 '20261212_100001__test__python__regional-reopen'))
             failed_completion = json.loads((failed_run / 'results/execution_completion.json').read_text(encoding='utf-8'))
