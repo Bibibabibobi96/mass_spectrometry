@@ -12,7 +12,6 @@ from typing import Any
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.adapters.comsol.assembly_field_export import _check_report
 from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
-from msplatform.adapters.simion.scalar_samples import validate_scalar_sample_pair
 from msplatform.assembly.scalar_representation import ideal_sheet_grid_projection, validate_window_halo
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
@@ -130,6 +129,8 @@ def verify_scalar_sample(reference: Mapping[str, Any] | OpenedArtifact,
         typed_metadata = _verify_typed_scalar_grid(item, original, grid, report['fem_valid'])
         data_keys = ('scalar_grid', 'grid')
     else:
+        from msplatform.adapters.simion.scalar_samples import validate_scalar_sample_pair
+
         validate_scalar_sample_pair({key: item.data_path(key) for key in ('field_v', 'field_valid')}, grid)
         data_keys = ('field_v', 'field_valid', 'grid')
     records = {key: dict(item.data_records[key], path=str(item.data_path(key))) for key in data_keys}

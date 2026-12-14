@@ -1712,7 +1712,10 @@ $results=@{}
 foreach($route in @($routes|Where-Object stage -in @('multi_reflection_tof_static',
  'instrument_assembly','orthogonal_accelerator__single_reflection_tof_static','rf_multipole_quadrupole_static'))){
 $selection=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots $roots -FullScope -ChangedPaths @()
-$partitions=@(Get-GateRepositoryTestPartitions -Route $route -RepoRoot $PWD.Path -Modules $selection.Modules)
+# MR also covers the partitioner's discovery without a precomputed roster.
+$partitionArgs=@{Route=$route;RepoRoot=$PWD.Path}
+if($route.stage-ne'multi_reflection_tof_static'){$partitionArgs.Modules=$selection.Modules}
+$partitions=@(Get-GateRepositoryTestPartitions @partitionArgs)
 $results[$route.stage]=@{partitions=$partitions;selected=@($selection.Modules);expanded=$selection.Expanded;
  only_tests=$selection.OnlyTestModules;preflight=$route.repository_gate_command.parameters.PreflightOnly;
  parent_preserved=($null-eq$route.PSObject.Properties['partition_preflight'] -or $route.partition_preflight)}
@@ -1748,6 +1751,7 @@ $results|ConvertTo-Json -Depth 12 -Compress
                                        for root in known_roots - owned_roots)}
                 actual = [module for part in selected['partitions'] for module in part['modules']]
                 self.assertEqual(len(selected['partitions']), route['repository_gate_partition']['count'])
+                self.assertTrue(all(group['seconds'] > 0 for group in selected['partitions']))
                 self.assertEqual(set(actual), expected)
                 self.assertEqual(len(actual), len(set(actual)))
                 self.assertCountEqual(selected['actual_planned_modules'], actual)

@@ -2101,26 +2101,6 @@ $result|ConvertTo-Json -Compress
         self.assertTrue(any(name == "instrument_assembly" or name.startswith("instrument_assembly__tests_") for name in stages), stages)
         self.assertNotIn("rf_multipole_to_single_reflection_oatof_integration", stages)
 
-    def test_l2_mr_partitions_cover_the_actual_owner_discovery_once(self) -> None:
-        script = (". ./tools/repository/gate_catalog_support.ps1; "
-                  "$route=@(Read-GateCatalog -RepoRoot $PWD.Path | Where-Object "
-                  "stage -eq 'multi_reflection_tof_static')[0]; "
-                  "$groups=@(Get-GateRepositoryTestPartitions -Route $route -RepoRoot $PWD.Path); "
-                  "ConvertTo-Json -Compress -Depth 8 -InputObject @($groups | ForEach-Object { "
-                  "[pscustomobject]@{modules=@($_.modules);seconds=$_.seconds} })")
-        result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script],
-                                cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        groups = json.loads(result.stdout)
-        names = [name for group in groups for name in group["modules"]]
-        test_root = REPO_ROOT / "tests/components/multi_reflection_tof"
-        expected = [".".join(path.relative_to(REPO_ROOT).with_suffix("").parts)
-                    for path in test_root.rglob("test_*.py")]
-        self.assertCountEqual(names, expected)
-        self.assertEqual(len(names), len(set(names)))
-        self.assertEqual(len(groups), 4)
-        self.assertTrue(all(group["seconds"] > 0 for group in groups))
-
     def test_l1_partitions_only_semantically_complete_owner_commands(self) -> None:
         pwsh = shutil.which("pwsh")
         if pwsh is None:
@@ -2612,6 +2592,9 @@ exit ([int]$env:CI_FIXTURE_EXIT)
         self.assertIn("rf_multipole_domain_tests", mass)
         phase = self.routed_stages("src/msplatform/visualization/rf_phase_differences.py")
         self.assertEqual({name for name in phase if name.startswith("rf_multipole_")},
+                         {"rf_multipole_domain_tests"})
+        paired = self.routed_stages("src/msplatform/applications/rf_paired_source.py")
+        self.assertEqual({name for name in paired if name.startswith("rf_multipole_")},
                          {"rf_multipole_domain_tests"})
         publication = self.routed_stages("src/msplatform/applications/rf_design_publication.py")
         self.assertIn("rf_multipole_generated_publications", publication)

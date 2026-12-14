@@ -13,7 +13,7 @@ from typing import Any
 from msplatform.execution.file_lock import shared_process_file_lock
 from msplatform.execution.terminal_publication import TERMINAL_LOCK_NAME
 from msplatform.io.strict_json import load_json_object
-from msplatform.io.file_identity import guarded_file_identity
+from msplatform.io.file_identity import guarded_file_identity, held_read_file
 from msplatform.io.manifest_records import record_path, validate_file_record
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from msplatform.results.historical_run import HistoricalRun
@@ -722,27 +722,27 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                                                    expected_sha256=manifest_record["sha256"]))
         manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
         config_record = validate_file_record(manifest.get("run_config"), "native source run config")
-        product = manifest.get("products", {}).get(reference["product_id"])
-        if not isinstance(product, dict) or not isinstance(product.get("data"), dict):
-            raise ValueError("native source product records are unavailable")
-        files = [(record_path(config_record, base_dir=manifest_path.parent), config_record)]
-        files.extend((record_path(validate_file_record(record, "native source data"), base_dir=manifest_path.parent), record)
-                     for record in product["data"].values())
-        guarded: dict[Path, tuple[int, str]] = {manifest_path: (manifest_record["bytes"], str(manifest_record["sha256"]).upper())}
-        for path, record in files:
-            actual = Path(path).resolve(strict=True)
+        guarded = {manifest_path: (manifest_record["bytes"], str(manifest_record["sha256"]).upper())}
+
+        def resolve_held(record, base, *, config=False):
+            actual = record_path(record, base_dir=base).resolve(strict=True)
             if not actual.is_relative_to(raw_root):
                 raise ValueError("native source data is outside the expected owner root")
             identity = (record["bytes"], str(record["sha256"]).upper())
-            if actual in guarded:
-                if guarded[actual] != identity:
-                    raise ValueError("native source contains conflicting file identities")
-                continue
-            stack.enter_context(guarded_file_identity(actual, expected_bytes=identity[0], expected_sha256=identity[1]))
-            guarded[actual] = identity
-        # Validate publication and manifest/product membership only after every
-        # actual file is held; this opens no legacy owner or mutable ledger.
-        artifact = open_artifact(reference, expected_kind=expected_kind)
+            if actual not in guarded:
+                stack.enter_context(guarded_file_identity(actual, expected_bytes=identity[0], expected_sha256=identity[1])
+                                    if config else held_read_file(actual))
+                guarded[actual] = identity
+            elif guarded[actual] != identity:
+                raise ValueError("native source contains conflicting file identities")
+            return actual
+
+        resolve_held(config_record, manifest_path.parent, config=True)
+        # Resolve and hold each member before the public reader hashes it.
+        try:
+            artifact = open_artifact(reference, expected_kind=expected_kind, resolver=resolve_held)
+        except AssertionError as error:
+            raise ValueError(str(error)) from error
         if (expected_kind == 'scalar_field_samples'
                 and artifact.metadata.get('derivation') == 'offline_from_published_raw_samples'
                 and artifact.metadata.get('original_samples_reference') is None):

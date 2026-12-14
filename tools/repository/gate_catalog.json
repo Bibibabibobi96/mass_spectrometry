@@ -1095,6 +1095,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/applications/scalar_samples.py", "reason": "scalar_product_admission_changed"}],
+            "modules": ["tests/contracts/test_split_scalar_binding.py", "tests/contracts/test_split_scalar_hdf5_admission.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/io/cartesian_scalar_grid.py", "reason": "cartesian_scalar_grid_codec_changed"}],
             "modules": [
               "tests/contracts/test_cartesian_scalar_grid.py",
@@ -4007,6 +4012,7 @@
       "stage": "rf_multipole_domain_tests",
       "dependency_profile": "locked",
       "matches": [
+        {"exact": "src/msplatform/applications/rf_paired_source.py", "reason": "rf_paired_source_publication_changed"},
         {"regex": "^src/msplatform/(?:(?:applications|inputs)/rf_(?:phase_diagnostics|interface_assessment)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$", "reason": "rf_phase_diagnostic_actual_consumer_changed"},
         {"exact": "src/msplatform/components/round_rod_geometry.py", "reason": "installed_rf_provider_changed"},
         {"exact": "tests/test_support/standalone_lua.py", "reason": "standalone_lua_test_helper_changed"},
@@ -4179,6 +4185,18 @@
           "tests/components/rf_multipole_ion_optics/__init__.py"
         ],
         "dependencies": [
+          {
+            "matches": [{"exact": "src/msplatform/applications/rf_paired_source.py", "reason": "rf_paired_source_publication_changed"}],
+            "modules": [
+              "tests/components/rf_multipole_ion_optics/analysis/test_comsol_paired_birth_binding.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_cross_solver_gate_contract.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_frozen_particle_policy_package.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_generate_interface_particle_table.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py"
+            ],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/(?:(?:applications|inputs)/rf_(?:phase_diagnostics|interface_assessment)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$", "reason": "rf_phase_diagnostic_actual_consumer_changed"},
                         {"exact": "tests/components/rf_multipole_ion_optics/domain/test_interface_integration_gate.py", "reason": "rf_phase_fixture_changed"}],
@@ -7257,7 +7275,6 @@
         "rf_multipole_generated_publications"
       ],
       "matches": [
-        {"exact": "src/msplatform/applications/rf_paired_source.py", "reason": "rf_paired_source_publication_changed"},
         {"exact": "src/msplatform/components/round_rod_geometry.py", "reason": "rf_multipole_shared_project_changed"},
         {"exact": "src/msplatform/contracts/rf_pa_identity.py", "reason": "rf_recorded_prepared_convergence_changed"},
         {"exact": "src/msplatform/results/rf_prepared_field_lineage.py", "reason": "rf_recorded_prepared_convergence_changed"},
@@ -7504,11 +7521,6 @@
         "module_parameter": "ChangedTestModules",
         "scope": "tests/components/rf_multipole_ion_optics/",
         "dependencies": [
-          {
-            "matches": [{"exact": "src/msplatform/applications/rf_paired_source.py", "reason": "rf_paired_source_publication_changed"}],
-            "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_generate_interface_particle_table.py"],
-            "dependency_profile": "locked"
-          },
           {
             "matches": [{"exact": "src/msplatform/adapters/comsol/matlab/prepare_interface_readiness_run.m", "reason": "rf_comsol_interface_readiness_changed"}],
             "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_comsol_workflow_architecture_contract.py"],
