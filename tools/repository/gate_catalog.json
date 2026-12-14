@@ -4706,6 +4706,11 @@
         "module_parameter": "SelectedTestModules",
         "dependencies": [
           {
+            "matches": [{"exact": "src/msplatform/components/ion_processor/assembly_interface.py", "reason": "ip_extraction_interface_provider_changed"}],
+            "modules": ["tests/assembly/ion_processor/analysis/test_assembly_interface.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "tests/fixtures/oa_two_three_geometric_v1__read_only_layout_witness.json", "reason": "historical_oa_layout_witness_changed"}],
             "modules": ["tests/assembly/test_assembly_authoring.py", "tests/assembly/test_current_composition.py"],
             "dependency_profile": "locked"
@@ -6513,6 +6518,9 @@
       "owner_components": ["orthogonal_accelerator", "single_reflection_tof"],
       "owner_input_roots": ["tests/assembly/single_reflection_oa_tof_mass_analyzer/"],
       "matches": [
+        {"exact": "src/msplatform/inputs/oa_ideal_source_experiment.py", "reason": "oa_ideal_source_request_changed"},
+        {"exact": "src/msplatform/results/oa_recorded_axial_source.py", "reason": "oa_recorded_axial_source_changed"},
+        {"exact": "src/msplatform/analysis/oa_solver_diagnostics.py", "reason": "oa_solver_diagnostics_changed"},
         {"regex": "^src/msplatform/(?:applications/oa_midgrid|inputs/oa_design|compute/oa_acceptance|results/oa_two_zone_products)\\.py$", "reason": "oa_midgrid_application_and_acceptance_changed"},
         {
           "exact": "src/msplatform/adapters/simion/resources/oatof_detector_ground.gem",
@@ -6764,6 +6772,31 @@
         "scope": "tests/components/single_reflection_oa_tof_mass_analyzer/",
         "module_parameter": "SelectedTestModules",
         "dependencies": [
+          {
+            "matches": [{"exact": "src/msplatform/inputs/oa_ideal_source_experiment.py", "reason": "oa_ideal_source_request_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_ideal_source_experiment.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/results/oa_recorded_axial_source.py", "reason": "oa_recorded_axial_source_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_recorded_axial_source.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/analysis/oa_solver_diagnostics.py", "reason": "oa_solver_diagnostics_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_solver_diagnostics.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/assembly/models/oa_tof/three_zone_search.py", "reason": "oa_three_zone_ranked_search_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_three_zone_search.py", "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_three_zone_robustness.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/assembly/models/oa_tof/three_zone_robustness.py", "reason": "oa_three_zone_robustness_measurement_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_three_zone_robustness.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [
               {
@@ -8188,6 +8221,7 @@
       "dependency_profile": "locked",
       "owner_kind": "component",
       "matches": [
+        {"exact": "src/msplatform/analysis/ip_post_extraction_diagnostics.py", "reason": "ion_processor_post_extraction_observation_changed"},
         {"exact": "src/msplatform/applications/results_export.py", "reason": "ip_numbered_run_export_changed"},
         {"exact": "src/msplatform/visualization/ip_field_diagnostics.py", "reason": "ion_processor_field_visualization_changed"},
         {"exact": "src/msplatform/results/ip_frozen_runtime.py", "reason": "ion_processor_frozen_runtime_changed"},
@@ -8366,6 +8400,11 @@
         "scope": "tests/components/ion_processor/",
         "dependencies": [
           {
+            "matches": [{"exact": "src/msplatform/analysis/ip_post_extraction_diagnostics.py", "reason": "ion_processor_post_extraction_observation_changed"}],
+            "modules": ["tests/components/ion_processor/test_post_extraction_diagnostics.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/applications/results_export.py", "reason": "ip_numbered_run_export_changed"}],
             "modules": ["tests/components/ion_processor/test_ip_post_extraction_products.py"],
             "dependency_profile": "locked"
@@ -8411,6 +8450,9 @@
           {
             "matches": [{"exact": "src/msplatform/applications/ip_diagnostics.py", "reason": "ion_processor_diagnostic_publication_consumers_changed"}],
             "modules": [
+              "tests/components/ion_processor/test_diagnostics.py",
+              "tests/components/ion_processor/test_default_diagnostics_integration.py",
+              "tests/components/ion_processor/test_ip_diagnostic_products.py",
               "tests/components/ion_processor/test_field_diagnostics.py",
               "tests/components/ion_processor/test_extraction_force_budget.py",
               "tests/components/ion_processor/test_geometry_comparison.py",
