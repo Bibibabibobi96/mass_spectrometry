@@ -46,7 +46,7 @@ if (-not $PreflightOnly -and -not $testModules.Count) {
 if (-not $PreflightValidated) {
 & $python -m msplatform.components.orthogonal_accelerator.accelerator_time_focus --self-test
 if ($LASTEXITCODE -ne 0) { throw 'Accelerator theory self-test failed.' }
-if ('tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory' -notin $testModules) {
+if (-not $PreflightOnly -and 'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory' -notin $testModules) {
   & $python -m unittest `
     tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory.OatofLongitudinalTheoryTest.test_current_baseline_reproduces_uncoupled_reflectron `
     tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory.OatofLongitudinalTheoryTest.test_reflectron_derivatives_match_independent_finite_difference `

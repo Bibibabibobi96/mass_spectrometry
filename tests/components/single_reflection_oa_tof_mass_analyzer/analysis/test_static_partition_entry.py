@@ -91,23 +91,28 @@ if (($env:SFI_FAIL -eq 'preflight' -and ($args -contains 'msplatform.components.
         self.assertEqual(sum('verify_geometry_contract' in x for x in calls), 1)
         self.assertEqual(sum('tools.repository.gate_unittest' in x for x in calls), 1)
         self.assertIn(MODULE, calls[-1])
+        fallback_methods = (
+            'test_current_baseline_reproduces_uncoupled_reflectron',
+            'test_reflectron_derivatives_match_independent_finite_difference',
+            'test_coupled_time_retains_accelerator_time',
+        )
+        self.assertCountEqual([method for call in calls for method in fallback_methods if method in call], fallback_methods)
         self.assertIn('FULL_PROJECT_GATE=False', direct.stdout)
         theory = MODULE.rsplit('.', 1)[0] + '.test_oatof_longitudinal_theory'
         (self.root / (theory.replace('.', '/') + '.py')).write_text("# Selected theory fixture\n")
         selected_theory, theory_calls = self.invoke(f"-SelectedTestModules @('{theory}')")
         self.assertEqual(selected_theory.returncode, 0, selected_theory.stdout + selected_theory.stderr)
-        self.assertFalse(any('test_reflectron_derivatives_match_independent_finite_difference' in x
-                             for x in theory_calls))
+        self.assertFalse(any(method in call for call in theory_calls for method in fallback_methods))
         self.assertEqual(sum('tools.repository.gate_unittest ' + theory in x for x in theory_calls), 1)
         parent, parent_calls = self.invoke('-PreflightOnly')
         self.assertEqual(parent.returncode, 0, parent.stdout + parent.stderr)
         self.assertEqual(sum('accelerator_time_focus --self-test' in x for x in parent_calls), 1)
         self.assertFalse(any('tools.repository.gate_unittest' in x for x in parent_calls))
-        self.assertEqual(sum('test_reflectron_derivatives_match_independent_finite_difference' in x
-                             for x in parent_calls), 1)
-        selected, selected_calls = self.invoke(f"-PreflightValidated -SelectedTestModules @('{MODULE}')")
+        self.assertEqual(sum('verify_geometry_contract' in x for x in parent_calls), 1)
+        self.assertFalse(any(method in call for call in parent_calls for method in fallback_methods))
+        selected, selected_calls = self.invoke(f"-PreflightValidated -SelectedTestModules @('{theory}')")
         self.assertEqual(selected.returncode, 0, selected.stdout + selected.stderr)
-        self.assertEqual(selected_calls, [f'-m tools.repository.gate_unittest {MODULE}'])
+        self.assertEqual(selected_calls, [f'-m tools.repository.gate_unittest {theory}'])
 
     def test_preflight_and_selected_failure_propagate(self):
         result, calls = self.invoke(f"-SelectedTestModules @('{MODULE}')", fail='preflight')
