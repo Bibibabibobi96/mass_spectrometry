@@ -375,7 +375,7 @@ class ChangedGateContractTests(unittest.TestCase):
             'tests.simion.test_field_comparison',
             'tests.analysis.test_static_field_consumers',
             module,
-            'tests.contracts.test_vector_field_comparison_product',
+            'tests.analysis.test_vector_field_comparison_product',
         ])
         self.assertEqual(stage[0]['dependency_profile'], 'locked')
         leaf_path = module.replace('.', '/') + '.py'
