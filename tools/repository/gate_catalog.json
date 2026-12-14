@@ -4311,7 +4311,7 @@
             "modules": [
               "tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py",
               "tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py",
-              "tests/components/rf_multipole_ion_optics/analysis/test_simion_prepared_field.py"
+              "tests/components/rf_multipole_ion_optics/domain/test_simion_prepared_field.py"
             ],
             "dependency_profile": "locked"
           },
@@ -7932,7 +7932,6 @@
           "test_same_solver_numerical_convergence": 22.21372,
           "test_simion_iob_observability": 2.821091,
           "test_simion_powershell_owner": 29.038676,
-          "test_simion_prepared_field": 4.960992,
           "test_simion_transport_runner_source": 44.277567,
           "test_workflow_architecture_contract": 1.704578
         }
