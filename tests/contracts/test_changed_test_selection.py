@@ -1764,7 +1764,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
                                   [f'{owner}.tests.test_same_name', f'{owner}.tests.new_area.test_unknown'])
             self.assertCountEqual([group['seconds'] for group in groups], [100 if owner == 'first' else 10, 7])
 
-    def test_installed_rf_science_and_executor_select_their_actual_consumers(self) -> None:
+    def test_rf_science_and_executor_select_their_actual_consumers(self) -> None:
         science = {f"{RF}/analysis/{name}.py" for name in (
             "test_quadrupole_l0", "test_mass_filter_l1",
             "test_mass_filter_response_comparison", "test_workflow_architecture_contract")}
@@ -1804,9 +1804,9 @@ $results|ConvertTo-Json -Depth 8 -Compress
                     if transport <= expected or expected == executor:
                         common = common_stage(stages)["command"]["arguments"]
                         self.assertIn("tests/contracts/test_scientific_core_boundaries.py", common)
-                        # The installed RF witness calls the reader and evaluator directly, not the Store application.
-                        if path != "src/msplatform/applications/rf_cross_solver.py":
-                            self.assertIn("tests/contracts/test_installed_scientific_core.py", common)
+                        if distribution := stages.get("installed_distribution"):
+                            self.assertTrue(distribution["command"]["arguments"][-1].endswith(
+                                ".verify_single_wheel_smoke_outside_worktree"))
                     if expected == executor:
                         arguments = stages["rf_multipole_domain_tests"]["command"]["arguments"]
                         self.assertEqual(arguments[:2], ["-m", "tools.repository.gate_unittest"])
@@ -1830,14 +1830,17 @@ $results|ConvertTo-Json -Depth 8 -Compress
                     stages = {row["name"]: row for row in json.loads(
                         request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
                     common = common_stage(stages)["command"]["arguments"]
-                    self.assertIn("tests/contracts/test_installed_scientific_core.py", common)
+                    if path == axis or "installed_distribution" in stages:
+                        self.assertTrue(stages["installed_distribution"]["command"]["arguments"][-1].endswith(
+                            ".verify_single_wheel_smoke_outside_worktree"))
                     if path in rf_paths:
-                        self.assertIn("tests/contracts/test_particle_state.py", common)
+                        self.assertEqual(common.count("tests/contracts/test_particle_state.py"), 1)
                         rf = stages["rf_multipole_quadrupole_static"]["command"]["parameters"]
+                        self.assertEqual(rf["Level"], "Core")
                         for name in ("test_rf_event_original_witness", "test_frozen_particle_policy_package",
                                      "test_cross_solver_gate_contract"):
-                            self.assertIn(f"tests.components.rf_multipole_ion_optics.analysis.{name}",
-                                          rf["ChangedTestModules"])
+                            self.assertEqual(rf["ChangedTestModules"].count(
+                                f"tests.components.rf_multipole_ion_optics.analysis.{name}"), 1)
                         if path == rf_paths[0]:
                             ip = stages["ion_processor_static"]
                             self.assertEqual(ip["command"]["arguments"][2:],
@@ -1847,7 +1850,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
                     else:
                         for name in ("test_reflectron_response_binding", "test_reflectron_compensation_analysis",
                                      "test_compensation_source_guard"):
-                            self.assertIn(f"tests/contracts/{name}.py", common)
+                            self.assertEqual(common.count(f"tests/contracts/{name}.py"), 1)
 
     def test_canonical_file_identity_selects_frozen_project_consumers(self) -> None:
         with tempfile.TemporaryDirectory(prefix="file_identity_project_plan_") as directory:
@@ -1862,7 +1865,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
             self.assertIn("tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_recorded_aperture_analysis",
                           tof["SelectedTestModules"])
 
-    def test_installed_rf_convergence_selects_source_and_comparison_consumers(self) -> None:
+    def test_rf_convergence_leaves_select_scientific_consumers_without_dual_install(self) -> None:
         expected = {f"{RF}.analysis.{name}".replace("/", ".") for name in (
             "test_cross_solver_gate_contract", "test_frozen_particle_policy_package",
             "test_generate_interface_particle_table", "test_same_solver_numerical_convergence",
@@ -1880,10 +1883,14 @@ $results|ConvertTo-Json -Depth 8 -Compress
                     stages = {row["name"]: row for row in json.loads(
                         request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
                     parameters = stages["rf_multipole_quadrupole_static"]["command"]["parameters"]
-                    self.assertTrue(expected.issubset(parameters["ChangedTestModules"]))
+                    self.assertEqual(parameters["Level"], "Core")
+                    for module in expected:
+                        self.assertEqual(parameters["ChangedTestModules"].count(module), 1)
                     common = common_stage(stages)["command"]["arguments"]
-                    self.assertIn("tests/contracts/test_installed_scientific_core.py", common)
                     self.assertIn("tests/contracts/test_scientific_core_boundaries.py", common)
+                    if distribution := stages.get("installed_distribution"):
+                        self.assertTrue(distribution["command"]["arguments"][-1].endswith(
+                            ".verify_single_wheel_smoke_outside_worktree"))
 
     def test_mr_prepared_field_selects_its_actual_project_consumer(self) -> None:
         with tempfile.TemporaryDirectory(prefix="mr_prepared_field_plan_") as directory:
