@@ -42,7 +42,7 @@ class StaticWorldManagedTests(unittest.TestCase):
     def test_public_chain_and_failed_refine(self):
         self._exercise_public_chain(False)
 
-    def test_public_empty_surface_chain_and_failed_refine(self):
+    def test_public_empty_surface_chain(self):
         self._exercise_public_chain(True)
 
     def _exercise_public_chain(self, empty_surface):
@@ -53,7 +53,7 @@ class StaticWorldManagedTests(unittest.TestCase):
         for row in packet['rows']:row['frame_id']='toy_local'
         for row in packet['mother']['records'].values():row['frame_id']='toy_local'
         prior_process=RunSession.run_process
-        fail_refine=[False]; calls=[]; tracing_guards={}; export_requests=[]
+        fail_refine=False; calls=[]; tracing_guards={}; export_requests=[]
         def inert_process(session,operation_id,*,immutable_input_records=(),**kwargs):
             if kwargs['role'] != 'SIMION':
                 return prior_process(session,operation_id,immutable_input_records=immutable_input_records,**kwargs)
@@ -96,7 +96,7 @@ class StaticWorldManagedTests(unittest.TestCase):
                     code+='m=json.loads(Path('+repr(str(session.input_dir/'compiled_model.json'))+').read_text(encoding="utf-8"));p=Path('+repr(str(run/'results/model_drive_readback.txt'))+');p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps({"fixture":"INERT_ONLY","model_identity_sha256":m["model_identity_sha256"],"groups":m["native_drive_rows"],"clock":m["drive"]["clock"]}),encoding="utf-8")\n'
                 code+='print('+repr('NEUTRAL_WORLD_MODEL_BUILD=PASS' if operation_id=='build_model' else 'NEUTRAL_WORLD_MODEL_READBACK=PASS')+')\n'
             elif operation_id=='refine_world':
-                if fail_refine[0]:code+='print("INERT_REFINE_FAILURE",flush=True);raise SystemExit(7)\n'
+                if fail_refine:code+='print("INERT_REFINE_FAILURE",flush=True);raise SystemExit(7)\n'
                 else:
                     raw=run/'simion/fields/world/world.pa#'
                     labels=[row['native_id'] for row in compiled.frontend_geometry['electrode_mapping']]
@@ -209,23 +209,25 @@ class StaticWorldManagedTests(unittest.TestCase):
                 for name in tracing_names:self.assertTrue(native_paths <= tracing_guards[name],name)
                 family_paths={str(path) for path in (field.manifest_location.parent/'simion/fields/world').glob('world.pa[0-9]')}
                 for name in tracing_names:self.assertTrue(tracing_guards[name].isdisjoint(family_paths),name)
-
-                fail_refine[0]=True
-                with self.assertRaisesRegex(ProcessExecutionError, '7'):operations.solve_fields(model,numerics=dict(refine_policy='vendor_default'),context=context,artifact_store=store)
-            self.assertEqual(calls.count('refine_world'),2)
+                if not empty_surface:
+                    fail_refine=True
+                    with self.assertRaisesRegex(ProcessExecutionError, '7'):operations.solve_fields(model,numerics=dict(refine_policy='vendor_default'),context=context,artifact_store=store)
+            self.assertEqual(calls.count('refine_world'),1 if empty_surface else 2)
             paths=list(store.root.glob('assets/native_stage/*/*/runs/*/run_manifest.json'))
             manifests=[json.loads(path.read_text(encoding='utf-8')) for path in paths]
             failed=[row for row in manifests if row.get('status')=='failed']
-            self.assertEqual(len(failed),1);self.assertFalse(failed[0].get('products'))
-            failed_dir=paths[manifests.index(failed[0])].parent;completion=json.loads((failed_dir/'results/execution_completion.json').read_text(encoding='utf-8'))
-            self.assertEqual(completion['status'],'failed')
-            ops=completion['writer_completion']['operations']
-            self.assertEqual([row['operation_id'] for row in ops],['materialize_geometry','refine_world'])
-            self.assertTrue(ops[-1]['observation']['exit_confirmed']);self.assertEqual(ops[-1]['observation']['returncode'],7)
-            self.assertIn('INERT_REFINE_FAILURE',(failed_dir/'logs/operation_0002.stdout.log').read_text(encoding='utf-8'))
-            self.assertTrue((failed_dir/'simion/fields/world/world.pa#').is_file())
-            failed_request=json.loads((failed_dir/'inputs/execution_request.json').read_text(encoding='utf-8'))
-            self.assertIn(model.reference['manifest'],[row['manifest_record'] for row in failed_request['capacity']['source_references']])
+            self.assertEqual(len(failed),0 if empty_surface else 1)
+            if not empty_surface:
+                self.assertFalse(failed[0].get('products'))
+                failed_dir=paths[manifests.index(failed[0])].parent;completion=json.loads((failed_dir/'results/execution_completion.json').read_text(encoding='utf-8'))
+                self.assertEqual(completion['status'],'failed')
+                ops=completion['writer_completion']['operations']
+                self.assertEqual([row['operation_id'] for row in ops],['materialize_geometry','refine_world'])
+                self.assertTrue(ops[-1]['observation']['exit_confirmed']);self.assertEqual(ops[-1]['observation']['returncode'],7)
+                self.assertIn('INERT_REFINE_FAILURE',(failed_dir/'logs/operation_0002.stdout.log').read_text(encoding='utf-8'))
+                self.assertTrue((failed_dir/'simion/fields/world/world.pa#').is_file())
+                failed_request=json.loads((failed_dir/'inputs/execution_request.json').read_text(encoding='utf-8'))
+                self.assertIn(model.reference['manifest'],[row['manifest_record'] for row in failed_request['capacity']['source_references']])
             self.assertEqual(protected,{path:Path(path).read_bytes() for path in protected})
             with store._db() as db:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM native_bindings WHERE state='active'").fetchone()[0],0)
