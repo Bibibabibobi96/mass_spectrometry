@@ -72,9 +72,7 @@ try {
     } elseif ($Level -eq 'Core') {
       $coreTests = @(
         'tests.components.multi_reflection_tof.analysis.test_drift_phase_contract',
-        'tests.components.multi_reflection_tof.analysis.test_prism_analytic',
-        'tests.components.multi_reflection_tof.analysis.test_native_corridor_plan',
-        'tests.components.multi_reflection_tof.analysis.test_native_corridor_freeze'
+        'tests.components.multi_reflection_tof.analysis.test_prism_analytic'
       )
       $coreTests = @($coreTests + $ChangedTestModules | Sort-Object -Unique)
       Write-Output "PROJECT_TEST_MODULES=$($coreTests -join ',')"

@@ -626,12 +626,6 @@ try {
             with ExitStack() as held, self.assertRaises(ValueError):
                 application._guard_continuation(held, parent, artifact_store=self.store, native_family_manifest=self.request['native_family_manifest'])
 
-    def test_common_recovery_requires_exact_identity(self) -> None:
-        for options in ({"store_run_id": ""}, {"stage_asset_id": ""}):
-            with self.subTest(options=options), self.assertRaisesRegex(ValueError, "exact"):
-                recover_store_stage(self.context, artifact_store=self.store,
-                    project="instrument_assembly", modes={application.MODE}, **options)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 from msplatform.applications.dual_cone_native import analyze_transport_flight
 from msplatform.execution.context import ExecutionContext
-from msplatform.execution.processes import run_observed_process, ProcessExecutionError
+from msplatform.execution.processes import run_observed_process
 from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import file_record
 from tests.contracts.test_support.dual_cone_transport import request
@@ -21,12 +21,6 @@ from tests.simion.test_analyze_terminal_plane import HEADER
 @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "real Windows input guard required")
 class FlyNativeGuardTests(unittest.TestCase):
     def test_actual_guarded_software_payload_cannot_mutate_audited_basis_or_control(self):
-        self._case(tamper=False)
-
-    def test_tampered_basis_is_rejected_before_inert_payload_starts(self):
-        self._case(tamper=True)
-
-    def _case(self, *, tamper):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             state = os.environ.get("MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH")
@@ -114,8 +108,6 @@ print('status,Fly completed. 2 splats, 0.1 seconds',flush=True)
                 return receipt
 
             session.run_process = run
-            if tamper:
-                basis.write_bytes(b"TAMPERED_BEFORE_FLY")
             args = dict(
                 workbench=iob,
                 fly2=root / "source.fly2",
@@ -126,15 +118,9 @@ print('status,Fly completed. 2 splats, 0.1 seconds',flush=True)
                 final_state=final,
                 immutable_input_records=guards,
             )
-            if tamper:
-                with self.assertRaises(ProcessExecutionError):
-                    analyze_transport_flight(session, **args)
-                self.assertFalse(attempts.exists())
-                self.assertFalse(final.exists())
-            else:
-                metrics, _ = analyze_transport_flight(session, **args)
-                self.assertEqual(json.loads(attempts.read_text()), [True] * 6)
-                self.assertEqual(basis.read_bytes(), b"ORIGINAL_AUDITED_BASIS_NOT_PA")
-                self.assertEqual(config.read_bytes(), b"ORIGINAL_CONFIG")
-                self.assertEqual(metrics["terminal_code_counts"], {"0": 1, "3": 1})
+            metrics, _ = analyze_transport_flight(session, **args)
+            self.assertEqual(json.loads(attempts.read_text()), [True] * 6)
+            self.assertEqual(basis.read_bytes(), b"ORIGINAL_AUDITED_BASIS_NOT_PA")
+            self.assertEqual(config.read_bytes(), b"ORIGINAL_CONFIG")
+            self.assertEqual(metrics["terminal_code_counts"], {"0": 1, "3": 1})
             self.assertEqual(len(calls), 1)

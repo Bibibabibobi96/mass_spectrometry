@@ -592,7 +592,7 @@ reported for their actual version; source relocation grants no native qualificat
 V4 P1 的科学核心迁移已在声明的有限边界内验收；范围、失败与跳过限制及最终身份见
 [P1 迁移验收记录](../docs/history/20261103__phase01-scientific-core-migration.md)。该结论不授予原生求解器或科学资格，
 不关闭后续平台迁移；具名兼容桥仍按[路线图](../docs/ROADMAP.md#科学核心与平台边界迁移)退出。
-安装隔离验收由 `tests/contracts/test_installed_scientific_core.py` 执行真实 wheel、sdist 重建和仓库外消费。
+安装验收由 `installed_distribution` 负责，普通发现只跑源代码与夹具测试。入口、包资源或动态装载改动加跑一次单 wheel 离仓快检；构建配置、锁定依赖变更和 Repository 或显式安装范围跑完整 wheel、sdist 重建 wheel 和双离仓消费。D 轮仍需把完整离仓回执绑定到累计 Changed 的同一个干净提交；快检不能替代。
 P2的0.3.0工作树候选已完成该真实方法（106.321秒，无skip）：独立builder使用声明的
 setuptools65.5.0/wheel0.38.4与已核对离线依赖；原wheel和sdist重建wheel分别普通安装到树外consumer。
 两轮实际模块来源均为consumer的site-packages，44个schema及378处引用本地闭合；

@@ -18,7 +18,7 @@ import uuid
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _source_identity(test: unittest.TestCase) -> dict:
+def _source_identity(test: unittest.TestCase, *, digest_source=True) -> dict:
     """Identify loaded source, never infer a source file from a short test ID."""
     parent = getattr(test, "test_case", test)
     legacy = test.id()
@@ -60,7 +60,7 @@ def _source_identity(test: unittest.TestCase) -> dict:
             source_path = path.relative_to(REPO_ROOT).as_posix()
         except ValueError:
             source_path = str(path)
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        digest = hashlib.sha256(path.read_bytes()).hexdigest() if digest_source else None
     return dict(source_path=source_path, source_file_sha256=digest,
                 class_method=class_method, legacy_test_id=legacy, entity_kind=kind,
                 identity_status="known" if path else "unknown",
@@ -102,7 +102,7 @@ class TimedResult(unittest.TextTestResult):
                    source_sha=self.source_sha, stage=self.stage, **identity,
                    outcome=outcome, reason=reason, duration_seconds=duration,
                    exception_summary=exception,
-                   subtest_parent=_source_identity(parent)["test_key"] if parent else None)
+                   subtest_parent=_source_identity(parent, digest_source=False)["test_key"] if parent else None)
         self.records.append(row)
         self._emit("TEST_OUTCOME_JSON", row)
 
@@ -194,7 +194,7 @@ def _flatten_suite(suite):
 
 
 def _discovery_key(test):
-    identity = _source_identity(test)
+    identity = _source_identity(test, digest_source=False)
     return identity["test_key"] or f'{identity["entity_kind"]}:{identity["legacy_test_id"]}'
 
 

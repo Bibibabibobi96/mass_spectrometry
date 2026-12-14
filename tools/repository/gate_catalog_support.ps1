@@ -232,8 +232,19 @@ function Read-GateCatalog {
     $ownedContracts = @($routes | ForEach-Object { @($_.matches) } | Where-Object {
         $_.reason -eq 'owned_domain_schema_changed'
     } | ForEach-Object { [string]$_.exact } | Sort-Object -Unique)
+    # Existing owner-only resources need no unrelated backend fallback.
+    # A missing leaf (including a deletion) retains the broad safety net.
+    $ownedComsolResources = @($routes | ForEach-Object { @($_.matches) } | Where-Object {
+        $_.reason -eq 'owned_comsol_resource_changed' -and
+        $null -ne $_.PSObject.Properties['exact'] -and
+        (Test-Path -LiteralPath (Join-Path $RepoRoot $_.exact) -PathType Leaf)
+    } | ForEach-Object { [regex]::Escape([string]$_.exact) } | Sort-Object -Unique)
     foreach ($route in $routes) {
         foreach ($match in @($route.matches)) {
+            if ($ownedComsolResources.Count -and $null -ne $match.PSObject.Properties['regex'] -and
+                $match.reason -in @('comsol_backend_dependency_changed', 'comsol_backend_direct_dependency_changed')) {
+                $match.regex = '^(?!(?:' + ($ownedComsolResources -join '|') + ')$)(?:' + $match.regex + ')'
+            }
             if ($null -ne $match.PSObject.Properties['regex'] -and
                 (([string]$match.regex).StartsWith('^tools/repository/contracts/') -or
                  ([string]$match.regex).StartsWith('^src/msplatform/contracts/')) -and $ownedContracts.Count) {
@@ -258,11 +269,6 @@ function Read-GateCatalog {
         $null=Get-GateResourceDeclaration -Name $stage -Metadata $route
         if ([string]$route.dependency_profile -notin @('stdlib', 'locked')) {
             throw "Gate catalog dependency profile is invalid: $stage"
-        }
-        if ([string]$route.repository_gate_group -notin @(
-                'fast', 'regression'
-            )) {
-            throw "Gate catalog repository gate group is invalid: $stage"
         }
         if ($null -ne $route.PSObject.Properties['runtime_dependencies_path']) {
             $inventoryPath = Join-Path $RepoRoot ([string]$route.runtime_dependencies_path)
@@ -394,7 +400,7 @@ function Read-GateCatalog {
                 $arguments[5] -eq '-p' -and $arguments[6] -eq 'test_*.py' -and
                 $null -ne $route.PSObject.Properties['partition_preflight'] -and -not [bool]$route.partition_preflight
             }
-            if ($route.repository_gate_group -ne 'regression' -or -not $validRunner -or
+            if (-not $validRunner -or
                 $null -eq $route.PSObject.Properties['test_selection'] -or
                 $null -eq $route.test_selection.PSObject.Properties['scope'] -or
                 [int]$partition.count -lt 2 -or [int]$partition.count -gt 8 -or
@@ -680,62 +686,52 @@ function Invoke-GateCatalogCommand {
         [Parameter(Mandatory)][string]$PythonExe
     )
     $global:LASTEXITCODE = 0
+    $originalPythonPath = [Environment]::GetEnvironmentVariable('PYTHONPATH', 'Process')
     Push-Location $RepoRoot
     try {
+        # Source gates must prefer this checkout, then declared discovery roots and the caller's path.
+        $pythonSearchPath = @([IO.Path]::GetFullPath((Join-Path $RepoRoot 'src')))
+        if ($Command.runner -eq 'python' -and $null -ne $Command.PSObject.Properties['python_path_roots']) {
+            $pythonSearchPath += @($Command.python_path_roots | ForEach-Object {
+                [IO.Path]::GetFullPath((Join-Path $RepoRoot ([string]$_)))
+            })
+        }
+        if ($null -ne $originalPythonPath) { $pythonSearchPath += $originalPythonPath }
+        [Environment]::SetEnvironmentVariable(
+            'PYTHONPATH', ($pythonSearchPath -join [IO.Path]::PathSeparator), 'Process'
+        )
         if ($Command.runner -eq 'python') {
             $arguments = @(
                 @($Command.arguments) | ForEach-Object {
                     ([string]$_).Replace('{python}', $PythonExe)
                 }
             )
-            $hasPythonPathRoots = $null -ne $Command.PSObject.Properties['python_path_roots']
-            $originalPythonPath = [Environment]::GetEnvironmentVariable('PYTHONPATH', 'Process')
+            $argumentFile = $null
             try {
-                # Source gate children must import the selected checkout even
-                # when the supplied interpreter has another editable install.
-                $pythonSearchPath = @([IO.Path]::GetFullPath((Join-Path $RepoRoot 'src')))
-                if ($hasPythonPathRoots) {
-                    # Preserve the discovery roots used by explicit unittest modules.
-                    $pythonSearchPath += @($Command.python_path_roots | ForEach-Object {
-                        [IO.Path]::GetFullPath((Join-Path $RepoRoot ([string]$_)))
+                if ($arguments.Count -gt 3 -and ($arguments[0..2] -join '|') -eq '-m|ruff|check') {
+                    # Ruff's official argfile protects the resolved child
+                    # command from CreateProcessW's command-line limit too.
+                    $argumentFile = [IO.Path]::GetTempFileName()
+                    [IO.File]::WriteAllLines($argumentFile, [string[]]@($arguments | Select-Object -Skip 3),
+                        [Text.UTF8Encoding]::new($false))
+                    $arguments = @('-m', 'ruff', 'check', '--', ('@' + $argumentFile))
+                } elseif ($arguments.Count -gt 1 -and
+                    $arguments[0] -in @('tools/repository/verify_development_standards.py',
+                        'tools/repository/verify_repository_text_bytes.py') -and $arguments[1] -eq '--path') {
+                    $paths = @(for ($index = 1; $index -lt $arguments.Count; $index += 2) {
+                        if ($arguments[$index] -ne '--path' -or $index + 1 -ge $arguments.Count) {
+                            throw 'Changed-path projection is malformed.'
+                        }
+                        $arguments[$index + 1]
                     })
+                    $argumentFile = [IO.Path]::GetTempFileName()
+                    [IO.File]::WriteAllText($argumentFile, (ConvertTo-Json -InputObject $paths -Compress),
+                        [Text.UTF8Encoding]::new($false))
+                    $arguments = @($arguments[0], '--changed-paths-file', $argumentFile)
                 }
-                if ($null -ne $originalPythonPath) { $pythonSearchPath += $originalPythonPath }
-                [Environment]::SetEnvironmentVariable(
-                    'PYTHONPATH', ($pythonSearchPath -join [IO.Path]::PathSeparator), 'Process'
-                )
-                $argumentFile = $null
-                try {
-                    if ($arguments.Count -gt 3 -and ($arguments[0..2] -join '|') -eq '-m|ruff|check') {
-                        # Ruff's official argfile protects the resolved child
-                        # command from CreateProcessW's command-line limit too.
-                        $argumentFile = [IO.Path]::GetTempFileName()
-                        [IO.File]::WriteAllLines($argumentFile, [string[]]@($arguments | Select-Object -Skip 3),
-                            [Text.UTF8Encoding]::new($false))
-                        $arguments = @('-m', 'ruff', 'check', '--', ('@' + $argumentFile))
-                    } elseif ($arguments.Count -gt 1 -and
-                        $arguments[0] -eq 'tools/repository/verify_development_standards.py' -and $arguments[1] -eq '--path') {
-                        $paths = @(for ($index = 1; $index -lt $arguments.Count; $index += 2) {
-                            if ($arguments[$index] -ne '--path' -or $index + 1 -ge $arguments.Count) {
-                                throw 'Development-standards changed-path projection is malformed.'
-                            }
-                            $arguments[$index + 1]
-                        })
-                        $argumentFile = [IO.Path]::GetTempFileName()
-                        [IO.File]::WriteAllText($argumentFile, (ConvertTo-Json -InputObject $paths -Compress),
-                            [Text.UTF8Encoding]::new($false))
-                        $arguments = @($arguments[0], '--changed-paths-file', $argumentFile)
-                    }
-                    & $PythonExe @arguments
-                } finally {
-                    if ($argumentFile) { Remove-Item -LiteralPath $argumentFile }
-                }
+                & $PythonExe @arguments
             } finally {
-                if ($null -eq $originalPythonPath) {
-                    [Environment]::SetEnvironmentVariable('PYTHONPATH', [NullString]::Value, 'Process')
-                } else {
-                    [Environment]::SetEnvironmentVariable('PYTHONPATH', $originalPythonPath, 'Process')
-                }
+                if ($argumentFile) { Remove-Item -LiteralPath $argumentFile }
             }
         } else {
             $scriptPath = Join-Path $RepoRoot ([string]$Command.script)
@@ -749,27 +745,15 @@ function Invoke-GateCatalogCommand {
                     $parameters[$property.Name] = $value
                 }
             }
-            $originalPythonPath = [Environment]::GetEnvironmentVariable('PYTHONPATH', 'Process')
-            try {
-                $pythonSearchPath = @([IO.Path]::GetFullPath((Join-Path $RepoRoot 'src')))
-                if ($null -ne $originalPythonPath) { $pythonSearchPath += $originalPythonPath }
-                [Environment]::SetEnvironmentVariable(
-                    'PYTHONPATH', ($pythonSearchPath -join [IO.Path]::PathSeparator), 'Process'
-                )
-                & $scriptPath @parameters
-            } finally {
-                if ($null -eq $originalPythonPath) {
-                    [Environment]::SetEnvironmentVariable('PYTHONPATH', [NullString]::Value, 'Process')
-                } else {
-                    [Environment]::SetEnvironmentVariable('PYTHONPATH', $originalPythonPath, 'Process')
-                }
-            }
+            & $scriptPath @parameters
         }
         if ($LASTEXITCODE -ne 0) {
             throw "Gate catalog command failed with exit code $LASTEXITCODE."
         }
     } finally {
-        Pop-Location
+        try {
+            [Environment]::SetEnvironmentVariable('PYTHONPATH', ($originalPythonPath ?? [NullString]::Value), 'Process')
+        } finally { Pop-Location }
     }
 }
 
@@ -815,12 +799,6 @@ function Test-DocumentationPath {
     param([Parameter(Mandatory)][string]$Path)
     return [IO.Path]::GetExtension($Path).Equals('.md', [StringComparison]::OrdinalIgnoreCase) -or
         $Path -match '^(?:(?:projects|integrations)/[^/]+/)?docs/history/[^/]+/[^/]+\.txt$'
-}
-
-
-function Get-GateOwnerChangedPaths {
-    param([Parameter(Mandatory)]$Route, [AllowEmptyCollection()][string[]]$ChangedPaths)
-    return (Get-ChangedRouteReason -Route $Route -Paths $ChangedPaths -CollectPaths).Paths
 }
 
 function ConvertTo-GateExecutionCommand {

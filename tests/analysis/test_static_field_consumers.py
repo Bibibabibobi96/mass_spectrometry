@@ -69,10 +69,10 @@ class StaticFieldConsumersTests(unittest.TestCase):
                     units={"length":"mm","potential":"V","electric_field":"V/m"},
                     point_count=3,row_count=6,members=members)),encoding="utf-8")
             result=subprocess.run([sys.executable,'-B','-m','msplatform.cli',
-                'rf-stationary','compare','--reference',str(root/'a/index.json'),'--candidate',str(root/'b/index.json'),'--output',str(root/'out.json'),
+                'rf-stationary','compare','--reference',str(root/'a/index.json'),'--candidate',str(root/'b/index.json'),'--output',str(root/'out-indexed.json'),
                 '--comparison-authority',str(root/'authority.json')],cwd=ROOT,capture_output=True,text=True,encoding='utf-8',timeout=60,check=False)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-            value=json.loads((root/'out.json').read_text(encoding='utf-8'))
+            value=json.loads((root/'out-indexed.json').read_text(encoding='utf-8'))
             self.assertEqual(value,historical)
             from msplatform.results.rf_stationary_samples import load_stationary_field_output_csv
             with self.assertRaises(ValueError):

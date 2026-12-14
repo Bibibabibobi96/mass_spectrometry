@@ -995,14 +995,23 @@ function Invoke-IndependentGateStageGroup {
                 $groupSucceeded = $false
             }
         }
-        foreach ($recordName in @($records.Keys)) {
+        # Child outcomes were already published before cleanup. Its resulting
+        # retention flags describe one boundary and become visible atomically.
+        if ($null -ne $Summary -and $records.Count -gt 0) {
             try {
-                Set-GateStageResult -Summary $Summary -Name $recordName -Result @{
-                    log_retained = (Test-Path -LiteralPath $records[$recordName].LogPath)
+                foreach ($stage in $Summary.Document.stages) {
+                    if ($records.ContainsKey($stage.name)) {
+                        try { $stage.log_retained = Test-Path -LiteralPath $records[$stage.name].LogPath }
+                        catch {
+                            if ($groupSucceeded) { throw }
+                            Write-Warning "Gate log retention could not be inspected for $($stage.name): $_" -WarningAction Continue
+                        }
+                    }
                 }
+                Write-GateRunSummary -Summary $Summary
             } catch {
                 if (-not $groupSucceeded) {
-                    Write-Warning "Gate log retention could not be recorded; original group failure is retained: $_"
+                    Write-Warning "Gate log retention could not be recorded; original group failure is retained: $_" -WarningAction Continue
                 } else { throw }
             }
         }

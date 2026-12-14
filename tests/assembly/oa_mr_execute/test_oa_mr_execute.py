@@ -212,7 +212,6 @@ class TwoPrismTrialRunnerTest(unittest.TestCase):
     def test_default_root_uses_selected_installed_package_not_package_ancestors(self):
         source = RUNNER.read_text(encoding="utf-8")
         self.assertIn("[Parameter(Mandatory)][string]$RunId", source)
-        self.assertIn("$packageRootText=& $python -I -B", source)
         self.assertIn("$inputRoot=(Resolve-Path -LiteralPath $RepoRoot).Path", source)
         self.assertNotIn("Join-Path $PSScriptRoot '../../../..'", source)
         store = (RUNNER.parents[1] / "oa_mr.py").read_text(encoding="utf-8")

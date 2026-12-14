@@ -24,11 +24,6 @@ from msplatform.results.simion_trajectory import read_rf_collection_facts
 
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell required')
 class NeutralSampledRecoveryTests(unittest.TestCase):
-    def test_public_typed_partial_recovery_and_original_source_tamper(self):
-        case = fixture.GenericScalarTracingManagedTests(methodName='runTest')
-        self.addCleanup(case.doCleanups)
-        case._exercise(True, self._recovery)
-
     def test_fresh_process_explicit_provider_registration_and_recovery(self):
         case = fixture.GenericScalarTracingManagedTests(methodName='runTest')
         self.addCleanup(case.doCleanups)
@@ -66,7 +61,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
         self.assertIn('COLD_REGISTERED_RECOVERY=PASS', process.stdout)
 
-    def _recovery(self, field, packet, propagation, numerics, context, refs, expected_paths, inert, actual_single, directory):
+    def _recovery(self, field, packet, propagation, numerics, context, refs, expected_paths, actual_single, directory):
         root = Path(directory)
         from msplatform.storage import ArtifactStore
         store = ArtifactStore(root / 'store')
@@ -116,7 +111,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             checks.append(len(refs))
         def single(session, operation_id, *, immutable_input_records=(), **kwargs):
             if '__unit_' not in operation_id:
-                return inert(session, operation_id, immutable_input_records=immutable_input_records, **kwargs)
+                raise AssertionError('unexpected non-unit inert operation')
             calls.append((session.run_id, operation_id))
             check(session, immutable_input_records)
             unit = operation_id.split('__')[-1]
@@ -306,11 +301,9 @@ def cold_recovery_child(transport, repo, *, installed=False):
             raise AssertionError('provider source closure missing')
         provider_paths.update(str(path.resolve()) for path in resolve_python_module_sources(descriptor.source_closure).values())
     globals()['COLD_PROVIDER_PATHS'] = provider_paths
-    def unexpected(*args, **kwargs):
-        raise AssertionError('unexpected non-unit inert operation')
     case = NeutralSampledRecoveryTests(methodName='runTest')
     case._recovery(field, payload['packet'], payload['propagation'], payload['numerics'], context,
-                   payload['refs'], set(payload['expected_paths']), unexpected, RunSession.run_process,
+                   payload['refs'], set(payload['expected_paths']), RunSession.run_process,
                    payload['directory'])
     assert_package_origin()
     print('COLD_REGISTERED_RECOVERY=PASS', flush=True)

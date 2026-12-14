@@ -8004,7 +8004,7 @@ class InstalledScientificCoreTests(unittest.TestCase):
 
         tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
         method = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
-                      and node.name == "test_wheel_and_sdist_install_and_compute_outside_worktree")
+                      and node.name == "verify_wheel_and_sdist_install_and_compute_outside_worktree")
         keyword = next(node for node in ast.walk(method) if isinstance(node, ast.keyword)
                        and node.arg == "author_source_roots")
         global_site = Path(sys.base_prefix) / "Lib/site-packages"
@@ -9352,7 +9352,12 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
 
 
-    def test_wheel_and_sdist_install_and_compute_outside_worktree(self) -> None:
+    def verify_single_wheel_smoke_outside_worktree(self) -> None:
+        self.verify_wheel_and_sdist_install_and_compute_outside_worktree(smoke=True)
+
+    def verify_wheel_and_sdist_install_and_compute_outside_worktree(self, *, smoke: bool = False) -> None:
+        # The gate selects these two methods by name; ordinary unittest
+        # discovery retains the source and fixture checks without building.
         self.assertEqual(sys.version_info[:2], (3, 11), 'Python 3.11 is required')
         # Fixtures run against this checkout; wheel consumers run separately off-checkout.
         import msplatform
@@ -9363,8 +9368,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             f"Installation test driver must import this checkout: set PYTHONPATH to {expected_driver.parents[1]}.",
         )
         config = tomllib.loads((REPO_ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
-        scalar_adapter = self.scalar_adapter_probe_fixture()
-        retained = os.environ.get('MASS_SPECTROMETRY_INSTALLED_CORE_ARTIFACT_DIR')
+        scalar_adapter = None if smoke else self.scalar_adapter_probe_fixture()
+        retained = None if smoke else os.environ.get('MASS_SPECTROMETRY_INSTALLED_CORE_ARTIFACT_DIR')
         if retained:
             retained = Path(retained)
             self.assertTrue(retained.is_absolute(), 'Retained build directory must be explicit and absolute')
@@ -9378,7 +9383,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             environment = {key: value for key, value in os.environ.items()
                            if key.upper() not in {'PYTHONPATH', 'PYTHONHOME'}}
             environment.update(PIP_DISABLE_PIP_VERSION_CHECK='1', PYTHONNOUSERSITE='1')
-            if not retained and os.environ.get('MASS_SPECTROMETRY_INSTALLED_CORE_CI_FAILURE_ROOT'):
+            if not smoke and not retained and os.environ.get('MASS_SPECTROMETRY_INSTALLED_CORE_CI_FAILURE_ROOT'):
                 ci_diagnostics = root / 'ci-diagnostics'
                 ci_diagnostics.mkdir()
                 environment['MASS_SPECTROMETRY_INSTALLED_CORE_ARTIFACT_DIR'] = str(ci_diagnostics)
@@ -9412,8 +9417,10 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                         for name in b_resources}
             (root / 'installed_b_resource_hashes.json').write_text(json.dumps(b_hashes, sort_keys=True), encoding='utf8')
             builder = root / 'builder'
-            consumers = (root / 'consumer-wheel', root / 'consumer-sdist-rebuilt')
-            with ThreadPoolExecutor(max_workers=3) as executor:
+            consumers = (root / 'consumer-wheel',)
+            if not smoke:
+                consumers += (root / 'consumer-sdist-rebuilt',)
+            with ThreadPoolExecutor(max_workers=1 + len(consumers)) as executor:
                 creations = [executor.submit(self.run_command,
                     [sys.executable, '-m', 'venv', str(location)], cwd=root, environment=environment)
                     for location in (builder, *consumers)]
@@ -9432,12 +9439,48 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             print('INSTALLED_CORE_BUILD_TOOLS=' + tool_metadata.strip())
             output = root / 'distribution'
             output.mkdir()
-            hook = ('from setuptools.build_meta import build_wheel,build_sdist;'
-                    'import sys;output=sys.argv[1];build_wheel(output);build_sdist(output)')
+            hook = ('from setuptools.build_meta import build_wheel;'
+                    'import sys;output=sys.argv[1];build_wheel(output)')
+            if not smoke:
+                hook += ';from setuptools.build_meta import build_sdist;build_sdist(output)'
             self.run_command([build_python, '-c', hook, str(output)], cwd=source, environment=environment)
             wheel, = output.glob('*.whl')
-            sdist, = output.glob('*.tar.gz')
             expected_schemas = self.inspect_wheel(wheel, source=source)
+            if smoke:
+                source.rename(root / 'source-offline')
+                consumer_python = str(consumers[0] / python_name)
+                self.run_command([consumer_python, '-m', 'pip', 'install', '--no-index', '--find-links', str(wheelhouse),
+                                  '-c', str(REPO_ROOT / 'requirements-lock.txt'), str(wheel)],
+                                 cwd=root, environment=environment, timeout=300)
+                probe = """
+from importlib.metadata import distribution
+from pathlib import Path
+import sys
+import sysconfig
+
+import msplatform
+from msplatform.components.registry import _BUILTINS, provider_descriptor
+from msplatform.examples import load_example_document
+
+installed = distribution('mass-spectrometry-analysis')
+site = Path(sysconfig.get_path('purelib')).resolve()
+assert Path(installed.locate_file('')).resolve() == site, installed
+assert Path(msplatform.__file__).resolve() == site / 'msplatform' / '__init__.py', msplatform.__file__
+entry, = (entry for entry in installed.entry_points
+          if entry.group == 'console_scripts' and entry.name == 'msplatform')
+assert entry.value == 'msplatform.cli:main', entry
+for provider in _BUILTINS:
+    assert provider_descriptor(provider).provider_id == provider
+assert load_example_document('oa_split_tof_native_small_v1')
+sys.argv = ['msplatform', '--help']
+entry.load()()
+"""
+                result = self.run_command([consumer_python, '-I', '-B', '-c', probe],
+                    cwd=root, environment=environment, timeout=120)
+                self.assertIn('usage: msplatform', result)
+                _verify_source_snapshot(self, REPO_ROOT, root / 'source-offline', checkout_before, source_inventory)
+                return
+            sdist, = output.glob('*.tar.gz')
             rebuilt_wheel = self.rebuild_sdist(sdist, wheel, root, build_python, environment)
             history_fixture_rel = 'tests/contracts/test_support/historical_mass_fixture.py'
             history_fixture_bytes = (source / history_fixture_rel).read_bytes()

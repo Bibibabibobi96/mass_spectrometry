@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import tempfile
 import unittest
@@ -9,7 +10,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools.repository import verify_repository_text_bytes as text_gate
-from tools.repository.verify_repository_text_bytes import carriage_return_paths
 
 
 class RepositoryTextBytesTests(unittest.TestCase):
@@ -41,7 +41,17 @@ class RepositoryTextBytesTests(unittest.TestCase):
                 check=True,
                 timeout=30,
             )
-            self.assertEqual(carriage_return_paths(root), [Path("bad.json")])
+            changed = root / "changed.json"
+            changed.write_text(json.dumps(["clean.json", "fixtures/frozen.json", "retired.json"]), encoding="utf-8")
+            narrowed = ["text_gate", "--repo-root", str(root), "--changed-paths-file", str(changed)]
+            with patch("sys.argv", narrowed), redirect_stdout(StringIO()):
+                with patch.object(Path, "read_bytes", autospec=True, side_effect=Path.read_bytes) as reads:
+                    text_gate.main()
+                    self.assertEqual([call.args[0] for call in reads.call_args_list], [root / "clean.json"])
+                (root / "new.json").write_bytes(b"{}\r\n")
+                changed.write_text('["new.json"]', encoding="utf-8")
+                with self.assertRaisesRegex(SystemExit, "new.json"):
+                    text_gate.main()
             with patch("sys.argv", ["text_gate", "--repo-root", str(root)]):
                 with patch.object(text_gate, "_git", wraps=text_gate._git) as git_calls:
                     with self.assertRaisesRegex(SystemExit, "bad.json"):

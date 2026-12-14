@@ -114,11 +114,23 @@ function Get-ChangedRepositoryPaths {
         throw 'Changed-files gate cannot determine Git HEAD; pass -ChangedPath explicitly.'
     }
     $script:changedPathSource = "GIT_DIFF_BASE=HEAD:$head;UNTRACKED=git_ls_files"
-    $tracked = @(& git -C $repoRoot diff --name-only --no-renames --diff-filter=ACMRD HEAD)
-    if ($LASTEXITCODE -ne 0) { throw 'git diff for changed-files gate failed.' }
-    $untracked = @(& git -C $repoRoot ls-files --others --exclude-standard)
-    if ($LASTEXITCODE -ne 0) { throw 'git ls-files for changed-files gate failed.' }
-    return @($tracked + $untracked | Where-Object { $_ } | ForEach-Object { $_.Replace('\', '/') } | Sort-Object -Unique)
+    $encoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $changes = (& git -C $repoRoot diff --name-status --no-renames --diff-filter=ACMRD -z HEAD) -join "`n"
+        if ($LASTEXITCODE -ne 0) { throw 'git diff for changed-files gate failed.' }
+        $untracked = (& git -C $repoRoot ls-files --others --exclude-standard -z) -join "`n"
+        if ($LASTEXITCODE -ne 0) { throw 'git ls-files for changed-files gate failed.' }
+    } finally { [Console]::OutputEncoding = $encoding }
+    $changes = $changes -split [char]0
+    $untracked = @($untracked -split [char]0 | Where-Object { $_ })
+    $script:addedPackageInputs = $untracked
+    $tracked = @(for ($i=0; $i -lt $changes.Count-1; $i+=2) {
+        $path = $changes[$i+1]
+        if ($changes[$i] -eq 'A') { $script:addedPackageInputs += $path }
+        $path
+    })
+    return @($tracked + $untracked | Sort-Object -Unique)
 }
 
 function Test-AnyPath {
@@ -126,20 +138,6 @@ function Test-AnyPath {
     return @($script:changedPaths | Where-Object $Predicate).Count -gt 0
 }
 
-
-function Invoke-ChangedGateStage {
-    param(
-        [Parameter(Mandatory)][string]$Name,
-        [Parameter(Mandatory)][string]$Reason,
-        [Parameter(Mandatory)][scriptblock]$Action,
-        [string]$ResourceRole='GATE', [string]$ResourceStage=''
-    )
-    $changedStageAction = $Action
-    Invoke-RecordedGateStage -Name $Name -Reason $Reason -Summary $gateSummary -ResourceRole $ResourceRole -ResourceStage $ResourceStage -Action {
-        & $changedStageAction
-        if ($LASTEXITCODE -ne 0) { throw "Changed-files gate stage failed: $Name" }
-    }
-}
 
 function Skip-ChangedGateStage {
     param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Reason)
@@ -187,7 +185,7 @@ function Invoke-ChangedStageGroup {
         -InternalRequestParameter '-InternalRequestPath' `
         -InvokeInlineStage {
             param($item)
-            Invoke-ChangedGateStage $item.Name $item.Reason $item.Action -ResourceRole $item.ResourceRole -ResourceStage $item.ResourceStage
+            Invoke-RecordedGateStage -Name $item.Name -Reason $item.Reason -Summary $gateSummary -Action $item.Action -ResourceRole $item.ResourceRole -ResourceStage $item.ResourceStage
         } `
         -InvokeSkipStage {
             param($item)
@@ -275,9 +273,7 @@ if ($FullScope) {
         if (-not $hasSpecificMatches) {
             foreach ($route in $ownerRoutes) {
                 foreach ($match in $route.matches) {
-                    if ($null -ne $match.PSObject.Properties['exact'] -and (Test-Path -LiteralPath (Join-Path $repoRoot $match.exact) -PathType Leaf)) {
-                        [string]$match.exact
-                    } elseif ($null -ne $match.PSObject.Properties['prefix'] -and
+                    if ($null -ne $match.PSObject.Properties['prefix'] -and
                         (Test-Path -LiteralPath (Join-Path $repoRoot $match.prefix) -PathType Container)) {
                         Get-ChildItem -LiteralPath (Join-Path $repoRoot $match.prefix) -File -Recurse | Where-Object {
                             $_.Extension -in @('.py','.ps1','.m','.lua','.gem') -and $_.FullName -notmatch '[\\/]docs[\\/]history[\\/]'
@@ -290,6 +286,24 @@ if ($FullScope) {
     $changedPaths = @($ownerSources | Sort-Object -Unique)
 } else {
     $changedPaths = @(Get-ChangedRepositoryPaths)
+}
+$distribution = $routes | Where-Object stage -eq 'installed_distribution'
+if ($distribution -and -not $FullScope -and -not $ownerScope -and
+    (Get-ChangedRouteReason -Route $distribution -Paths $changedPaths) -ne 'distribution_definition_changed') {
+    $packagePaths = @($changedPaths | Where-Object { $_ -like 'src/msplatform/*' })
+    $dataPaths = @($packagePaths | Where-Object { $_ -notlike '*.py' })
+    $packaged = @()
+    if ($dataPaths.Count) {
+        $packaged = ConvertTo-Json -InputObject $dataPaths -Compress | & $PythonExe -IBS -X utf8 -c 'import json,sys; from pathlib import Path; root=Path(sys.argv[1]); sys.path.insert(0,str(root)); from tools.repository.build_architecture_inventory import package_memberships; print(json.dumps(sorted(package_memberships(root,json.load(sys.stdin)))))' $repoRoot
+        if ($LASTEXITCODE) { throw 'Cannot determine packaged data members.' }
+        $packaged = @($packaged | ConvertFrom-Json)
+    }
+    $distribution.matches += @(($packaged + @($packagePaths | Where-Object {
+        $file = Join-Path $repoRoot $_
+        $_ -notlike '*/docs/*' -and (-not (Test-Path -LiteralPath $file -PathType Leaf) -or ($_ -like '*.py' -and
+            ($ChangedPath.Count -or $_ -in $script:addedPackageInputs -or
+                (Select-String -Quiet -LiteralPath $file -Pattern 'importlib|pkgutil|__import__|entry_points'))))
+    })) | Sort-Object -Unique | ForEach-Object { [pscustomobject]@{exact=$_; reason='installed_member_changed'} })
 }
 $codeExtensions = @('.py', '.ps1', '.m', '.lua', '.gem')
 $hasCodeChange = $FullScope -or (Test-AnyPath {
@@ -304,7 +318,8 @@ $existingPythonFiles = @(
 $hasDocumentationChange = $FullScope -or (Test-AnyPath {
     Test-DocumentationPath $_
 })
-$isDocumentationOnly = -not $ownerScope -and -not $FullScope -and $changedPaths.Count -gt 0 -and -not (Test-AnyPath {
+$isDocumentationOnly = -not $ownerScope -and -not $FullScope -and $changedPaths.Count -gt 0 -and
+    (-not $distribution -or -not (Get-ChangedRouteReason -Route $distribution -Paths $changedPaths)) -and -not (Test-AnyPath {
     # The standards' rule document is also a policy change, not the prose-only fast path.
     -not (Test-DocumentationPath $_) -or $_ -eq 'docs/DEVELOPMENT_STANDARDS.md'
 })
@@ -317,7 +332,10 @@ $knownTestRoots = @(
 $stageItems = [ordered]@{}
 
 Add-ChangedStageItem 'repository_hygiene' (-not $repositoryScope) 'changed_scope' 'stdlib'
-Add-ChangedStageItem 'repository_text_bytes' $true 'always' 'stdlib'
+$narrowTextBytes = $changedPathSource -like 'GIT_DIFF_BASE=HEAD:*' -and -not (Test-AnyPath {
+    $_ -match '(^|/)\.gitattributes$|^tools/repository/(?:verify_repository_text_bytes\.py|verify\.ps1|gate_catalog_support\.ps1)$'
+})
+Add-ChangedStageItem 'repository_text_bytes' (-not $narrowTextBytes -or $changedPaths.Count -gt 0) 'checkout_text_bytes' 'stdlib'
 $documentationReason = if ($hasDocumentationChange) {
     'documentation_or_project_docs_changed'
 } else {
@@ -465,7 +483,8 @@ foreach ($route in $routes) {
         Get-ChangedRouteReason -Route $route -Paths $changedPaths
     }
     if ($reason) {
-        $command = if (($repositoryScope -or $ownerScope) -and
+        $command = if (($repositoryScope -or $ownerScope -or
+            ($name -eq 'installed_distribution' -and ($FullScope -or $reason -eq 'distribution_definition_changed'))) -and
             $null -ne $route.PSObject.Properties['repository_gate_command']) {
             $route.repository_gate_command
         } else { $route.command }
@@ -651,6 +670,29 @@ if (Test-AssemblyContractsCoveredByIntegration -Items $stageItems -Routes $route
     $stageItems['assembly_contracts'].Reason = 'executed_in_instrument_assembly'
 }
 
+# The vector comparison test needs only src/, not the OA wrapper's extra
+# test roots. Share it only when the compiled OA source suite actually owns it.
+$comparison = $stageItems['static_field_comparison_tests']
+$oaOwner = 'orthogonal_accelerator__single_reflection_tof_static'
+$vectorTest = 'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_compare_vector_field_samples'
+if ($null -ne $comparison -and $comparison.Run -and
+    (Test-GateItemUnittestCommand $comparison) -and $vectorTest -cin $comparison.Command.arguments -and
+    @($stageItems.Values | Where-Object {
+        $item = $_
+        if (-not $item.Run -or ($item.Name -cne $oaOwner -and $partitionParents[$item.Name] -cne $oaOwner) -or
+            $item.DependencyProfile -cne $comparison.DependencyProfile -or $item.ResourceRole -cne $comparison.ResourceRole) { return $false }
+        if (Test-GateItemUnittestCommand $item) {
+            return $vectorTest -cin @($item.Command.arguments | Select-Object -Skip 2 | ForEach-Object {
+                $_.Replace('/', '.') -creplace '\.py$', ''
+            })
+        }
+        return $item.Command.runner -ceq 'powershell' -and $item.Command.script -ceq 'tools/repository/oatof_verify.ps1' -and
+            $null -ne $item.Command.parameters.PSObject.Properties['SelectedTestModules'] -and
+            $vectorTest -cin $item.Command.parameters.SelectedTestModules
+    }).Count) {
+    $comparison.Command.arguments = @($comparison.Command.arguments | Where-Object { $_ -cne $vectorTest })
+}
+
 # Logical analysis routes remain independently selected. Execute their short
 # unittest modules together, keeping stdlib-only work out of locked batches.
 foreach ($profile in @('stdlib', 'locked')) {
@@ -673,7 +715,9 @@ $stageItems['repository_hygiene'].Command = @{
     runner = 'powershell'; script = 'tools/repository/verify_repository_hygiene.ps1'
 }
 $stageItems['repository_text_bytes'].Command = @{
-    runner = 'python'; arguments = @('tools/repository/verify_repository_text_bytes.py')
+    runner = 'python'; arguments = @('tools/repository/verify_repository_text_bytes.py') + $(if ($narrowTextBytes) {
+        @($changedPaths | ForEach-Object { '--path'; $_ })
+    } else { @() })
 }
 $stageItems['documentation'].Command = @{
     runner = 'powershell'; script = 'tools/repository/verify_documentation.ps1'
@@ -703,21 +747,9 @@ if ($stageItems['ruff_changed_python'].Run) {
         $item.RequiresStages = @(@($item.RequiresStages) + @('ruff_changed_python') | Sort-Object -Unique)
     }
 }
-# Source-wide discovery and explicit/partitioned InstalledCore both build
-# packages. Let already-selected, cheap source guards reject before that work.
-# Do not request extra checks or change Repository's keep-going policy.
-if (-not $repositoryScope) {
-    $sourceChecks = @(@('development_standards', 'ruff_changed_python') | Where-Object { $stageItems[$_].Run })
-    foreach ($item in $stageItems.Values) {
-        if (-not $item.Run -or -not (Test-GateItemUnittestCommand -Item $item)) { continue }
-        $modules = @($item.Command.arguments | Select-Object -Skip 2)
-        $ownsInstalledCore = 'tests/contracts/test_installed_scientific_core.py' -in $modules -or
-            'tests.contracts.test_installed_scientific_core' -in $modules -or
-            ($item.Name -eq 'machine_contracts' -and $modules -contains 'discover')
-        if ($ownsInstalledCore) {
-            $item.RequiresStages = @(@($item.RequiresStages) + $sourceChecks | Sort-Object -Unique)
-        }
-    }
+if (-not $repositoryScope -and $stageItems.Contains('installed_distribution') -and $stageItems['installed_distribution'].Run) {
+    $stageItems['installed_distribution'].RequiresStages = @(
+        @('development_standards', 'ruff_changed_python') | Where-Object { $stageItems[$_].Run })
 }
 $stageItems['ruff_changed_python'].Command = @{
     runner = 'python'
@@ -841,26 +873,18 @@ $gateSummary.Document.checkout = if ($consumePlan) { $resolvedPlan.checkout } el
         -IgnorePaths @($SummaryPath)
 }
 Write-GateRunSummary -Summary $gateSummary
-foreach ($name in @('repository_hygiene', 'repository_text_bytes')) {
-    if (-not $stageItems[$name].Run) { continue }
-    try { Invoke-ChangedGateStage $name $stageItems[$name].Reason $stageItems[$name].Action }
+# Documentation enumerates the repository before test stages can create scratch fixtures.
+foreach ($name in @('repository_hygiene', 'repository_text_bytes', 'documentation')) {
+    $item = $stageItems[$name]
+    if (-not $item.Run) {
+        if ($name -eq 'documentation') { Skip-ChangedGateStage $name $item.Reason }
+        continue
+    }
+    try { Invoke-RecordedGateStage -Name $name -Reason $item.Reason -Summary $gateSummary -Action $item.Action }
     catch {
         if (-not $repositoryScope -or $_.Exception -is [Management.Automation.PipelineStoppedException]) { throw }
         if ($null -eq $gateFailure) { $gateFailure = $_ }
     }
-}
-
-# Documentation recursively enumerates the repository and therefore runs
-# exclusively before any test stage can create randomized repo/.tmp fixtures.
-$documentation = $stageItems['documentation']
-if ($documentation.Run) {
-    try { Invoke-ChangedGateStage $documentation.Name $documentation.Reason $documentation.Action }
-    catch {
-        if (-not $repositoryScope -or $_.Exception -is [Management.Automation.PipelineStoppedException]) { throw }
-        if ($null -eq $gateFailure) { $gateFailure = $_ }
-    }
-} else {
-    Skip-ChangedGateStage $documentation.Name $documentation.Reason
 }
 
 if ($isDocumentationOnly) {

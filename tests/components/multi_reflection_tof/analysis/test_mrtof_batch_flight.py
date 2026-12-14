@@ -42,7 +42,7 @@ class MrtofBatchFlightTest(unittest.TestCase):
             parent_paths = [*logs, *(Path(d["events_path"]) for d in declarations)]
             original = {path: path.read_bytes() for path in parent_paths}
             bootstrap = "import runpy,sys;sys.path.insert(0,sys.argv.pop(1));runpy.run_module(sys.argv.pop(1),run_name='__main__')"
-            def invoke(label, *, count=2, supplied=None, module="msplatform.applications.mr_batch_events"):
+            def invoke(label, *, count=2, supplied=None):
                 arguments = ["merge", "--particle-count", str(count), "--particle-id-min", "97",
                              "--output", str(root / (label + ".log")), "--receipt", str(root / (label + ".json"))]
                 for index, log in enumerate(logs):
@@ -50,7 +50,7 @@ class MrtofBatchFlightTest(unittest.TestCase):
                 for declaration in declarations if supplied is None else supplied:
                     arguments += ["--batch-scientific-output", json.dumps(declaration)]
                 return subprocess.run([sys.executable, "-I", "-B", "-c", bootstrap,
-                    str(source_root), module, *arguments], cwd=root,
+                    str(source_root), "msplatform.applications.mr_batch_events", *arguments], cwd=root,
                     timeout=30, capture_output=True, text=True, check=False)
             actual = invoke("current")
             self.assertEqual(actual.returncode, 0, actual.stdout + actual.stderr)
@@ -88,9 +88,6 @@ class MrtofBatchFlightTest(unittest.TestCase):
             self.assertIn("trajectory ID is outside frozen batch", failed.stderr)
             for name in ("trajectory.json", "trajectory.log", "trajectory.trajectory.parquet"):
                 self.assertFalse((root / name).exists())
-            retired = invoke("retired", module="msplatform.backends.simion.mrtof_batch_flight")
-            self.assertNotEqual(retired.returncode, 0)
-            self.assertIn("No module named", retired.stderr)
             self.assertEqual({path: path.read_bytes() for path in parent_paths}, original)
             self.assertEqual(hashlib.sha256((root / "current.log").read_bytes()).hexdigest().upper(),
                              receipt["merged_log"]["sha256"])

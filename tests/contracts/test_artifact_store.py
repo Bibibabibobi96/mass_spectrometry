@@ -274,6 +274,15 @@ class ArtifactStoreTests(unittest.TestCase):
         self.assertEqual(self.store.collect(100)["released_bytes"], 0)
         self.assertEqual(self.store.find_asset("same")[0], identity)
 
+    def test_explicit_recovery_rejects_missing_or_blank_identity_before_store_access(self) -> None:
+        from msplatform.execution.owner import recover_store_stage
+
+        for selected in ({}, {"stage_asset_id": ""}, {"store_run_id": ""},
+                         {"stage_asset_id": "", "store_run_id": "run"},
+                         {"stage_asset_id": "stage", "store_run_id": ""}):
+            with self.subTest(selected=selected), self.assertRaisesRegex(ValueError, "exact"):
+                recover_store_stage(None, artifact_store=None, project="example", modes={"software"}, **selected)
+
     def test_explicit_recovery_validates_ready_stage_payload_without_republishing(self) -> None:
         from msplatform.execution.owner import recover_store_stage
 

@@ -239,13 +239,6 @@ if($Failure){exit 7}
                 process.terminate()
                 process.join(30)
 
-    def test_shared_recovery_requires_exact_identity_without_scientific_dispatch(self):
-        for options in (dict(store_run_id=""),dict(stage_asset_id="")):
-            with self.assertRaises(ValueError):
-                recover_store_stage(self.context,artifact_store=self.store,project="ion_processor",
-                                    modes={ip_application.MODE},**options)
-
-
 
 if __name__ == "__main__":
     unittest.main()

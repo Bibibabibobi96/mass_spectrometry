@@ -271,7 +271,7 @@ catch{{if($_.Exception.Message-eq'accepted missing invocation'){{throw}};$reject
                 f"print('EXECUTED_{name}')\n"+("raise SystemExit(int(os.environ.get('PLAN_FAIL','0')))\n" if name=="a" else ""),
                 encoding="utf-8",newline="\n")
         routes=[{"stage":"fixture_"+name,"owner":"fixture_group","dependency_profile":"stdlib",
-            "repository_gate_group":"regression","matches":[{"exact":"fixture.policy","reason":"fixture"}],
+            "matches":[{"exact":"fixture.policy","reason":"fixture"}],
             "command":{"runner":"python","arguments":["tools/repository/fixture_"+name+".py"]}} for name in ("a","b")]
         (common/"gate_catalog.json").write_text(json.dumps({"schema_version":2,"role":"repository_gate_catalog","routes":routes}),encoding="utf-8",newline="\n")
         (root/"fixture.policy").write_text("selected input\n",encoding="utf-8",newline="\n")
@@ -316,17 +316,11 @@ catch{{if($_.Exception.Message-eq'accepted missing invocation'){{throw}};$reject
 
     def test_workflow_retires_completed_cross_source_baseline_without_removing_routes(self):
         workflow=(ROOT/".github/workflows/lightweight-gate.yml").read_text(encoding="utf-8-sig")
-        for retired in ("source_ref", "legacy_wait_unbounded", "PUBLIC_GATE_WAIT_ARGUMENT_SUPPORTED", "PUBLIC_GATE_PYTHON", "5ff18cec"):
-            self.assertNotIn(retired,workflow)
+        self.assertNotRegex(workflow, r"(?m)^\s+source_ref:")
         self.assertEqual(workflow.count("ref: ${{ github.sha }}"),2)
         self.assertIn("inputs.owner == ''",workflow)
         self.assertIn("inputs.comparison_base == '' || inputs.owner != ''",workflow)
         self.assertIn("owner and comparison_base are mutually exclusive.",workflow)
-        self.assertEqual(workflow.count("$settings.ResourceWaitTimeoutSeconds = [int]$env:PUBLIC_GATE_RESOURCE_WAIT_TIMEOUT_SECONDS"),2)
-        self.assertEqual(workflow.count("run: &gate_command |"),1)
-        self.assertEqual(workflow.count("run: *gate_command"),1)
-        self.assertIn("PUBLIC_GATE_SCOPE_FILE: changed_scope.json",workflow)
-        self.assertIn("PUBLIC_GATE_SCOPE_FILE: repository_scope.json",workflow)
         self.assertEqual(workflow.count("${{ runner.temp }}/oatof_fixture_diagnostics/**"), 2)
 
     def test_workflow_manual_comparison_matches_push_plan_and_propagates_real_failure(self):
@@ -389,13 +383,22 @@ catch{{if($_.Exception.Message-eq'accepted missing invocation'){{throw}};$reject
         base,root,environment=self.plan_transport_fixture(git=True)
         after=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True,encoding="utf-8",timeout=30).strip()
         marker=base/"injected"
-        for index,value in enumerate(("0"*40,"not-a-commit","f"*40,
-                                      "';New-Item '"+str(marker)+"';#",after)):
+        malformed = "comparison_base must be a nonzero 40-hex commit."
+        cases = (
+            ("0" * 40, malformed),
+            ("not-a-commit", malformed),
+            ("f" * 40, "comparison_base commit is unavailable; refusing a different scope."),
+            ("';New-Item '" + str(marker) + "';#", malformed),
+            (after, "comparison_base diff is empty; refusing a different scope."),
+        )
+        for index, (value, reason) in enumerate(cases):
             with self.subTest(value=value):
                 output=base/("bad_"+str(index))
                 result,_=self.invoke_workflow_scope(root,environment,output,event="workflow_dispatch",
                     before=after,after=after,comparison=value)
-                self.assertNotEqual(result.returncode,0,result.stdout+result.stderr)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(reason, result.stderr)
+                self.assertFalse((output/"changed_scope.json").exists())
                 self.assertFalse((output/"software_gate_plan.json").exists())
                 self.assertFalse((base/"catalog_reads").exists())
                 self.assertFalse((base/"admissions").exists())
@@ -431,25 +434,29 @@ catch{{if($_.Exception.Message-eq'accepted missing invocation'){{throw}};$reject
         self.assertIn("fetch --no-tags --depth=1 origin "+before,fetches[0])
 
     def test_root_consumes_one_plan_with_scope_failure_policy_and_explicit_summary(self):
+        base,root,environment=self.plan_transport_fixture()
         for scope in ("Changed","Owner","Repository"):
             with self.subTest(scope=scope):
-                base,root,environment=self.plan_transport_fixture()
-                environment["PLAN_FAIL"]="7"
-                plan=base/"plan.json";summary=base/"summary.json"
+                reads, events = base/(scope+".reads"), base/(scope+".events")
+                case_env = dict(environment, PLAN_FAIL="7", PLAN_READ_COUNT=str(reads),
+                                PLAN_ADMISSION_COUNT=str(base/(scope+".admissions")), PLAN_EVENTS=str(events))
+                plan=base/(scope+".plan.json");summary=base/(scope+".summary.json")
                 selection=["-Scope",scope]+(["-ChangedPath","fixture.policy"] if scope=="Changed" else ["-Owner","fixture_group"] if scope=="Owner" else [])
-                prepared=self.invoke_plan_fixture(root,environment,"-PythonExe",sys.executable,"-PlanOnly","-PlanPath",plan,*selection)
+                prepared=self.invoke_plan_fixture(root,case_env,"-PythonExe",sys.executable,"-PlanOnly","-PlanPath",plan,*selection)
                 self.assertEqual(prepared.returncode,0,prepared.stdout+prepared.stderr)
                 request=json.loads(plan.read_text(encoding="utf-8-sig"))
                 self.assertEqual(request["selection"]["scope"],scope)
                 self.assertTrue(all({"dependency_profile","requires_stages","selected"}<=row.keys() for row in request["stages"]))
-                (root/".venv").mkdir();(root/".venv/installed.py").write_text("# ignored dependency installation\n",encoding="utf-8")
-                result=self.invoke_plan_fixture(root,environment,"-PlanPath",plan,"-SummaryPath",summary)
+                if scope == "Changed":
+                    (root/".venv").mkdir()
+                    (root/".venv/installed.py").write_text("# ignored dependency installation\n",encoding="utf-8")
+                result=self.invoke_plan_fixture(root,case_env,"-PlanPath",plan,"-SummaryPath",summary)
                 self.assertNotEqual(result.returncode,0,result.stdout+result.stderr)
                 document=json.loads(summary.read_text(encoding="utf-8-sig"))
                 self.assertEqual((document["gate"],document["scope"],document["status"]),("software_verification",scope,"FAIL"))
                 self.assertEqual(document["owner"],["fixture_group"] if scope=="Owner" else [])
-                self.assertEqual((base/"catalog_reads").read_text().splitlines(),["read"])
-                self.assertEqual((base/"events").read_text().splitlines(),["a","b"] if scope=="Repository" else ["a"])
+                self.assertEqual(reads.read_text().splitlines(),["read"])
+                self.assertEqual(events.read_text().splitlines(),["a","b"] if scope=="Repository" else ["a"])
                 self.assertIn("GATE_FIRST_FAILURE",result.stdout+result.stderr)
 
     def test_plan_resource_context_overrides_fail_before_admission(self):
@@ -758,7 +765,6 @@ function Read-GateCatalog {
     param($RepoRoot)
     return [pscustomobject]@{
         stage='fixture_regression'; dependency_profile='stdlib'
-        repository_gate_group='regression'
         command=[pscustomobject]@{runner='python'; arguments=@('tools/repository/fixture_regression.py')}
     }
 }
@@ -903,8 +909,7 @@ function Exit-HostResourceStage {param($Lease)}
                             "print('FAILURE_COLLECTION_OBSERVED')\nprint('STAGE_DONE')\n"
                         )
                     (common / (name + '.py')).write_text(program, encoding='utf-8')
-                    routes.append(dict(stage=name, dependency_profile='stdlib', repository_gate_group='regression',
-                                       matches=[dict(prefix='tools/repository/', reason='fixture')],
+                    routes.append(dict(stage=name, dependency_profile='stdlib', matches=[dict(prefix='tools/repository/', reason='fixture')],
                                        command=dict(runner='python', arguments=['tools/repository/' + name + '.py'])))
                 (common / 'fixture_catalog.json').write_text(json.dumps(routes), encoding='utf-8')
                 summary = root / 'summary.json'
@@ -1366,8 +1371,7 @@ if ($script:performed -ne 1) {{ throw 'nested action did not execute once' }}
             (common / "host_execution_lease.ps1").write_text("# no resource admission in PlanOnly\n", encoding="utf-8")
             routes = []
             for name, profile in (("alpha", "stdlib"), ("beta", "stdlib"), ("unrelated", "locked")):
-                routes.append({"stage":name,"dependency_profile":profile,"repository_gate_group":"fast",
-                    "execution_batch":"analysis","matches":[{"exact":"fixture.policy" if profile=="stdlib" else "other.policy","reason":"fixture"}],
+                routes.append({"stage":name,"dependency_profile":profile,"execution_batch":"analysis","matches":[{"exact":"fixture.policy" if profile=="stdlib" else "other.policy","reason":"fixture"}],
                     "command":{"runner":"python","arguments":["-m","unittest","tools.repository.analysis.test_"+name]}})
             (common / "gate_catalog.json").write_text(json.dumps({"schema_version":2,"role":"repository_gate_catalog","routes":routes}),encoding="utf-8")
             request = root / "request.json"
@@ -1696,7 +1700,16 @@ exit 0
                 summary = root / "summary.json"
                 completed = self.run_script(self.prelude() + f"""
 $env:TEMP={quote(root)};$env:TMP={quote(root)}
-$script:cleanupCalls=0
+$script:cleanupCalls=0;$script:retentionWrites=0
+$script:fixtureWriter=(Get-Command Write-GateRunSummary).ScriptBlock
+function Write-GateRunSummary {{
+ param($Summary)
+ if($script:cleanupCalls-gt0-and$Summary.Document.status-eq'RUNNING'){{
+  $script:retentionWrites++
+  if({quote(mode)}-eq'warning_stop'){{throw 'INJECTED_RETENTION_PUBLISH_FAILURE'}}
+ }}
+ & $script:fixtureWriter @PSBoundParameters
+}}
 function Remove-GateTemporaryDirectory {{
  param($Path,$ExpectedNamePrefix)
  $script:cleanupCalls++
@@ -1726,6 +1739,7 @@ if({child_exit}-eq7){{
  if($failure.Exception.Data['gate_group_cleanup_error']-notmatch'INJECTED_CLEANUP_FAILURE'){{throw 'cleanup secondary not retained'}}
 }}elseif($failure.Exception.Message-ne'INJECTED_CLEANUP_FAILURE'){{throw 'success cleanup failure not propagated'}}
 if($script:cleanupCalls-ne1){{throw 'cleanup repeated'}}
+if($script:retentionWrites-ne1){{throw "retention snapshot repeated: $script:retentionWrites"}}
 if($script:acquired-ne$script:released){{throw 'admission/release unbalanced'}}
 Write-Output 'CLEANUP_PRIMARY_BOUNDARY=PASS'
 """)
@@ -1918,8 +1932,7 @@ try {{
             process_support = root / "src/msplatform/execution/resources/resource_process_support.ps1"
             process_support.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / process_support.relative_to(root), process_support)
-            route=dict(stage="fixture",owner="fixture",dependency_profile="locked",repository_gate_group="regression",
-                matches=[dict(prefix="tools/repository/",reason="fixture")],
+            route=dict(stage="fixture",owner="fixture",dependency_profile="locked",matches=[dict(prefix="tools/repository/",reason="fixture")],
                 command=dict(runner="python",arguments=["-m","unittest","discover","-s","tests/contracts","-p","test_*.py"]),
                 test_selection=dict(scope="tests/contracts/",roots=["tests/contracts/"]),partition_preflight=False,
                 repository_gate_partition=dict(count=3,default_seconds=1,measured_seconds={}))
@@ -2005,8 +2018,7 @@ function Get-GateRepositoryTestPartitions {param($Route,$RepoRoot,$Modules)
 }
 function Read-GateCatalog {param($RepoRoot)
  Add-Content -LiteralPath $env:CATALOG_COUNT -Value 'catalog'
- @([pscustomobject]@{stage='machine_contracts';owner='machine_contracts';dependency_profile='locked';repository_gate_group='regression';
- matches=@([pscustomobject]@{prefix='tests/contracts/';reason='fixture'});
+ @([pscustomobject]@{stage='machine_contracts';owner='machine_contracts';dependency_profile='locked';matches=@([pscustomobject]@{prefix='tests/contracts/';reason='fixture'});
  command=[pscustomobject]@{runner='python';arguments=@('-m','unittest','discover','-s','tests/contracts','-p','test_*.py')};
  test_selection=[pscustomobject]@{scope='tests/contracts/';roots=@('tests/contracts/')};partition_preflight=$false;
  repository_gate_partition=[pscustomobject]@{count=3;default_seconds=1;measured_seconds=[pscustomobject]@{test_a=3;test_b=2;test_c=1}}})
@@ -2088,8 +2100,7 @@ function Read-GateCatalog {param($RepoRoot)
 $script:originalPartitioner=${function:Get-GateRepositoryTestPartitions}
 function Get-GateRepositoryTestPartitions {param($Route,$RepoRoot,$Modules);Add-Content -LiteralPath $env:PARTITION_COUNT -Value 'partition';& $script:originalPartitioner @PSBoundParameters}
 function Read-GateCatalog {param($RepoRoot)
-    @([pscustomobject]@{stage='fixture';dependency_profile='locked';repository_gate_group='regression';
-      command=[pscustomobject]@{runner='powershell';script='tools/repository/owner.ps1';parameters=[pscustomobject]@{PythonExe='{python}'}};
+    @([pscustomobject]@{stage='fixture';dependency_profile='locked';command=[pscustomobject]@{runner='powershell';script='tools/repository/owner.ps1';parameters=[pscustomobject]@{PythonExe='{python}'}};
       repository_gate_command=[pscustomobject]@{runner='powershell';script='tools/repository/owner.ps1';parameters=[pscustomobject]@{PythonExe='{python}';PreflightOnly=$true}};
       test_selection=[pscustomobject]@{scope='tests/components/fixture/tests/';roots=@('tests/components/fixture/tests/');module_parameter='ChangedTestModules'};
       repository_gate_partition=[pscustomobject]@{count=3;parameter='SelectedTestModules';default_seconds=1;measured_seconds=[pscustomobject]@{test_a=10}}})

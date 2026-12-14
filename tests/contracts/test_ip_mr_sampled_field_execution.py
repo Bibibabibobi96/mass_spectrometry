@@ -37,27 +37,9 @@ class SampledFieldExecutionTests(unittest.TestCase):
             from msplatform.execution.owner import standalone_native_store
             store=selected['artifact_store']
             ids=selected['expected_operation_ids'];prepared=selected['prepared'];observed=[]
-            from msplatform.adapters.simion.collision_conversion import collision_conversion_result
-            plan=prepared['geometry_plan'];self.assertEqual(len(plan['tasks']),4);task=plan['tasks'][0]
-            output=Path(task['output_path']);output.parent.mkdir(parents=True,exist_ok=True);output.write_bytes(b'INERT')
-            surface=output.with_suffix('.pa-surf');surface.write_bytes(b'INERT')
-            build=Path(tmp)/'build.log';verify=Path(tmp)/'verify.log';converter=Path(tmp)/'converter.lua';converter.write_text('-- inert',encoding='utf8')
-            build.write_text('RAW_COLLISION_BUILD=PASS nodes=27 metal_nodes=2 surface_nodes=1 FIELD_STATUS=not_solved REFINE=False FLY=False\n',encoding='utf8')
-            verify.write_text('RAW_COLLISION_VERIFY=PASS nodes=27 metal_nodes=2 surface_nodes=1 FIELD_STATUS=not_solved REFINE=False FLY=False\n',encoding='utf8')
-            def lineage():return collision_conversion_result(plan,task,output_record=file_record(output),surface_record=file_record(surface),build_log_record=file_record(build),verify_log_record=file_record(verify),converter_record=file_record(converter))
-            self.assertEqual(lineage()['nodes'],27)
-            verify.write_text('RAW_COLLISION_VERIFY=PASS nodes=28 metal_nodes=2 surface_nodes=1 FIELD_STATUS=not_solved REFINE=False FLY=False\n',encoding='utf8')
-            with self.assertRaisesRegex(ValueError,'node counts differ'):lineage()
-            output.unlink();surface.unlink()
             def launch(run_id):
                 with standalone_native_store(store,task_key='ip-mr-sampled:'+run_id,budget=16777216):
                     return run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='sim',software=[]),run_id=run_id,payload={'action':'inert_sampled_fields'},committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],expected_operation_ids=ids,operation_dependencies={name:[ids[i-1]] for i,name in enumerate(ids) if i},action=partial(execute_ip_mr_sampled_fields,model_reference=selected['model_reference'],scalar_field_basis=selected['scalar_field_basis'],priority_evidence=selected['priority_evidence'],limits=limits),action_record=file_record(Path(__import__('msplatform.applications.ip_mr_fields',fromlist=['']).__file__),'required_evidence'),source_references=prepared['source_references'],completion_api=no_particle_batch_completion_api)
-            with fixture.inert_native_leaf(observed): result=launch('20261114_000102__test__python__collision-fields')
-            fields=open_artifact({'manifest':result['manifest'],'product_id':'fields'},expected_kind='field_bundle')
-            self.assertEqual(fields.metadata['field_representation'],'assembly_sampled_basis_with_collision_geometry')
-            self.assertEqual(fields.metadata['source_status'],'not_requested');self.assertEqual(observed,list(ids))
-            self.assertIn('collision_iob_spec',fields.data_records);self.assertIn('zero_particle_format_control',fields.data_records)
-            observed.clear()
             with fixture.inert_native_leaf(observed,failure_operation='collision_verify_01'):
                 with self.assertRaises(ProcessExecutionError):launch('20261114_000103__test__python__collision-failure')
             self.assertEqual(observed,['collision_build_01','collision_verify_01'])

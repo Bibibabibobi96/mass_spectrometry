@@ -414,7 +414,6 @@ class Probe(unittest.TestCase):
         route["repository_gate_partition"]["measured_seconds"] = {
             "test_a": 120, "test_b": 110, "test_c": 100, "test_d": 10, "test_e": 1}
         prerequisite = dict(stage="partition_prerequisite", dependency_profile="stdlib",
-                            repository_gate_group="fast",
                             matches=[dict(exact="tools/repository/prerequisite.py", reason="fixture_prerequisite")],
                             command=dict(runner="python", arguments=["tools/repository/prerequisite.py"]))
         catalog["routes"] = [prerequisite, route]
@@ -557,8 +556,9 @@ function Set-GateStageResult {
             target = "tests/contracts/test_installed_scientific_core.py"
             (root / target).write_text(
                 "import os, unittest\nfrom pathlib import Path\n"
-                "class Probe(unittest.TestCase):\n"
-                "    def test_smoke(self):\n"
+                "class InstalledScientificCoreTests(unittest.TestCase):\n"
+                "    def test_source_fixture(self): pass\n"
+                "    def verify_single_wheel_smoke_outside_worktree(self):\n"
                 "        events = Path(os.environ['SOURCE_GUARD_EVENTS'])\n"
                 "        (events / 'install-start').touch()\n"
                 "        self.assertTrue((events / 'standards').is_file())\n", encoding="utf-8")
@@ -570,6 +570,8 @@ function Set-GateStageResult {
             catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
             route = next(row for row in catalog["routes"] if row["stage"] == "machine_contracts")
             route["test_selection"]["dependencies"][0]["modules"] = [target]
+            installed = json.loads((REPO_ROOT / "tools/repository/gate_catalog.json").read_text(encoding="utf-8"))["routes"]
+            catalog["routes"].append(next(row for row in installed if row["stage"] == "installed_distribution"))
             catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
 
             def git(*args):
@@ -579,6 +581,9 @@ function Set-GateStageResult {
             git("add", ".")
             git("-c", "user.name=Gate Test", "-c", "user.email=gate-test@example.invalid", "commit", "-qm", "fixture")
             (root / leaf).write_text("# Changed source selects the same installed test.\n", encoding="utf-8")
+            (root / "src/msplatform/__init__.py").write_text("# Changed package entry.\n", encoding="utf-8")
+            smoke = ("tests.contracts.test_installed_scientific_core.InstalledScientificCoreTests."
+                     "verify_single_wheel_smoke_outside_worktree")
             args = ["pwsh", "-NoProfile", "-File", str(gate), "-PythonExe", sys.executable, "-MaxConcurrency", "4"]
             request = scratch / "plan.json"
             planned = subprocess.run([*args, "-PlanOnly", "-InternalRequestPath", str(request)], cwd=root,
@@ -586,7 +591,8 @@ function Set-GateStageResult {
             self.assertEqual(planned.returncode, 0, planned.stdout + planned.stderr)
             stages = {row["name"]: row for row in json.loads(request.read_text(encoding="utf-8-sig"))["stages"]}
             self.assertEqual(stages["machine_contracts"]["command"]["arguments"][2:], [target])
-            self.assertIn("development_standards", stages["machine_contracts"]["requires_stages"])
+            self.assertEqual(stages["installed_distribution"]["command"]["arguments"][2:], [smoke])
+            self.assertIn("development_standards", stages["installed_distribution"]["requires_stages"])
             for red in (True, False):
                 with self.subTest(red=red):
                     events = scratch / str(red)
@@ -596,15 +602,17 @@ function Set-GateStageResult {
                                SOURCE_GUARD_RED=str(red))
                     env.pop("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN", None)
                     result = subprocess.run([*args, "-InternalRequestPath", str(request), "-SummaryPath", str(summary)],
-                                            cwd=root, env=env, capture_output=True, encoding="utf-8", errors="strict", timeout=45)
-                    output = result.stdout + result.stderr
+                                            cwd=root, env=env, capture_output=True, timeout=45)
+                    # Windows PowerShell error decoration may mix encodings.
+                    # Preserve any non-UTF-8 diagnostics; the JSON is read strictly below.
+                    output = (result.stdout + result.stderr).decode("utf-8", errors="backslashreplace")
                     self.assertEqual(result.returncode != 0, red, output)
                     self.assertTrue((events / "standards").is_file(), output)
                     self.assertEqual((events / "install-start").is_file(), not red, output)
                     actual = {row["name"]: row for row in json.loads(summary.read_text(encoding="utf-8-sig"))["stages"]}
-                    self.assertEqual(actual["machine_contracts"]["status"], "BLOCKED" if red else "PASS", output)
+                    self.assertEqual(actual["installed_distribution"]["status"], "BLOCKED" if red else "PASS", output)
                     if red:
-                        self.assertEqual(actual["machine_contracts"]["reason_code"], "PREREQUISITE_NOT_PASSED", output)
+                        self.assertEqual(actual["installed_distribution"]["reason_code"], "PREREQUISITE_NOT_PASSED", output)
 
     def test_partial_python_partition_cost_guards_and_complete_owner_remain_distinct(self) -> None:
         with tempfile.TemporaryDirectory(prefix="partial_partition_plans_") as directory:
@@ -938,7 +946,7 @@ foreach($scope in @('Owner','Repository')){
                 "$route=@($routes | Where-Object { $_.stage -eq $case.stage }); "
                 "if($route.Count-ne1){throw 'selection case must have one real catalog owner'}; "
                 "$paths=@($case.paths); " +
-                ("$paths=@(Get-GateOwnerChangedPaths -Route $route[0] -ChangedPaths $paths); " if owner_filter else "") +
+                ("$paths=@((Get-ChangedRouteReason -Route $route[0] -Paths $paths -CollectPaths).Paths); " if owner_filter else "") +
                 "Get-GateChangedTests -Route $route[0] -RepoRoot $PWD.Path -KnownTestRoots $roots -ChangedPaths $paths "
                 "}); ConvertTo-Json -InputObject $results -Depth 8"
             )
@@ -950,6 +958,80 @@ foreach($scope in @('Owner','Repository')){
             selected = json.loads(result.stdout)
             self.assertEqual(len(selected), len(cases))
             return selected
+
+    def test_machine_contract_route_table_preserves_actual_consumers(self):
+        core = 'src/msplatform/'
+        cases = {
+            ('test_installed_scientific_core',): (
+                'tests/components/ion_processor/fixtures/ip_exporters_old_witness.json',
+                'tests/components/rf_multipole_ion_optics/fixtures/rf_convergence_old_witness.json',
+                'tests/components/ion_processor/fixtures/ip_reader_old_witness.json',
+                'tests/components/single_reflection_oa_tof_mass_analyzer/fixtures/tof_mass_spectrum_old_witness.json',
+                'tests/components/rf_multipole_ion_optics/fixtures/rf_event_old_capture.json',
+                'tests/components/ion_processor/fixtures/ip_analyzer_old_witness.json',
+                'tests/components/multi_reflection_tof/fixtures/mr_measured_source_old_witness.json',
+                'tests/contracts/fixtures/strict_json_old_witness.json',
+                'tests/components/multi_reflection_tof/fixtures/mr_prepared_field_old_witness.json',
+                'tests/components/single_reflection_oa_tof_mass_analyzer/fixtures/ion_reader_old_witness.json',
+                'tests/components/multi_reflection_tof/fixtures/mr_interface_coverage_vectors.json',
+                'tests/components/single_reflection_oa_tof_mass_analyzer/test_support/detector_census_old_witness.json',
+                'tests/components/rf_multipole_ion_optics/fixtures/rf_transport_comparison_old_witness.json',
+                'tests/components/single_reflection_oa_tof_mass_analyzer/fixtures/reflectron_fit_capture.json',
+                core + 'particle_release/release.py',
+                core + 'particle_release/__init__.py',
+                core + 'assembly/resolve_assembly.py',
+                core + 'assembly/__init__.py',
+                core + 'analysis/peak_metrics.py',
+                core + 'contracts/particle_physics.py',
+                core + 'contracts/schemas/composition_plan.schema.json',
+            ),
+            ('test_carrier_rf_pulse_scalar_refinement', 'test_ip_mr_scalar_windows', 'test_ip_mr_tracing_program'): (
+                core + 'applications/scalar_samples.py',
+                core + 'applications/pulsed_scalar_fields.py',
+                core + 'applications/ip_mr_scalar_sources.py',
+                core + 'applications/scalar_world_tracing.py',
+                core + 'assembly/scalar_representation.py',
+                core + 'results/scalar_sample_lineage.py',
+                core + 'adapters/simion/scalar_samples.py',
+                core + 'adapters/simion/tracing_program.py',
+                core + 'adapters/simion/tracing_execution.py',
+                core + 'adapters/simion/rf_tracing_program.py',
+            ),
+            ('test_frozen_inputs',): (core + 'execution/inputs.py',),
+            ('test_expected_values',): (core + 'contracts/expected_values.py',),
+            ('test_report_cloc_delta',): ('tools/repository/report_cloc_delta.ps1',),
+            ('test_verify_changed',): (
+                'tools/repository/verify.ps1',
+                'tools/repository/gate_catalog.json',
+            ),
+            ('test_installed_scientific_core', 'test_python_dependency_contract'): ('pyproject.toml',),
+            ('test_machine_contracts_paths',): (core + 'contracts/schemas/oa_ideal_numerics.schema.json',),
+            ('test_oa_named_design_applications',): (core + 'applications/oa_three_zone_robustness.py',),
+            ('test_architecture_inventory',): (
+                'tools/repository/build_architecture_inventory.py',
+                'tests/contracts/test_architecture_inventory.py',
+            ),
+            ('test_particle_physics', 'test_physics_resources'): (
+                core + 'physics/data/reference.json',
+                'tools/repository/build_physics_resources.py',
+                core + 'adapters/comsol/matlab/repository_particle_physics.m',
+                'tests/contracts/test_physics_resources.py',
+                'tests/contracts/test_particle_physics.py',
+            ),
+        }
+        wanted = [(path, modules) for modules, paths in cases.items() for path in paths]
+        route = 'machine_contracts'
+        rows = self.selections(REPO_ROOT, [dict(stage=route, paths=[path]) for path, _ in wanted], owner_filter=True)
+        inventory = 'tests.contracts.test_architecture_inventory'
+        for (path, required), row in zip(wanted, rows, strict=True):
+            with self.subTest(path=path):
+                actual = [value.removesuffix('.py').replace('/', '.') for value in row['Modules']]
+                expected = {'tests.contracts.' + item for item in required}
+                self.assertTrue(expected <= set(actual), (path, actual))
+                self.assertEqual(len(actual), len(set(actual)))
+                self.assertEqual(inventory in actual, inventory in expected)
+                if inventory in expected:
+                    self.assertEqual(actual, [inventory])
 
     def test_comsol_python_owner_executes_new_leaf_and_rediscovers_after_rename_or_delete(self) -> None:
         stage = "livelink_resource_stages_tests"
@@ -1063,7 +1145,7 @@ foreach($scope in @('Owner','Repository')){
         ]
         expected = {"tests/contracts/" + name + ".py" for name in (
             "test_ip_mr_sampled_dispatch", "test_ip_mr_sampled_field_execution",
-            "test_ip_mr_collision_priority", "test_ip_mr_collision_iob",
+            "test_ip_mr_tracing_producer_admission", "test_ip_mr_collision_priority", "test_ip_mr_collision_iob",
             "test_raw_collision_pa", "test_numerical_background")}
         cases = [dict(stage="machine_contracts", paths=[path]) for path in paths]
         for path, result in zip(paths, self.selections(REPO_ROOT, cases), strict=True):
@@ -2074,7 +2156,7 @@ $result=@(foreach($case in $cases){
   $selected[$stage]=[bool](Get-ChangedRouteReason -Route $route -Paths $case.paths)
  }
  $quad=$routes|Where-Object stage -eq 'rf_multipole_quadrupole_static'
- $paths=@(Get-GateOwnerChangedPaths -Route $quad -ChangedPaths $case.paths)
+ $paths=@((Get-ChangedRouteReason -Route $quad -Paths $case.paths -CollectPaths).Paths)
  $selection=Get-GateChangedTests -Route $quad -ChangedPaths $paths -KnownTestRoots $roots -RepoRoot $PWD.Path
  @{name=$case.name;selected=$selected;modules=if($null-ne$selection){@($selection.Modules)}else{@()}}
 })
@@ -2101,50 +2183,6 @@ ConvertTo-Json -InputObject $result -Depth 12 -Compress
                 self.assertTrue(all(cases[name]["selected"].values()))
         self.assertFalse(any(cases["docs"]["selected"].values()))
 
-    def test_installed_mesh_resources_select_only_actual_owner_modules(self) -> None:
-        script = r"""
-. __SUPPORT__
-$routes=@(Read-GateCatalog -RepoRoot $PWD.Path)
-$roots=@($routes|Where-Object{$null-ne$_.PSObject.Properties['test_selection']}|ForEach-Object{@($_.test_selection.roots)})
-$base='src/msplatform/adapters/comsol/matlab/'
-$names=@('configure_comsol_mesh.m','add_comsol_size_feature.m','read_comsol_mesh_size_controls.m')
-$result=@(foreach($name in $names){
- $path=$base+$name;$owners=@{}
- foreach($stage in @('machine_contracts','rf_multipole_quadrupole_static','orthogonal_accelerator__single_reflection_tof_static','instrument_assembly','rf_multipole_domain_tests','rf_multipole_hexapole_static','rf_multipole_octupole_static','transverse_helical_filament_wehnelt_electron_gun_static','apertured_tube_electron_impact_ion_source_static')){
-  $route=$routes|Where-Object stage -eq $stage
-  $selected=[bool](Get-ChangedRouteReason -Route $route -Paths @($path));$modules=@()
-  if($selected){$paths=@(Get-GateOwnerChangedPaths -Route $route -ChangedPaths @($path));$tests=Get-GateChangedTests -Route $route -ChangedPaths $paths -KnownTestRoots $roots -RepoRoot $PWD.Path;if($null-ne$tests){$modules=@($tests.Modules)}}
-  $owners[$stage]=@{selected=$selected;modules=$modules}
- }
- @{name=$name;owners=$owners}
-})
-ConvertTo-Json -InputObject $result -Depth 12 -Compress
-""".replace("__SUPPORT__", powershell_literal(REPO_ROOT / "tools/repository/gate_catalog_support.ps1"))
-        outcome = subprocess.run(["pwsh", "-NoProfile", "-Command", script], cwd=REPO_ROOT,
-                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
-        self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
-        for case in json.loads(outcome.stdout):
-            with self.subTest(name=case['name']):
-                owners = case['owners']; shared = case['name'] != 'configure_comsol_mesh.m'
-                self.assertCountEqual(owners['machine_contracts']['modules'], [
-                    'tests/contracts/test_installed_scientific_core.py',
-                    'tests/contracts/test_particle_physics.py',
-                    'tests/contracts/test_physics_resources.py',
-                ] + (['tests/contracts/test_paired_static_public_store.py'] if shared else []))
-                self.assertCountEqual(owners['rf_multipole_quadrupole_static']['modules'], [
-                    f"{RF}/analysis/test_frozen_matlab_closure.py", f"{RF}/analysis/test_comsol_mesh_report.py"])
-                for stage in ('rf_multipole_domain_tests','rf_multipole_hexapole_static','rf_multipole_octupole_static',
-                              'transverse_helical_filament_wehnelt_electron_gun_static','apertured_tube_electron_impact_ion_source_static'):
-                    self.assertFalse(owners[stage]['selected'], stage)
-                self.assertEqual(owners['orthogonal_accelerator__single_reflection_tof_static']['selected'], shared)
-                self.assertEqual(owners['instrument_assembly']['selected'], shared)
-                if shared:
-                    self.assertCountEqual(owners['orthogonal_accelerator__single_reflection_tof_static']['modules'], [
-                        'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_two_zone_comsol_calculation.py',
-                        'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_paired_accelerator_field_adapters.py'])
-                    self.assertEqual(owners['instrument_assembly']['modules'],
-                                     ['tests/execution/test_dependencies.py'])
-
     def test_common_mesh_helpers_select_real_consumers_and_unknown_stays_conservative(self) -> None:
         script = r"""
 . __SUPPORT__
@@ -2164,7 +2202,7 @@ $results=@(foreach($case in $cases){
   $route=$routes|Where-Object stage -eq $name;$selected[$name]=[bool](Get-ChangedRouteReason -Route $route -Paths $case.paths)
  }
  $quad=$routes|Where-Object stage -eq 'rf_multipole_quadrupole_static'
- $paths=@(Get-GateOwnerChangedPaths -Route $quad -ChangedPaths $case.paths)
+ $paths=@((Get-ChangedRouteReason -Route $quad -Paths $case.paths -CollectPaths).Paths)
  $tests=Get-GateChangedTests -Route $quad -ChangedPaths $paths -KnownTestRoots $roots -RepoRoot $PWD.Path
  @{name=$case.name;selected=$selected;modules=if($null-ne$tests){@($tests.Modules)}else{@()}}
 })
@@ -2473,8 +2511,7 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             "src/msplatform/applications/resources/build_oatof_simion_runtime.ps1": [
                 "tests/contracts/test_oa_two_zone_simion.py",
                 "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_historical_simion_delivery.py"],
-            prefix + "rf_batch_completion.py": ["tests/components/rf_multipole_ion_optics/domain/test_simion_batch_completion.py",
-                                                "tests/contracts/test_simion_tracing_units.py"],
+            prefix + "rf_batch_completion.py": ["tests/contracts/test_simion_tracing_units.py"],
         }
         cases = [dict(stage="machine_contracts", paths=[path]) for path in modules]
         shared = [f"tests/contracts/test_{name}.py" for name in (
@@ -3018,80 +3055,23 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                     self.assertIn("Ran 2 tests", output)
 
     def test_changed_mr_rf_modules_reach_owner_and_propagate_failure(self) -> None:
-        # Exercise real catalog selection and internal dispatch with tiny owner fixtures.
+        cases = (
+            dict(stage="multi_reflection_tof_static", paths=[f"{MR}/analysis/test_simion_event_analysis.py"]),
+            dict(stage="rf_multipole_quadrupole_static", paths=[f"{RF}/analysis/test_mass_filter_l1.py"]),
+        )
+        for case, selected in zip(cases, self.selections(REPO_ROOT, list(cases), owner_filter=True), strict=True):
+            self.assertTrue(selected["OnlyTestModules"], case)
+            self.assertEqual(selected["Modules"], case["paths"])
+        # Actual new leaves and failed assertions still go through both real owners.
         with tempfile.TemporaryDirectory(prefix="changed_test_checkout_") as workspace, \
                 tempfile.TemporaryDirectory(prefix="changed_test_logs_") as logs:
             root = Path(workspace) / "checkout"
             self.copy_checkout(root)
             environment = dict(os.environ, TEMP=logs, TMP=logs, PYTHONDONTWRITEBYTECODE="1")
-            # This fixture exercises Python module transport through the real
-            # owner. Plain-Lua physics callbacks have their own project tests.
             environment["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"] = os.environ.get(
                 "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH",
                 str(REPO_ROOT.parent / "artifacts/common/host_resources.sqlite3"),
             )
-            cases = (
-                (MR, "test_simion_event_analysis.py", "multi_reflection_tof_static"),
-                (MR, "test_changed_gate_probe.py", "multi_reflection_tof_static"),
-                (RF, "test_mass_filter_l1.py", "rf_multipole_quadrupole_static"),
-                (RF, "test_changed_gate_probe.py", "rf_multipole_quadrupole_static"),
-            )
-            for prefix in (MR, RF):
-                owner_script = ("tools/repository/mr_verify.ps1" if prefix == MR
-                                else "tools/repository/verify_rf_multipole.ps1")
-                (root / owner_script).write_text(
-                    "param($Level,$PythonExe,$StructuralVariant,$FreshnessPrevalidated,$PowerShellSyntaxPrevalidated,$OwnerContractsPrevalidated,"
-                    "[string[]]$ChangedTestModules)\n"
-                    "& $PythonExe -m unittest @ChangedTestModules\n"
-                    "if ($LASTEXITCODE -ne 0) { throw 'OWNER_TEST_FAILURE' }\n",
-                    encoding="utf-8")
-            # Batch the tiny cases in one PowerShell host. Keep the actual
-            # selector and the InternalStage delegate; real CLI exit propagation
-            # is still checked independently for both production owners below.
-            probes = []
-            for index, (prefix, filename, stage) in enumerate(cases):
-                relative = f"{prefix}/analysis/{filename}"
-                for fails in (True, False):
-                    probes.append(dict(relative=relative, stage=stage, fails=fails,
-                        request=str(Path(logs) / f"request_{index}_{fails}.json"),
-                        log=str(Path(logs) / f"stage_{index}_{fails}.log")))
-            probe_path = Path(logs) / "mini_probes.json"
-            report_path = Path(logs) / "mini_results.json"
-            probe_path.write_text(json.dumps(probes), encoding="utf-8")
-            driver = Path(logs) / "mini_dispatch.ps1"
-            driver.write_text(r'''param($Repo,$Python,$Probes,$Report)
-$ErrorActionPreference='Stop'
-. (Join-Path $Repo 'tools/repository/parallel_gate_support.ps1')
-. (Join-Path $Repo 'tools/repository/gate_catalog_support.ps1')
-. (Join-Path $Repo 'tools/repository/host_execution_lease.ps1')
-$results=@()
-foreach($probe in (Get-Content -LiteralPath $Probes -Raw|ConvertFrom-Json)){
- $literal=if($probe.fails){'True'}else{'False'}
- $source="import unittest`nclass ChangedGateFailureProbe(unittest.TestCase):`n    def test_probe(self): self.assertFalse($literal, 'CHANGED_TEST_EXECUTED')`n"
- [IO.File]::WriteAllText((Join-Path $Repo $probe.relative),$source,[Text.UTF8Encoding]::new($false))
- & (Join-Path $Repo 'tools/repository/verify.ps1') -PythonExe $Python -PlanOnly -InternalRequestPath $probe.request -ChangedPath @($probe.relative)|Out-Null
- $passed=Invoke-ResolvedGateStage -RepoRoot $Repo -Stage $probe.stage -RequestPath $probe.request -LogPath $probe.log
- $expectedPassed=-not [bool]$probe.fails
- if([bool]$passed -ne $expectedPassed){
-  $originalLog=Get-Content -LiteralPath $probe.log -Raw
-  throw "MINI_GATE_UNEXPECTED_STATE case=$($probe.relative) fails=$($probe.fails) expected_passed=$expectedPassed actual_passed=$passed`n$originalLog"
- }
- $results+=@{relative=$probe.relative;fails=[bool]$probe.fails;exit_code=$(if($passed){0}else{1})}
-}
-ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Report -Encoding utf8
-''', encoding="utf-8", newline="\n")
-            dispatched = subprocess.run(["pwsh", "-NoProfile", "-File", str(driver), str(root),
-                sys.executable, str(probe_path), str(report_path)], cwd=root, env=environment,
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
-            self.assertEqual(dispatched.returncode, 0, dispatched.stdout + dispatched.stderr)
-            results = json.loads(report_path.read_text(encoding="utf-8-sig"))
-            self.assertEqual(len(results), len(probes))
-            for probe, result in zip(probes, results, strict=True):
-                with self.subTest(path=probe["relative"], fails=probe["fails"]):
-                    self.assertEqual((result["relative"], result["fails"]), (probe["relative"], probe["fails"]))
-                    output = Path(probe["log"]).read_text(encoding="utf-8")
-                    self.assertEqual(result["exit_code"] != 0, probe["fails"], output)
-                    self.assertIn("CHANGED_TEST_EXECUTED" if probe["fails"] else "Ran 1 test", output)
             # Keep the shared runner paired with the actual project gates copied below.
             shutil.copyfile(REPO_ROOT / "tools/repository/gate_unittest.py", root / "tools/repository/gate_unittest.py")
             # Check both actual project gates still consume and propagate a new test.
@@ -3107,8 +3087,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                     # unrelated scientific Core suite, which its owner gate runs.
                     # Retain the real owner's exact Core names and assert that
                     # the selected module is merged without duplicate execution.
-                    for core in ("test_drift_phase_contract", "test_prism_analytic",
-                                 "test_native_corridor_plan", "test_native_corridor_freeze"):
+                    for core in ("test_drift_phase_contract", "test_prism_analytic"):
                         (root / prefix / "analysis" / f"{core}.py").write_text(
                             "import unittest\nclass CoreProbe(unittest.TestCase):\n"
                             "    def test_core(self): self.assertTrue(True)\n", encoding="utf-8")
@@ -3154,13 +3133,12 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                         if prefix == MR:
                             module_line = next(line for line in output.splitlines() if "PROJECT_TEST_MODULES=" in line)
                             modules = module_line.split("PROJECT_TEST_MODULES=", 1)[1].strip().split(",")
-                            self.assertEqual(len(modules), 6, module_line)
+                            self.assertEqual(len(modules), 4, module_line)
                             self.assertEqual(len(modules), len(set(modules)), module_line)
                             for name in ("test_changed_gate_probe", "test_mixed_gate_second",
-                                         "test_drift_phase_contract", "test_prism_analytic",
-                                         "test_native_corridor_plan", "test_native_corridor_freeze"):
+                                         "test_drift_phase_contract", "test_prism_analytic"):
                                 self.assertEqual(sum(module.endswith("." + name) for module in modules), 1, module_line)
-                            self.assertIn("Ran 6 tests", output)
+                            self.assertIn("Ran 4 tests", output)
 
     def test_scalar_adapter_and_freezers_augment_core_with_actual_consumers(self) -> None:
         stage = "multi_reflection_tof_static"
@@ -3171,13 +3149,15 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         consumers = [MR + "/analysis/" + name + ".py" for name in (
             "test_static_field_binding", "test_native_memory_consumer_crop",
             "test_recorded_joint_trial", "test_native_static_field_provider_runner")]
+        corridor = [MR + "/analysis/test_native_corridor_" + name + ".py" for name in
+                    ("plan", "freeze", "qualification_runner", "response_bank")]
         cases = [
             dict(stage=stage, paths=[adapter], modules=consumers),
-            dict(stage=stage, paths=[lookup], modules=consumers),
+            dict(stage=stage, paths=[lookup], modules=consumers + corridor),
             dict(stage=stage, paths=[prepared], modules=[consumers[2]]),
             dict(stage=stage, paths=[provider], modules=[consumers[3]]),
-            dict(stage=stage, paths=[adapter, lookup, prepared, provider, consumers[1]],
-                 modules=consumers),
+            dict(stage=stage, paths=["src/msplatform/adapters/simion/native_corridor_plan.py"], modules=corridor),
+            dict(stage=stage, paths=[adapter, lookup, prepared, provider, consumers[1]], modules=consumers + corridor),
         ]
         for case, selected in zip(cases, self.selections(REPO_ROOT, cases), strict=True):
             with self.subTest(paths=case["paths"]):
@@ -3311,6 +3291,8 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
             expected = {path.relative_to(REPO_ROOT).with_suffix('').as_posix().replace('/', '.')
                         for path in (REPO_ROOT / 'tests/contracts').rglob('test_*.py')}
             self.assertCountEqual(modules, expected)
+            installation = next(row for row in stages if row["name"] == "installed_distribution")
+            self.assertTrue(installation["command"]["arguments"][-1].endswith(".verify_single_wheel_smoke_outside_worktree"))
 
     def test_scalar_support_changes_select_actual_consumers(self) -> None:
         paths = ['src/msplatform/components/shape_query.py',
@@ -3376,6 +3358,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         selected = self.selections(REPO_ROOT, cases)
         self.assertTrue({transport, 'tests/contracts/test_ip_mr_fixture_mask.py',
                          'tests/contracts/test_ip_mr_sampled_field_execution.py',
+                         'tests/contracts/test_ip_mr_tracing_producer_admission.py',
                          'tests/contracts/test_installed_scientific_core.py'} <= set(selected[0]['Modules']))
         self.assertFalse(selected[0]['CompleteOwner'])
         for row in selected[1:3]:

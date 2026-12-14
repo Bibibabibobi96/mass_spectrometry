@@ -146,27 +146,16 @@ class ChangedGateContractTests(unittest.TestCase):
             for match in dependency['matches']:
                 self.assertIsNone(re.fullmatch(match['regex'], 'src/msplatform/applications/unrelated.py'))
 
-    def test_scalar_windows_select_admission_program_and_owner_consumers(self):
-        required = {
-            'tests.contracts.test_carrier_rf_pulse_scalar_refinement',
-            'tests.contracts.test_ip_mr_scalar_windows',
-            'tests.contracts.test_ip_mr_tracing_program',
-        }
-        owners = ('applications/scalar_samples', 'applications/pulsed_scalar_fields',
-                  'applications/ip_mr_scalar_sources', 'applications/scalar_world_tracing',
-                  'assembly/scalar_representation', 'results/scalar_sample_lineage',
-                  'adapters/simion/scalar_samples', 'adapters/simion/tracing_program',
-                  'adapters/simion/tracing_execution',
-                  'adapters/simion/rf_tracing_program', 'backends/simion/operations')
-        for owner in owners:
-            with self.subTest(path=owner):
-                request, _ = self.plan('-ChangedPath', f'src/msplatform/{owner}.py')
-                modules = [value.removesuffix('.py').replace('/', '.')
-                           for row in request['stages']
-                           if row['selected'] and row['name'].startswith('machine_contracts')
-                           for value in row['command']['arguments'][2:]]
-                for module in required:
-                    self.assertEqual(modules.count(module), 1)
+    def test_removed_scalar_source_preserves_complete_owner_fallback(self):
+        plan, _ = self.plan("-ChangedPath", "src/msplatform/backends/simion/operations.py")
+        contracts = [row for row in plan["stages"] if row["name"].startswith("machine_contracts")]
+        modules = [module for row in contracts for module in _explicit_test_module_arguments(row["command"])]
+        self.assertTrue(contracts)
+        self.assertTrue(all(row["reason"] == "complete_owner_test_partition" for row in contracts))
+        self.assertTrue({"tests.contracts.test_carrier_rf_pulse_scalar_refinement",
+                         "tests.contracts.test_ip_mr_scalar_windows",
+                         "tests.contracts.test_ip_mr_tracing_program"} <= set(modules))
+        self.assertEqual(len(modules), len(set(modules)))
 
     def test_stationary_workpoint_selects_actual_contract_and_recovery(self):
         prefix = "src/msplatform/adapters/comsol/"
@@ -451,33 +440,6 @@ class ChangedGateContractTests(unittest.TestCase):
         self.assertEqual(len(selected), 1)
         self.assertIn("tests.repository.test_host_resource_python", selected[0]["command"]["arguments"])
 
-    def test_installed_probe_witnesses_select_installed_core(self):
-        paths = (
-            'tests/components/ion_processor/fixtures/ip_exporters_old_witness.json',
-            'tests/components/rf_multipole_ion_optics/fixtures/rf_convergence_old_witness.json',
-            'tests/components/ion_processor/fixtures/ip_reader_old_witness.json',
-            'tests/components/single_reflection_oa_tof_mass_analyzer/fixtures/tof_mass_spectrum_old_witness.json',
-            'tests/components/rf_multipole_ion_optics/fixtures/rf_event_old_capture.json',
-            'tests/components/ion_processor/fixtures/ip_analyzer_old_witness.json',
-            'tests/components/multi_reflection_tof/fixtures/mr_measured_source_old_witness.json',
-            'tests/contracts/fixtures/strict_json_old_witness.json',
-            'tests/components/multi_reflection_tof/fixtures/mr_prepared_field_old_witness.json',
-            'tests/components/single_reflection_oa_tof_mass_analyzer/fixtures/ion_reader_old_witness.json',
-            'tests/components/multi_reflection_tof/fixtures/mr_interface_coverage_vectors.json',
-            'tests/components/single_reflection_oa_tof_mass_analyzer/test_support/detector_census_old_witness.json',
-            'tests/components/rf_multipole_ion_optics/fixtures/rf_transport_comparison_old_witness.json',
-            'tests/components/single_reflection_oa_tof_mass_analyzer/fixtures/reflectron_fit_capture.json',
-        )
-        for path in paths:
-            with self.subTest(path=path):
-                request, _ = self.plan("-ChangedPath", path)
-                rows = [row for row in request["stages"] if row["selected"] and
-                        (row["name"] == "machine_contracts" or row["name"].startswith("machine_contracts__tests_"))]
-                self.assertTrue(rows)
-                modules = {value.removesuffix(".py").replace("/", ".")
-                           for row in rows for value in row["command"]["arguments"][2:]}
-                self.assertIn("tests.contracts.test_installed_scientific_core", modules)
-
     def test_collision_overlay_and_binding_select_actual_consumers(self):
         for path in ('src/msplatform/adapters/simion/collision_pa.py',):
             with self.subTest(path=path):
@@ -599,6 +561,50 @@ class ChangedGateContractTests(unittest.TestCase):
                      "src/msplatform/contracts/schemas/composition_plan_v8.schema.json"):
             with self.subTest(path=path):
                 self.assertIn("assembly_contracts", self.routed_stages(path))
+
+    def test_wehnelt_matlab_leaf_does_not_expand_unrelated_comsol_owners(self):
+        leaf = "src/msplatform/adapters/comsol/matlab/build_wehnelt_model.m"
+        shared = "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1"
+        unknown = "src/msplatform/adapters/comsol/matlab/future_unclassified_model.m"
+        owner = "transverse_helical_filament_wehnelt_electron_gun_static"
+        unrelated = {"orthogonal_accelerator__single_reflection_tof_static",
+                     "rf_multipole_domain_tests", "rf_multipole_generated_publications",
+                     *(f"rf_multipole_{variant}_static"
+                       for variant in ("quadrupole", "hexapole", "octupole"))}
+        for path in (leaf, shared, unknown):
+            with self.subTest(path=path):
+                request, _ = self.plan("-ChangedPath", path)
+                selected = {row["name"] for row in request["stages"]}
+                self.assertIn(owner, selected)
+                self.assertTrue(any(name.startswith("machine_contracts") for name in selected))
+                if path == leaf:
+                    self.assertFalse(unrelated & selected)
+                else:
+                    self.assertTrue(unrelated <= selected)
+
+    def test_source_field_comparison_runs_oa_module_exactly_once(self):
+        module = "tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_compare_vector_field_samples"
+        test_path = module.replace(".", "/") + ".py"
+        common = "static_field_comparison_tests"
+        oa = "orthogonal_accelerator__single_reflection_tof_static"
+        cases = (("src/msplatform/analysis/field_comparison.py", oa, True),
+                 ("src/msplatform/analysis/vector_comparison.py", common, True),
+                 (test_path, oa, False))
+        for path, owner, shared in cases:
+            with self.subTest(path=path):
+                request, _ = self.plan("-ChangedPath", path)
+                stages = request["stages"]
+                self.assertEqual(any(row["name"] == common for row in stages), shared)
+                occurrences = []
+                for row in stages:
+                    command = row["command"]
+                    arguments = command.get("arguments", [])
+                    values = (arguments[2:] if arguments[:2] == ["-m", "tools.repository.gate_unittest"]
+                              else command.get("parameters", {}).get("SelectedTestModules", []))
+                    occurrences.extend(row["name"] for value in values
+                                       if value == module or value == test_path)
+                self.assertEqual(len(occurrences), 1, occurrences)
+                self.assertEqual(occurrences[0].split("__tests_")[0], owner)
 
     def test_installed_source_models_reach_their_original_project_owner(self):
         behavior = {
@@ -1224,33 +1230,6 @@ ConvertTo-Json -Compress -InputObject $paths
                 self.assertFalse(any(row["resource_role"] in {"SIMION", "COMSOL"}
                                      for row in request["stages"]))
 
-    def test_common_contract_dependencies_select_modules_without_retired_routes(self):
-        cases = (("src/msplatform/execution/inputs.py", "tests.contracts.test_frozen_inputs"),
-                 ("src/msplatform/contracts/expected_values.py", "tests.contracts.test_expected_values"),
-                 ("tools/repository/report_cloc_delta.ps1", "tests.contracts.test_report_cloc_delta"),
-                 ("tools/repository/verify.ps1", "tests.contracts.test_verify_changed"),
-                 ("pyproject.toml", "tests.contracts.test_python_dependency_contract"),
-                 ("pyproject.toml", "tests.contracts.test_installed_scientific_core"),
-                 ("src/msplatform/particle_release/release.py", "tests.contracts.test_installed_scientific_core"),
-                 ("src/msplatform/particle_release/__init__.py", "tests.contracts.test_installed_scientific_core"),
-                 ("src/msplatform/assembly/resolve_assembly.py", "tests.contracts.test_installed_scientific_core"),
-                 ("src/msplatform/assembly/__init__.py", "tests.contracts.test_installed_scientific_core"),
-                 ("src/msplatform/analysis/peak_metrics.py", "tests.contracts.test_installed_scientific_core"),
-                 ("src/msplatform/contracts/particle_physics.py", "tests.contracts.test_installed_scientific_core"),
-                 ("src/msplatform/contracts/schemas/composition_plan.schema.json", "tests.contracts.test_installed_scientific_core"),
-                 ("src/msplatform/contracts/schemas/oa_ideal_numerics.schema.json", "tests.contracts.test_machine_contracts_paths"),
-                 ("src/msplatform/applications/oa_three_zone_robustness.py", "tests.contracts.test_oa_named_design_applications"))
-        for path, module in cases:
-            with self.subTest(path=path):
-                request, _ = self.plan("-ChangedPath", path)
-                owners = [row for row in request["stages"]
-                          if row["name"] == "machine_contracts" or row["name"].startswith("machine_contracts__tests_")]
-                self.assertTrue(owners, "public contract selection is missing")
-                modules = [value.removesuffix(".py").replace("/", ".")
-                           for owner in owners for value in owner["command"]["arguments"][2:]]
-                self.assertIn(module, modules)
-                self.assertEqual(len(modules), len(set(modules)))
-
     def test_frozen_input_dependency_keeps_its_real_seed_consumer_unique(self):
         request, _ = self.plan("-ChangedPath", "src/msplatform/execution/inputs.py")
         rows = {row["name"]: row for row in request["stages"]}
@@ -1258,6 +1237,8 @@ ConvertTo-Json -Compress -InputObject $paths
                      if name == "machine_contracts" or name.startswith("machine_contracts__tests_")
                      for value in row["command"]["arguments"]]
         self.assertEqual(arguments[:2], ["-m", "tools.repository.gate_unittest"])
+        self.assertTrue(rows["installed_distribution"]["command"]["arguments"][-1]
+                        .endswith(".verify_single_wheel_smoke_outside_worktree"))
         self.assertCountEqual([contract_test_path(value) for value in arguments[2:]
                               if value.startswith(("tests.contracts.", "tests/contracts/", "tests.components.", "tests/components/"))],
                              FROZEN_INPUT_CONTRACT_TESTS)
@@ -1420,7 +1401,7 @@ exit 0
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, destination)
         (common / "host_execution_lease.ps1").write_text("function Get-HostResourceBudget {param($Role,$Stage) @{}}\nfunction Enter-HostResourceStage {param($Role,$Stage,$Budget) @{}}\nfunction Exit-HostResourceStage {param($Lease)}\n",encoding="utf-8")
-        (common / "gate_catalog.json").write_text('{"schema_version":2,"role":"repository_gate_catalog","routes":[{"stage":"unrelated_project","dependency_profile":"locked","repository_gate_group":"regression","matches":[{"exact":"src/msplatform/components/unrelated/source.py","reason":"unrelated"}],"command":{"runner":"python","arguments":["-c","print(42)"]}}]}',encoding="utf-8")
+        (common / "gate_catalog.json").write_text('{"schema_version":2,"role":"repository_gate_catalog","routes":[{"stage":"unrelated_project","dependency_profile":"locked","matches":[{"exact":"src/msplatform/components/unrelated/source.py","reason":"unrelated"}],"command":{"runner":"python","arguments":["-c","print(42)"]}}]}',encoding="utf-8")
         (common / "verify_repository_hygiene.ps1").write_text("Write-Output 'REPOSITORY_HYGIENE=PASS'\n",encoding="utf-8")
         (common / "verify_repository_text_bytes.py").write_text("print('TEXT_BYTES_FIXTURE=PASS')\n",encoding="utf-8")
         (common / "verify_documentation.ps1").write_text("param($PythonExe,[switch]$StructureOnly,[string[]]$ChangedPath)\nWrite-Output 'DOCUMENTATION_FIXTURE=PASS'\n",encoding="utf-8")
@@ -1531,7 +1512,6 @@ exit 0
             with self.subTest(implementation=implementation):
                 self.assertIn(stage, self.routed_stages(implementation))
                 route = next(row for row in self.routes if row["stage"] == stage)
-                self.assertIn(route["repository_gate_group"], {"fast", "regression", "covered"})
                 if stage == "machine_contracts":
                     request, _ = self.plan("-ChangedPath", implementation)
                     arguments = [arg for row in request["stages"] if row["name"] == stage or row["name"].startswith(stage + "__tests_") for arg in row["command"]["arguments"]]
@@ -1570,7 +1550,6 @@ exit 0
         routes = [route for route in self.routes if route["stage"] == stage]
         self.assertEqual(len(routes), 1)
         self.assertEqual(routes[0]["dependency_profile"], "locked")
-        self.assertEqual(routes[0]["repository_gate_group"], "fast")
         self.assertEqual(routes[0]["command"]["arguments"],
                          ["-m", "unittest", "tests.repository.test_host_resource_scheduler",
                           "tests.repository.test_host_resource_python", "tests.repository.test_observed_preparation_drain"])
@@ -1585,14 +1564,6 @@ exit 0
         selected = re.search(r"SELECTED_STAGES=([^\s]+)", result.stdout)
         self.assertIsNotNone(selected, result.stdout)
         self.assertEqual(selected[1].split(",").count(stage), 1)
-        script = (f". '{REPO_ROOT}/tools/repository/gate_catalog_support.ps1';"
-                  f"$routes=@(Read-GateCatalog -RepoRoot '{REPO_ROOT}');"
-                  "$stages=@($routes|Where-Object repository_gate_group -eq 'fast'|ForEach-Object stage);"
-                  "ConvertTo-Json -Compress -InputObject $stages")
-        result = subprocess.run([pwsh, "-NoProfile", "-Command", script], cwd=REPO_ROOT,
-                                capture_output=True, text=True, encoding="utf-8", timeout=30)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(json.loads(result.stdout).count(stage), 1)
 
     def test_integration_test_module_change_runs_only_that_module(self) -> None:
         request, _ = self.plan("-ChangedPath", "tests/execution/test_repository_bindings.py")
@@ -1709,10 +1680,6 @@ foreach ($entry in $invalid) {
         } <= {route["stage"] for route in self.routes})
         for route in self.routes:
             self.assertIn(route["dependency_profile"], {"stdlib", "locked"})
-            self.assertIn(
-                route["repository_gate_group"],
-                {"fast", "regression", "covered"},
-            )
         integration_gates = sorted(
             path.relative_to(REPO_ROOT).as_posix()
             for path in (REPO_ROOT / "tools/repository").glob("verify_integration.ps1")
@@ -2017,6 +1984,8 @@ $result|ConvertTo-Json -Compress
                     'tests.contracts.test_physics_resources',
                     'tests.contracts.test_particle_physics',
                 } | ({'tests.contracts.test_paired_static_public_store'} if name != 'configure_comsol_mesh.m' else set()))
+                install, = rows_for("installed_distribution")
+                self.assertTrue(install["command"]["arguments"][-1].endswith(".verify_single_wheel_smoke_outside_worktree"))
                 quad = rows_for('rf_multipole_quadrupole_static')
                 self.assertTrue(quad)
                 rf_modules = [contract_test_path(value) for row in quad for value in row['command'].get('parameters', {}).get('ChangedTestModules', [])]
@@ -2053,12 +2022,19 @@ $result|ConvertTo-Json -Compress
             "src/msplatform/adapters/simion/resources/export_paired_accelerator_field.lua",
             "src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua",
         ]
+        # Keep distinct policy decisions; share the PowerShell host and cached
+        # requests already used by the exact installed/Store module assertions.
+        detailed = {paths[0], paths[-2]}
+        batched = [path for path in paths if path not in detailed]
+        outputs = dict(zip(batched, self.batch_plan_outputs([((path,), False) for path in batched]), strict=True))
         for path in paths:
             with self.subTest(path=path):
-                result = self._runtime_dependency_plan(REPO_ROOT, path)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                selected = re.search(r"SELECTED_STAGES=([^\s]+)", result.stdout)
-                self.assertIsNotNone(selected, result.stdout)
+                if path in detailed:
+                    request, output = self.plan("-ChangedPath", path)
+                else:
+                    output = outputs[path]
+                selected = re.search(r"SELECTED_STAGES=([^\s]+)", output)
+                self.assertIsNotNone(selected, output)
                 selected_stages = selected[1].split(",")
                 if path.rsplit("/", 1)[-1] in {"build_and_export_paired_accelerator_field.m",
                         "oatof_build_accelerator_geometry.m", "oatof_build_grid_geometry.m"}:
@@ -2069,14 +2045,13 @@ $result|ConvertTo-Json -Compress
                     # Static-field production now belongs to the current Store operation;
                     # the pulse integration owner does not consume this sampler.
                     self.assertIn("orthogonal_accelerator__single_reflection_tof_static", selected_stages)
-                    request, _ = self.plan('-ChangedPath', path)
                     contracts = [row for row in request['stages'] if row['name'].startswith('machine_contracts')]
                     common = [contract_test_path(value) for row in contracts
                               for value in row['command'].get('arguments', [])]
                     self.assertIn('tests/contracts/test_paired_static_public_store.py', common)
                     self.assertFalse(any(name.startswith('instrument_assembly') for name in selected_stages))
                     continue
-                self.assertIn("instrument_assembly", result.stdout)
+                self.assertIn("instrument_assembly", output)
                 self.assertTrue(any(name == "instrument_assembly" or name.startswith("instrument_assembly__tests_") for name in selected_stages), selected[1])
 
     @staticmethod
@@ -2180,8 +2155,12 @@ $full.parameters.PSObject.Properties.Remove('PreflightOnly')
         self.assertNotIn("PROJECT_GATE=PASS", result.stdout)
         invalid = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-File", str(gate),
                                   "-Level", "Static", "-PreflightValidated"], cwd=REPO_ROOT,
-                                 capture_output=True, text=True, encoding="utf-8", timeout=45)
-        self.assertNotEqual(invalid.returncode, 0)
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45)
+        output = invalid.stdout + invalid.stderr
+        self.assertEqual(invalid.returncode, 1, output)
+        self.assertIn("Static preflight and selected test modules are mutually exclusive", invalid.stderr)
+        self.assertNotIn("MRTOF_TEST_PARTITION=PASS", output)
+        self.assertNotIn("PROJECT_GATE=PASS", output)
 
     def test_plan_mode_is_fail_closed_for_dependency_selection(self) -> None:
         cases=[("CHANGELOG.md","stdlib"),("README.md","stdlib"),
@@ -2199,42 +2178,43 @@ $full.parameters.PSObject.Properties.Remove('PreflightOnly')
 
 
     def test_history_text_snapshots_use_only_the_documentation_fast_path(self) -> None:
-        pwsh = shutil.which("pwsh")
-        if pwsh is None:
-            self.skipTest("PowerShell Core is unavailable")
         project = "projects/multi_reflection_tof/"
         snapshot = project + "docs/history/20261015__cad-exchange/CAD.before.txt"
-        cases = (
-            (("tools/repository/README.md",), False, True),
-            (("docs/DEVELOPMENT_STANDARDS.md",), False, False),
-            (("src/msplatform/execution/resources/artifact_capacity_policy.json",), False, False),
-            (("config/unknown_scope.json",), False, False),
-            ((project + "docs/CAD.md", snapshot), False, True),
-            ((snapshot,), False, True),
-            (("docs/history/20261015__milestone/PROJECT.before.txt",), False, True),
-            (("integrations/example/docs/history/20261015__milestone/PROJECT.before.txt",), False, True),
-            ((project + "docs/CAD.before.txt",), False, False),
-            ((project + "config/project.json",), False, False),
-            ((project + "docs/history/x/snapshot_manifest.json",), False, False),
-            ((project + "docs/history/x/old.py",), False, False),
-            ((project + "docs/history/x/nested/CAD.before.txt",), False, False),
-            ((project + "docs/history/CAD.before.txt",), False, False),
-            ((snapshot, project + "analysis/simion_event_analysis.py"), False, False),
-            ((), True, False),
+        documentation = (
+            "tools/repository/README.md", project + "docs/CAD.md", snapshot,
+            "docs/history/20261015__milestone/PROJECT.before.txt",
+            "integrations/example/docs/history/20261015__milestone/PROJECT.before.txt",
         )
-        outputs=self.batch_plan_outputs([(paths,full) for paths,full,_ in cases])
-        for (paths,full_scope,documentation_only),output in zip(cases,outputs):
-            with self.subTest(paths=paths,full_scope=full_scope):
-                mode = "DOCUMENTATION_ONLY" if documentation_only else "FULL_CHANGED_SCOPE"
-                self.assertIn(f"EXECUTION_MODE={mode}", output)
-                if documentation_only:
-                    self.assertIn(
-                        "EFFECTIVE_STAGES=repository_hygiene,repository_text_bytes,documentation",
-                        output,
-                    )
-                    self.assertRegex(output, r"SELECTED_STAGES=[^\r\n]*\bdocumentation\b")
-                else:
-                    self.assertRegex(output, r"EFFECTIVE_STAGES=[^\r\n]*\bdevelopment_standards\b")
+        other = (
+            "src/msplatform/execution/resources/artifact_capacity_policy.json", "config/unknown_scope.json",
+            project + "docs/CAD.before.txt", project + "config/project.json",
+            project + "docs/history/x/snapshot_manifest.json", project + "docs/history/x/old.py",
+            project + "docs/history/x/nested/CAD.before.txt", project + "docs/history/CAD.before.txt",
+        )
+        payload = json.dumps(documentation + other).replace("'", "''")
+        script = (
+            ". ./tools/repository/gate_catalog_support.ps1; "
+            f"$paths='{payload}' | ConvertFrom-Json; "
+            "ConvertTo-Json -Compress -InputObject @(foreach($p in $paths){Test-DocumentationPath $p})"
+        )
+        pure = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script], cwd=REPO_ROOT,
+                              capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(pure.returncode, 0, pure.stdout + pure.stderr)
+        self.assertEqual(json.loads(pure.stdout), [True] * len(documentation) + [False] * len(other))
+        cases = (
+            ((snapshot,), False, "DOCUMENTATION_ONLY"),
+            ((snapshot, project + "analysis/simion_event_analysis.py"), False, "FULL_CHANGED_SCOPE"),
+            (("docs/DEVELOPMENT_STANDARDS.md",), False, "FULL_CHANGED_SCOPE"),
+        )
+        outputs = self.batch_plan_outputs([(paths, full) for paths, full, _ in cases])
+        for (_, _, mode), output in zip(cases, outputs, strict=True):
+            self.assertIn(f"EXECUTION_MODE={mode}", output)
+            if mode == "DOCUMENTATION_ONLY":
+                self.assertIn("EFFECTIVE_STAGES=repository_hygiene,repository_text_bytes,documentation", output)
+            else:
+                self.assertRegex(output, r"EFFECTIVE_STAGES=[^\r\n]*\bdevelopment_standards\b")
+        full, _ = self.plan("-FullScope")
+        self.assertTrue(any(row["name"] == "development_standards" for row in full["stages"]))
 
     def test_real_development_stage_uses_changed_paths_and_removes_transport_file(self) -> None:
         with tempfile.TemporaryDirectory(prefix="standards_changed_stage_") as directory:
@@ -2272,8 +2252,7 @@ $full.parameters.PSObject.Properties.Remove('PreflightOnly')
                 "function Enter-HostResourceStage { param($Role,$Stage,$Budget) return @{} }\n"
                 "function Exit-HostResourceStage { param($Lease) }\n", encoding="utf-8")
             catalog = {"schema_version": 2, "role": "repository_gate_catalog", "routes": [{
-                "stage": "probe", "dependency_profile": "stdlib", "repository_gate_group": "fast",
-                "matches": [{"exact": "probe.py", "reason": "probe_changed"}],
+                "stage": "probe", "dependency_profile": "stdlib", "matches": [{"exact": "probe.py", "reason": "probe_changed"}],
                 "command": {"runner": "python", "arguments": ["-c", "print('RESOLVED_STAGE_RAN')"]},
             }]}
             catalog_path = common / "gate_catalog.json"
@@ -2460,34 +2439,33 @@ exit ([int]$env:CI_FIXTURE_EXIT)
                 RUNNER_TEMP=str(runner_temp), GITHUB_ENV=str(environment_file),
                 PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", ""),
             )
-            for index, script in enumerate(scripts):
-                with self.subTest(job=index):
-                    environment_file.write_text("", encoding="utf-8")
-                    result = subprocess.run(
-                        [shutil.which("pwsh"), "-NoProfile", "-NonInteractive", "-Command",
-                         textwrap.dedent(script)], cwd=REPO_ROOT, env=environment,
-                        capture_output=True, text=True, encoding="utf-8", timeout=30,
-                    )
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    exported = dict(
-                        line.split("=", 1)
-                        for line in environment_file.read_text(encoding="utf-8-sig").splitlines()
-                    )
-                    self.assertEqual(set(exported), {"TEMP", "TMP"})
-                    child_environment = {
-                        key: value for key, value in environment.items()
-                        if key.casefold() not in {"temp", "tmp"}
-                    }
-                    child_environment.update(exported)
-                    probe = subprocess.run(
-                        [sys.executable, "-c",
-                         "from pathlib import Path; import tempfile; "
-                         "assert Path(tempfile.gettempdir()) == Path.cwd(); "
-                         "assert Path(tempfile.mkdtemp()).parent == Path.cwd()"],
-                        cwd=runner_temp, env=child_environment, capture_output=True,
-                        text=True, encoding="utf-8", timeout=30,
-                    )
-                    self.assertEqual(probe.returncode, 0, probe.stdout + probe.stderr)
+            for script in dict.fromkeys(scripts):
+                environment_file.write_text("", encoding="utf-8")
+                result = subprocess.run(
+                    [shutil.which("pwsh"), "-NoProfile", "-NonInteractive", "-Command",
+                     textwrap.dedent(script)], cwd=REPO_ROOT, env=environment,
+                    capture_output=True, text=True, encoding="utf-8", timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                exported = dict(
+                    line.split("=", 1)
+                    for line in environment_file.read_text(encoding="utf-8-sig").splitlines()
+                )
+                self.assertEqual(set(exported), {"TEMP", "TMP"})
+                child_environment = {
+                    key: value for key, value in environment.items()
+                    if key.casefold() not in {"temp", "tmp"}
+                }
+                child_environment.update(exported)
+                probe = subprocess.run(
+                    [sys.executable, "-c",
+                     "from pathlib import Path; import tempfile; "
+                     "assert Path(tempfile.gettempdir()) == Path.cwd(); "
+                     "assert Path(tempfile.mkdtemp()).parent == Path.cwd()"],
+                    cwd=runner_temp, env=child_environment, capture_output=True,
+                    text=True, encoding="utf-8", timeout=30,
+                )
+                self.assertEqual(probe.returncode, 0, probe.stdout + probe.stderr)
 
     def test_documentation_gate_accepts_workspace_artifact_links(self) -> None:
         from tempfile import TemporaryDirectory
@@ -2695,37 +2673,27 @@ exit ([int]$env:CI_FIXTURE_EXIT)
         routed = self.routed_stages("tools/repository/report_cloc_delta.ps1")
         self.assertEqual(set(routed), {"machine_contracts"})
 
-    def test_inventory_and_physics_checks_share_the_contract_owner_once(self) -> None:
-        inventory = "tests.contracts.test_architecture_inventory"
-        physics = {"tests.contracts.test_physics_resources", "tests.contracts.test_particle_physics"}
-        cases = {
-            "tools/repository/report_cloc_delta.ps1": {"tests.contracts.test_report_cloc_delta"},
-            "tools/repository/build_architecture_inventory.py": {inventory},
-            "tools/repository/gate_catalog.json": {"tests.contracts.test_verify_changed"},
-            "tests/contracts/test_architecture_inventory.py": {inventory},
-            "pyproject.toml": {"tests.contracts.test_installed_scientific_core"},
-            "src/msplatform/physics/data/reference.json": physics,
-            "tools/repository/build_physics_resources.py": physics,
-            "src/msplatform/adapters/comsol/matlab/repository_particle_physics.m": physics,
-            "tests/contracts/test_physics_resources.py": physics,
-            "tests/contracts/test_particle_physics.py": physics,
-        }
-        for path, required in cases.items():
+    def test_public_contract_route_does_not_duplicate_discovery_or_obsolete_stages(self):
+        for path, modules in (
+            ("tools/repository/build_architecture_inventory.py", {"tests.contracts.test_architecture_inventory"}),
+            ("src/msplatform/physics/data/reference.json",
+             {"tests.contracts.test_physics_resources", "tests.contracts.test_particle_physics"}),
+        ):
             with self.subTest(path=path):
                 request, _ = self.plan("-ChangedPath", path)
-                rows = [row for row in request["stages"] if row["selected"]]
-                self.assertFalse({"architecture_inventory", "physics_resources"} &
-                                 {row["name"] for row in rows})
-                contracts = [row for row in rows if row["name"].startswith("machine_contracts")]
-                self.assertTrue(contracts)
-                modules = [value.removesuffix(".py").replace("/", ".")
-                           for row in contracts for value in row["command"]["arguments"][2:]]
-                self.assertTrue(required <= set(modules), (path, modules))
-                self.assertEqual(inventory in modules, inventory in required)
-                if inventory in required:
-                    self.assertEqual(modules, [inventory])
-                self.assertEqual(len(modules), len(set(modules)))
+                stages = request["stages"]
+                self.assertFalse({"architecture_inventory", "physics_resources"} & {row["name"] for row in stages})
+                contracts = [row for row in stages if row["name"].startswith("machine_contracts")]
+                selected = [module.removesuffix(".py").replace("/", ".") for row in contracts
+                            for module in _explicit_test_module_arguments(row["command"])]
+                self.assertTrue(modules <= set(selected), selected)
+                self.assertEqual(len(selected), len(set(selected)))
                 self.assertTrue(all(row["dependency_profile"] == "locked" for row in contracts))
+                installs = [row["command"]["arguments"][-1].rsplit(".", 1)[-1]
+                            for row in rows if row["name"] == "installed_distribution"]
+                expected_install = (["verify_wheel_and_sdist_install_and_compute_outside_worktree"] if path == "pyproject.toml"
+                                    else ["verify_single_wheel_smoke_outside_worktree"] if path.startswith("src/") else [])
+                self.assertEqual(installs, expected_install)
 
     def test_inventory_augmentation_preserves_unknown_and_deleted_source_fallback(self) -> None:
         owner, _ = self.plan("-Scope", "Owner", "-Owner", "machine_contracts")
@@ -2858,7 +2826,6 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             "tools/repository/gate_catalog.json",
             "tools/repository/gate_catalog_support.ps1",
             "tests/contracts/test_verify_changed.py",
-            "tools/repository/verify.ps1",
             "src/msplatform/execution/resources/require_powershell7.ps1",
             ".github/workflows/lightweight-gate.yml",
         ):
@@ -2877,16 +2844,10 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             {"Level": "Freshness", "PythonExe": "{python}", "StructuralVariant": "All"},
         )
 
-        self.assertEqual(
-            freshness_route["repository_gate_group"], "fast"
-        )
         quadrupole_route = next(
             route
             for route in self.routes
             if route["stage"] == "rf_multipole_quadrupole_static"
-        )
-        self.assertEqual(
-            quadrupole_route["repository_gate_group"], "regression"
         )
         self.assertEqual(
             quadrupole_route["requires_stages"],
@@ -3220,7 +3181,6 @@ class RuntimeInventoryRouteTests(unittest.TestCase):
             gate.write_text("throw 'PlanOnly must not execute stages'\n", encoding="utf-8")
             inventory_path = "src/msplatform/execution/resources/runtime_dependencies.json"
             route = dict(stage="instrument_assembly", dependency_profile="locked",
-                         repository_gate_group="regression",
                          matches=[dict(prefix="src/msplatform/workflows/", reason="assembly_changed")],
                          runtime_dependencies_path=inventory_path,
                          command=dict(runner="powershell", script="tools/repository/verify_integration.ps1"))
