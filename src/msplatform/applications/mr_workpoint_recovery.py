@@ -24,44 +24,6 @@ PROJECT = "multi_reflection_tof"
 PARENT_MODE = "downstream_fixed_grid_workpoint_iteration"
 
 
-def read_native_runtime_checkpoint(checkpoint_path: Path, *, parent_manifest: Path | None = None,
-                                   bootstrap_path: Path | None = None) -> dict[str, str]:
-    """Read the consumed prepared receipt, without claiming Store registration.
-
-    The caller retains its source guards and the native loader's bank/member
-    checks. A historical checkpoint manifest is not a ready Store stage: this
-    reader does not promote it or authorize a new writer.
-    """
-    from msplatform.io.strict_json import load_json_object
-    from msplatform.execution.manifest_verification import verify_run_manifest
-    from msplatform.adapters.simion.native_completion import retention_api
-
-    checkpoint_path = Path(checkpoint_path).resolve(strict=True)
-    receipt = load_json_object(checkpoint_path)
-    if (receipt.get('role') != 'mrtof_native_runtime_checkpoint'
-            or receipt.get('status') != 'prepared'
-            or not isinstance(receipt.get('directory'), str) or not receipt['directory']):
-        raise ValueError('Native runtime reuse requires a prepared checkpoint receipt.')
-    directory = Path(receipt['directory']).resolve(strict=True)
-    owner = directory.parent.parent
-    if checkpoint_path != (owner / 'results/native_corridor_runtime_checkpoint.json').resolve(strict=True):
-        raise ValueError('Native checkpoint receipt escapes its asset owner.')
-    owner_manifest = owner / 'run_manifest.json'
-    status = load_json_object(owner_manifest).get('status')
-    if status not in ('checkpoint', 'success'):
-        raise ValueError('Native runtime owner did not reach a reusable checkpoint or success state.')
-    selected = owner_manifest if parent_manifest is None else Path(parent_manifest).resolve(strict=True)
-    outputs = [checkpoint_path]
-    if bootstrap_path is not None:
-        outputs.append(Path(bootstrap_path).resolve(strict=True))
-    verify_run_manifest(selected, require_status=status if parent_manifest is None else 'checkpoint',
-        require_project=PROJECT, require_mode=PARENT_MODE,
-        consumer_projection_id=('mrtof_native_runtime_reuse_v1' if parent_manifest is None
-                                else 'mrtof_native_execution_resume_v1'),
-        consumed_outputs=outputs, retention_api=retention_api)
-    return {'owner_run': str(owner), 'checkpoint_path': str(checkpoint_path)}
-
-
 def validate_staged_checkpoint(request: Mapping[str, Any]) -> None:
     """Admit saved scientific state without replay, dispatch or budget reset.
 

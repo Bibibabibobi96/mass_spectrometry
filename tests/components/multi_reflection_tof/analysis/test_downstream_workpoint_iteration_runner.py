@@ -3716,60 +3716,6 @@ Write-Output 'WORKPOINT_FINALIZATION_PASS'
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             self.assertIn('WORKPOINT_FINALIZATION_PASS',result.stdout)
 
-    def _fixture(self, root, status='checkpoint'):
-        from msplatform.io.manifest_records import file_record
-        run = root / 'owner'
-        (run/'runtime/native_corridor_family').mkdir(parents=True)
-        (run/'results').mkdir()
-        receipt = run/'results/native_corridor_runtime_checkpoint.json'
-        receipt.write_text(json.dumps(dict(role='mrtof_native_runtime_checkpoint', status='prepared',
-            directory=str(run/'runtime/native_corridor_family'))), encoding='utf-8')
-        config = run/'run_config.json'
-        identity = dict(run_id='owner', project='multi_reflection_tof', mode='downstream_fixed_grid_workpoint_iteration')
-        config.write_text(json.dumps(identity), encoding='utf-8')
-        manifest = run/'run_manifest.json'
-        manifest.write_text(json.dumps(dict(identity, schema_version=1, status=status,
-            run_config=file_record(config), inputs={}, outputs=[file_record(receipt)])), encoding='utf-8')
-        return receipt, manifest
-
-    def test_existing_prepared_checkpoint_and_success_keep_exact_bytes(self):
-        from msplatform.applications.mr_workpoint_recovery import read_native_runtime_checkpoint
-        for status in ('checkpoint', 'success'):
-            with self.subTest(status=status), TemporaryDirectory() as temporary:
-                receipt, manifest = self._fixture(Path(temporary), status)
-                original = {p: p.read_bytes() for p in (receipt, manifest)}
-                result = read_native_runtime_checkpoint(receipt)
-                self.assertEqual(result['owner_run'], str(manifest.parent))
-                self.assertEqual(original, {p: p.read_bytes() for p in original})
-
-    def test_changed_receipt_and_open_publication_are_rejected(self):
-        from msplatform.applications.mr_workpoint_recovery import read_native_runtime_checkpoint
-        for change in ('bytes', 'journal', 'running', 'foreign'):
-            with self.subTest(change=change), TemporaryDirectory() as temporary:
-                root = Path(temporary)
-                receipt, manifest = self._fixture(root, 'running' if change == 'running' else 'checkpoint')
-                if change == 'bytes':
-                    receipt.write_text(receipt.read_text()+' ', encoding='utf-8')
-                elif change == 'journal':
-                    (manifest.parent/'.run_terminal_publication.json').write_text('{}')
-                elif change == 'foreign':
-                    foreign = root/'foreign.json'
-                    foreign.write_bytes(receipt.read_bytes())
-                    receipt = foreign
-                before = receipt.read_bytes()
-                with self.assertRaises((ValueError, AssertionError)):
-                    read_native_runtime_checkpoint(receipt)
-                self.assertEqual(receipt.read_bytes(), before)
-
-    def test_strict_receipt_and_resume_parent_binding(self):
-        from msplatform.applications.mr_workpoint_recovery import read_native_runtime_checkpoint
-        with TemporaryDirectory() as temporary:
-            receipt, manifest = self._fixture(Path(temporary))
-            self.assertEqual(read_native_runtime_checkpoint(receipt, parent_manifest=manifest)['checkpoint_path'], str(receipt))
-            receipt.write_text('{"role":"first","role":"second"}', encoding='utf-8')
-            with self.assertRaises(ValueError):
-                read_native_runtime_checkpoint(receipt)
-
 
 if __name__ == "__main__":
     unittest.main()
