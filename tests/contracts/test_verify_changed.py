@@ -3115,11 +3115,14 @@ class RuntimeInventoryRouteTests(unittest.TestCase):
             inventory["providers"][0]["python_modules"] = [dict(source_repo_path="src/msplatform/standalone.py")]
             target.write_text(json.dumps(inventory), encoding="utf-8")
             entry.unlink()
-            # These paths need no source-tree scan: newly added/deleted modules
-            # and namespace initializers retain impact routing by author declaration.
-            for changed_path, expected in (
+            # A missing leaf in an authored package still selects the real gate.
+            result = ChangedGateContractTests._runtime_dependency_plan(repo, "src/msplatform/pkg/deleted_module.py")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("instrument_assembly", re.search(r"SELECTED_STAGES=([^\s]+)", result.stdout)[1].split(","))
+
+            # Stable inventory: check the other paths through the same selector in one host.
+            cases = (
                 ("src/msplatform/pkg/new_module.py", True),
-                ("src/msplatform/pkg/deleted_module.py", True),
                 ("src/msplatform/__init__.py", True),
                 ("src/msplatform/standalone.py", True),
                 ("src/msplatform/standalone_extra.py", False),
@@ -3127,13 +3130,24 @@ class RuntimeInventoryRouteTests(unittest.TestCase):
                 ("src/msplatform/pkg/assets/not_code.py", False),
                 ("src/msplatform/pkg/tests/test_entry.py", False),
                 ("src/msplatform/pkg_neighbor/module.py", False),
-            ):
-                with self.subTest(changed_path=changed_path):
-                    result = ChangedGateContractTests._runtime_dependency_plan(repo, changed_path)
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    stages = re.search(r"SELECTED_STAGES=([^\s]+)", result.stdout)
-                    self.assertIsNotNone(stages, result.stdout)
-                    self.assertEqual("instrument_assembly" in stages[1].split(","), expected)
+            )
+            paths = json.dumps([path for path, _ in cases])
+            script = (
+                "$ErrorActionPreference='Stop'; . ./tools/repository/gate_catalog_support.ps1; "
+                "$route=Read-GateCatalog -RepoRoot $PWD.Path; "
+                f"$paths='{paths}'|ConvertFrom-Json; "
+                "$matches=@(foreach($path in $paths){"
+                "[bool](Get-ChangedRouteReason -Route $route -Paths @($path))}); "
+                "ConvertTo-Json -InputObject $matches -Compress"
+            )
+            result = subprocess.run(
+                [shutil.which("pwsh"), "-NoProfile", "-Command", script], cwd=repo,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for (path, expected), actual in zip(cases, json.loads(result.stdout), strict=True):
+                with self.subTest(changed_path=path):
+                    self.assertEqual(actual, expected)
             for case in ("missing_inventory", "unknown_schema", "unknown_role", "missing_source"):
                 with self.subTest(case=case):
                     changed = json.loads(json.dumps(inventory))

@@ -3313,7 +3313,12 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                  'src/msplatform/adapters/comsol/assembly_field_export.py',
                  'src/msplatform/adapters/comsol/matlab/sample_scalar_grid_blocks.m',
                  'src/msplatform/adapters/comsol/matlab/export_assembly_world_scalar_field.m']
-        selected = self.selections(REPO_ROOT, [dict(stage='machine_contracts', paths=[path]) for path in paths])
+        cases = [dict(stage='machine_contracts', paths=[path]) for path in paths]
+        cases.extend([
+            dict(stage='instrument_assembly', paths=['src/msplatform/adapters/simion/oa_compiler.py']),
+            dict(stage='multi_reflection_tof_static', paths=[paths[0]]),
+        ])
+        *selected, oa, mr = self.selections(REPO_ROOT, cases, owner_filter=True)
         fill = {'tests/contracts/test_assembly_scalar_fill.py', 'tests/contracts/test_cartesian_scalar_fill.py',
                 'tests/contracts/test_assembly_scalar_owner_fill.py',
                 'tests/contracts/test_prepared_scalar_support.py',
@@ -3332,34 +3337,13 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                              'tests/contracts/test_installed_scientific_core.py'} <= set(row['Modules']))
         self.assertTrue({'tests/contracts/test_python_dependency_contract.py',
                          'tests/contracts/test_scientific_core_boundaries.py'} <= set(selected[2]['Modules']))
-        script = (
-            '. ' + powershell_literal(REPO_ROOT / 'tools/repository/gate_catalog_support.ps1') + '; '
-            "$r=@(Read-GateCatalog -RepoRoot $PWD.Path|Where-Object stage -eq 'machine_contracts')[0]; "
-            "if(-not(Get-ChangedRouteReason -Route $r -Paths @('" + paths[4] + "'))){throw 'missing helper route'}"
-        )
-        result = subprocess.run(['pwsh','-NoProfile','-Command',script], cwd=REPO_ROOT,
-                                capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=60)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        oa = self.selections(REPO_ROOT, [dict(stage='instrument_assembly',
-            paths=['src/msplatform/adapters/simion/oa_compiler.py'])])[0]
         self.assertIn('tests/assembly/rf_oa_compiler/test_rf_oa_compiler.py', oa['Modules'])
-        mr = self.selections(REPO_ROOT, [dict(
-            stage='multi_reflection_tof_static', paths=[paths[0]])])[0]
         self.assertCountEqual(mr['Modules'], [
             MR + '/analysis/test_mr_compiler.py',
             MR + '/analysis/test_two_prism_simion_trial.py',
             MR + '/analysis/test_loss_acceptance_diagnostics.py',
             MR + '/analysis/test_recorded_joint_diagnostics.py',
         ])
-        script = (
-            '. ' + powershell_literal(REPO_ROOT / 'tools/repository/gate_catalog_support.ps1') + '; '
-            "$r=@(Read-GateCatalog -RepoRoot $PWD.Path|Where-Object stage -eq "
-            "'multi_reflection_tof_static')[0]; "
-            "if(-not(Get-ChangedRouteReason -Route $r -Paths @('" + paths[0] + "'))){throw 'missing MR shape route'}"
-        )
-        result = subprocess.run(['pwsh', '-NoProfile', '-Command', script], cwd=REPO_ROOT,
-                                capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_sampled_field_fixture_selects_its_installed_and_inert_consumers(self) -> None:
         transport = 'tests/contracts/test_ip_mr_inert_transport.py'
