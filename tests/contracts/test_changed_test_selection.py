@@ -1819,17 +1819,16 @@ $results|ConvertTo-Json -Depth 8 -Compress
                     self.assertEqual(parameters["Level"], "Core")
                     self.assertCountEqual(parameters["ChangedTestModules"],
                         [name[:-3].replace("/", ".") for name in expected])
-                    if transport <= expected:
+                    if transport <= expected or expected == executor:
                         common = common_stage(stages)["command"]["arguments"]
-                        self.assertIn("tests/contracts/test_installed_scientific_core.py", common)
                         self.assertIn("tests/contracts/test_scientific_core_boundaries.py", common)
+                        # The installed RF witness calls the reader and evaluator directly, not the Store application.
+                        if path != "src/msplatform/applications/rf_cross_solver.py":
+                            self.assertIn("tests/contracts/test_installed_scientific_core.py", common)
                     if expected == executor:
                         arguments = stages["rf_multipole_domain_tests"]["command"]["arguments"]
                         self.assertEqual(arguments[:2], ["-m", "tools.repository.gate_unittest"])
                         self.assertCountEqual(arguments[2:], domain)
-                        common = common_stage(stages)["command"]["arguments"]
-                        self.assertIn("tests/contracts/test_installed_scientific_core.py", common)
-                        self.assertIn("tests/contracts/test_scientific_core_boundaries.py", common)
                         if path.endswith("/inputs.py"):
                             self.assertIn("tests/contracts/test_frozen_inputs.py", common)
 
