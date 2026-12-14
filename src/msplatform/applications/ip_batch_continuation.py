@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-import tempfile
 from typing import Sequence
 
 from msplatform.io.file_identity import file_sha256
@@ -213,32 +212,31 @@ def prepare_partial_batch_replay(run: Path, predecessor: Path) -> dict:
         units.append(WholeUnitReplayUnit(f"batch_{index:04d}", tuple(paths), complete))
     if not units or expected_first != batches["particle_count"]+1:
         raise ValueError("IP predecessor batch partition does not close")
-    plan = build_whole_unit_replay_plan(predecessor_run_dir=predecessor, output_dir=run/"inputs/partial_batch_replay", units=units)
+    plan = build_whole_unit_replay_plan(predecessor_run_dir=predecessor, output_dir=None, units=units)
     protected = set(continuation_protection_paths(predecessor)) if inherited else set()
-    with tempfile.TemporaryDirectory(prefix="ip_continuation_plan_") as temporary:
-        for item in plan["units"]:
-            previous = inherited.get(item["key"])
-            if item["action"] != "replay" or previous is None:
-                continue
-            source = ip_continuation.reusable_batch_source(previous)
-            if source not in protected:
-                raise ValueError("IP inherited batch source is outside protected ancestry")
-            selected = ip_continuation.selected_ip_replay_records(source, previous)
-            index = int(item["key"].removeprefix("batch_"))
-            receipt = source / "results" / f"native_batch_completion_{index:04d}.json"
-            if receipt not in selected:
-                raise ValueError("IP inherited batch lacks a selected completion receipt")
-            verify_record("IP inherited batch completion", selected[receipt], base_dir=source)
-            fact = _read(receipt)
-            if type(fact.get("schema_version")) is int and fact["schema_version"] in (1, 2, 3):
-                continue  # An earlier worker did not capture the required observation pair.
-            ip_batch_evidence.typed_ip_batch_observations(source, batches["batches"][index-1],
-                                                         fact, selected.values())
-            checked = build_whole_unit_replay_plan(predecessor_run_dir=source, output_dir=Path(temporary),
-                units=[WholeUnitReplayUnit(item["key"], tuple(Path(row["path"]) for row in previous["terminal_outputs"]), True)])
-            if checked["reusable_unit_count"] != 1 or checked["units"][0]["terminal_outputs"] != previous["terminal_outputs"]:
-                raise ValueError("IP inherited batch identity differs")
-            item.update(checked["units"][0])
+    for item in plan["units"]:
+        previous = inherited.get(item["key"])
+        if item["action"] != "replay" or previous is None:
+            continue
+        source = ip_continuation.reusable_batch_source(previous)
+        if source not in protected:
+            raise ValueError("IP inherited batch source is outside protected ancestry")
+        selected = ip_continuation.selected_ip_replay_records(source, previous)
+        index = int(item["key"].removeprefix("batch_"))
+        receipt = source / "results" / f"native_batch_completion_{index:04d}.json"
+        if receipt not in selected:
+            raise ValueError("IP inherited batch lacks a selected completion receipt")
+        verify_record("IP inherited batch completion", selected[receipt], base_dir=source)
+        fact = _read(receipt)
+        if type(fact.get("schema_version")) is int and fact["schema_version"] in (1, 2, 3):
+            continue  # An earlier worker did not capture the required observation pair.
+        ip_batch_evidence.typed_ip_batch_observations(source, batches["batches"][index-1],
+                                                     fact, selected.values())
+        checked = build_whole_unit_replay_plan(predecessor_run_dir=source, output_dir=None,
+            units=[WholeUnitReplayUnit(item["key"], tuple(Path(row["path"]) for row in previous["terminal_outputs"]), True)])
+        if checked["reusable_unit_count"] != 1 or checked["units"][0]["terminal_outputs"] != previous["terminal_outputs"]:
+            raise ValueError("IP inherited batch identity differs")
+        item.update(checked["units"][0])
     plan["reusable_unit_count"] = sum(item["action"] == "reuse" for item in plan["units"])
     plan["replay_unit_count"] = sum(item["action"] == "replay" for item in plan["units"])
     field_source = (select_reused_field_observations(run, predecessor, manifest, current)

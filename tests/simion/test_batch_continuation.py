@@ -62,10 +62,13 @@ class BatchContinuationTests(unittest.TestCase):
             paths = [Path(f"logs/simion__batch{index:02d}.stdout.log") for index in range(1, 5)]
             order = (2, 0, 1, 3)
             mother = {0: 7, 1: 42, 2: 9001, 3: 88}
+            units = tuple(WholeUnitReplayUnit(f"batch{index+1}", (paths[index],), index in (0, 2))
+                          for index in order)
             with patch.object(batch_continuation, "file_sha256", wraps=file_sha256) as hashed:
-                plan = build_whole_unit_replay_plan(predecessor_run_dir=run, output_dir=root/'child',
-                    units=tuple(WholeUnitReplayUnit(f"batch{index+1}", (paths[index],), index in (0, 2))
-                                for index in order))
+                plan = build_whole_unit_replay_plan(predecessor_run_dir=run, output_dir=root/'child', units=units)
+            with patch.object(Path, "mkdir", side_effect=AssertionError("unexpected plan directory")), \
+                    patch.object(Path, "write_text", side_effect=AssertionError("unexpected plan file")):
+                self.assertEqual(build_whole_unit_replay_plan(predecessor_run_dir=run, output_dir=None, units=units), plan)
             self.assertEqual([row['action'] for row in plan['units']], ['reuse', 'reuse', 'replay', 'replay'])
             self.assertEqual((plan['reusable_unit_count'], plan['replay_unit_count']), (2, 2))
             self.assertNotIn((run/paths[1]).resolve(), [call.args[0] for call in hashed.call_args_list])

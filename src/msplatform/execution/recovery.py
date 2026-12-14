@@ -147,13 +147,14 @@ def _whole_unit_artifact_hashes(run_dir: Path) -> tuple[dict[Path, str], dict[st
 
 
 def build_whole_unit_replay_plan(
-    *, predecessor_run_dir: Path, output_dir: Path, units: Sequence[WholeUnitReplayUnit],
+    *, predecessor_run_dir: Path, output_dir: Path | None, units: Sequence[WholeUnitReplayUnit],
 ) -> dict[str, Any]:
     """Plan immutable reuse/replay for independent work units.
 
     Units may finish out of order, but an incomplete unit always replays in full.  Relative artifacts resolve under the predecessor; an
     absolute artifact must already be bound by that same predecessor manifest.
     This preserves prior immutable evidence without searching ancestors.
+    Pass None to validate and return the plan without writing it.
     """
 
     predecessor_run_dir = predecessor_run_dir.resolve()
@@ -223,8 +224,9 @@ def build_whole_unit_replay_plan(
         "replay_unit_count": sum(record["action"] == "replay" for record in records),
     }
     validate_schema(result, SCHEMA_PATH)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "simion_whole_unit_replay_plan.json").write_text(
-        json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n"
-    )
+    if output_dir is not None:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / "simion_whole_unit_replay_plan.json").write_text(
+            json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
     return result

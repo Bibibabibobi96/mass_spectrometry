@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-import tempfile
 
 from msplatform.contracts.machine_contracts import validate_schema
 from msplatform.execution.recovery import WholeUnitReplayUnit, build_whole_unit_replay_plan, SCHEMA_PATH
@@ -27,25 +26,23 @@ def prepare_rf_continuation(run: Path, predecessor: Path, cases: list[str], rete
     chain,partition,inherited=source.ancestry,source.batch_plan,source.inherited_units
     requirements={row.key:set(row.required_names) for row in source.units}
     units=[WholeUnitReplayUnit(row.key,row.terminal_outputs,row.is_complete) for row in source.units]
-    with tempfile.TemporaryDirectory(prefix="rf_continuation_") as temp:
-        replay = build_whole_unit_replay_plan(predecessor_run_dir=predecessor,
-            output_dir=Path(temp)/'direct',units=units)
-        for unit in replay["units"]:
-            prior = inherited.get(unit["key"])
-            if unit["action"] != "replay" or prior is None:
-                continue
-            paths = tuple(Path(item["path"]) for item in prior["terminal_outputs"])
-            names = {path.name for path in paths}
-            if not requirements[unit['key']]<=names:
-                continue
-            owners = {root for root in chain if all(path.is_relative_to(root) for path in paths)}
-            if len(owners) != 1:
-                raise ValueError("RF inherited batch origin is outside protected ancestry")
-            checked = build_whole_unit_replay_plan(predecessor_run_dir=owners.pop(), output_dir=Path(temp),
-                                                  units=[WholeUnitReplayUnit(unit["key"], paths, True)])
-            if checked["reusable_unit_count"] != 1 or checked["units"][0]["terminal_outputs"] != prior["terminal_outputs"]:
-                raise ValueError("RF inherited batch differs")
-            unit.update(checked["units"][0])
+    replay = build_whole_unit_replay_plan(predecessor_run_dir=predecessor, output_dir=None, units=units)
+    for unit in replay["units"]:
+        prior = inherited.get(unit["key"])
+        if unit["action"] != "replay" or prior is None:
+            continue
+        paths = tuple(Path(item["path"]) for item in prior["terminal_outputs"])
+        names = {path.name for path in paths}
+        if not requirements[unit['key']]<=names:
+            continue
+        owners = {root for root in chain if all(path.is_relative_to(root) for path in paths)}
+        if len(owners) != 1:
+            raise ValueError("RF inherited batch origin is outside protected ancestry")
+        checked = build_whole_unit_replay_plan(predecessor_run_dir=owners.pop(), output_dir=None,
+                                              units=[WholeUnitReplayUnit(unit["key"], paths, True)])
+        if checked["reusable_unit_count"] != 1 or checked["units"][0]["terminal_outputs"] != prior["terminal_outputs"]:
+            raise ValueError("RF inherited batch differs")
+        unit.update(checked["units"][0])
     replay["reusable_unit_count"] = sum(item["action"] == "reuse" for item in replay["units"])
     replay["replay_unit_count"] = sum(item["action"] == "replay" for item in replay["units"])
     # Current writes retain the sole common schema2 format; archived v1 inputs

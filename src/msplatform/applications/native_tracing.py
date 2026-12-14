@@ -476,11 +476,12 @@ def _guarded_focus_authority(inputs, model, *, resource_root, stack):
     return projected["observations"]
 
 
-def _hs1_request(inputs, resource_root):
+def _hs1_request(inputs, resource_root, *, materialize=None):
     if inputs["gas_environment"]["status"] == "vacuum":
         return None
     from msplatform.contracts.gas import BoxDomain
-    document = json.loads((Path(resource_root) / "hs1_request.json").read_text(encoding="utf-8-sig"))
+    source = Path(resource_root).joinpath if materialize is None else materialize
+    document = json.loads(source("hs1_request.json").read_text(encoding="utf-8-sig"))
     def box(value):
         if set(value) != {"minimum_mm", "maximum_mm", "lower_closed", "upper_closed"}:
             raise ValueError("HS1 box requires explicit bounds and closure")
@@ -489,8 +490,8 @@ def _hs1_request(inputs, resource_root):
     return dict(bath_domain=box(document["bath_domain"]),
         outer_domain=box(document["outer_domain"]),
         numerics=dict(document["numerics"]), environment_instance_id=document["environment_instance_id"],
-        environment_record=file_record(Path(resource_root)/"hs1_environment.json"),
-        vendor_record=file_record(Path(resource_root)/"hs1_vendor.lua"))
+        environment_record=file_record(source("hs1_environment.json")),
+        vendor_record=file_record(source("hs1_vendor.lua")))
 
 
 def _flight_request(inputs, instrument, particles, *, focus_authority=None):
@@ -773,20 +774,25 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
             _admit_simion_field_reference(inputs, expected_model=model, field_numerics=inputs['numerics']['fields'], artifact=selected_field)
         directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="msplatform-preflight-"))
         root = Path(directory)
-        recorded_birth_snapshot = None
-        for name, snapshot in inputs["resource_snapshots"].items():
-            payload = base64.b64decode(snapshot["bytes_base64"])
-            if name == RECORDED_BIRTH_RESOURCE:
-                # Both the realization and its independent comparison use the same frozen bytes.
-                recorded_birth_snapshot = payload
-            else:
-                (root / name).write_bytes(payload)
-        clocks = {"clock_authority": file_record(root / "instrument_clock_authority_v1.json"),
-                  "instrument_epoch": file_record(root / "instrument_epoch_v1.json")}
+        snapshots = inputs["resource_snapshots"]
+
+        def snapshot_bytes(name):
+            return base64.b64decode(snapshots[name]["bytes_base64"])
+
+        def materialize(name):
+            path = root / name
+            path.write_bytes(snapshot_bytes(name))
+            return path
+
+        # Both the realization and its independent comparison use the same frozen bytes.
+        recorded_birth_snapshot = snapshot_bytes(RECORDED_BIRTH_RESOURCE) if RECORDED_BIRTH_RESOURCE in snapshots else None
+        clocks = {"clock_authority": file_record(materialize("instrument_clock_authority_v1.json")),
+                  "instrument_epoch": file_record(materialize("instrument_epoch_v1.json"))}
         focus_authority = None
         focus_testplane_record = None
         focus_planes = []
         if focus:
+            materialize("oa_focus_campaign.json")
             focus_authority = _guarded_focus_authority(inputs, model, resource_root=root, stack=stack)
         if focus and check_host:
             from msplatform.io.executable_files import missing_executable_files
@@ -799,7 +805,7 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
             focus_testplane_record = file_record(testplane, "required_evidence")
             stack.enter_context(guarded_file_identity(testplane, expected_bytes=focus_testplane_record["bytes"],
                                                        expected_sha256=focus_testplane_record["sha256"]))
-        hs1 = _hs1_request(inputs, root)
+        hs1 = _hs1_request(inputs, root, materialize=materialize)
         for particles in _realize_particle_release(inputs["resolved_release"], resource_root=root,
                                                   recorded_birth_snapshot=recorded_birth_snapshot):
             propagation, observations = _flight_request(inputs, instrument, particles, focus_authority=focus_authority)
