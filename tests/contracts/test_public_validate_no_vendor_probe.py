@@ -100,6 +100,31 @@ class PublicValidateNoVendorProbeTests(unittest.TestCase):
                         self.assertIsNone(capabilities["host_available"])
                         self.assertFalse(capabilities["native_verified"])
 
+    def test_oa_focus_validation_never_creates_scratch(self):
+        from msplatform.applications.simion_tracing_plan import plan_tracing_execution
+        from tests.contracts.test_support.oa_focus_native_input import make_focus_native_input
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            author, raw, _ = make_focus_native_input(root)
+            options = deployment(root, present=False)
+            altered = root / "altered.json"
+            raw["drive"]["groups"]["oa"]["exit_grid"]["voltage_v"] += 1.0
+            altered.write_text(json.dumps(raw), encoding="utf-8")
+            before = set(root.iterdir())
+            with (without_vendor_probes(),
+                  patch("tempfile.TemporaryDirectory", side_effect=AssertionError("OA preview allocated scratch")),
+                  patch.object(Path, "write_bytes", side_effect=AssertionError("OA preview wrote bytes"))):
+                self.assertEqual(validate(author, *options)["capabilities"]["verification_scope"],
+                                 "scientific_focus_authority_and_planes")
+                with redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit) as rejection:
+                    validate(altered, *options)
+                self.assertEqual(rejection.exception.code, 2)
+                self.assertIn("campaign projection differs from the selected native model", error.getvalue())
+            self.assertEqual(set(root.iterdir()), before)
+        with self.assertRaisesRegex(TypeError, "not a relaxed execution plan"):
+            plan_tracing_execution(None, _focus_plane_facts={})
+
     @unittest.skipUnless(os.name == "nt", "native source guard requires Windows write exclusion")
     def test_explicit_field_is_still_admitted_and_tampered_data_rejected(self):
         from msplatform.io.file_identity import file_sha256

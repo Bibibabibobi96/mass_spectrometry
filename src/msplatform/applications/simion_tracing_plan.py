@@ -169,17 +169,18 @@ def _guard_complete_tof_flight(geometry, propagation):
         raise ValueError('complete OA鈥揟OF requires original births and continuous assembly propagation')
 
 
-def compile_focus_observation_planes(model, *, particles, clock_records, propagation, observations,
-                                     numerics, focus_authority_validator):
+def compile_focus_observation_planes(model, *, particles, propagation, observations, numerics, focus_plane_facts):
     """Validate the scientific cohort without creating a native runtime plan."""
-    return _plan_tracing_execution(model, particles=particles, clock_records=clock_records,
+    if focus_plane_facts is None:
+        raise ValueError('scientific focus compilation requires OA focus plane facts')
+    return _plan_tracing_execution(model, particles=particles, clock_records=None,
         propagation=propagation, observations=observations, numerics=numerics,
-        focus_authority_validator=focus_authority_validator, scientific_focus_only=True)
+        _focus_plane_facts=focus_plane_facts)
 
 
 def plan_tracing_execution(model, **options):
     """Plan a complete executable cohort with real runtime bindings."""
-    if {'scientific_focus_only', '_recorded_birth_snapshot'} & options.keys():
+    if {'_focus_plane_facts', '_recorded_birth_snapshot'} & options.keys():
         raise TypeError('Use scientific focus compilation, not a relaxed execution plan')
     if 'clock_records' in options and options['clock_records'] is None:
         raise ValueError('canonical source requires both original clock records')
@@ -196,7 +197,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping | None, 
                             rf_ip_hs1_admission: Callable[..., dict] | None = None,
                             ip_mr_hs1_admission: Callable[..., dict] | None = None,
                             neutral_ip_hs1_admission: Callable[..., dict] | None = None,
-                            focus_authority_validator: Callable[..., dict] | None = None, scientific_focus_only=False,
+                            focus_authority_validator: Callable[..., dict] | None = None, _focus_plane_facts=None,
                             _recorded_birth_snapshot=None) -> dict | list | None:
     """Validate the complete cohort and an explicit ordinal unit partition.
 
@@ -264,7 +265,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping | None, 
     expected = {'schema_version','scope','end_policy','consumed_plane_events','stop'}
     publication = propagation.get('publication_contract') if isinstance(propagation, Mapping) else None
     focus_authority = observations.get('oa_focus_authority') if isinstance(observations, Mapping) else None
-    focus = focus_authority is not None
+    focus = focus_authority is not None or _focus_plane_facts is not None
     if publication is not None:
         valid_publication = (publication == 'original_birth_si_v1' and (joint_ip or ip_mr)) or (publication == 'oa_focus_original_birth_si_v1' and focus and raw_geometry.get('role') == 'simion_independent_oa_geometry')
         if (not valid_publication or propagation.get('scope') != 'continuous_assembly' or propagation.get('stop') is not None
@@ -298,23 +299,26 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping | None, 
     if focus:
         if publication != 'oa_focus_original_birth_si_v1' or not source_rows:
             raise ValueError('OA focus requires explicit original births and internally derived planes')
-        from msplatform.io.file_identity import guarded_file_identity
-        from msplatform.io.manifest_records import verify_record
-        from contextlib import ExitStack
-        with ExitStack() as stack:
-            documents=[]
-            for key in ('campaign','component_contract'):
-                record=focus_authority[key]
-                verify_record('OA focus '+key,record)
-                stack.enter_context(guarded_file_identity(record['path'],expected_bytes=record['bytes'],expected_sha256=record['sha256']))
-                documents.append(json.loads(Path(record['path']).read_text(encoding='utf-8-sig')))
-            validator = _require_admission(focus_authority_validator, 'OA focus authority')
-            validator(focus_authority,campaign=documents[0],component_contract=documents[1],model_document=document)
-        if not scientific_focus_only:
+        if _focus_plane_facts is None:
+            from msplatform.io.file_identity import guarded_file_identity
+            from msplatform.io.manifest_records import verify_record
+            from contextlib import ExitStack
+            with ExitStack() as stack:
+                documents=[]
+                for key in ('campaign','component_contract'):
+                    record=focus_authority[key]
+                    verify_record('OA focus '+key,record)
+                    stack.enter_context(guarded_file_identity(record['path'],expected_bytes=record['bytes'],expected_sha256=record['sha256']))
+                    documents.append(json.loads(Path(record['path']).read_text(encoding='utf-8-sig')))
+                validator = _require_admission(focus_authority_validator, 'OA focus authority')
+                validator(focus_authority,campaign=documents[0],component_contract=documents[1],model_document=document)
             if not isinstance(focus_testplane_record,Mapping):
                 raise ValueError('OA focus requires a frozen SIMION TestPlane record')
             verify_record('OA focus TestPlane',dict(focus_testplane_record))
-        component=focus_authority['component_id']
+        elif focus_authority is not None or focus_testplane_record is not None:
+            raise ValueError('scientific focus plane facts are not executable authority')
+        focus_facts=focus_authority if _focus_plane_facts is None else _focus_plane_facts
+        component=focus_facts['component_id']
         composition=geometry['composition_plan']['composition']
         poses=[row['transform'] for row in composition['instances'] if row['instance_id']==component]
         if len(poses)!=1 or any(row['source_component_id']!=component for row in source_rows):
@@ -323,7 +327,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping | None, 
         normal=[-rotation[i][2] for i in range(3)]
         planes=[]
         for name,key in (('oa_focus_exit','exit_z_mm'),('oa_focus_plane','focus_z_mm')):
-            center=[translation[i]+rotation[i][2]*focus_authority[key] for i in range(3)]
+            center=[translation[i]+rotation[i][2]*focus_facts[key] for i in range(3)]
             planes.append(dict(observation_id=name,center_mm=center,normal=normal))
         focus_runtime=dict(planes=planes,exit_id='oa_focus_exit',focus_id='oa_focus_plane')
         derived=[dict(schema_version=1,observation_id=p['observation_id'],source_instance_id=component,port_id=p['observation_id'],max_records=1) for p in planes]
@@ -423,9 +427,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping | None, 
             domain_ids=[*geometry['numerical_domains'],'flight_tube','reflectron','detector'],clock_epoch_id=clock.clock_epoch_id,flight=flight)
         if any(row['source_component_id'] != spec['source_instance_id'] for row in rows):
             raise ValueError('native field observation source differs from the original births')
-    if scientific_focus_only:
-        if focus_runtime is None:
-            raise ValueError('scientific focus compilation requires OA focus authority')
+    if _focus_plane_facts is not None:
         return focus_runtime['planes']
     result = dict(source_realization=copy.deepcopy(particles),
         schema_version=1,role='simion_tracing_plan',model_identity_sha256=document['model_identity_sha256'],

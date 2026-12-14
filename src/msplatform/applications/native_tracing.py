@@ -453,6 +453,13 @@ def _run_sds_stages(inputs, instrument, frozen_sds, gas, *, store, stack, contex
     return trajectory, receipts
 
 
+def _focus_projection_options(inputs, model):
+    profile = inputs["component_requests"]["oa"]["design"]["geometry_profile"]
+    cell = inputs["numerics"]["geometry"]["component_domains"]["oa"]["cell_mm_xyz"]
+    return dict(geometry_profile=profile, mesh_mm_per_gu=[cell[axis] for axis in "xyz"],
+                clock=model.document["drive"]["clock"])
+
+
 def _guarded_focus_authority(inputs, model, *, resource_root, stack):
     """Recompute focus authority from the frozen author under both file guards."""
     from importlib.resources import files
@@ -466,11 +473,7 @@ def _guarded_focus_authority(inputs, model, *, resource_root, stack):
         payload = base64.b64decode(snapshots[name]["bytes_base64"], validate=True)
         identity = snapshots[name]["sha256"]
         stack.enter_context(guarded_file_identity(path, expected_bytes=len(payload), expected_sha256=identity))
-    profile = inputs["component_requests"]["oa"]["design"]["geometry_profile"]
-    cell = inputs["numerics"]["geometry"]["component_domains"]["oa"]["cell_mm_xyz"]
-    projected = project_focus_model(campaign_path, geometry_profile=profile,
-                                    mesh_mm_per_gu=[cell[axis] for axis in "xyz"],
-                                    clock=model.document["drive"]["clock"])
+    projected = project_focus_model(campaign_path, **_focus_projection_options(inputs, model))
     if projected["model"].document != model.document:
         raise ValueError("OA focus campaign projection differs from the selected native model")
     return projected["observations"]
@@ -501,7 +504,8 @@ def _hs1_request(inputs, resource_root, *, snapshot_bytes=None):
 
 def _flight_request(inputs, instrument, particles, *, focus_authority=None):
     selected = inputs["recording"].get("plane_observations")
-    if focus_authority is not None:
+    focus = "oa_focus_campaign" in inputs["model_input_sources"]
+    if focus:
         if selected not in (None, []):
             raise ValueError("OA focus planes come only from the authenticated campaign")
         selected = []
@@ -516,14 +520,14 @@ def _flight_request(inputs, instrument, particles, *, focus_authority=None):
     if focus_authority is not None:
         observations["oa_focus_authority"] = copy.deepcopy(focus_authority)
     if "oa_focus_field_mode" in inputs["recording"]:
-        if focus_authority is None:
+        if not focus:
             raise ValueError("OA focus field mode requires authenticated focus authority")
         observations["oa_focus_field_mode"] = inputs["recording"]["oa_focus_field_mode"]
     if "field_intervention" in inputs["recording"]:
         observations["field_intervention"] = copy.deepcopy(inputs["recording"]["field_intervention"])
     propagation = {"schema_version": 1, "scope": "continuous_assembly", "stop": None,
                    "consumed_plane_events": [], "end_policy": inputs["numerics"]["tracing"]["end_policy"]}
-    if focus_authority is not None:
+    if focus:
         propagation["publication_contract"] = "oa_focus_original_birth_si_v1"
         propagation["dynamics"] = {"kinematics": "nonrelativistic", "collisions": "none", "space_charge": "none"}
     if inputs["gas_environment"]["status"] == "hs1":
@@ -760,7 +764,6 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
         _plan_tracing_execution, compile_focus_observation_planes, plan_tracing_execution,
     )
     from msplatform.applications.capability_planning import validate_native_trace_plan
-    from msplatform.applications.oa_focus_model import validate_focus_authority
     # Admission protects the selected field throughout planning; no native process is started.
     with ExitStack() as stack:
         _guard_compensation_sources(inputs, stack=stack, context=context, artifact_store=artifact_store,
@@ -802,12 +805,12 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
             clocks = {"clock_authority": file_record(materialize("instrument_clock_authority_v1.json")),
                       "instrument_epoch": file_record(materialize("instrument_epoch_v1.json"))}
         focus_authority = None
+        focus_plane_facts = None
         focus_testplane_record = None
         focus_planes = []
-        if focus:
+        if focus and check_host:
             materialize("oa_focus_campaign.json")
             focus_authority = _guarded_focus_authority(inputs, model, resource_root=root, stack=stack)
-        if focus and check_host:
             from msplatform.io.executable_files import missing_executable_files
             if context is None or missing_executable_files({'simion': context.tools.get('simion')}):
                 raise ValueError("OA focus preflight requires an explicit SIMION executable and TestPlane")
@@ -818,6 +821,16 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
             focus_testplane_record = file_record(testplane, "required_evidence")
             stack.enter_context(guarded_file_identity(testplane, expected_bytes=focus_testplane_record["bytes"],
                                                        expected_sha256=focus_testplane_record["sha256"]))
+        elif focus:
+            from msplatform.applications.oa_focus_model import _compile_focus_projection
+            from msplatform.io.strict_json import parse_json_object
+
+            campaign = parse_json_object(snapshot_bytes("oa_focus_campaign.json"), source="frozen OA focus campaign")
+            contract = parse_json_object(snapshot_bytes("oa_focus_component_contract.json"), source="frozen OA component contract")
+            projected = _compile_focus_projection(campaign, component_contract=contract, **_focus_projection_options(inputs, model))
+            if projected["model"].document != model.document:
+                raise ValueError("OA focus campaign projection differs from the selected native model")
+            focus_plane_facts = projected["plane_facts"]
         hs1 = _hs1_request(inputs, root, snapshot_bytes=snapshot_bytes)
         hs1_source = ((snapshot_bytes("hs1_vendor.lua"), snapshot_bytes("hs1_environment.json"))
                       if hs1 is not None else None)
@@ -830,8 +843,8 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
                 observations["pulse_discovery"] = {"phase": "discovery", "author": author}
             if focus and not check_host:
                 planes = compile_focus_observation_planes(model, particles=particle_document(particles),
-                    clock_records=clocks, propagation=propagation, observations=observations,
-                    numerics=inputs["numerics"]["tracing"]["simion"], focus_authority_validator=validate_focus_authority)
+                    propagation=propagation, observations=observations,
+                    numerics=inputs["numerics"]["tracing"]["simion"], focus_plane_facts=focus_plane_facts)
                 if focus_planes and focus_planes != planes:
                     raise ValueError('OA focus cohorts disagree on the scientific observation planes')
                 focus_planes = planes
