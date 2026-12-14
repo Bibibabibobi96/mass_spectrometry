@@ -334,7 +334,7 @@ def main() -> int:
     else:
         if args.store_root is not None:
             from msplatform.storage import ArtifactStore
-            document = discover_store_resource_profiles(ArtifactStore(args.store_root))
+            document = discover_store_resource_profiles(ArtifactStore(args.store_root, create=False))
         else:
             document = discover_resource_profiles(args.runs_root)
         message = f"SIMION_RESOURCE_PROFILES=PASS COUNT={len(document)}"

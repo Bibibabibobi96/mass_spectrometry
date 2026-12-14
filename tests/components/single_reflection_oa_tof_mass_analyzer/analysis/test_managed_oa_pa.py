@@ -352,11 +352,20 @@ try{
             verify_oa_source_closure(closure)
 
     def test_cache_metadata_dispatch_waits_for_actual_writer_and_records_failures(self):
+        from msplatform.applications.pa_family_worker import main
+        from msplatform.storage import ArtifactStore
         from tests.simion.test_pa_family_cache import identity
 
         with tempfile.TemporaryDirectory(prefix="oa-cache-worker-") as directory:
             root = Path(directory)
-            (root / "identity.json").write_text(json.dumps(identity()), encoding="utf-8")
+            identity_path = root / "identity.json"
+            identity_path.write_text(json.dumps(identity()), encoding="utf-8")
+            typo_root = root / "typo-store"
+            with self.assertRaisesRegex(ValueError, "artifact root requires an existing ArtifactStore"):
+                main(["--action", "store-probe", "--store-root", str(typo_root),
+                      "--identity", str(identity_path), "--filenames", "field.pa#,field.pa0,field.pa1"])
+            self.assertFalse(typo_root.exists())
+            ArtifactStore(root / "store")
             driver = root / "driver.ps1"
             driver.write_text(r'''
 param($Repo,$Python,$Root,$Builder)
@@ -385,7 +394,7 @@ $nativeOperations=[Collections.Generic.List[object]]::new()
 $probeArguments=@('--store-root',(Join-Path $Root 'store'),'--identity',(Join-Path $Root 'identity.json'),
  '--filenames','field.pa#,field.pa0,field.pa1')
 $probe=Invoke-ComponentCache ($probeArguments+@('--action','store-probe')) 'probe'
-$storeArguments=@('--store-root',(Join-Path $Root 'store'),'--identity',(Join-Path $Root 'identity.json'),
+$storeArguments=@('--store-root',(Join-Path $Root 'fresh-store'),'--identity',(Join-Path $Root 'identity.json'),
  '--filenames','field.pa#,field.pa0,field.pa1')
 $transaction=Invoke-ComponentCache ($storeArguments+@('--action','store-advance')) 'begin'
 $failure=$null
@@ -398,6 +407,7 @@ try{$null=Invoke-ComponentCache ($storeArguments+@('--action','not-an-action')) 
             self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
             result = json.loads((root / "report.json").read_text(encoding="utf-8-sig"))
             self.assertEqual(result["probe"]["disposition"], "miss")
+            self.assertTrue((root / "fresh-store" / ".msplatform-store").is_file())
             self.assertEqual(result["transaction"]["action_required"], "build")
             self.assertTrue(Path(result["transaction"]["transaction_directory"]).is_dir())
             self.assertTrue(result["stopped"])

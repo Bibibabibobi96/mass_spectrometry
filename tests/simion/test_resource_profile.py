@@ -292,10 +292,22 @@ class ResourceProfileTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             store = ArtifactStore(root / "store")
+            self.assertEqual(discover_store_resource_profiles(store), [])
             self.write_store_run(store)
             output = root / "profiles.json"
+            command = [sys.executable, "-m", "msplatform.execution.resource_profile", "discover"]
+            typo_root = root / "typo-store"
+            rejected = subprocess.run(
+                [*command, "--store-root", str(typo_root), "--output", str(output)],
+                cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, timeout=30,
+            )
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("artifact root requires an existing ArtifactStore", rejected.stderr)
+            self.assertNotIn("SIMION_RESOURCE_PROFILES=PASS", rejected.stdout)
+            self.assertFalse(typo_root.exists())
+            self.assertFalse(output.exists())
             result = subprocess.run(
-                [sys.executable, "-m", "msplatform.execution.resource_profile", "discover", "--store-root", str(store.root), "--output", str(output)],
+                [*command, "--store-root", str(store.root), "--output", str(output)],
                 cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, timeout=30,
             )
             self.assertEqual(result.returncode, 0, result.stderr)

@@ -175,7 +175,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         parser.error('runtime-source arguments require runtime-source action')
     if args.private_builder_descriptor and args.action != 'store-advance':
         parser.error('private builder descriptor only applies to store-advance')
-    store = None if args.private_builder_descriptor else ArtifactStore(args.store_root)
+    store = None if args.private_builder_descriptor else ArtifactStore(args.store_root, create=args.action != 'store-probe')
     if args.action == 'run-coarse-raw':
         from msplatform.applications import native_pa_stages as _stages
         required = {'workspace_root': args.workspace_root, 'artifact_root': args.artifact_root, 'python_exe': args.python_exe, 'powershell_exe': args.powershell_exe, 'host_state_path': args.host_state_path, 'policy_path': args.policy_path, 'execution_root': args.execution_root, 'accelerator_contract': args.accelerator_contract, 'accelerator_profile_id': args.accelerator_profile_id, 'run_id': args.run_id, 'simion_exe': args.simion_exe, 'contract': args.contract}
