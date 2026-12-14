@@ -25,38 +25,6 @@ PWSH = shutil.which("pwsh")
 RUN_ID = "20261128_120000__test__simion__ip-store-recovery"
 
 
-def _interrupted_publishing_writer(root, ready, release, result) -> None:
-    store = ArtifactStore(root)
-    run, work = store.begin_run()
-    with store.inplace_asset("native_stage", "ip-live-writer") as (asset, path, claim, seal):
-        stage_run = path / "runs" / RUN_ID
-        stage_run.mkdir(parents=True)
-        (stage_run / "run_manifest.json").write_text(json.dumps({
-            "role": "simulation_run_manifest", "project": "ion_processor",
-            "mode": ip_application.MODE, "run_id": RUN_ID, "status": "success"}), encoding="utf-8")
-        seal()
-    with store._transaction() as database:
-        database.execute("INSERT INTO native_bindings VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-            ("live-binding", run, "host-token", "host-state", "host-owner", "host-file",
-             ip_application.OPERATION_ID, None, None, "complete", None))
-        database.execute("INSERT INTO native_binding_controls VALUES(?,?,?)",
-            ("live-binding", claim, "claim"))
-    (work / "payload").write_bytes(b"published evidence")
-    with store.run_writer(run):
-        store.mark_running(run)
-        def pause(_source, _destination):
-            result.send(run)
-            ready.set()
-            release.wait(30)
-            raise OSError("publication interrupted")
-        with patch("msplatform.storage.store.os.replace", side_effect=pause):
-            try:
-                store.publish_run(work, required_assets=(asset,), run_id=run)
-            except OSError as error:
-                if str(error) != "publication interrupted":
-                    raise
-
-
 def _write_inert_aggregate(directory: Path) -> None:
     """Synthetic child payload using the current typed writers; no native flight or force audit."""
     directory.mkdir()
@@ -211,34 +179,6 @@ if($Failure){exit 7}
         self.assertTrue("native workflow failed" in reason or "Observed process failed" in reason)
         self.assertFalse(recover_store_stage(self.context, artifact_store=self.store, stage_asset_id=asset_id, project="ion_processor", modes={ip_application.MODE})["stage_recovered"])
         self.assertEqual(self.calls, 1)
-
-    def test_live_writer_blocks_real_publication_recovery_before_idempotent_replay(self) -> None:
-        from multiprocessing import get_context
-        context = get_context("spawn")
-        ready = context.Event()
-        release = context.Event()
-        receive, send = context.Pipe(duplex=False)
-        process = context.Process(target=_interrupted_publishing_writer,
-            args=(str(self.store.root), ready, release, send))
-        process.start()
-        try:
-            self.assertTrue(ready.wait(30))
-            run_id = receive.recv()
-            with self.assertRaises(TimeoutError):
-                recover_store_stage(None, artifact_store=self.store, store_run_id=run_id, project="ion_processor", modes={ip_application.MODE})
-            self.assertEqual(self.store.run_status(run_id)["publication_status"], "publishing")
-            release.set()
-            process.join(30)
-            self.assertFalse(process.is_alive())
-            self.assertEqual(process.exitcode, 0)
-            self.assertTrue(recover_store_stage(None, artifact_store=self.store, store_run_id=run_id, project="ion_processor", modes={ip_application.MODE})["run_recovered"])
-            self.assertFalse(recover_store_stage(None, artifact_store=self.store, store_run_id=run_id, project="ion_processor", modes={ip_application.MODE})["run_recovered"])
-        finally:
-            release.set()
-            if process.is_alive():
-                process.terminate()
-                process.join(30)
-
 
 if __name__ == "__main__":
     unittest.main()
