@@ -518,14 +518,24 @@ function Get-GateChangedTests {
         })
         foreach ($ownerRoute in $ConsumerRoutes) {
             if (-not $unowned.Count) { break }
-            if ($ownerRoute.stage -ceq $Route.stage -or
-                $null -eq $ownerRoute.PSObject.Properties['test_selection'] -or
-                $null -eq $ownerRoute.test_selection.PSObject.Properties['dependencies']) { continue }
+            if ($ownerRoute.stage -ceq $Route.stage) { continue }
             $ownedCandidates = (Get-ChangedRouteReason -Route $ownerRoute -Paths $unowned -CollectPaths).Paths
             if (-not $ownedCandidates.Count) { continue }
-            foreach ($dependency in $ownerRoute.test_selection.dependencies) {
-                if ($null -ne $dependency.PSObject.Properties['additive'] -and $dependency.additive) { continue }
-                $mappedPaths += (Get-ChangedRouteReason -Route $dependency -Paths $ownedCandidates -CollectPaths).Paths
+            if ($null -ne $ownerRoute.PSObject.Properties['test_selection'] -and
+                $null -ne $ownerRoute.test_selection.PSObject.Properties['dependencies']) {
+                foreach ($dependency in $ownerRoute.test_selection.dependencies) {
+                    if ($null -ne $dependency.PSObject.Properties['additive'] -and $dependency.additive) { continue }
+                    $mappedPaths += (Get-ChangedRouteReason -Route $dependency -Paths $ownedCandidates -CollectPaths).Paths
+                }
+            } elseif ($ownerRoute.command.runner -ceq 'python') {
+                $operands = @($ownerRoute.command.arguments)
+                if ($operands.Count -gt 2 -and $operands[0] -ceq '-m' -and
+                    $operands[1] -in @('unittest', 'tools.repository.gate_unittest') -and
+                    -not @($operands[2..($operands.Count-1)] | Where-Object { $_ -notmatch '^tests[./]' }).Count) {
+                    $exact = @($ownerRoute.matches | Where-Object { $null -ne $_.PSObject.Properties['exact'] } |
+                        ForEach-Object { [string]$_.exact })
+                    $mappedPaths += @($ownedCandidates | Where-Object { $_ -in $exact })
+                }
             }
             $unowned = @($unowned | Where-Object { $_ -notin $mappedPaths })
         }

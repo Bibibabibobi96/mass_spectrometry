@@ -2701,13 +2701,19 @@ exit ([int]$env:CI_FIXTURE_EXIT)
                     for value in row["command"]["arguments"][2:]]
         # A present authority without a leaf mapping and a removed source both
         # retain complete discovery; the broad owner fallback is not a leaf mapping.
-        for path in ("tools/repository/repository_root.py", "src/msplatform/future_unknown.py"):
-            with self.subTest(path=path):
-                request, _ = self.plan("-ChangedPath", path)
-                actual = [value.removesuffix(".py").replace("/", ".")
-                          for row in request["stages"] if row["name"].startswith("machine_contracts")
-                          for value in row["command"]["arguments"][2:]]
-                self.assertCountEqual(actual, expected)
+        paths = (("tools/repository/repository_root.py",), ("src/msplatform/future_unknown.py",),
+                 ("src/msplatform/applications/oa_focus_controller.py",
+                  "src/msplatform/workflows/single_reflection_flight/recorded_birth.py"))
+        with tempfile.TemporaryDirectory(prefix="owner_fallback_") as directory:
+            self.batch_plan_outputs([(case, False) for case in paths], directory)
+            for index, case in enumerate(paths):
+                with self.subTest(paths=case):
+                    request = json.loads((Path(directory) / f"{index}.json").read_text(encoding="utf-8-sig"))
+                    actual = [value.removesuffix(".py").replace("/", ".")
+                              for row in request["stages"] if row["name"].startswith("machine_contracts")
+                              for value in row["command"]["arguments"][2:]]
+                    external = ["tests.components.orthogonal_accelerator.analysis.test_focus_native_worker"] if len(case) > 1 else []
+                    self.assertCountEqual(actual, expected + external)
 
     def test_comsol_readme_does_not_expand_mixed_changed_scope(self) -> None:
         self.assertEqual(self.routed_stages("docs/COMSOL_BACKEND.md"), {})
