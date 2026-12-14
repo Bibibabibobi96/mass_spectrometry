@@ -55,7 +55,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "tests.repository.test_host_resource_scheduler",
           "tests.repository.test_host_resource_python",
           "tests.repository.test_observed_preparation_drain"
@@ -122,7 +122,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "discover",
           "-s",
           "tests/comsol",
@@ -152,7 +152,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "tests.analysis.test_longitudinal_fit"
         ]
       },
@@ -196,7 +196,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "discover",
           "-s",
           "tests/paths",
@@ -232,7 +232,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "tests.analysis.test_peak_metrics",
           "tests.analysis.test_mass_spectrum"
         ]
@@ -257,7 +257,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "tests.analysis.test_figure_export"
         ]
       },
@@ -281,7 +281,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "tests.analysis.test_beam_focus_diagnostics"
         ]
       },
@@ -309,7 +309,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "tests.analysis.test_particle_census",
           "tests.analysis.test_transport_observations"
         ]
@@ -334,7 +334,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "tests.analysis.test_plane_crossings"
         ]
       },
@@ -362,7 +362,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "tests.analysis.test_population_moments"
         ]
       },
@@ -386,7 +386,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "tests.analysis.test_tof_error_budget"
         ]
       },
@@ -438,7 +438,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "tests.analysis.test_static_field_comparison",
           "tests.simion.test_field_comparison",
           "tests.analysis.test_static_field_consumers",
@@ -469,7 +469,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "tests.repository.test_documentation_links"
         ]
       },
@@ -659,11 +659,11 @@
       ],
       "command": {
         "runner": "python",
-        "arguments": ["-m", "unittest", "tests.contracts.test_installed_scientific_core.InstalledScientificCoreTests.verify_single_wheel_smoke_outside_worktree"]
+        "arguments": ["-m", "tools.repository.gate_unittest", "tests.contracts.test_installed_scientific_core.InstalledScientificCoreTests.verify_single_wheel_smoke_outside_worktree"]
       },
       "repository_gate_command": {
         "runner": "python",
-        "arguments": ["-m", "unittest", "tests.contracts.test_installed_scientific_core.InstalledScientificCoreTests.verify_wheel_and_sdist_install_and_compute_outside_worktree"]
+        "arguments": ["-m", "tools.repository.gate_unittest", "tests.contracts.test_installed_scientific_core.InstalledScientificCoreTests.verify_wheel_and_sdist_install_and_compute_outside_worktree"]
       }
     },
     {
@@ -1049,7 +1049,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "discover",
           "-s",
           "tests/contracts",
@@ -3835,7 +3835,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "discover",
           "-s",
           "tests/simion",
@@ -4003,7 +4003,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "tests/simion/test_dirichlet_patch_basis.py"
         ]
       },
@@ -4167,7 +4167,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "discover",
           "-s",
           "tests/components/rf_multipole_ion_optics/domain",
@@ -4492,7 +4492,7 @@
         "runner": "python",
         "arguments": [
           "-m",
-          "unittest",
+          "tools.repository.gate_unittest",
           "discover",
           "-s",
           "tests/assembly",
@@ -5183,7 +5183,7 @@
       ],
       "command": {
         "runner": "python",
-        "arguments": ["-m", "unittest", "tests.cad_step.test_geometry", "tests.cad_step.test_simion_assembly_ideal_grids"]
+        "arguments": ["-m", "tools.repository.gate_unittest", "tests.cad_step.test_geometry", "tests.cad_step.test_simion_assembly_ideal_grids"]
       },
       "owner": "cad_step_geometry"
     },

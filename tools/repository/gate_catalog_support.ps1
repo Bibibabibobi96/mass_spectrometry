@@ -146,6 +146,10 @@ function Test-GateCatalogCommand {
     if ([string]$Command.runner -notin @('python', 'powershell')) {
         throw "Unsupported gate catalog runner: $Stage"
     }
+    if ($Command.runner -eq 'python' -and @($Command.arguments).Count -ge 2 -and
+        $Command.arguments[0] -eq '-m' -and $Command.arguments[1] -eq 'unittest') {
+        throw "Gate tests must use tools.repository.gate_unittest: $Stage"
+    }
     if ($Command.runner -eq 'powershell') {
         $scriptPath = [string]$Command.script
         if (-not $scriptPath) {
@@ -400,7 +404,7 @@ function Read-GateCatalog {
                 $null -ne $route.PSObject.Properties['test_selection'] -and
                 $null -ne $route.test_selection.PSObject.Properties['scope'] -and
                 $arguments.Count -eq 7 -and $arguments[0] -eq '-m' -and
-                $arguments[1] -in @('unittest','tools.repository.gate_unittest') -and $arguments[2] -eq 'discover' -and
+                $arguments[1] -ceq 'tools.repository.gate_unittest' -and $arguments[2] -eq 'discover' -and
                 $arguments[3] -eq '-s' -and ([string]$arguments[4]).TrimEnd('/') -ceq ([string]$route.test_selection.scope).TrimEnd('/') -and
                 $arguments[5] -eq '-p' -and $arguments[6] -eq 'test_*.py' -and
                 $null -ne $route.PSObject.Properties['partition_preflight'] -and -not [bool]$route.partition_preflight
@@ -532,7 +536,7 @@ function Get-GateChangedTests {
             } elseif ($ownerRoute.command.runner -ceq 'python') {
                 $operands = @($ownerRoute.command.arguments)
                 if ($operands.Count -gt 2 -and $operands[0] -ceq '-m' -and
-                    $operands[1] -in @('unittest', 'tools.repository.gate_unittest') -and
+                    $operands[1] -ceq 'tools.repository.gate_unittest' -and
                     -not @($operands[2..($operands.Count-1)] | Where-Object { $_ -notmatch '^tests[./]' }).Count) {
                     $exact = @($ownerRoute.matches | Where-Object { $null -ne $_.PSObject.Properties['exact'] } |
                         ForEach-Object { [string]$_.exact })
@@ -834,15 +838,4 @@ function Test-DocumentationPath {
     param([Parameter(Mandatory)][string]$Path)
     return [IO.Path]::GetExtension($Path).Equals('.md', [StringComparison]::OrdinalIgnoreCase) -or
         $Path -match '^(?:(?:projects|integrations)/[^/]+/)?docs/history/[^/]+/[^/]+\.txt$'
-}
-
-function ConvertTo-GateExecutionCommand {
-    param([Parameter(Mandatory)]$Command)
-    if ($Command.runner -eq 'python' -and @($Command.arguments).Count -ge 2 -and
-        $Command.arguments[0] -eq '-m' -and $Command.arguments[1] -eq 'unittest') {
-        $copy = $Command | ConvertTo-Json -Depth 32 | ConvertFrom-Json -Depth 32
-        $copy.arguments[1] = 'tools.repository.gate_unittest'
-        return $copy
-    }
-    return $Command
 }

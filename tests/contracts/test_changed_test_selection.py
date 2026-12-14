@@ -2311,7 +2311,7 @@ $selection=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoot
 """
             script = selection_script + r"""
 $modules=@($selection.Modules|ForEach-Object{$_.Substring(0,$_.Length-3).Replace('/','.')})
-$command=ConvertTo-GateExecutionCommand -Command ([pscustomobject]@{runner='python';arguments=@('-m','unittest')+$modules})
+$command=[pscustomobject]@{runner='python';arguments=@('-m','tools.repository.gate_unittest')+$modules}
 Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYTHON__
 """
             for token, value in (

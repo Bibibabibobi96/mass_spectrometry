@@ -51,7 +51,7 @@ def _explicit_test_module_arguments(command):
     """Count test-module operands, not filenames passed to lint or hygiene tools."""
     if command["runner"] == "python":
         arguments = command.get("arguments", [])
-        if arguments[:2] in (["-m", "unittest"], ["-m", "tools.repository.gate_unittest"]):
+        if arguments[:2] == ["-m", "tools.repository.gate_unittest"]:
             if arguments[2:3] != ["discover"]:
                 yield from arguments[2:]
     elif command["runner"] == "powershell":
@@ -66,9 +66,9 @@ class TestModuleInvocationTests(unittest.TestCase):
         for command, expected in (
             (dict(runner="python", arguments=["tools/repository/verify_development_standards.py", "--path", path]), []),
             (dict(runner="python", arguments=["-m", "ruff", "check", path]), []),
-            (dict(runner="python", arguments=["-m", "unittest", path, path]), [path, path]),
+            (dict(runner="python", arguments=["-m", "tools.repository.gate_unittest", path, path]), [path, path]),
             (dict(runner="python", arguments=["-m", "tools.repository.gate_unittest", module]), [module]),
-            (dict(runner="python", arguments=["-m", "unittest", "discover", "-s", "tests/contracts"]), []),
+            (dict(runner="python", arguments=["-m", "tools.repository.gate_unittest", "discover", "-s", "tests/contracts"]), []),
             (dict(runner="powershell", parameters={"ChangedPath": [path]}), []),
             (dict(runner="powershell", parameters={"SelectedTestModules": [module]}), [module]),
             (dict(runner="powershell", parameters={"ChangedTestModules": [module, module]}), [module, module]),
@@ -1571,7 +1571,7 @@ exit 0
         self.assertEqual(len(routes), 1)
         self.assertEqual(routes[0]["dependency_profile"], "locked")
         self.assertEqual(routes[0]["command"]["arguments"],
-                         ["-m", "unittest", "tests.repository.test_host_resource_scheduler",
+                         ["-m", "tools.repository.gate_unittest", "tests.repository.test_host_resource_scheduler",
                           "tests.repository.test_host_resource_python", "tests.repository.test_observed_preparation_drain"])
         pwsh = shutil.which("pwsh")
         if pwsh is None:

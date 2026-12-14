@@ -1381,7 +1381,7 @@ if ($script:performed -ne 1) {{ throw 'nested action did not execute once' }}
             routes = []
             for name, profile in (("alpha", "stdlib"), ("beta", "stdlib"), ("unrelated", "locked")):
                 routes.append({"stage":name,"dependency_profile":profile,"execution_batch":"analysis","matches":[{"exact":"fixture.policy" if profile=="stdlib" else "other.policy","reason":"fixture"}],
-                    "command":{"runner":"python","arguments":["-m","unittest","tools.repository.analysis.test_"+name]}})
+                    "command":{"runner":"python","arguments":["-m","tools.repository.gate_unittest","tools.repository.analysis.test_"+name]}})
             (common / "gate_catalog.json").write_text(json.dumps({"schema_version":2,"role":"repository_gate_catalog","routes":routes}),encoding="utf-8")
             request = root / "request.json"
             result = subprocess.run([shutil.which("pwsh"),"-NoProfile","-File",str(common/"verify.ps1"),
@@ -1942,7 +1942,7 @@ try {{
             process_support.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / process_support.relative_to(root), process_support)
             route=dict(stage="fixture",owner="fixture",dependency_profile="locked",matches=[dict(prefix="tools/repository/",reason="fixture")],
-                command=dict(runner="python",arguments=["-m","unittest","discover","-s","tests/contracts","-p","test_*.py"]),
+                command=dict(runner="python",arguments=["-m","tools.repository.gate_unittest","discover","-s","tests/contracts","-p","test_*.py"]),
                 test_selection=dict(scope="tests/contracts/",roots=["tests/contracts/"]),partition_preflight=False,
                 repository_gate_partition=dict(count=3,default_seconds=1,measured_seconds={}))
             (common/"gate_catalog.json").write_text(json.dumps(dict(schema_version=2,role="repository_gate_catalog",routes=[route])),encoding="utf-8")
@@ -1951,14 +1951,15 @@ try {{
 $path={quote(common/'gate_catalog.json')};$root={quote(root)}
 $null=Read-GateCatalog -RepoRoot $root
 $original=Get-Content $path -Raw
-foreach($case in @('scope','runner','parent')){{
+foreach($case in @('scope','runner','parent','plain_unittest')){{
  $document=$original|ConvertFrom-Json -Depth 32
  if($case-eq'scope'){{$document.routes[0].command.arguments[4]='tests/components/other/tests'}}
  if($case-eq'runner'){{$document.routes[0].command.arguments=@('tools/repository/arbitrary.py')}}
  if($case-eq'parent'){{$document.routes[0].partition_preflight=$true}}
+ if($case-eq'plain_unittest'){{$document.routes[0].command.arguments[1]='unittest'}}
  $document|ConvertTo-Json -Depth 32|Set-Content $path
  $rejected=$false
- try{{$null=Read-GateCatalog -RepoRoot $root}}catch{{$rejected=$_.Exception.Message-match'Invalid repository gate test partition'}}
+ try{{$null=Read-GateCatalog -RepoRoot $root}}catch{{$rejected=$_.Exception.Message-match'Invalid repository gate test partition|Gate tests must use tools.repository.gate_unittest'}}
  if(-not$rejected){{throw "Invalid Python partition accepted: $case"}}
 }}
 'PYTHON_PARTITION_CONTRACT=PASS'
@@ -2028,7 +2029,7 @@ function Get-GateRepositoryTestPartitions {param($Route,$RepoRoot,$Modules)
 function Read-GateCatalog {param($RepoRoot)
  Add-Content -LiteralPath $env:CATALOG_COUNT -Value 'catalog'
  @([pscustomobject]@{stage='machine_contracts';owner='machine_contracts';dependency_profile='locked';matches=@([pscustomobject]@{prefix='tests/contracts/';reason='fixture'});
- command=[pscustomobject]@{runner='python';arguments=@('-m','unittest','discover','-s','tests/contracts','-p','test_*.py')};
+ command=[pscustomobject]@{runner='python';arguments=@('-m','tools.repository.gate_unittest','discover','-s','tests/contracts','-p','test_*.py')};
  test_selection=[pscustomobject]@{scope='tests/contracts/';roots=@('tests/contracts/')};partition_preflight=$false;
  repository_gate_partition=[pscustomobject]@{count=3;default_seconds=1;measured_seconds=[pscustomobject]@{test_a=3;test_b=2;test_c=1}}})
 }

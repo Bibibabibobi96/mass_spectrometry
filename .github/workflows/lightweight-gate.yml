@@ -173,7 +173,7 @@ jobs:
             if ($command.runner -cne 'python') { return $false }
             $arguments = @($command.arguments)
             if ($arguments.Count -lt 3 -or $arguments[0] -cne '-m' -or
-                $arguments[1] -notin @('unittest', 'tools.repository.gate_unittest')) { return $false }
+                $arguments[1] -cne 'tools.repository.gate_unittest') { return $false }
             'tests/contracts/test_architecture_inventory.py' -in $arguments -or
               'tests.contracts.test_architecture_inventory' -in $arguments -or
               ($arguments.Count -eq 7 -and ($arguments[2..6] -join '|') -ceq 'discover|-s|tests/contracts|-p|test_*.py')
@@ -301,7 +301,8 @@ jobs:
                   observer_errors.append({"type": type(error).__name__, "message": str(error)})
 
           plan_path = root / "software_gate_plan.json"
-          inventory = {"source_sha": source_sha, "selected_stages": [], "test_modules": []}
+          inventory = {"source_sha": source_sha, "selected_stages": [],
+                       "explicit_test_operands": [], "unittest_discovery_stages": []}
           if plan_path.is_file():
               plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
               inventory["selection"] = plan.get("selection")
@@ -309,14 +310,20 @@ jobs:
                   inventory["selected_stages"].append(stage)
                   selected = stage.get("command") or {}
                   arguments = selected.get("arguments", [])
-                  if selected.get("runner") == "python" and arguments[:2] == ["-m", "unittest"]:
-                      inventory["test_modules"].extend(value for value in arguments[2:] if not value.startswith("-"))
-                  inventory["test_modules"].extend((selected.get("parameters") or {}).get("SelectedTestModules", []))
+                  if selected.get("runner") == "python" and arguments[:2] == ["-m", "tools.repository.gate_unittest"]:
+                      if arguments[2:3] == ["discover"]:
+                          inventory["unittest_discovery_stages"].append(stage["name"])
+                      else:
+                          inventory["explicit_test_operands"].extend(value for value in arguments[2:] if not value.startswith("-"))
+                  if selected.get("runner") == "powershell":
+                      for parameter in ("SelectedTestModules", "ChangedTestModules"):
+                          inventory["explicit_test_operands"].extend((selected.get("parameters") or {}).get(parameter, []))
           else:
               inventory["error"] = "Plan file is missing; the public gate must reject the same missing plan."
-          inventory["test_modules"].sort()
-          inventory["test_module_multiset_sha256"] = hashlib.sha256(json.dumps(
-              inventory["test_modules"], separators=(",", ":")).encode("utf-8")).hexdigest()
+          # Neither discovery nor a PowerShell wrapper's default suites can be inferred from explicit operands.
+          inventory["explicit_test_operands"].sort()
+          inventory["explicit_test_operand_multiset_sha256"] = hashlib.sha256(json.dumps(
+              inventory["explicit_test_operands"], separators=(",", ":")).encode("utf-8")).hexdigest()
           (root / "gate_selection_inventory.json").write_text(json.dumps(inventory, indent=2) + "\n", encoding="utf-8")
           scope = json.loads((root / os.environ["PUBLIC_GATE_SCOPE_FILE"]).read_text(encoding="utf-8-sig"))
           summary_path = root / (os.environ["PUBLIC_GATE_OUTPUT_PREFIX"] + "_gate_summary.json")
@@ -332,7 +339,7 @@ jobs:
                     "requested_workers": workers, "requested_max_concurrency": max_concurrency,
                     "wait_policy": "finite_resource_wait_deadline",
                     "resource_wait_timeout_seconds": wait_seconds,
-                    "test_module_multiset_sha256": inventory["test_module_multiset_sha256"],
+                    "explicit_test_operand_multiset_sha256": inventory["explicit_test_operand_multiset_sha256"],
                     "environment": {"python_executable": sys.executable, "python_version": sys.version,
                                     "platform": platform.platform(), "logical_processors": os.cpu_count(),
                                     "runner_environment": os.environ.get("RUNNER_ENVIRONMENT"),

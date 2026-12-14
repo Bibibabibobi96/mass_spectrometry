@@ -431,7 +431,7 @@ function Get-SelectedPartialTestPartitions {
     if ($Command.runner -eq 'python') {
         $arguments = @($Command.arguments)
         if ($arguments.Count -lt 3 -or $arguments[0] -cne '-m' -or
-            $arguments[1] -notin @('unittest', 'tools.repository.gate_unittest')) { return @() }
+            $arguments[1] -cne 'tools.repository.gate_unittest') { return @() }
         $actualModules = @($arguments | Select-Object -Skip 2)
     } else {
         if (-not $SharedPreflight -or -not (Test-SelectedPowerShellSubsetCommand $Route $Command $TestSelection)) { return @() }
@@ -510,7 +510,7 @@ foreach ($route in $routes) {
             ($testSelection.Expanded -and $command.runner -eq 'python'))) {
             $testModules = @($testSelection.Modules)
             $command = [pscustomobject]@{
-                runner = 'python'; arguments = @('-m', 'unittest') + $testModules
+                runner = 'python'; arguments = @('-m', 'tools.repository.gate_unittest') + $testModules
                 python_path_roots = @('.') + @($route.test_selection.roots)
             }
             $reason = $testSelection.Reason
@@ -541,7 +541,6 @@ foreach ($route in $routes) {
             if ($partitions.Count) { $partialPartitionParents[$name] = $true }
         }
         $partialPartitions = $partialPartitionParents.ContainsKey($name)
-        $command = ConvertTo-GateExecutionCommand -Command $command
         Add-ChangedStageItem $name $true $reason `
             $(if ($null -ne $testSelection) { $testSelection.DependencyProfile } else { [string]$route.dependency_profile })
         $stageItems[$name].Command = $command
@@ -562,7 +561,7 @@ foreach ($route in $routes) {
             $partName = '{0}__tests_{1:D2}' -f $name, ([int]$partition.index + 1)
             if ($command.runner -eq 'python') {
                 $partCommand = [pscustomobject]@{runner='python';
-                    arguments=@('-m','unittest')+@($partition.modules);
+                    arguments=@('-m','tools.repository.gate_unittest')+@($partition.modules);
                     python_path_roots=@($(if ($partialPartitions) {$command.python_path_roots} else {@('.') + @($route.test_selection.roots)}))}
             } else {
                 $partCommand = $(if ($partialPartitions) {$command} else {$route.repository_gate_command}) |
@@ -574,7 +573,6 @@ foreach ($route in $routes) {
                 $partCommand.parameters | Add-Member -NotePropertyName ([string]$route.repository_gate_partition.parameter) `
                     -NotePropertyValue @($partition.modules) -Force
             }
-            $partCommand = ConvertTo-GateExecutionCommand -Command $partCommand
             $partReason = if ($partialPartitions) {
                 if ($command.runner -eq 'python') {'selected_partial_python_test_partition'} else {'selected_partial_powershell_test_partition'}
             } else {'complete_owner_test_partition'}
@@ -605,7 +603,6 @@ while ($prerequisitesAdded) {
                 $null -ne $required.PSObject.Properties['repository_gate_command']) {
                 $required.repository_gate_command
             } else { $required.command }
-            $command = ConvertTo-GateExecutionCommand -Command $command
             Add-ChangedStageItem ([string]$requiredName) $true ('required_by_' + $route.stage) `
                 ([string]$required.dependency_profile)
             $stageItems[[string]$requiredName].Command = $command
