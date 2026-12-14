@@ -24,6 +24,8 @@ $retainTestRoot = $false
 try {
   New-Item -ItemType Directory -Path $testRoot | Out-Null
   $env:SIMULATION_PYTHON_EXE = $PythonExe
+  # Caller options must not be mistaken for the gate's selected interpreter.
+  $args = @('-PlanOnly')
   . $leaseSource
   $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
   $defaultState = Join-Path (Split-Path -Parent $repoRoot) 'artifacts/platform/host_resources.sqlite3'
@@ -129,7 +131,11 @@ try {
   New-Item -ItemType Directory -Path $fixtureEnvironment | Out-Null
   Copy-Item -LiteralPath (Join-Path $fixtureBase 'python.exe') -Destination $fixtureEnvironment
   Copy-Item -Path (Join-Path $fixtureBase '*.dll') -Destination $fixtureEnvironment
-  Copy-Item -LiteralPath (Join-Path $fixtureBase 'Lib') -Destination $fixtureEnvironment -Recurse
+  $fixtureLib = Join-Path $fixtureEnvironment 'Lib'
+  New-Item -ItemType Directory -Path $fixtureLib | Out-Null
+  Get-ChildItem -LiteralPath (Join-Path $fixtureBase 'Lib') | Where-Object Name -ne 'site-packages' | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination $fixtureLib -Recurse
+  }
   Copy-Item -LiteralPath (Join-Path $fixtureBase 'DLLs') -Destination $fixtureEnvironment -Recurse
   $fixturePython = Join-Path $fixtureEnvironment 'python.exe'
   $fixtureSite = Join-Path $fixtureEnvironment 'Lib/site-packages'
