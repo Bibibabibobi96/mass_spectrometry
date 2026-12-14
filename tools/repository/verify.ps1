@@ -183,7 +183,6 @@ function Add-ChangedStageItem {
         DependencyProfile = $DependencyProfile
         ResourceRole = $ResourceRole
         ResourceStage = $(if($ResourceStage){$ResourceStage}else{$Name})
-        Action = $null
         Command = $null
         RequiresStages = @()
     }
@@ -733,15 +732,6 @@ $remainingStages = @(
 # Short checks are offered first; catalog prerequisites govern readiness.
 $executionOrder=@($priorityStages+$remainingStages|Where-Object{$stageItems.Contains($_)})
 }
-# Both normal and consumed plans execute exactly their compiled command data.
-$catalogCommandInvoker=(Get-Command Invoke-GateCatalogCommand -CommandType Function).ScriptBlock
-foreach($item in $stageItems.Values){
-    if($null-eq$item.Command){continue}
-    $plannedCommand=$item.Command|ConvertTo-Json -Depth 32|ConvertFrom-Json -Depth 32
-    $item.Command=$plannedCommand
-    $item.Action={& $catalogCommandInvoker -Command $plannedCommand -RepoRoot $repoRoot -PythonExe $PythonExe}.GetNewClosure()
-}
-
 if ($ComparisonBase) {
     $comparisonCheckout = Get-GatePlanCheckoutState -RepoRoot $repoRoot `
         -Paths @(Get-GatePlanSourcePaths -Items @($stageItems.Values) -ChangedPaths $changedPaths) `
@@ -821,6 +811,14 @@ $gateSummary.Document.checkout = if ($consumePlan) { $resolvedPlan.checkout } el
         -IgnorePaths @($SummaryPath)
 }
 Write-GateRunSummary -Summary $gateSummary
+$invokeInlineStage = {
+    param($item)
+    $stageCommand = $item.Command
+    Invoke-RecordedGateStage -Name $item.Name -Reason $item.Reason -Summary $gateSummary `
+        -ResourceRole $item.ResourceRole -ResourceStage $item.ResourceStage -Action {
+            Invoke-GateCatalogCommand -Command $stageCommand -RepoRoot $repoRoot -PythonExe $PythonExe
+        }
+}
 # Documentation enumerates the repository before test stages can create scratch fixtures.
 foreach ($name in @('repository_hygiene', 'repository_text_bytes', 'documentation')) {
     $item = $stageItems[$name]
@@ -828,7 +826,7 @@ foreach ($name in @('repository_hygiene', 'repository_text_bytes', 'documentatio
         if ($name -eq 'documentation') { Skip-ChangedGateStage $name $item.Reason }
         continue
     }
-    try { Invoke-RecordedGateStage -Name $name -Reason $item.Reason -Summary $gateSummary -Action $item.Action }
+    try { & $invokeInlineStage $item }
     catch {
         if (-not $repositoryScope -or $_.Exception -is [Management.Automation.PipelineStoppedException]) { throw }
         if ($null -eq $gateFailure) { $gateFailure = $_ }
@@ -856,10 +854,7 @@ Invoke-IndependentGateStageGroup -Items $items `
     -FailureMessage 'Changed-files gate stages failed' `
     -RequestPayload $request `
     -InternalRequestParameter '-InternalRequestPath' `
-    -InvokeInlineStage {
-        param($item)
-        Invoke-RecordedGateStage -Name $item.Name -Reason $item.Reason -Summary $gateSummary -Action $item.Action -ResourceRole $item.ResourceRole -ResourceStage $item.ResourceStage
-    } `
+    -InvokeInlineStage $invokeInlineStage `
     -InvokeSkipStage {
         param($item)
         Skip-ChangedGateStage $item.Name $item.Reason

@@ -72,9 +72,8 @@ function Get-GatePlanSourcePaths {
     foreach($item in $Items|Where-Object{$_.Run-and$null-ne$_.Command}){
         if($item.Command.runner-eq'powershell'){
             $paths+=@([string]$item.Command.script)
-            $arguments=@(if($null-ne$item.Command.PSObject.Properties['parameters']){
-                $item.Command.parameters.PSObject.Properties|ForEach-Object{$_.Value}
-            })
+            $parameters = ([pscustomobject]$item.Command).PSObject.Properties['parameters']
+            $arguments = @(if ($null -ne $parameters) { ([pscustomobject]$parameters.Value).PSObject.Properties.Value })
         }else{$arguments=@($item.Command.arguments)}
         foreach($argument in $arguments){
             if($argument-isnot[string]){continue}
@@ -741,6 +740,7 @@ function Invoke-GateCatalogCommand {
         [Parameter(Mandatory)][string]$RepoRoot,
         [Parameter(Mandatory)][string]$PythonExe
     )
+    $Command = [pscustomobject]$Command
     $global:LASTEXITCODE = 0
     $originalPythonPath = [Environment]::GetEnvironmentVariable('PYTHONPATH', 'Process')
     Push-Location $RepoRoot
@@ -789,7 +789,7 @@ function Invoke-GateCatalogCommand {
             $scriptPath = Join-Path $RepoRoot ([string]$Command.script)
             $parameters = @{}
             if ($null -ne $Command.PSObject.Properties['parameters']) {
-                foreach ($property in $Command.parameters.PSObject.Properties) {
+                foreach ($property in ([pscustomobject]$Command.parameters).PSObject.Properties) {
                     $parameters[$property.Name] = $property.Value
                 }
             }
