@@ -460,7 +460,10 @@ function Set-GateStageResult {
             (root / "tools/repository/original_owner.ps1").write_text(
                 "param($PythonExe,[switch]$PreflightOnly,[string[]]$SelectedTestModules)\n"
                 "throw 'Original owner must not execute for a pure Python test subset'\n", encoding="utf-8")
-            cases = [(preflight, failed) for preflight in ("missing", True, False) for failed in (False, True)]
+            # Once compiled, all three cases use the same Python partition
+            # runner. Check an omitted wrapper flag at planning time, then run
+            # one converted-owner failure/drain and one Python-owner success.
+            cases = (("missing", None), (True, True), (False, False))
             for preflight, failed in cases:
                 with self.subTest(partition_preflight=preflight, failed=failed):
                     current = json.loads(json.dumps(catalog))
@@ -480,7 +483,8 @@ function Set-GateStageResult {
                     else:
                         route["partition_preflight"] = preflight
                     catalog_path.write_text(json.dumps(current), encoding="utf-8")
-                    case = f"{preflight}_{'failed' if failed else 'success'}"
+                    plan_only = failed is None
+                    case = f"{preflight}_{'plan' if plan_only else 'failed' if failed else 'success'}"
                     events = root / (case + "_events")
                     events.mkdir()
                     environment = dict(os.environ, PARTIAL_EVENTS=str(events),
@@ -490,34 +494,45 @@ function Set-GateStageResult {
                     if failed:
                         environment["PARTIAL_FAIL"] = "1"
                     summary = root / (case + ".json")
+                    output_args = ["-PlanOnly", "-InternalRequestPath"] if plan_only else ["-SummaryPath"]
                     command = ["pwsh", "-NoProfile", "-File", str(root / "tools/repository/verify.ps1"),
                                "-PythonExe", sys.executable, "-ChangedPath", leaf, "-MaxConcurrency", "2",
-                               "-SummaryPath", str(summary)]
+                               *output_args, str(summary)]
                     if preflight is not False:
                         command = ["pwsh", "-NoProfile", "-Command",
                                    "& " + powershell_literal(root / "tools/repository/verify.ps1") +
                                    " -PythonExe " + powershell_literal(sys.executable) + " -ChangedPath @(" +
-                                   ",".join(map(powershell_literal, modules)) + ") -MaxConcurrency 2 -SummaryPath " +
-                                   powershell_literal(summary)]
+                                   ",".join(map(powershell_literal, modules)) + ") -MaxConcurrency 2 " +
+                                   " ".join(output_args) + " " + powershell_literal(summary)]
                     result = subprocess.run(
                         command, cwd=root, env=environment,
                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
                     output = result.stdout + result.stderr
-                    self.assertEqual(result.returncode != 0, failed, output)
-                    stages = {x["name"]: x for x in json.loads(summary.read_text(encoding="utf-8"))["stages"]}
-                    parent = common_stage(stages)
-                    self.assertEqual(parent["status"], "NOT_APPLICABLE", output)
-                    self.assertEqual(parent["selection_reason"], "selected_partial_python_tests_partitioned")
+                    self.assertEqual(result.returncode != 0, bool(failed), output)
+                    receipt = json.loads(summary.read_text(encoding="utf-8"))
+                    stages = {row["name"]: row for row in receipt["stages"] + receipt.get("skipped_stages", [])}
+                    parent = stages["machine_contracts"]
+                    decision = "reason" if plan_only else "selection_reason"
+                    if plan_only:
+                        self.assertFalse(parent["selected"], output)
+                    else:
+                        self.assertEqual(parent["status"], "NOT_APPLICABLE", output)
+                    self.assertEqual(parent[decision], "selected_partial_python_tests_partitioned")
                     parts = [x for name, x in stages.items() if name.startswith("machine_contracts__tests_")]
                     self.assertEqual(len(parts), 3)
                     actual = [m for part in parts for m in part["command"]["arguments"][2:]]
                     self.assertCountEqual(actual, [m[:-3].replace("/", ".") for m in modules])
                     self.assertEqual(len(actual), len(set(actual)))
                     for part in parts:
-                        self.assertEqual(part["selection_reason"], "selected_partial_python_test_partition")
+                        self.assertEqual(part[decision], "selected_partial_python_test_partition")
                         self.assertEqual(part["dependency_profile"], "stdlib" if preflight is False else "locked")
                         self.assertEqual(part["requires_stages"], ["partition_prerequisite"])
                         self.assertEqual(part["command"]["python_path_roots"], [".", "tests/contracts/"])
+                    if plan_only:
+                        self.assertTrue(all(part["selected"] for part in parts))
+                        self.assertTrue(stages["partition_prerequisite"]["selected"])
+                        self.assertFalse(any(events.iterdir()), output)
+                        continue
                     self.assertEqual(stages["partition_prerequisite"]["status"], "PASS", output)
                     starts = {p.stem: json.loads(p.read_text()) for p in events.glob("*.start")}
                     done = {p.stem: json.loads(p.read_text()) for p in events.glob("*.done")}
