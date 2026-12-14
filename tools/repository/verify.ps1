@@ -444,30 +444,17 @@ function Get-SelectedPartialTestPartitions {
     if ($actual.Count -ne $expected.Count -or
         (($actual | Sort-Object -Unique) -join '|') -cne (($expected | Sort-Object -Unique) -join '|')) { return @() }
     if ($null -eq $Route.repository_gate_partition.PSObject.Properties['measured_seconds']) { return @() }
-    $weights = $Route.repository_gate_partition.measured_seconds
-    $serialSeconds = [double]0
-    foreach ($module in $expected) {
-        $name = ($module -split '\.')[-1]
-        $property = $weights.PSObject.Properties[$name]
-        # Unknown runtime is a scheduling estimate, not missing test coverage.
-        # Use the same declared fallback as the existing repository partitioner.
-        $seconds = if ($null -eq $property) {
-            [double]$Route.repository_gate_partition.default_seconds
-        } else { [double]$property.Value }
-        if ($seconds -le 0 -or [double]::IsNaN($seconds) -or [double]::IsInfinity($seconds)) { return @() }
-        $serialSeconds += $seconds
-    }
-    if ($serialSeconds -lt 300) { return @() }
-    $parts = @(Get-GateRepositoryTestPartitions -Route $Route -RepoRoot $RepoRoot -Modules $modules)
+    if ($modules.Count -lt 2) { return @() }
+    $parts = @(Get-GateRepositoryTestPartitions -Route $Route -RepoRoot $RepoRoot -Modules $modules -MinimumSeconds 300)
     if ($parts.Count -lt 2) { return @() }
-    $workers = @(@(for ($index = 0; $index -lt $Concurrency; $index++) {
+    $workers = @(for ($index = 0; $index -lt $Concurrency; $index++) {
         [pscustomobject]@{ index = $index; seconds = [double]0 }
-    }))
+    })
     foreach ($part in $parts) {
         $worker = $workers | Sort-Object seconds, index | Select-Object -First 1
         $worker.seconds += $part.seconds
     }
-    if (($workers | Measure-Object seconds -Maximum).Maximum -ge $serialSeconds) { return @() }
+    if (($workers | Measure-Object seconds -Maximum).Maximum -ge ($parts | Measure-Object seconds -Sum).Sum) { return @() }
     return $parts
 }
 foreach ($route in $routes) {
@@ -763,19 +750,10 @@ $stageItems['ruff_changed_python'].Command = @{
     } else { @($existingPythonFiles + $ownerRuffPaths | Sort-Object -Unique) })
 }
 foreach ($item in $stageItems.Values) {
-    if ($null -eq $item.Command) { continue }
-    if ($item.Command.runner -eq 'powershell' -and
-        $null -ne $item.Command.PSObject.Properties['parameters']) {
-        foreach ($property in $item.Command.parameters.PSObject.Properties) {
-            if ($property.Value -is [string]) {
-                $property.Value = $property.Value.Replace('{python}', $PythonExe)
-            }
-        }
-    } elseif ($item.Command.runner -eq 'python') {
-        $item.Command.arguments = @($item.Command.arguments | ForEach-Object {
-            ([string]$_).Replace('{python}', $PythonExe)
-        })
-    }
+    if ($null -eq $item.Command -or $item.Command.runner -ne 'powershell' -or
+        $null -eq $item.Command.PSObject.Properties['parameters']) { continue }
+    $parameter = $item.Command.parameters.PSObject.Properties['PythonExe']
+    if ($null -ne $parameter -and $parameter.Value -ceq '{python}') { $parameter.Value = $PythonExe }
 }
 
 

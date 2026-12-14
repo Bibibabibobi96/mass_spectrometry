@@ -225,6 +225,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         launcher.write_text(
             "param($Support,$Root,$PythonExe,$Catalog)\n"
             "$ErrorActionPreference = 'Stop'\n"
+            "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n"
             ". $Support\n"
             "$command = (Get-Content -Raw -LiteralPath $Catalog | ConvertFrom-Json).routes |\n"
             "    Where-Object stage -eq 'ion_processor_static' | ForEach-Object command\n"

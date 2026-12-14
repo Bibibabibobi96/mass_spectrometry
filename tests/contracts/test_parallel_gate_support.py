@@ -2038,6 +2038,7 @@ function Read-GateCatalog {param($RepoRoot)
                 "function Enter-HostResourceStage {param($Stage,$Role,$Budget) @{}}\n"
                 "function Exit-HostResourceStage {param($Lease)}\n",encoding="utf-8")
             (common/"verify_documentation.ps1").write_text("param($PythonExe)\n",encoding="utf-8")
+            (common/"verify_repository_hygiene.ps1").write_text("# Inert hygiene fixture.\n", encoding="utf-8")
             for name in ("verify_repository_text_bytes","verify_development_standards"):
                 (common/(name+".py")).write_text("pass\n",encoding="utf-8")
             (modules_root/"fixture_helper.py").write_text("VALUE=7\n",encoding="utf-8")
@@ -2119,6 +2120,7 @@ function Read-GateCatalog {param($RepoRoot)
                 "function Enter-HostResourceStage {param($Stage,$Role,$Budget) @{}}\n"
                 "function Exit-HostResourceStage {param($Lease)}\n", encoding="utf-8")
             (common / "verify_documentation.ps1").write_text("param($PythonExe)\n", encoding="utf-8")
+            (common / "verify_repository_hygiene.ps1").write_text("# Inert hygiene fixture.\n", encoding="utf-8")
             for name in ("verify_repository_text_bytes", "verify_development_standards"):
                 (common / f"{name}.py").write_text("pass\n", encoding="utf-8")
             (common / "owner.ps1").write_text('''param($PythonExe,[switch]$PreflightOnly,[switch]$PreflightValidated,[string[]]$SelectedTestModules)

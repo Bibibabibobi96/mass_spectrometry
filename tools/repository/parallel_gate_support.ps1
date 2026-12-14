@@ -656,21 +656,9 @@ function Invoke-IndependentGateStageGroup {
                         log_retained = (Test-Path -LiteralPath $record.LogPath)
                     }
                     $resultPath = $record.LogPath + '.result.json'
-                    if (Test-Path -LiteralPath $resultPath -PathType Leaf) {
-                        $record.HasResultReceipt = $true
-                        $childResult = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json -AsHashtable
-                        foreach ($key in $childResult.Keys) {
-                            if ($key -notin @('process_elapsed_seconds', 'launch_seconds', 'child_exit_code')) {
-                                $result[$key] = $childResult[$key]
-                            }
-                        }
-                        if ($record.Process.ExitCode -ne 0 -and $result.status -eq 'PASS') {
-                            $result.status = 'FAIL'; $result.reason_code = 'CHILD_EXIT_NONZERO'
-                            $result.exit_code = $record.Process.ExitCode
-                        }
-                    }
-                    if (-not (Test-Path -LiteralPath $record.LogPath -PathType Leaf) -and
-                        -not $record.HasResultReceipt) {
+                    $record.HasResultReceipt = Test-Path -LiteralPath $resultPath -PathType Leaf
+                    $serialFallback = -not $record.HasResultReceipt -and -not (Test-Path -LiteralPath $record.LogPath -PathType Leaf)
+                    if ($serialFallback) {
                         # Resolve the existing fallback before any dependent becomes ready.
                         Write-Output "GATE_STAGE=FALLBACK NAME=$recordName REASON=missing_stage_log_serial_fallback"
                         $fallbackItem = $itemsByName[$recordName]
@@ -678,18 +666,24 @@ function Invoke-IndependentGateStageGroup {
                             & $InvokeInlineStage $fallbackItem
                         }
                         $result.elapsed_seconds = $null
-                        if (Test-Path -LiteralPath $resultPath -PathType Leaf) {
-                            $fallbackResult = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json -AsHashtable
-                            foreach ($key in $fallbackResult.Keys) {
-                                if ($key -notin @('process_elapsed_seconds', 'launch_seconds', 'child_exit_code')) {
-                                    $result[$key] = $fallbackResult[$key]
-                                }
+                        $record.HasResultReceipt = Test-Path -LiteralPath $resultPath -PathType Leaf
+                    }
+                    if ($record.HasResultReceipt) {
+                        $receipt = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json -AsHashtable
+                        foreach ($key in $receipt.Keys) {
+                            if ($key -notin @('process_elapsed_seconds', 'launch_seconds', 'child_exit_code')) {
+                                $result[$key] = $receipt[$key]
                             }
                         }
+                    }
+                    if ($serialFallback) {
                         $result.status = if ($inlineSucceeded) { 'PASS' } else { 'FAIL' }
                         $result.reason_code = if ($inlineSucceeded) { 'SERIAL_FALLBACK_COMPLETED' } else { 'SERIAL_FALLBACK_FAILED' }
                         $result.exit_code = if ($inlineSucceeded) { 0 } else { 1 }
                         $result.log_retained = Test-Path -LiteralPath $record.LogPath
+                    } elseif ($record.Process.ExitCode -ne 0 -and $result.status -eq 'PASS') {
+                        $result.status = 'FAIL'; $result.reason_code = 'CHILD_EXIT_NONZERO'
+                        $result.exit_code = $record.Process.ExitCode
                     }
                     if (Test-Path -LiteralPath $record.LogPath -PathType Leaf) {
                         $testDurations = @(Get-Content -LiteralPath $record.LogPath -Encoding UTF8 | ForEach-Object {

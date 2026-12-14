@@ -409,7 +409,7 @@ function Read-GateCatalog {
                 $null -eq $route.PSObject.Properties['test_selection'] -or
                 $null -eq $route.test_selection.PSObject.Properties['scope'] -or
                 [int]$partition.count -lt 2 -or [int]$partition.count -gt 8 -or
-                [double]$partition.default_seconds -le 0) {
+                ([double]$partition.default_seconds -le 0 -or -not [double]::IsFinite([double]$partition.default_seconds))) {
                 throw "Invalid repository gate test partition: $stage"
             }
             $scope = [string]$route.test_selection.scope
@@ -481,20 +481,18 @@ function Get-GateChangedTests {
     $mappedModules = @()
     $mappedProfiles = @()
     if (-not $FullScope -and $null -ne $selection.PSObject.Properties['dependencies']) {
-        foreach ($path in $ChangedPaths) {
-            # Deleted authorities need the existing full-owner fallback, not a
-            # stale leaf dependency mapping.
-            if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot $path) -PathType Leaf)) { continue }
-            foreach ($dependency in $selection.dependencies) {
-                if (Get-ChangedRouteReason -Route $dependency -Paths @($path)) {
-                    # Inventory augments known consumers; its broad scope must
-                    # not claim an unknown source has a complete leaf mapping.
-                    if ($null -eq $dependency.PSObject.Properties['additive'] -or
-                        -not [bool]$dependency.additive) { $mappedPaths += $path }
-                    $mappedModules += @($dependency.modules)
-                    $mappedProfiles += [string]$dependency.dependency_profile
-                }
-            }
+        # Deleted authorities need the full-owner fallback, not stale mappings.
+        $existing = @($ChangedPaths | Where-Object {
+            Test-Path -LiteralPath (Join-Path $RepoRoot $_) -PathType Leaf
+        })
+        foreach ($dependency in $selection.dependencies) {
+            $matched = (Get-ChangedRouteReason -Route $dependency -Paths $existing -CollectPaths).Paths
+            if (-not $matched.Count) { continue }
+            # Supplemental checks do not establish complete consumer coverage.
+            if ($null -eq $dependency.PSObject.Properties['additive'] -or
+                -not [bool]$dependency.additive) { $mappedPaths += $matched }
+            $mappedModules += @($dependency.modules)
+            $mappedProfiles += [string]$dependency.dependency_profile
         }
     }
     if (-not $FullScope -and $PythonExe -and $Route.stage -ceq 'machine_contracts') {
@@ -685,15 +683,16 @@ function Test-AssemblyContractsCoveredByIntegration {
 function Get-GateRepositoryTestPartitions {
     <# Enumerate the owner's complete test scope once; weights affect order only. #>
     param([Parameter(Mandatory)]$Route, [Parameter(Mandatory)][string]$RepoRoot,
-        [AllowEmptyCollection()][string[]]$Modules)
+        [AllowEmptyCollection()][string[]]$Modules, [double]$MinimumSeconds = 0)
     $config = $Route.repository_gate_partition
     $discoveryRoots = if ($null -ne $Route.test_selection.PSObject.Properties['roots']) {
         @($Route.test_selection.roots)
     } else { @([string]$Route.test_selection.scope) }
     $weights = @{}
     foreach ($property in $config.measured_seconds.PSObject.Properties) {
-        if ([double]$property.Value -le 0) { throw "Invalid measured test duration: $($property.Name)" }
-        $weights[$property.Name] = [double]$property.Value
+        $seconds = [double]$property.Value
+        if ($seconds -le 0 -or -not [double]::IsFinite($seconds)) { throw "Invalid measured test duration: $($property.Name)" }
+        $weights[$property.Name] = $seconds
     }
     $selected = if ($PSBoundParameters.ContainsKey('Modules')) { @($Modules) } else {
         @(foreach ($root in $discoveryRoots) {
@@ -709,12 +708,13 @@ function Get-GateRepositoryTestPartitions {
             name = $name
             seconds = if ($weights.ContainsKey($baseName)) { $weights[$baseName] } else { [double]$config.default_seconds }
         }
-    } | Sort-Object -Property @{Expression='seconds';Descending=$true}, @{Expression='name';Descending=$false})
+    })
     if (-not $weightedModules.Count) { throw "Repository gate test partition is empty: $($Route.stage)" }
+    if ($MinimumSeconds -and ($weightedModules | Measure-Object seconds -Sum).Sum -lt $MinimumSeconds) { return @() }
     $groups = @(@(for ($i = 0; $i -lt [int]$config.count; $i++) {
         [pscustomobject]@{ index = $i; seconds = [double]0; modules = [Collections.Generic.List[string]]::new() }
     }))
-    foreach ($module in $weightedModules) {
+    foreach ($module in ($weightedModules | Sort-Object -Property @{Expression='seconds';Descending=$true}, 'name')) {
         $group = $groups | Sort-Object -Property seconds, index | Select-Object -First 1
         $group.modules.Add($module.name)
         $group.seconds += $module.seconds
@@ -744,11 +744,7 @@ function Invoke-GateCatalogCommand {
             'PYTHONPATH', ($pythonSearchPath -join [IO.Path]::PathSeparator), 'Process'
         )
         if ($Command.runner -eq 'python') {
-            $arguments = @(
-                @($Command.arguments) | ForEach-Object {
-                    ([string]$_).Replace('{python}', $PythonExe)
-                }
-            )
+            $arguments = [string[]]@($Command.arguments)
             $argumentFile = $null
             try {
                 if ($arguments.Count -gt 3 -and ($arguments[0..2] -join '|') -eq '-m|ruff|check') {
@@ -781,11 +777,7 @@ function Invoke-GateCatalogCommand {
             $parameters = @{}
             if ($null -ne $Command.PSObject.Properties['parameters']) {
                 foreach ($property in $Command.parameters.PSObject.Properties) {
-                    $value = $property.Value
-                    if ($value -is [string]) {
-                        $value = $value.Replace('{python}', $PythonExe)
-                    }
-                    $parameters[$property.Name] = $value
+                    $parameters[$property.Name] = $property.Value
                 }
             }
             & $scriptPath @parameters

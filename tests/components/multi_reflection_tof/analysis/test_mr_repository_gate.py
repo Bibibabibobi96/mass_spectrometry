@@ -120,9 +120,11 @@ class MrRepositoryGateTests(unittest.TestCase):
         result, calls = self.run_gate(level="Core", changed=(extra,))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         tests = next(call[1:] for call in calls if call[0] == "gate_unittest")
-        self.assertEqual(len(tests), 5)
-        self.assertIn(extra, tests)
-        self.assertIn("tests.components.multi_reflection_tof.analysis.test_native_corridor_plan", tests)
+        self.assertCountEqual(tests, [
+            extra,
+            "tests.components.multi_reflection_tof.analysis.test_drift_phase_contract",
+            "tests.components.multi_reflection_tof.analysis.test_prism_analytic",
+        ])
         self.assertEqual(sum(call[0] == "lua" for call in calls), 3)
         self.assertEqual(calls[0], ["enter", "GATE"])
         self.assertEqual(calls[-1], ["exit"])

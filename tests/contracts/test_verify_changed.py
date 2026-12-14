@@ -247,7 +247,11 @@ class ChangedGateContractTests(unittest.TestCase):
                 common = {value.removesuffix('.py').replace('/', '.') for row in selected
                           if row['name'].startswith('machine_contracts')
                           for value in row['command']['arguments'][2:]}
-                self.assertIn('tests.contracts.test_installed_scientific_core', common)
+                self.assertEqual('tests.contracts.test_installed_scientific_core' in common,
+                                 path in ('applications/mr_corridor_preparation.py', 'contracts/mr_corridor_freeze.py'))
+                install = [row['command']['arguments'][-1].rsplit('.', 1)[-1]
+                           for row in selected if row['name'] == 'installed_distribution']
+                self.assertEqual(install, ['verify_single_wheel_smoke_outside_worktree'])
 
     def test_oa_mr_continuation_selects_replay_and_frozen_execution(self):
         request, _ = self.plan('-ChangedPath', 'src/msplatform/applications/mr_batch_continuation.py')
