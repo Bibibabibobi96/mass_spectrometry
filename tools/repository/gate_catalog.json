@@ -5235,14 +5235,6 @@
           "reason": "installed_oa_focus_dependency_changed"
         },
         {
-          "exact": "tests/components/orthogonal_accelerator/__init__.py",
-          "reason": "accelerator_shared_test_fixture_changed"
-        },
-        {
-          "exact": "tests/components/orthogonal_accelerator/analysis/__init__.py",
-          "reason": "accelerator_shared_test_fixture_changed"
-        },
-        {
           "exact": "tests/assembly/single_reflection_oa_tof_mass_analyzer/analysis/test_assembly_interface.py",
           "reason": "shared_oa_physical_consumer_changed"
         },
@@ -5474,10 +5466,6 @@
           "reason": "installed_oa_focus_dependency_changed"
         },
         {
-          "exact": "src/msplatform/components/multi_reflection_tof/assembly_interface.py",
-          "reason": "installed_mr_physical_interface_changed"
-        },
-        {
           "exact": "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua",
           "reason": "installed_mr_scalar_adapter_changed"
         },
@@ -5486,20 +5474,8 @@
           "reason": "installed_mr_scalar_resource_lookup_changed"
         },
         {
-          "exact": "src/msplatform/components/multi_reflection_tof/prism_l0.py",
-          "reason": "installed_mr_prism_phase_math_changed"
-        },
-        {
-          "exact": "src/msplatform/components/multi_reflection_tof/prism_analytic.py",
-          "reason": "installed_mr_prism_phase_math_changed"
-        },
-        {
           "exact": "src/msplatform/contracts/drift_phase_contract.py",
           "reason": "installed_mr_prism_phase_math_changed"
-        },
-        {
-          "exact": "src/msplatform/components/multi_reflection_tof/dual_stripe_l0.py",
-          "reason": "installed_mr_stripe_math_changed"
         },
         {
           "exact": "src/msplatform/applications/mr_native_dual_stripe.py",
@@ -5534,16 +5510,8 @@
           "reason": "mr_corridor_preparation_consumers_changed"
         },
         {
-          "exact": "src/msplatform/components/multi_reflection_tof/provider.py",
-          "reason": "mr_provider_and_gem_consumer_changed"
-        },
-        {
           "regex": "^src/msplatform/(?:applications/mr_batch_continuation\\.py|results/mr_batch_continuation\\.py|adapters/simion/mr_observations\\.py|io/mr_event_wire\\.py|applications/resources/oa_mr_continuous_stage\\.ps1)$",
           "reason": "oa_mr_batch_continuation_changed"
-        },
-        {
-          "exact": "src/msplatform/components/multi_reflection_tof/physical_model.py",
-          "reason": "mr_provider_and_gem_consumer_changed"
         },
         {
           "exact": "src/msplatform/components/shape_query.py",
