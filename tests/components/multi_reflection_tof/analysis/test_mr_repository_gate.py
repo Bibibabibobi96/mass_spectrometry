@@ -145,10 +145,14 @@ class MrRepositoryGateTests(unittest.TestCase):
         self.assertNotIn("PROJECT_GATE=PASS", result.stdout)
 
     def test_preflight_syntax_and_failures_are_not_success_claims(self):
+        self.assertNotIn("mr_cad_worker.ps1", self.gate.read_text(encoding="utf-8"))
+        retired_cad = self.root / "src/msplatform/adapters/solidworks"
+        self.assertFalse(retired_cad.exists())
         result, calls = self.run_gate(preflight=True, registry=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse(any(call[0] in {"gate_unittest", "owner_contracts"} for call in calls))
         self.assertIn("MRTOF_STATIC_PREFLIGHT=PASS PYTHON_TESTS=DEFERRED", result.stdout)
+        self.assertFalse(retired_cad.exists())
         self.assertNotIn("PROJECT_GATE=PASS", result.stdout)
         extra = "tests.contracts.test_mr_condition_terminal"
         self.runner.write_text("function incomplete {\n")
@@ -202,14 +206,6 @@ class MrRepositoryGateTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Explicit Lua executable is missing", result.stderr)
         self.assertFalse(any(call[0] == "lua" for call in calls))
-
-    def test_mr_preflight_has_no_retired_solidworks_writer_dependency(self):
-        self.assertNotIn("mr_cad_worker.ps1", self.gate.read_text(encoding="utf-8"))
-        self.assertFalse((self.root / "src/msplatform/adapters/solidworks").exists())
-        result, calls = self.run_gate(preflight=True, registry=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertFalse(any(call[0] == "gate_unittest" for call in calls))
-        self.assertFalse((self.root / "src/msplatform/adapters/solidworks").exists())
 
     def test_partition_duplicates_foreign_and_mixed_modes_refuse(self):
         module = "tests.components.multi_reflection_tof.analysis.test_one"
