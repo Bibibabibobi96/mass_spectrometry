@@ -2367,7 +2367,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:applications/(?:ip_mr_scalar_sources|linear_scalar_fields|pulsed_scalar_fields|scalar_samples|scalar_world_tracing|simion_tracing_execution|simion_operations)|assembly/scalar_representation|adapters/comsol/ip_mr_scalar_basis|results/scalar_sample_lineage|adapters/simion/(?:scalar_samples|tracing_program|rf_tracing_program|tracing_execution|tracing_workbench))\\.py$",
+                "regex": "^src/msplatform/(?:applications/(?:ip_mr_scalar_sources|linear_scalar_fields|pulsed_scalar_fields|scalar_samples|scalar_world_tracing|simion_tracing_execution|simion_operations)|assembly/scalar_representation|results/scalar_sample_lineage|adapters/simion/(?:scalar_samples|tracing_program|rf_tracing_program|tracing_execution|tracing_workbench))\\.py$",
                 "reason": "scalar_refinement_consumer_changed"
               }
             ],
@@ -2398,11 +2398,11 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:api\\.py|assembly/|examples/|components/)",
+                "regex": "^src/msplatform/(?:assembly/|examples/|components/)",
                 "reason": "installed_stage_api_changed"
               },
               {
-                "regex": "^src/msplatform/(?:adapters/comsol|assembly)/ip_mr_scalar_basis\\.py$",
+                "regex": "^src/msplatform/assembly/ip_mr_scalar_basis\\.py$",
                 "reason": "ip_mr_scalar_basis_consumer_changed"
               },
               {
@@ -2767,7 +2767,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:api\\.py|particle_release/(?:authoring|release|cylinder|mt19937_disk_cone_rf_phase)\\.py|contracts/(?:clock|particle_state|particle_physics)\\.py)$",
+                "regex": "^src/msplatform/(?:particle_release/(?:authoring|release|cylinder|mt19937_disk_cone_rf_phase)\\.py|contracts/(?:clock|particle_state|particle_physics)\\.py)$",
                 "reason": "canonical_birth_authoring_changed"
               }
             ],
@@ -2779,7 +2779,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:api\\.py|analysis/(?:trajectory|particle_census|peak_metrics)\\.py|contracts/clock\\.py)$",
+                "regex": "^src/msplatform/(?:analysis/(?:trajectory|particle_census|peak_metrics)\\.py|contracts/clock\\.py)$",
                 "reason": "trajectory_analysis_contract_changed"
               }
             ],
@@ -5314,7 +5314,7 @@
           "reason": "mr_workpoint_assessment_changed"
         },
         {
-          "regex": "^src/msplatform/(?:applications/mr_native_family\\.py|applications/resources/build_mr_native_family\\.ps1|adapters/simion/resources/build_mr_native_family\\.ps1)$",
+          "regex": "^src/msplatform/(?:applications/mr_native_family\\.py|applications/resources/build_mr_native_family\\.ps1)$",
           "reason": "mr_native_family_changed"
         },
         {
@@ -5970,7 +5970,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:applications/mr_native_family\\.py|applications/resources/build_mr_native_family\\.ps1|adapters/simion/resources/build_mr_native_family\\.ps1)$",
+                "regex": "^src/msplatform/(?:applications/mr_native_family\\.py|applications/resources/build_mr_native_family\\.ps1)$",
                 "reason": "mr_native_family_actual_consumers"
               }
             ],
@@ -6708,7 +6708,7 @@
         },
 
         {
-          "regex": "^src/msplatform/(?:compute/(?:api|oa_design|oa_acceptance|oa_simion_inputs))\\.py$",
+          "regex": "^src/msplatform/compute/(?:api|oa_design|oa_acceptance)\\.py$",
           "reason": "direct_oa_compute_and_retired_design_entry_changed"
         },
         {
