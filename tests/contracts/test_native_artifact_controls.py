@@ -58,6 +58,18 @@ def _controller(root: str, host: str, asset: str, started, native_ready, native_
             worker.join(30)
 
 
+def _independent_host():
+    from unittest.mock import patch
+
+    # Private host ledgers must not inherit the gate runner's lease identity.
+    return patch.dict(os.environ, dict.fromkeys((
+        "MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN",
+        "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID",
+        "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE",
+    ), ""))
+
+
+@_independent_host()
 def _real_controller(root: str, asset: str, started, block_binding=None, block_worker=None, guard_source=False) -> None:
     from msplatform.execution.context import ExecutionContext
     from msplatform.execution.native_artifact_controls import protect_native_controls
@@ -626,6 +638,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
             self.store.finish_run(run, "succeeded")
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell required")
+    @_independent_host()
     def test_managed_store_stage_runs_protected_short_process(self) -> None:
         from contextlib import ExitStack
         from unittest.mock import patch
@@ -672,6 +685,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
             self.store.finish_run(run, "succeeded")
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell required")
+    @_independent_host()
     def test_managed_store_stage_launch_failure_keeps_failed_evidence(self) -> None:
         from contextlib import ExitStack
         from unittest.mock import patch
@@ -831,6 +845,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
         self.assertEqual(self.store.collect(100)["released_bytes"], 5)
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell required")
+    @_independent_host()
     def test_os_launch_failure_reconciles_without_releasing_live_outer_controls(self) -> None:
         from msplatform.execution.context import ExecutionContext
         from msplatform.storage.native_control_evidence import reconcile_native_receipt
@@ -863,6 +878,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
             self.assertEqual(self.store.collect(100)["released_bytes"], 5)
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell required")
+    @_independent_host()
     def test_not_started_recovery_requires_matching_durable_identity(self) -> None:
         from unittest.mock import patch
         from msplatform.execution.context import ExecutionContext
@@ -905,6 +921,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
         self.assertEqual(self.store.collect(100)["released_bytes"], 5)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell required")
+    @_independent_host()
     def test_real_single_process_owner_records_protected_completion(self) -> None:
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.native_artifact_controls import protect_native_controls
@@ -939,7 +956,6 @@ class NativeArtifactControlsTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell required")
     def test_bounded_wrapper_retains_its_store_writer_without_lending_its_host_grant(self) -> None:
-        from unittest.mock import patch
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.native_artifact_controls import protect_native_controls
         from msplatform.execution.processes import run_observed_process
@@ -977,10 +993,7 @@ Write-Output 'CHILD_RELEASED'
             run_id="fixture-outer", limits=limits, operation_id="provider_probe", child_owns_host_grants=True,
             arguments=["-NoProfile", "-File", str(worker), "-HostLease", str(resource_path("host_execution_lease.ps1")),
                        "-HostContextJson", json.dumps(host)])
-        # The test has its own host ledger; do not borrow the test runner's lease.
-        independent_environment = dict.fromkeys(("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN",
-            "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID", "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE"), "")
-        with patch.dict(os.environ, independent_environment):
+        with _independent_host():
             with self.assertRaisesRegex(ValueError, "protected native Store scope"):
                 run_observed_process(context, **options)
             run, work = self.store.begin_run()
@@ -1423,6 +1436,7 @@ Write-Output 'CHILD_RELEASED'
                 controller.join(20)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell required")
+    @_independent_host()
     def test_real_worker_failure_releases_binding_only_after_observed_exit(self) -> None:
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.native_artifact_controls import protect_native_controls
