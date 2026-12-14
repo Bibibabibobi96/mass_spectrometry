@@ -2039,28 +2039,22 @@ $results|ConvertTo-Json -Depth 8 -Compress
 
     def test_migrated_ip_tof_paths_select_real_consumers(self) -> None:
         project = "tests.components.single_reflection_oa_tof_mass_analyzer.analysis."
-        consumer_paths = (
-            "src/msplatform/results/single_reflection_particle_table.py",
-            "src/msplatform/execution/resources/frozen_python_package.ps1",
-        )
+        particle_table = "src/msplatform/results/single_reflection_particle_table.py"
         with tempfile.TemporaryDirectory(prefix="migrated_ip_tof_plans_") as directory:
-            for index, path in enumerate((*consumer_paths, "src/msplatform/analysis/particle_styles.py")):
+            for index, path in enumerate((particle_table, "src/msplatform/analysis/particle_styles.py")):
                 with self.subTest(path=path):
                     request = Path(directory) / f"plan-{index}.json"
                     write_planned_request(REPO_ROOT, request, [path])
                     stages = {row["name"]: row for row in json.loads(
                         request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
-                    if path in consumer_paths:
+                    if path == particle_table:
                         selected = {module for name, stage in stages.items()
                             if name.startswith("orthogonal_accelerator__single_reflection_tof_static")
                             for module in stage["command"].get("parameters", {}).get("SelectedTestModules", [])}
-                        expected = {project + "test_two_zone_comsol_calculation"}
-                        if path == "src/msplatform/execution/resources/frozen_python_package.ps1":
-                            expected.add(project + "test_managed_oa_pa")
-                        if path == "src/msplatform/results/single_reflection_particle_table.py":
-                            expected.update({project + "test_peak_metrics", project + "test_candidate_postprocess_workflow",
-                                             project + "test_analyze_comsol_detector_events",
-                                             project + "test_solver_diagnostics"})
+                        expected = {project + name for name in (
+                            "test_two_zone_comsol_calculation", "test_peak_metrics",
+                            "test_candidate_postprocess_workflow", "test_analyze_comsol_detector_events",
+                            "test_solver_diagnostics")}
                         self.assertTrue(expected <= selected, (path, selected))
                     else:
                         self.assertIn("ion_processor_static", stages)

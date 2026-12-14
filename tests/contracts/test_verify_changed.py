@@ -353,6 +353,7 @@ class ChangedGateContractTests(unittest.TestCase):
              'orthogonal_accelerator__single_reflection_tof_static',
              'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_field_comparison_contracts'),
         )
+        self.prepare_path_plans([path for path, _, _ in cases])
         for path, owner, consumer in cases:
             with self.subTest(path=path):
                 plan, _ = self.plan('-ChangedPath', path)
@@ -433,28 +434,34 @@ class ChangedGateContractTests(unittest.TestCase):
         owner = "orthogonal_accelerator__single_reflection_tof_static"
         host = "host_resource_scheduler_tests"
         comparison = "src/msplatform/assembly/models/oa_tof/ideal_source_comparison.py"
-        cases = ((comparison, True),
-                 ("src/msplatform/assembly/models/oa_tof/ideal_source_working_points.py", True),
-                 ("src/msplatform/applications/oa_three_zone_search.py", False))
-        for path, requires_host in cases:
+        acceptance = "src/msplatform/results/oa_ideal_source.py"
+        for path, requires_host in (
+            ("src/msplatform/assembly/models/oa_tof/ideal_source_working_points.py", True),
+            ("src/msplatform/applications/oa_three_zone_search.py", False),
+        ):
             with self.subTest(path=path):
                 self.assertTrue((REPO_ROOT / path).is_file())
                 stages = self.routed_stages(path)
                 self.assertIn(owner, stages)
                 self.assertEqual(host in stages, requires_host)
+        self.prepare_path_plans([comparison, acceptance])
         request, _ = self.plan("-ChangedPath", comparison)
-        actual = [module for row in request["stages"]
-                  if row["name"].startswith(owner)
-                  for module in row["command"].get("parameters", {}).get("SelectedTestModules", [])]
-        names = {module.rsplit('.', 1)[-1] for module in actual}
-        self.assertTrue({'test_ideal_source_comparison', 'test_ideal_source_comparison_plot',
-                         'test_ideal_acceptance_workflow', 'test_explicit_three_zone_design',
-                         'test_linear_physical_control'} <= names)
-        self.assertNotIn('test_managed_oa_pa', names)
+        actual = [module for row in request["stages"] if row["name"].startswith(owner)
+                  for module in row["command"]["parameters"].get("SelectedTestModules", [])]
+        names = {module.rsplit(".", 1)[-1] for module in actual}
+        self.assertTrue({"test_ideal_source_comparison", "test_ideal_source_comparison_plot",
+                         "test_ideal_acceptance_workflow", "test_explicit_three_zone_design",
+                         "test_linear_physical_control"} <= names)
+        self.assertNotIn("test_managed_oa_pa", names)
         self.assertEqual(len(actual), len(set(actual)))
-        selected = [row for row in request["stages"] if row["name"].startswith(host)]
-        self.assertEqual(len(selected), 1)
-        self.assertIn("tests.repository.test_host_resource_python", selected[0]["command"]["arguments"])
+        host_row, = [row for row in request["stages"] if row["name"].startswith(host)]
+        self.assertIn("tests.repository.test_host_resource_python", host_row["command"]["arguments"])
+        request, _ = self.plan("-ChangedPath", acceptance)
+        reader, = [row for row in request["stages"] if row["name"] == owner]
+        modules = reader["command"]["parameters"]["SelectedTestModules"]
+        self.assertEqual(sum(contract_test_path(module) ==
+                             "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_ideal_acceptance_workflow.py"
+                             for module in modules), 1)
 
     def test_collision_overlay_and_binding_select_actual_consumers(self):
         for path in ('src/msplatform/adapters/simion/collision_pa.py',):
@@ -714,14 +721,6 @@ class ChangedGateContractTests(unittest.TestCase):
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
         cls.routes = json.loads(result.stdout)
-
-    def test_oa_ideal_acceptance_table_selects_its_producer_and_reader(self):
-        plan, _ = self.plan('-ChangedPath', 'src/msplatform/results/oa_ideal_source.py')
-        stage = next(row for row in plan['stages']
-                     if row['name'] == 'orthogonal_accelerator__single_reflection_tof_static' and row['selected'])
-        modules = stage['command']['parameters']['SelectedTestModules']
-        names = [name.removesuffix('.py').replace('/', '.') for name in modules]
-        self.assertEqual(names.count('tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_ideal_acceptance_workflow'), 1)
 
     def plan(self, *arguments):
         cache = getattr(type(self), "_plans", {})
