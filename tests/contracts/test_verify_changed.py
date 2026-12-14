@@ -90,6 +90,11 @@ class ChangedGateContractTests(unittest.TestCase):
             ('applications/resources/mr_condition.ps1', ('tests.components.multi_reflection_tof.analysis.test_mr_condition_execution',)),
             ('components/multi_reflection_tof/config/condition_grid.json', ('tests.contracts.test_mr_condition_grid',)),
             ('applications/mr_condition_execution.py', ('tests.components.multi_reflection_tof.analysis.test_mr_condition_execution',)),
+            ('applications/mr_field_execution.py', tuple(
+                'tests.components.multi_reflection_tof.analysis.' + name for name in (
+                    'test_mr_field_execution', 'test_mr_initial_field', 'test_mr_operating_point',
+                    'test_mr_condition_execution', 'test_corridor_field_provider',
+                    'test_native_static_field_provider_runner', 'test_mr_mirror_diagnostic'))),
             ('applications/mr_condition_grid.py', ('tests.contracts.test_mr_condition_grid',
                 'tests.contracts.test_mr_condition_sources', 'tests.contracts.test_mr_condition_terminal',
                 'tests.contracts.test_mr_reusable_stripe',
@@ -1921,6 +1926,7 @@ $result|ConvertTo-Json -Compress
 
     def test_shared_field_admission_routes_actual_consumers(self) -> None:
         cases = {
+            "applications/mr_field_execution.py": ("tests.assembly.oa_mr_execute.test_oa_mr_execute",),
             "contracts/paired_pulse_identity.py": (
                 "tests.assembly.paired_accelerator.test_paired_accelerator_pulse_runtime",
                 "tests.assembly.paired_accelerator.test_paired_accelerator_owner_recovery",

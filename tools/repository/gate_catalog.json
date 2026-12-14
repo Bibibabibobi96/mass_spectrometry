@@ -4827,6 +4827,7 @@
             ],
             "dependency_profile": "locked"
           },
+          {"matches": [{"exact": "src/msplatform/applications/mr_field_execution.py", "reason": "mr_field_binding_assembly_consumer_changed"}], "modules": ["tests/assembly/oa_mr_execute/test_oa_mr_execute.py"], "dependency_profile": "locked"},
           {
             "matches": [
               {
@@ -5687,6 +5688,16 @@
               {"exact": "src/msplatform/applications/mr_condition_sources.py", "reason": "mr_managed_field_execution_changed"}
             ],
             "modules": ["tests/components/multi_reflection_tof/analysis/test_mr_field_execution.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/applications/mr_field_execution.py", "reason": "mr_field_lifecycle_actual_consumers_changed"}],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py",
+              "tests/components/multi_reflection_tof/analysis/test_corridor_field_provider.py",
+              "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_mirror_diagnostic.py"
+            ],
             "dependency_profile": "locked"
           },
           {
