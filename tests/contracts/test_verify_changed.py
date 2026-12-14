@@ -786,6 +786,8 @@ foreach($case in $cases){{
         changed, _ = self.plan("-FullScope")
         repository, output = self.plan("-Scope", "Repository")
         self.assertIn("EXECUTION_MODE=REPOSITORY", output)
+        for plan in (changed, repository):
+            self.assertIn("repository_hygiene", {row["name"] for row in plan["stages"]})
         for stage in ("rf_multipole_quadrupole_static",):
             core = next(row for row in changed["stages"] if row["name"] == stage)
             full = next(row for row in repository["stages"] if row["name"] == stage)

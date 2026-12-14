@@ -362,7 +362,7 @@ $knownTestRoots = @(
 
 $stageItems = [ordered]@{}
 
-Add-ChangedStageItem 'repository_hygiene' (-not $repositoryScope) 'changed_scope' 'stdlib'
+Add-ChangedStageItem 'repository_hygiene' $true 'tracked_artifact_policy' 'stdlib'
 $narrowTextBytes = $changedPathSource -like 'GIT_DIFF_BASE=*' -and -not (Test-AnyPath {
     $_ -match '(^|/)\.gitattributes$|^tools/repository/(?:verify_repository_text_bytes\.py|verify\.ps1|gate_catalog_support\.ps1)$'
 })
