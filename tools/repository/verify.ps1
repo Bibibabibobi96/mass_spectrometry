@@ -374,43 +374,43 @@ if ($FullScope) {
 $partitionParents = @{}
 $partialPartitionParents = @{}
 $selectedPowerShellSubsetParents = @{}
-function Test-CompletePartitionOwnerCommand {
-    param($Route, $Command, $TestSelection, [string]$RepoRoot)
+function Get-CompleteOwnerTestPartitions {
+    param($Route, $Command, $TestSelection, [string]$RepoRoot, [bool]$FullScope)
     if ($null -eq $Route.PSObject.Properties['repository_gate_partition'] -or
-        $Command.runner -notin @('powershell','python')) { return $false }
-    $complete = if ($null -ne $Route.PSObject.Properties['repository_gate_command']) {
-        $Route.repository_gate_command
-    } else { $Route.command }
+        $Command.runner -notin @('powershell','python') -or
+        ($null -ne $TestSelection -and $TestSelection.OnlyTestModules)) { return }
+    $arguments = @{Route=$Route;RepoRoot=$RepoRoot}
+    if ($null -ne $TestSelection -and ($TestSelection.CompleteOwner -or ($Command.runner -eq 'powershell' -and $FullScope))) {
+        $arguments.Modules = @($TestSelection.Modules)
+        if ($TestSelection.OwnerFallback) { return Get-GateRepositoryTestPartitions @arguments }
+    }
+    $complete = ($Route.PSObject.Properties['repository_gate_command'])?.Value ?? $Route.command
+    if ($Command.runner -cne $complete.runner) { return }
     if ($Command.runner -eq 'python') {
-        if ($complete.runner -ne 'python') { return $false }
-        if ($null -ne $TestSelection -and $TestSelection.CompleteOwner) { return $true }
-        return (ConvertTo-Json -InputObject @($Command.arguments) -Compress) -ceq
-            (ConvertTo-Json -InputObject @($complete.arguments) -Compress)
+        if (-not ($null -ne $TestSelection -and $TestSelection.CompleteOwner) -and
+            (ConvertTo-Json -InputObject @($Command.arguments) -Compress) -cne
+            (ConvertTo-Json -InputObject @($complete.arguments) -Compress)) { return }
+    } else {
+        if ($Command.script -ne $complete.script) { return }
+        $moduleParameter = [string](($Route.test_selection.PSObject.Properties['module_parameter'])?.Value)
+        $actualNames = @($Command.parameters.PSObject.Properties.Name | Where-Object { $_ -ne $moduleParameter } | Sort-Object)
+        $completeNames = @($complete.parameters.PSObject.Properties.Name | Where-Object { $_ -ne 'PreflightOnly' } | Sort-Object)
+        if (($actualNames -join '|') -cne ($completeNames -join '|')) { return }
+        foreach ($parameter in $completeNames) {
+            if ((ConvertTo-Json -InputObject $Command.parameters.$parameter -Depth 8 -Compress) -cne
+                (ConvertTo-Json -InputObject $complete.parameters.$parameter -Depth 8 -Compress)) { return }
+        }
+        if ($moduleParameter -ceq [string]$Route.repository_gate_partition.parameter -and
+            $null -ne $Command.parameters.PSObject.Properties[$moduleParameter]) {
+            # Reuse the same complete partition whose module union we verify.
+            $parts = @(Get-GateRepositoryTestPartitions -Route $Route -RepoRoot $RepoRoot)
+            $selected = @($Command.parameters.$moduleParameter | Sort-Object -Unique)
+            $owned = @($parts | ForEach-Object { $_.modules } | Sort-Object -Unique)
+            if (($selected -join '|') -ceq ($owned -join '|')) { return $parts }
+            return
+        }
     }
-    if ($Command.runner -ne $complete.runner -or $Command.script -ne $complete.script) { return $false }
-    # ChangedTestModules augments the complete owner discovery. Other command
-    # differences matter: Changed Core checks must not become Repository Static checks.
-    $moduleParameter = if ($null -ne $Route.test_selection.PSObject.Properties['module_parameter']) {
-        [string]$Route.test_selection.module_parameter
-    } else { '' }
-    if ($moduleParameter -and
-        $moduleParameter -ceq [string]$Route.repository_gate_partition.parameter -and
-        $null -ne $Command.parameters.PSObject.Properties[$moduleParameter]) {
-        # The partition parameter executes a replacement module set. Compare
-        # its actual union, not just the surrounding owner command shape.
-        $selectedModules = @($Command.parameters.$moduleParameter | Sort-Object -Unique)
-        $completeModules = @(Get-GateRepositoryTestPartitions -Route $Route -RepoRoot $RepoRoot |
-            ForEach-Object { $_.modules } | Sort-Object -Unique)
-        if (($selectedModules -join '|') -cne ($completeModules -join '|')) { return $false }
-    }
-    $actualNames = @($Command.parameters.PSObject.Properties.Name | Where-Object { $_ -ne $moduleParameter } | Sort-Object)
-    $completeNames = @($complete.parameters.PSObject.Properties.Name | Where-Object { $_ -ne 'PreflightOnly' } | Sort-Object)
-    if (($actualNames -join '|') -cne ($completeNames -join '|')) { return $false }
-    foreach ($parameter in $completeNames) {
-        if ((ConvertTo-Json -InputObject $Command.parameters.$parameter -Depth 8 -Compress) -cne
-            (ConvertTo-Json -InputObject $complete.parameters.$parameter -Depth 8 -Compress)) { return $false }
-    }
-    return $true
+    return Get-GateRepositoryTestPartitions @arguments
 }
 function Test-SelectedPowerShellSubsetCommand {
     # Only the existing declared replacement parameter may bypass augmentation.
@@ -523,15 +523,9 @@ foreach ($route in $routes) {
             (Test-SelectedPowerShellSubsetCommand $route $command $testSelection)) {
             $selectedPowerShellSubsetParents[$name] = $true
         }
-        $partitions = @()
-        if ($ownerFallback -or (($null -eq $testSelection -or -not $testSelection.OnlyTestModules) -and
-            (Test-CompletePartitionOwnerCommand -Route $route -Command $command -TestSelection $testSelection -RepoRoot $repoRoot))) {
-            $partitionArguments = @{Route=$route;RepoRoot=$repoRoot}
-            if ($null -ne $testSelection -and ($testSelection.CompleteOwner -or
-                ($command.runner -eq 'powershell' -and ($FullScope -or $ownerScope)))) {
-                $partitionArguments.Modules = @($testSelection.Modules)
-            }
-            $partitions = @(Get-GateRepositoryTestPartitions @partitionArguments)
+        $partitions = @(Get-CompleteOwnerTestPartitions -Route $route -Command $command -TestSelection $testSelection `
+            -RepoRoot $repoRoot -FullScope ($FullScope -or $ownerScope))
+        if ($partitions.Count) {
             $command = $(if ($null -ne $route.PSObject.Properties['repository_gate_command']) {
                 $route.repository_gate_command
             } else { $route.command }) | ConvertTo-Json -Depth 32 | ConvertFrom-Json -Depth 32

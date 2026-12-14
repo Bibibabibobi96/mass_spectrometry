@@ -2120,19 +2120,24 @@ $result|ConvertTo-Json -Compress
             self.skipTest("PowerShell Core is unavailable")
         script = r'''. ./tools/repository/gate_catalog_support.ps1
 $errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'tools/repository/verify.ps1'),[ref]$null,[ref]$errors)
-$node=$ast.Find({param($a)$a-is[Management.Automation.Language.FunctionDefinitionAst]-and$a.Name-eq'Test-CompletePartitionOwnerCommand'},$true)
+$node=$ast.Find({param($a)$a-is[Management.Automation.Language.FunctionDefinitionAst]-and$a.Name-eq'Get-CompleteOwnerTestPartitions'},$true)
 Invoke-Expression $node.Extent.Text
 $routes=@(Read-GateCatalog -RepoRoot $PWD.Path)
 $mr=$routes|Where-Object stage -eq 'multi_reflection_tof_static'
 $integration=$routes|Where-Object stage -eq 'instrument_assembly'
 $full=$mr.repository_gate_command|ConvertTo-Json -Depth 16|ConvertFrom-Json -Depth 16
-$full.parameters.PSObject.Properties.Remove('PreflightOnly')
-@{mr_core=(Test-CompletePartitionOwnerCommand $mr $mr.command);mr_full=(Test-CompletePartitionOwnerCommand $mr $full);integration_full=(Test-CompletePartitionOwnerCommand $integration $integration.command)}|ConvertTo-Json -Compress
+$full.parameters.PSObject.Properties.Remove('PreflightOnly'); $params=@{RepoRoot=$PWD.Path}
+$modules=@((Get-CompleteOwnerTestPartitions $integration $integration.command @params).modules)
+$integration.command.parameters | Add-Member -NotePropertyName SelectedTestModules -NotePropertyValue $modules
+$exact=@((Get-CompleteOwnerTestPartitions $integration $integration.command @params).modules)
+@{mr_core=@(Get-CompleteOwnerTestPartitions $mr $mr.command @params).Count;
+ mr_full=@(Get-CompleteOwnerTestPartitions $mr $full @params).Count;integration_exact=$modules.Count -gt 0 -and
+ ($exact -join '|') -ceq ($modules -join '|')}|ConvertTo-Json -Compress
 '''
         result = subprocess.run([pwsh, "-NoProfile", "-Command", script], cwd=REPO_ROOT,
                                 capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(json.loads(result.stdout), dict(mr_core=False, mr_full=True, integration_full=True))
+        self.assertEqual(json.loads(result.stdout), dict(mr_core=0, mr_full=4, integration_exact=True))
         result = subprocess.run([pwsh, "-NoProfile", "-File", str(CHANGED_GATE), "-PythonExe", sys.executable,
             "-PlanOnly", "-ChangedPath", "src/msplatform/adapters/simion/native_corridor_plan.py"],
             cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30)
