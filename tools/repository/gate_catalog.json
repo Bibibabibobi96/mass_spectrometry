@@ -4013,6 +4013,7 @@
       "stage": "rf_multipole_domain_tests",
       "dependency_profile": "locked",
       "matches": [
+        {"regex": "^src/msplatform/(?:(?:applications|inputs)/rf_(?:phase_diagnostics|interface_assessment)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$", "reason": "rf_phase_diagnostic_actual_consumer_changed"},
         {"exact": "src/msplatform/components/round_rod_geometry.py", "reason": "installed_rf_provider_changed"},
         {"exact": "tests/test_support/standalone_lua.py", "reason": "standalone_lua_test_helper_changed"},
         {"exact": "src/msplatform/contracts/rf_pa_identity.py", "reason": "rf_prepared_reuse_current_consumers"},
@@ -4183,6 +4184,15 @@
           "tests/components/rf_multipole_ion_optics/__init__.py"
         ],
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications|inputs)/rf_(?:phase_diagnostics|interface_assessment)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$", "reason": "rf_phase_diagnostic_actual_consumer_changed"},
+                        {"exact": "tests/components/rf_multipole_ion_optics/domain/test_interface_integration_gate.py", "reason": "rf_phase_fixture_changed"}],
+            "modules": [
+              "tests/components/rf_multipole_ion_optics/domain/test_interface_integration_gate.py",
+              "tests/components/rf_multipole_ion_optics/domain/test_rf_interface_assessment_store.py"
+            ],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/(?:applications|visualization)/rf_analytic_transport\\.py$", "reason": "rf_analytic_transport_product_changed"}],
             "modules": ["tests/components/rf_multipole_ion_optics/domain/test_failed_run_manifest.py", "tests/components/rf_multipole_ion_optics/domain/test_round_rod_transport_binding.py"],
@@ -7233,7 +7243,6 @@
         {"regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_series_comparison|rf_source_comparison)|inputs/rf_recorded_comparison|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py)$", "reason": "rf_recorded_comparison_actual_consumer_changed"},
         {"regex": "^src/msplatform/(?:applications/(?:rf_transport(?:_analysis)?\\.py|resources/rf_interface_(?:comsol|simion)_stage\\.ps1)|io/comsol_prepared_trajectory\\.py|adapters/comsol/launcher/rf_interface_task\\.ps1|applications/resources/run_simion_finite_3d_transport\\.ps1)$", "reason": "rf_interface_current_stage_workers_changed"},
         {"regex": "^src/msplatform/(?:(?:applications|compute|inputs)/rf_mass_filter_l1|components/rf_multipole/mass_filter_l1|applications/_rf_mass_filter_l1_worker|execution/native_source_guard)\\.py$", "reason": "rf_l1_checkpoint_consumer_changed"},
-        {"regex": "^src/msplatform/(?:(?:applications|inputs)/rf_(?:phase_diagnostics|interface_assessment)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$", "reason": "rf_phase_diagnostic_actual_consumer_changed"},
         {"regex": "^src/msplatform/(?:(?:applications/rf_mass_(?:scan_source|filter_evaluation)|results/rf_mass_filter_scan|inputs/rf_mass_scan|applications/_rf_(?:mass_scan_source|(?:simion_)?mass_filter_evaluation)_worker|particle_release/paired_mass_scan)\\.py)$", "reason": "rf_mass_filter_generation_and_evaluation_changed"},
         {"regex": "^src/msplatform/results/rf_cross_solver_census\\.py$", "reason": "rf_cross_solver_handoff_product_changed"},
         {"regex": "^src/msplatform/(?:(?:applications|results|visualization)/rf_response_comparison\\.py|results/rf_mass_filter_response\\.py|components/rf_multipole/mass_(?:response_comparison|filter_reference|filter_functional)\\.py|execution/portable_run_inputs\\.py)$", "reason": "rf_mass_response_actual_consumer_changed"},
@@ -7557,18 +7566,6 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:(?:applications|inputs)/rf_(?:phase_diagnostics|interface_assessment)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$",
-                "reason": "rf_phase_diagnostic_actual_consumer_changed"
-              }
-            ],
-            "modules": [
-              "tests/components/rf_multipole_ion_optics/analysis/test_interface_integration_gate.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
                 "regex": "^src/msplatform/(?:(?:applications|results)/rf_numerical_convergence\\.py|results/rf_particle_event_census\\.py|components/rf_multipole/numerical_convergence\\.py|execution/resources/analysis_run_lifecycle\\.ps1)$",
                 "reason": "rf_numerical_convergence_actual_consumer_changed"
               }
@@ -7862,7 +7859,6 @@
           "test_frozen_particle_policy_package": 43.681668,
           "test_generate_interface_particle_table": 1.70972,
           "test_interface_gui_parity_report": 1.469647,
-          "test_interface_integration_gate": 8.76423,
           "test_interface_postprocess_child": 61.642263,
           "test_interface_public_owner": 19.351987,
           "test_mass_filter_l1": 65.032208,

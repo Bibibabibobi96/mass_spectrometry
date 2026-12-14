@@ -751,7 +751,7 @@ schema 3的同一提供者始终发布实际入口／出口：裸杆按杆端面
 该评估以 `RFInterfaceAssessmentRequest` 消费显式来源记录（包括已发布相位诊断的结果记录），在给定 ArtifactStore 和预算内独立发布三份报告；不接受外部输出目录。原科学 PASS／FAIL 与 Store 运行完成分别记录，科学失败不删除合格上游或既有报告。
 结果仍保存边缘定位、接口误差预算和合并判定三份 JSON。两次实验保持各自的来源、数值判据和范围。
 
-长期验证入口为[`test_interface_integration_gate.py`](../../../../../tests/components/rf_multipole_ion_optics/analysis/test_interface_integration_gate.py)，
+长期验证入口为[`test_interface_integration_gate.py`](../../../../../tests/components/rf_multipole_ion_optics/domain/test_interface_integration_gate.py)，
 覆盖真实 CSV→JSON/PNG→接口评估 CLI、源覆盖拒绝及无效窗口/轨迹拒绝。该层为已记录数据的软件分析。
 
 ## 部件与组装边界

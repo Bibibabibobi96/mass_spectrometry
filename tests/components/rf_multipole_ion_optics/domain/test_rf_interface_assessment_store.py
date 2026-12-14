@@ -11,7 +11,7 @@ from unittest.mock import patch
 from msplatform.applications.rf_interface_assessment import assess_integration
 from msplatform.inputs.rf_interface_assessment import RFInterfaceAssessmentRequest
 from msplatform.io.manifest_records import file_record
-from tests.components.rf_multipole_ion_optics.analysis import test_interface_integration_gate as phase_fixture
+from . import test_interface_integration_gate as phase_fixture
 
 
 class RFInterfaceAssessmentStoreTests(unittest.TestCase):

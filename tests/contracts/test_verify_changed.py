@@ -2594,6 +2594,9 @@ exit ([int]$env:CI_FIXTURE_EXIT)
         self.assertNotIn("rf_multipole_quadrupole_static", mass)
         self.assertNotIn("rf_multipole_generated_publications", mass)
         self.assertIn("rf_multipole_domain_tests", mass)
+        phase = self.routed_stages("src/msplatform/visualization/rf_phase_differences.py")
+        self.assertEqual({name for name in phase if name.startswith("rf_multipole_")},
+                         {"rf_multipole_domain_tests"})
         publication = self.routed_stages("src/msplatform/applications/rf_design_publication.py")
         self.assertIn("rf_multipole_generated_publications", publication)
         variants = {f"rf_multipole_{variant}_static" for variant in ("quadrupole", "hexapole", "octupole")}
