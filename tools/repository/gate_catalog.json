@@ -656,7 +656,7 @@
       "dependency_profile": "locked",
       "matches": [
         {"regex": "^(?:pyproject\\.toml|MANIFEST\\.in|setup\\.(?:py|cfg)|requirements(?:-cad-step)?-lock\\.txt|\\.gitattributes|\\.github/workflows/(?:release|publish)[^/]*\\.ya?ml)$", "reason": "distribution_definition_changed"},
-        {"regex": "^tests/contracts/(?:test_installed_scientific_core|test_support/(?:installed_(?:generic_geometry|ip_mr_tracing|observation|rf_continuation|static_field|strict_json|workbench_seed)_probe|carrier_rf_pulse_scalar_owner_fixture|registered_component|rf_ip_inert_leaf|rf_ip_installed_probe|terminal_evidence_fixture))\\.py$", "reason": "distribution_acceptance_driver_changed"},
+        {"regex": "^tests/contracts/(?:test_installed_scientific_core|fixtures/(?:installed_[a-z0-9_]+_probe|rf_ip_installed_probe)|test_support/(?:installed_rf_continuation_probe|carrier_rf_pulse_scalar_owner_fixture|registered_component|rf_ip_inert_leaf|terminal_evidence_fixture))\\.py$", "reason": "distribution_acceptance_driver_changed"},
         {"exact": "src/msplatform/adapters/simion/downstream_fields_worker.py", "reason": "installed_downstream_worker_changed"},
         {"regex": "^src/msplatform/(?:.+/)?(?:__init__|__main__|cli|capabilities|registry|registration|resources)\\.py$|^src/msplatform/compute/api\\.py$", "reason": "published_entry_changed"}
       ],
@@ -1000,7 +1000,7 @@
           "reason": "installed_comsol_mesh_consumer_changed"
         },
         {
-          "regex": "^tests/contracts/test_support/installed_(?:strict_json|workbench_seed|static_field)_probe\\.py$",
+          "regex": "^tests/contracts/fixtures/installed_(?:strict_json|workbench_seed|static_field)_probe\\.py$",
           "reason": "installed_probe_support_changed"
         },
         {
@@ -1183,6 +1183,11 @@
               "tests/contracts/test_public_gas_flow_store.py",
               "tests/execution/test_rf_family_guard.py"
             ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/results/historical_flight.py", "reason": "historical_only_flight_request_decoding_changed"}],
+            "modules": ["tests/contracts/test_historical_flight.py", "tests/contracts/test_recorded_birth_v12.py"],
             "dependency_profile": "locked"
           },
           {
@@ -1488,7 +1493,7 @@
           },
           {
             "matches": [
-              {"regex": "^tests/contracts/test_support/installed_(?:strict_json|workbench_seed|static_field)_probe\\.py$", "reason": "installed_probe_support_changed"},
+              {"regex": "^tests/contracts/fixtures/installed_(?:strict_json|workbench_seed|static_field)_probe\\.py$", "reason": "installed_probe_support_changed"},
               {"exact": "src/msplatform/contracts/schemas/composition_plan.schema.json", "reason": "installed_composition_registry_resource_changed"},
               {"exact": "tests/components/ion_processor/fixtures/ip_exporters_old_witness.json", "reason": "installed_probe_witness_changed"},
               {"exact": "tests/components/rf_multipole_ion_optics/fixtures/rf_convergence_old_witness.json", "reason": "installed_probe_witness_changed"},
@@ -4512,7 +4517,7 @@
           "exact": "tests/fixtures/oa_two_three_geometric_v1__read_only_layout_witness.json",
           "reason": "historical_oa_layout_witness_changed"
         },
-        {"regex": "^src/msplatform/(?:(?:adapters|applications|compute|execution|fields|gas|inputs|io|physics|results|storage|tracing)/.+|cli|capabilities|__main__)\\.py$", "reason": "assembly_runtime_changed"},
+        {"regex": "^src/msplatform/(?!results/historical_flight\\.py$)(?:(?:adapters|applications|compute|execution|fields|gas|inputs|io|physics|results|storage|tracing)/.+|cli|capabilities|__main__)\\.py$", "reason": "assembly_runtime_changed"},
         {"regex": "^src/msplatform/analysis/(?:cooling_diagnostics|vector_comparison|flight_(?:checkpoint_diagnostics|snapshot_figures)|peak_metrics|pulse_selection|spectra/widths|oa_.*|mr_.*|ip_.*|paired_static_samples|particle_census|plane_crossings|population_moments|detector_census|trajectory|terminal_plane|reflectron_.*|two_coordinate_control|field_comparison)\\.py$", "reason": "assembly_analysis_changed"},
         {
           "regex": "^src/msplatform/(?:applications/(?:assembly_fields|native_tracing(?:_admission)?|simion_operations|simion_tracing_execution)\\.py|inputs/native_trace_(?:assets|contract)\\.py|adapters/simion/(?:assembly_geometry|generic_geometry|field_worker|tracing_workbench|tracing_program|rf_tracing_(?:program|collection)|tracing_collection|terminal_recording)\\.py|adapters/simion/resources/(?:build_tracing_iob|iob_core|build_dirichlet_patch_operating_pa|export_detached_standalone_pa|raw_collision_pa|scalar_field_adapter|split_scalar_field|native_terminal_recording)\\.lua)$",

@@ -9863,20 +9863,18 @@ entry.load()()
                                               native_path_powershell=shutil.which('pwsh'))), encoding='utf-8')
             probe_path = root / 'installed_scientific_probe.py'
             probe_path.write_text(INSTALLED_PROBE, encoding='utf-8')
-            probe_source = source / 'tests/contracts/test_support/installed_strict_json_probe.py'
             frozen_test_source = source / 'tests/contracts/test_installed_scientific_core.py'
             self.assertEqual(frozen_test_source.read_bytes(), Path(__file__).read_bytes())
-            probe_bytes = probe_source.read_bytes()
-            shutil.copyfile(probe_source, root / 'installed_strict_json_probe.py')
-            self.assertEqual((root / 'installed_strict_json_probe.py').read_bytes(), probe_bytes)
-            seed_probe_source = source / 'tests/contracts/test_support/installed_workbench_seed_probe.py'
-            seed_probe_bytes = seed_probe_source.read_bytes()
-            shutil.copyfile(seed_probe_source, root / 'installed_workbench_seed_probe.py')
-            self.assertEqual((root / 'installed_workbench_seed_probe.py').read_bytes(), seed_probe_bytes)
-            static_probe_source = source / 'tests/contracts/test_support/installed_static_field_probe.py'
-            static_probe_bytes = static_probe_source.read_bytes()
-            shutil.copyfile(static_probe_source, root / 'installed_static_field_probe.py')
-            self.assertEqual((root / 'installed_static_field_probe.py').read_bytes(), static_probe_bytes)
+            isolated_probes = (
+                'installed_strict_json_probe.py', 'installed_workbench_seed_probe.py',
+                'installed_static_field_probe.py', 'installed_generic_geometry_probe.py',
+                'installed_ip_mr_tracing_probe.py', 'rf_ip_installed_probe.py',
+                'installed_observation_probe.py',
+            )
+            for name in isolated_probes:
+                probe_bytes = (source / 'tests/contracts/fixtures' / name).read_bytes()
+                (root / name).write_bytes(probe_bytes)
+                self.assertEqual((root / name).read_bytes(), probe_bytes)
             for name in ('carrier_rf_pulse_scalar_owner_fixture.py', 'terminal_evidence_fixture.py'):
                 helper_source = source / 'tests/contracts/test_support' / name
                 shutil.copyfile(helper_source, root / name)
@@ -9884,10 +9882,9 @@ entry.load()()
             rf_continuation_source = source / 'tests/contracts/test_support/installed_rf_continuation_probe.py'
             shutil.copyfile(rf_continuation_source, root / 'installed_rf_continuation_probe.py')
             self.assertEqual((root / 'installed_rf_continuation_probe.py').read_bytes(), rf_continuation_source.read_bytes())
-            for name,destination in (('installed_generic_geometry_probe.py','installed_generic_geometry_probe.py'),('registered_component.py','installed_registered_component.py')):
-                selected=source/'tests/contracts/test_support'/name
-                shutil.copyfile(selected,root/destination)
-                self.assertEqual((root/destination).read_bytes(),selected.read_bytes())
+            registered_component = source / 'tests/contracts/test_support/registered_component.py'
+            shutil.copyfile(registered_component, root / 'installed_registered_component.py')
+            self.assertEqual((root / 'installed_registered_component.py').read_bytes(), registered_component.read_bytes())
             # Resolve the canonical author fixture once; installed children receive only JSON.
             import ast
             from tests.contracts import test_neutral_ip_primitives as neutral_ip_fixture
@@ -9906,17 +9903,9 @@ entry.load()()
                 operating_point=json.loads((source/'src/msplatform/components/ion_processor/config/native_operating_point.json').read_text(encoding='utf8')),
                 clock=dict(clock_epoch_id='instrument_clock_epoch_v1',authority_sha256=file_sha256(source/'src/msplatform/examples/instrument_epoch_v1.json')),lua_prefix=ip_prefix)
             (root/'installed_neutral_ip_fixture.json').write_text(json.dumps(ip_input),encoding='utf8')
-            ip_mr_probe_source=source/'tests/contracts/test_support/installed_ip_mr_tracing_probe.py'
-            shutil.copyfile(ip_mr_probe_source,root/'installed_ip_mr_tracing_probe.py')
-            self.assertEqual((root/'installed_ip_mr_tracing_probe.py').read_bytes(),ip_mr_probe_source.read_bytes())
-            for name in ('rf_ip_installed_probe.py', 'rf_ip_inert_leaf.py'):
-                selected = source / 'tests/contracts/test_support' / name
-                shutil.copyfile(selected, root / name)
-                self.assertEqual((root / name).read_bytes(), selected.read_bytes())
-            observation_source = source / 'tests/contracts/test_support/installed_observation_probe.py'
-            observation_bytes = observation_source.read_bytes()
-            shutil.copyfile(observation_source, root / 'installed_observation_probe.py')
-            self.assertEqual((root / 'installed_observation_probe.py').read_bytes(), observation_bytes)
+            rf_ip_leaf = source / 'tests/contracts/test_support/rf_ip_inert_leaf.py'
+            shutil.copyfile(rf_ip_leaf, root / rf_ip_leaf.name)
+            self.assertEqual((root / rf_ip_leaf.name).read_bytes(), rf_ip_leaf.read_bytes())
             # Generate the existing public-tracing fixture from its actual author tests
             # before either source tree is moved offline; installed children only read JSON.
             for relative in ('tests/contracts/test_simion_tracing_execution.py',
@@ -9995,10 +9984,8 @@ entry.load()()
                 actual_source = root / 'source-offline'
                 source_files = [actual_source / name for name in ('pyproject.toml', 'requirements-lock.txt',
                                 'requirements-cad-step-lock.txt', 'README.md') if (actual_source / name).is_file()]
+                source_files.extend(actual_source / 'tests/contracts/fixtures' / name for name in isolated_probes)
                 source_files.extend(actual_source / name for name in (
-                    'tests/contracts/test_support/installed_strict_json_probe.py',
-                    'tests/contracts/test_support/installed_workbench_seed_probe.py',
-                    'tests/contracts/test_support/installed_static_field_probe.py',
                     'tests/contracts/test_support/installed_rf_continuation_probe.py',
                     'tests/contracts/test_support/carrier_rf_pulse_scalar_owner_fixture.py',
                     'tests/contracts/test_support/terminal_evidence_fixture.py',
@@ -10006,12 +9993,8 @@ entry.load()()
                     'tests/contracts/test_simion_tracing_execution.py',
                     'tests/contracts/test_public_recorded_birth.py',
                     'tests/assembly/single_reflection/test_single_reflection_geometry.py',
-                    'tests/contracts/test_support/installed_observation_probe.py',
                     'tests/contracts/test_support/rf_ip_inert_field.py',
                     'tests/contracts/test_support/rf_ip_inert_leaf.py',
-                    'tests/contracts/test_support/rf_ip_installed_probe.py',
-                    'tests/contracts/test_support/installed_ip_mr_tracing_probe.py',
-                    'tests/contracts/test_support/installed_generic_geometry_probe.py',
                     'tests/contracts/test_support/registered_component.py',
                     'tests/contracts/test_support/ip_mr_sampled_field_fixture.py',
                     'tests/contracts/test_rf_ip_composed.py',

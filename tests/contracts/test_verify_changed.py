@@ -408,8 +408,8 @@ class ChangedGateContractTests(unittest.TestCase):
             with self.subTest(caller=caller):
                 self.assertIn('static_field_comparison_tests', self.routed_stages(caller))
 
-    def test_distribution_probe_changes_run_dual_install_without_expanding_machine_contracts(self):
-        paths = ('tests/contracts/test_support/installed_static_field_probe.py',
+    def test_distribution_probe_changes_run_dual_install_without_unrelated_owners(self):
+        paths = ('tests/contracts/fixtures/installed_static_field_probe.py',
                  'tests/test_support/standalone_lua.py')
         self.prepare_path_plans(paths)
         request, _ = self.plan('-ChangedPath', paths[0])
@@ -420,6 +420,9 @@ class ChangedGateContractTests(unittest.TestCase):
         self.assert_complete_contract_modules(
             [row for row in selected if row['name'].startswith('machine_contracts')],
             {'tests.contracts.test_installed_scientific_core'})
+        self.assertFalse(any(row['name'].startswith(('instrument_assembly', 'rf_multipole',
+                                                     'orthogonal_accelerator__single_reflection_tof_static'))
+                             for row in selected))
         unrelated, _ = self.plan('-ChangedPath', paths[1])
         self.assertNotIn('installed_distribution', {row['name'] for row in unrelated['stages']})
 
@@ -1979,6 +1982,10 @@ $result|ConvertTo-Json -Compress
                             self.assertNotIn("instrument_assembly", stages)
                         else:
                             self.assertIn("instrument_assembly", stages)
+
+        historical_reader = self.routed_stages("src/msplatform/results/historical_flight.py")
+        self.assertIn("machine_contracts", historical_reader)
+        self.assertNotIn("instrument_assembly", historical_reader)
 
     def test_visualization_uses_actual_test_owners_not_whole_assembly(self) -> None:
         for path, owner in (
