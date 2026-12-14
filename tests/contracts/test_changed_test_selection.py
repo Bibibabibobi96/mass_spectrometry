@@ -3154,16 +3154,11 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                 "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH",
                 str(REPO_ROOT.parent / "artifacts/common/host_resources.sqlite3"),
             )
-            # Keep the shared runner paired with the actual project gates copied below.
-            shutil.copyfile(REPO_ROOT / "tools/repository/gate_unittest.py", root / "tools/repository/gate_unittest.py")
             # Check both actual project gates still consume and propagate a new test.
             for index, (prefix, stage) in enumerate((
                 (MR, "multi_reflection_tof_static"),
                 (RF, "rf_multipole_quadrupole_static"),
             )):
-                owner_script = ("tools/repository/mr_verify.ps1" if prefix == MR
-                                else "tools/repository/verify_rf_multipole.ps1")
-                shutil.copyfile(REPO_ROOT / owner_script, root / owner_script)
                 if prefix == MR:
                     # This test exercises the changed-module wiring, not the
                     # unrelated scientific Core suite, which its owner gate runs.
@@ -3175,8 +3170,10 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                             "    def test_core(self): self.assertTrue(True)\n", encoding="utf-8")
                 relative = f"{prefix}/analysis/test_changed_gate_probe.py"
                 (root / relative).write_text(
-                    "import unittest\nclass Probe(unittest.TestCase):\n"
-                    "    def test_failure(self): self.fail('REAL_OWNER_PROBE')\n", encoding="utf-8")
+                    "import os, unittest\nclass Probe(unittest.TestCase):\n"
+                    "    def test_failure(self):\n"
+                    "        self.assertEqual(os.environ['MR_RF_OWNER_PROBE_FAIL'], '0', 'REAL_OWNER_PROBE')\n",
+                    encoding="utf-8")
                 changed_paths = [relative]
                 if prefix == MR:
                     second = f"{prefix}/analysis/test_mixed_gate_second.py"
@@ -3188,14 +3185,11 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                     # An explicitly changed Core module must still run once.
                     changed_paths += [second, f"{prefix}/analysis/test_prism_analytic.py",
                                       unknown_source, "src/msplatform/components/multi_reflection_tof/docs/PROJECT.md"]
+                # Use the same frozen source plan for both MR outcomes.
+                request = Path(logs) / f"real_{index}.json"
+                write_planned_request(root, request, changed_paths)
                 for fails in ((True, False) if prefix == MR else (True,)):
                     with self.subTest(actual_owner=prefix, mixed=prefix == MR, fails=fails):
-                        (root / relative).write_text(
-                            "import unittest\nclass Probe(unittest.TestCase):\n"
-                            f"    def test_failure(self): self.assertFalse({fails!r}, 'REAL_OWNER_PROBE')\n",
-                            encoding="utf-8")
-                        request = Path(logs) / f"real_{index}_{fails}.json"
-                        write_planned_request(root, request, changed_paths)
                         log = Path(logs) / f"real_{index}_{fails}.log"
                         # pwsh initializes ProgramFiles at startup; isolate the
                         # optional installed-Lua discovery inside that process.
@@ -3206,7 +3200,8 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                                    " -InternalLogPath " + powershell_literal(log))
                         result = subprocess.run([
                             "pwsh", "-NoProfile", "-Command", command,
-                        ], cwd=root, env=environment, capture_output=True, text=True,
+                        ], cwd=root, env=dict(environment, MR_RF_OWNER_PROBE_FAIL=str(int(fails))),
+                            capture_output=True, text=True,
                             encoding="utf-8", errors="replace", timeout=300)
                         output = result.stdout + result.stderr + (log.read_text(encoding="utf-8") if log.is_file() else "")
                         self.assertEqual(result.returncode != 0, fails, output)
