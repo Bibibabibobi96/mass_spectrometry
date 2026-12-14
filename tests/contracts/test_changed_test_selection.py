@@ -2071,7 +2071,6 @@ $results|ConvertTo-Json -Depth 8 -Compress
         project = "tests/components/single_reflection_oa_tof_mass_analyzer"
         expected = [f"{project}.analysis.test_reflectron_voltage_fit".replace("/", ".")]
         paths = (
-            "src/msplatform/backends/simion/optimize_reflectron_ring_voltages.py",
             "src/msplatform/adapters/simion/resources/reflectron_voltage_fit_authoring.json",
             "src/msplatform/analysis/reflectron_voltage_fit.py",
             "src/msplatform/analysis/reflectron_compensation.py",
@@ -2088,14 +2087,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
                     self.assertTrue(owner_rows)
                     modules = [module for row in owner_rows
                                for module in row["command"].get("parameters", {}).get("SelectedTestModules", [])]
-                    if path.endswith("optimize_reflectron_ring_voltages.py"):
-                        # Deliberate deleted-authority probe: this is not an active alias.
-                        self.assertFalse((REPO_ROOT / path).exists())
-                        actual_owner = {path.relative_to(REPO_ROOT).with_suffix("").as_posix().replace("/", ".")
-                                        for path in (REPO_ROOT / project).rglob("test_*.py")}
-                        self.assertCountEqual(modules, actual_owner)
-                    else:
-                        self.assertCountEqual(modules, expected)
+                    self.assertCountEqual(modules, expected)
                     common = common_stage(stages)["command"]["arguments"]
                     self.assertIn("tests/contracts/test_installed_scientific_core.py", common)
                     self.assertIn("tests/contracts/test_scientific_core_boundaries.py", common)

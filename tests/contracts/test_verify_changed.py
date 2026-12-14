@@ -1511,8 +1511,7 @@ exit 0
         for relative in ("test_functional.py", "__init__.py",
                          "test_support/unknown_helper.py", "test_support/test_helper.py",
                          "nested/support/test_helper.py", "analysis/retained_provider.py",
-                         "analysis/unknown_provider.py", "run_future.ps1", "run_barrier_oracle.ps1",
-                         "nested/run_ion_witness.ps1"):
+                         "analysis/unknown_provider.py"):
             with self.subTest(relative=relative):
                 stages = self.routed_stages(
                 ("src/msplatform/components/ion_processor/"
@@ -1706,14 +1705,9 @@ foreach ($entry in $invalid) {
             "src/msplatform/components/rf_multipole/config/project.json",
             "src/msplatform/components/rf_multipole/compile_design_request.py",
             "tests/components/rf_multipole_ion_optics/test_support/historical_contracts.py",
-            "tests/components/rf_multipole_ion_optics/domain/run_production_probe.ps1",
-            "tests/components/rf_multipole_ion_optics/domain/run_field_oracle.ps1",
-            "tests/components/rf_multipole_ion_optics/domain/nested/run_variant_witness.ps1",
         ):
             with self.subTest(path=path):
                 self.assertTrue(stages.issubset(self.routed_stages(path)))
-        self.assertFalse(stages.intersection(self.routed_stages(
-            "tests/components/rf_multipole_ion_optics/domain/run_production_probe.ps1.bak")))
         for old in ("rf_quadrupole_ion_optics", "rf_hexapole_ion_optics", "rf_octupole_ion_optics"):
             self.assertFalse(any(route.get("owner") == old for route in self.routes))
             self.assertFalse(any(route["command"].get("script") == f"projects/{old}/verify_project.ps1" for route in self.routes))

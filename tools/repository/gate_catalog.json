@@ -4567,10 +4567,6 @@
           "reason": "shared_resource_budget_dependency_changed"
         },
         {
-          "regex": "^tests/components/ion_processor/(?:[^/]+/)*[^/]+\\.ps1$",
-          "reason": "guide_production_test_runner_changed"
-        },
-        {
           "exact": "tests/components/ion_processor/test_functional.py",
           "reason": "guide_shared_test_fixture_changed"
         },
@@ -6734,10 +6730,6 @@
           "reason": "current_reflectron_scientific_owner_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/optimize_reflectron_ring_voltages.py",
-          "reason": "retired_reflectron_implementation_deleted"
-        },
-        {
           "exact": "src/msplatform/adapters/simion/resources/reflectron_voltage_fit_authoring.json",
           "reason": "installed_reflectron_voltage_fit_changed"
         },
@@ -7270,10 +7262,6 @@
         {
           "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_simion_continuation_support\\.ps1)$",
           "reason": "rf_recorded_comparison_changed"
-        },
-        {
-          "regex": "^tests/components/rf_multipole_ion_optics/domain/(?:[^/]+/)*[^/]+\\.ps1$",
-          "reason": "rf_production_probe_changed"
         },
         {
           "prefix": "tests/contracts/test_support/",
@@ -7911,10 +7899,6 @@
           "reason": "rf_recorded_comparison_changed"
         },
         {
-          "regex": "^tests/components/rf_multipole_ion_optics/domain/(?:[^/]+/)*[^/]+\\.ps1$",
-          "reason": "rf_production_probe_changed"
-        },
-        {
           "regex": "^src/msplatform/(?:inputs/rf_design|applications/rf_profile_authoring)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
@@ -8055,10 +8039,6 @@
         {
           "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_simion_continuation_support\\.ps1)$",
           "reason": "rf_recorded_comparison_changed"
-        },
-        {
-          "regex": "^tests/components/rf_multipole_ion_optics/domain/(?:[^/]+/)*[^/]+\\.ps1$",
-          "reason": "rf_production_probe_changed"
         },
         {
           "regex": "^src/msplatform/(?:inputs/rf_design|applications/rf_profile_authoring)\\.py$",
