@@ -527,7 +527,8 @@ foreach ($route in $routes) {
         }
         $testSelection = if ($hasTestSelection) {
             Get-GateChangedTests -Route $route -ChangedPaths $ownerChangedPaths `
-                -KnownTestRoots $knownTestRoots -RepoRoot $repoRoot -PythonExe $PythonExe -FullScope:($FullScope -or $ownerScope)
+                -KnownTestRoots $knownTestRoots -RepoRoot $repoRoot -PythonExe $PythonExe `
+                -ConsumerRoutes $routes -FullScope:($FullScope -or $ownerScope)
         }
         $preserveCommand = $hasTestSelection -and
             $null -ne $route.test_selection.PSObject.Properties['preserve_command'] -and

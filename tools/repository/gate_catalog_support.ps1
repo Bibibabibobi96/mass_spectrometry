@@ -467,6 +467,7 @@ function Get-GateChangedTests {
         [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$KnownTestRoots,
         [Parameter(Mandatory)][string]$RepoRoot,
         [string]$PythonExe,
+        [object[]]$ConsumerRoutes = @(),
         [switch]$FullScope
     )
     if ($null -eq $Route.PSObject.Properties['test_selection']) { return $null }
@@ -508,6 +509,25 @@ function Get-GateChangedTests {
             $mappedPaths += @($consumers.Keys)
             $mappedModules += @($consumers.Values | ForEach-Object { $_ })
             if ($consumers.Count) { $mappedProfiles += 'locked' }
+        }
+        # A concrete dependency in another selected owner is not an unknown
+        # machine input. Foundation tests supplement that owner's consumers.
+        $unowned = @($ChangedPaths | Where-Object {
+            $_ -notin $mappedPaths -and $_ -clike 'src/msplatform/*' -and
+            (Test-Path -LiteralPath (Join-Path $RepoRoot $_) -PathType Leaf)
+        })
+        foreach ($ownerRoute in $ConsumerRoutes) {
+            if (-not $unowned.Count) { break }
+            if ($ownerRoute.stage -ceq $Route.stage -or
+                $null -eq $ownerRoute.PSObject.Properties['test_selection'] -or
+                $null -eq $ownerRoute.test_selection.PSObject.Properties['dependencies']) { continue }
+            $ownedCandidates = (Get-ChangedRouteReason -Route $ownerRoute -Paths $unowned -CollectPaths).Paths
+            if (-not $ownedCandidates.Count) { continue }
+            foreach ($dependency in $ownerRoute.test_selection.dependencies) {
+                if ($null -ne $dependency.PSObject.Properties['additive'] -and $dependency.additive) { continue }
+                $mappedPaths += (Get-ChangedRouteReason -Route $dependency -Paths $ownedCandidates -CollectPaths).Paths
+            }
+            $unowned = @($unowned | Where-Object { $_ -notin $mappedPaths })
         }
     }
     $related = @($ChangedPaths | Where-Object {
