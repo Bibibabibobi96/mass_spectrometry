@@ -9454,11 +9454,13 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                                  cwd=root, environment=environment, timeout=300)
                 probe = """
 from importlib.metadata import distribution
+from importlib.util import find_spec
 from pathlib import Path
 import sys
 import sysconfig
 
 import msplatform
+from msplatform.adapters.comsol.resources import native_resource_path
 from msplatform.components.registry import _BUILTINS, provider_descriptor
 from msplatform.examples import load_example_document
 
@@ -9472,6 +9474,17 @@ assert entry.value == 'msplatform.cli:main', entry
 for provider in _BUILTINS:
     assert provider_descriptor(provider).provider_id == provider
 assert load_example_document('oa_split_tof_native_small_v1')
+worker = find_spec('msplatform.adapters.simion.downstream_fields_worker')
+assert Path(worker.origin).resolve() == site / 'msplatform/adapters/simion/downstream_fields_worker.py'
+comsol = site / 'msplatform/adapters/comsol'
+for folder, name in (('matlab', 'build_wehnelt_model.m'), ('launcher', 'run_comsol_r2025b.ps1')):
+    assert native_resource_path(name).resolve() == comsol / folder / name
+try:
+    native_resource_path('../matlab/build_wehnelt_model.m')
+except ValueError:
+    pass
+else:
+    raise AssertionError('unregistered COMSOL resource path accepted')
 sys.argv = ['msplatform', '--help']
 entry.load()()
 """

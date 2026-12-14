@@ -304,8 +304,11 @@ class ChangedGateContractTests(unittest.TestCase):
         selected = [row for row in request["stages"] if row["selected"]]
         common = {contract_test_path(value) for row in selected if row["name"].startswith("machine_contracts")
                   for value in row["command"]["arguments"][2:]}
-        self.assertIn("tests/contracts/test_installed_scientific_core.py", common)
+        self.assertIn("tests/contracts/test_compensated_full_store.py", common)
         self.assertTrue(any(row["name"].startswith("instrument_assembly") for row in selected))
+        install, = [row for row in selected if row["name"] == "installed_distribution"]
+        self.assertEqual(install["reason"], "installed_downstream_worker_changed")
+        self.assertTrue(install["command"]["arguments"][-1].endswith(".verify_single_wheel_smoke_outside_worktree"))
 
     def test_ip_preparation_selects_both_actual_integration_consumers(self):
         request, _ = self.plan('-ChangedPath', 'src/msplatform/applications/ip_native_preparation.py')
@@ -321,7 +324,9 @@ class ChangedGateContractTests(unittest.TestCase):
         self.assertTrue(any(row['name'] == 'ion_processor_static' for row in selected))
         common = {value.removesuffix('.py').replace('/', '.') for row in selected
                   if row['name'].startswith('machine_contracts') for value in row['command']['arguments'][2:]}
-        self.assertIn('tests.contracts.test_installed_scientific_core', common)
+        self.assertIn('tests.contracts.test_ip_preparation', common)
+        self.assertFalse(any(row['command'].get('arguments', [''])[-1].endswith(
+            '.verify_wheel_and_sdist_install_and_compute_outside_worktree') for row in selected if row['name'] == 'installed_distribution'))
 
     def test_ip_batch_continuation_selects_the_current_project_gate(self):
         request, _ = self.plan('-ChangedPath', 'src/msplatform/applications/ip_batch_continuation.py')
@@ -637,7 +642,7 @@ class ChangedGateContractTests(unittest.TestCase):
             ("src/msplatform/adapters/comsol/native_execution.py",
              {"apertured_tube_electron_impact_ion_source_static",
               "transverse_helical_filament_wehnelt_electron_gun_static"},
-             behavior | {'tests.contracts.test_installed_scientific_core'}),
+             behavior | {'tests.contracts.test_comsol_assembly_geometry_execution'}),
         )
         self.prepare_path_plans([path for path, _, _ in cases])
         for path, owners, expected_modules in cases:
@@ -652,10 +657,13 @@ class ChangedGateContractTests(unittest.TestCase):
                 self.assertTrue(expected_modules <= set(modules), (path, modules))
                 self.assertEqual(len(modules), len(set(modules)), path)
         plan, _ = self.plan('-ChangedPath', 'src/msplatform/adapters/comsol/resources.py')
-        modules = [value.removesuffix('.py').replace('/', '.') for row in plan['stages'] if row['selected']
-                   if row.get('command', {}).get('arguments', [])[:2] == ['-m', 'tools.repository.gate_unittest']
-                   for value in row['command']['arguments'][2:]]
-        self.assertIn('tests.contracts.test_installed_scientific_core', modules)
+        selected = [row for row in plan['stages'] if row['selected']]
+        modules = {contract_test_path(value) for row in selected if row['name'].startswith('machine_contracts')
+                   for value in _explicit_test_module_arguments(row['command'])}
+        self.assertTrue({'tests/contracts/test_comsol_assembly_geometry_execution.py',
+                         'tests/contracts/test_comsol_assembly_field_solution.py'} <= modules, modules)
+        install, = [row for row in selected if row['name'] == 'installed_distribution']
+        self.assertTrue(install['command']['arguments'][-1].endswith('.verify_single_wheel_smoke_outside_worktree'))
 
     def test_published_results_dependencies_select_the_reader_once(self):
         module = 'tests/contracts/test_artifact_reader.py'
@@ -776,6 +784,8 @@ foreach($case in $cases){{
         changed, _ = self.plan("-FullScope")
         repository, output = self.plan("-Scope", "Repository")
         self.assertIn("EXECUTION_MODE=REPOSITORY", output)
+        install, = [row for row in repository["stages"] if row["name"] == "installed_distribution"]
+        self.assertTrue(install["command"]["arguments"][-1].endswith(".verify_wheel_and_sdist_install_and_compute_outside_worktree"))
         for plan in (changed, repository):
             self.assertIn("repository_hygiene", {row["name"] for row in plan["stages"]})
         for stage in ("rf_multipole_quadrupole_static", "multi_reflection_tof_static"):

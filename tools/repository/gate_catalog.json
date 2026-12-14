@@ -657,6 +657,7 @@
       "matches": [
         {"regex": "^(?:pyproject\\.toml|MANIFEST\\.in|setup\\.(?:py|cfg)|requirements(?:-cad-step)?-lock\\.txt|\\.gitattributes|\\.github/workflows/(?:release|publish)[^/]*\\.ya?ml)$", "reason": "distribution_definition_changed"},
         {"regex": "^tests/contracts/(?:test_installed_scientific_core|test_support/(?:installed_(?:generic_geometry|ip_mr_tracing|observation|rf_continuation|static_field|strict_json|workbench_seed)_probe|carrier_rf_pulse_scalar_owner_fixture|registered_component|rf_ip_inert_leaf|rf_ip_installed_probe|terminal_evidence_fixture))\\.py$", "reason": "distribution_acceptance_driver_changed"},
+        {"exact": "src/msplatform/adapters/simion/downstream_fields_worker.py", "reason": "installed_downstream_worker_changed"},
         {"regex": "^src/msplatform/(?:.+/)?(?:__init__|__main__|cli|capabilities|registry|registration|resources)\\.py$|^src/msplatform/compute/api\\.py$", "reason": "published_entry_changed"}
       ],
       "command": {
@@ -2149,7 +2150,10 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:io/executable_files|applications/comsol_tracing|adapters/comsol/(?:tool_paths|geometry_execution))\\.py$", "reason": "comsol_selected_livelink_geometry_changed"}],
+            "matches": [
+              {"regex": "^src/msplatform/(?:io/executable_files|applications/comsol_tracing|adapters/comsol/(?:tool_paths|geometry_execution))\\.py$", "reason": "comsol_selected_livelink_geometry_changed"},
+              {"regex": "^src/msplatform/adapters/comsol/(?:resources|native_execution)\\.py$", "reason": "comsol_adapter_resource_ownership_changed"}
+            ],
             "modules": ["tests/contracts/test_comsol_assembly_geometry_execution.py"],
             "dependency_profile": "locked"
           },
