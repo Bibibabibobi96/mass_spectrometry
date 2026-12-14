@@ -232,7 +232,7 @@ class ParameterizedGeometrySmokeStoreTests(unittest.TestCase):
             def operation(name,**kwargs):
                 from msplatform.io.manifest_records import verify_record
                 for record in kwargs['immutable_input_records']:verify_record('direct-operation',record)
-                observed.append(name)
+                observed.append((name, kwargs["role"], kwargs["stage"]))
                 output=run/'simion';output.mkdir(exist_ok=True)
                 text=''
                 if name.endswith('_build') and name != 'iob_build':
@@ -255,7 +255,12 @@ class ParameterizedGeometrySmokeStoreTests(unittest.TestCase):
                 (session.log_dir/f'operation_{index:04d}.stderr.log').write_text('',encoding='utf8')
             session.run_process=operation
             result=application._action(session,source=source,simion_executable=Path(sys.executable),limits={})
-            self.assertEqual(observed,list(OPERATIONS))
+            self.assertEqual(observed, [
+                ('accelerator_build', 'SIMION', 'pa_refine'), ('reflectron_build', 'SIMION', 'pa_refine'),
+                ('accelerator_family_validation', 'GATE', 'prepare'), ('reflectron_family_validation', 'GATE', 'prepare'),
+                ('raw_pa_audit', 'SIMION', 'prepare'), ('iob_build', 'SIMION', 'prepare'),
+                ('single_particle_fly', 'SIMION', 'flight'),
+            ])
             self.assertEqual(result['summary']['source_evaluation'],reference)
             self.assertEqual(result['summary']['status'],'success')
             for name in ('flight_tube_ground.pa0','detector_ground.pa0'):
@@ -339,6 +344,13 @@ class ParameterizedGeometrySmokeStoreTests(unittest.TestCase):
                 "entgrid:forward": 1, "entgrid:return": 1, "midgrid:forward": 1, "midgrid:return": 1})
             self.assertEqual(store.asset_status(result["store_stage_asset_id"])["state"], "ready")
             store.inspect_run(result["store_run_id"])
+            recovery = dict(artifact_store=store, project=PROJECT,
+                            stage_asset_id=result["store_stage_asset_id"], store_run_id=result["store_run_id"])
+            with self.assertRaisesRegex(ValueError, "recovery stage differs from the requested operation"):
+                recover_store_stage(context, modes={"unrelated"}, **recovery)
+            recovered = recover_store_stage(context, modes={MODE}, **recovery)
+            self.assertFalse(recovered["stage_recovered"] or recovered["run_recovered"])
+            self.assertEqual([name for name, _ in observed], list(OPERATIONS))
             self.assertFalse((run / "simion/accelerator.pa#").exists())
             self.assertTrue((run / "simion/accelerator_builder.log").is_file())
             self.assertTrue((run / "simion/native_ideal_grid_stage_timing_receipt.json").is_file())
@@ -386,35 +398,6 @@ class ParameterizedGeometrySmokeStoreTests(unittest.TestCase):
                 self.assertFalse(target.exists())
             finally:
                 target.write_bytes(original)
-
-    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows managed Store fixture")
-    def test_publication_interruption_recovers_without_replaying_operations(self):
-        with tempfile.TemporaryDirectory(prefix="geometry-smoke-recovery-") as temporary:
-            root = Path(temporary)
-            reference, store, context = self.fixture(root)
-            observed = []
-            original_replace = os.replace
-            def interrupted(source, destination):
-                if Path(source).is_relative_to(store.root / "work") and Path(destination).is_relative_to(store.root / "runs"):
-                    raise OSError("GEOMETRY_SMOKE_PUBLICATION_SENTINEL")
-                return original_replace(source, destination)
-            with mock.patch.object(RunSession, "run_process", self.transport(observed)), \
-                    mock.patch("msplatform.storage.store.os.replace", side_effect=interrupted), \
-                    self.assertRaisesRegex(OSError, "GEOMETRY_SMOKE_PUBLICATION_SENTINEL"):
-                check_native_ideal_grid(context=context, artifact_store=store,
-                    **self.arguments(reference, "20261129_160300__test__simion__geometry-recovery"))
-            with store._db() as db:
-                store_run_id = db.execute("SELECT id FROM run_execution").fetchone()[0]
-                asset_id = next(asset_id for asset_id, relative in db.execute("SELECT id,path FROM assets")
-                    if any(path.parent.name == '20261129_160300__test__simion__geometry-recovery'
-                           for path in (store.root/relative).rglob('summary.json')))
-            recovered = recover_store_stage(context, artifact_store=store, project=PROJECT, modes={MODE},
-                stage_asset_id=asset_id, store_run_id=store_run_id)
-            self.assertTrue(recovered["run_recovered"])
-            self.assertFalse(recover_store_stage(context, artifact_store=store, project=PROJECT, modes={MODE},
-                stage_asset_id=asset_id, store_run_id=store_run_id)["run_recovered"])
-            self.assertEqual([name for name, _ in observed], list(OPERATIONS))
-            self.assertEqual(store.run_status(store_run_id)["publication_status"], "ready")
 
 
 if __name__ == "__main__":

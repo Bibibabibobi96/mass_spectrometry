@@ -1967,6 +1967,18 @@ $results|ConvertTo-Json -Depth 8 -Compress
             self.assertEqual(len(row['Modules']), len(set(row['Modules'])))
             self.assertTrue(all((REPO_ROOT / module).is_file() for module in row['Modules']))
 
+    def test_oa_ideal_grid_selects_only_its_geometry_store_contract(self) -> None:
+        stage = "orthogonal_accelerator__single_reflection_tof_static"
+        paths = [f"src/msplatform/{layer}/oa_ideal_grid.py"
+                 for layer in ("applications", "adapters/simion", "compute")]
+        expected = ("tests/components/single_reflection_oa_tof_mass_analyzer"
+                    "/analysis/test_parameterized_geometry_smoke_store.py")
+        for path, row in zip(paths, self.selections(REPO_ROOT, [
+                dict(stage=stage, paths=[path]) for path in paths], owner_filter=True), strict=True):
+            with self.subTest(path=path):
+                self.assertEqual(row["Modules"], [expected])
+                self.assertFalse(row["CompleteOwner"])
+
     def test_oa_dependencies_select_current_consumers_in_real_plans(self) -> None:
         cases = {
             'src/msplatform/execution/resources/frozen_python_package.ps1': {

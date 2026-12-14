@@ -279,11 +279,6 @@ function Invoke-HostResourceTransaction {
                 self.assertNotIn("Unexpected native or scheduler operation", output)
 
     def test_direct_flights_have_stage_boundaries_and_builder_marks_real_refine(self) -> None:
-        smoke = (PROJECT.parents[3] / "src/msplatform/adapters/simion/oa_ideal_grid.py").read_text(encoding="utf-8")
-        self.assertIn('role="SIMION", stage="pa_refine"', smoke)
-        self.assertIn('role="SIMION", stage="flight"', smoke)
-        self.assertLess(smoke.index('"single_particle_fly"'), smoke.index('role="SIMION", stage="flight"'))
-        self.assertNotIn("Start-Process", smoke)
         builder = (PROJECT.parents[1] / "applications/resources" / "build_oatof_simion_runtime.ps1").read_text(encoding="utf-8")
         for name in ("build_two_zone_pa.lua", "build_reflectron_variant.lua",
                      "build_flight_tube_variant.lua", "build_detector_variant.lua"):
