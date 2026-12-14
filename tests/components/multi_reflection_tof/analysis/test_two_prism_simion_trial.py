@@ -173,11 +173,6 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
             trajectory["accelerator"]["focus_y_anchor"]["project_y_mm"] = trajectory_anchor
         paths["trajectory"] = root / "trajectory.json"
         paths["trajectory"].write_text(json.dumps(trajectory), encoding="utf-8")
-        resolved = dict(detector={"box": [-1., -60., -40., 1., -50., -30.]},
-                        two_prism_low_field_reference_section={
-                            "qualification": "candidate_reference_section__not_a_zero_field_claim",
-                            "reference_plane_project_z_mm": 33.,
-                            "transit_aperture_project_mm": {"x_mm": [-1., 1.], "y_mm": [-10., 10.]}})
         seed = {"stripe_biases_v": [-20., 50.]}
         module = "msplatform.applications.oa_mr_trial"
         if parent_plan is not None:
@@ -185,8 +180,16 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
             paths["provider"].write_text(json.dumps(derive_focus_pa(
                 project.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json", geometry_profile=load_geometry_profile(json.loads((project.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json").read_text(encoding="utf-8"))["geometry_profile_id"]), mesh_mm_per_gu=[0.25, 0.25, 0.1])))
             paths["composition"].write_text(json.dumps(parent_plan))
-        geometry_context = (nullcontext() if parent_plan is not None else
-                            patch('msplatform.applications.oa_mr_trial._resolve_trial_geometry', return_value=resolved))
+        geometry_context = nullcontext()
+        if parent_plan is None:
+            resolved = _resolve_trial_geometry(
+                contract, trajectory, contract, accelerator_geometry_authority=geometry_authority(contract))
+            resolved["detector"]["box"] = [-1., -60., -40., 1., -50., -30.]
+            resolved["two_prism_low_field_reference_section"] = {
+                "qualification": "candidate_reference_section__not_a_zero_field_claim",
+                "reference_plane_project_z_mm": 33.,
+                "transit_aperture_project_mm": {"x_mm": [-1., 1.], "y_mm": [-10., 10.]}}
+            geometry_context = patch(module + "._resolve_trial_geometry", return_value=resolved)
         origin_context = (nullcontext() if parent_plan is not None else
                           patch(module + ".resolve_accelerator_iob_origin", return_value=[0., 0., 0.]))
         if parent_plan is None:
@@ -209,8 +212,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
              patch(module + ".resolve_converging_prism_target", return_value={} if mode else None), \
              patch('msplatform.assembly.models.oa_mr_flight._mirror_regions', return_value={"negative": [-300., -100.], "positive": [100., 300.]}), \
              patch('msplatform.applications.oa_mr_trial._accelerator_geometric_exit_reference', autospec=True, return_value=None) as exit_reference, \
-             patch(module + "._scalar_field_lua_fields", return_value=""), \
-             patch("msplatform.applications.mr_event_report._collision_geometry_projection", return_value={}):
+             patch(module + "._scalar_field_lua_fields", return_value=""):
             result = _oa_owner_applications_oa_mr_trial.materialize_trial(
                 contract_path=paths["contract"], accelerator_geometry_contract_path=paths["contract"],
                 trajectory_contract_path=paths["trajectory"], reviewed_contract_path=paths["contract"],
@@ -226,6 +228,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
                 native_corridor_cache_manifest_path=bank_path, accelerator_geometry_authority=geometry_authority(paths["contract"]))
             self.assertEqual(loader.call_count, 1 if mode else 0)
             if parent_plan is None:
+                self.assertEqual(result["collision_geometry"]["mirror_electrodes"], resolved["mirror_electrodes"])
                 self.assertEqual(oa_resolver.call_count, 2 if mode is None and trajectory_anchor is not None else 1)
                 self.assertEqual(exit_reference.call_args.kwargs["validated_provider_origin"], [0., 0., 0.])
                 self.assertIs(exit_reference.call_args.kwargs["direct_pose"], fixture_pose)
