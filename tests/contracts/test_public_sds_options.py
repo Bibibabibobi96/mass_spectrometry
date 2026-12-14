@@ -321,10 +321,9 @@ class SdsOptionsTests(unittest.TestCase):
         from msplatform.results.model import TraceResult
         from msplatform.results.detector_observation import detector_observation
         from msplatform.results.particle_data import write_particle_data
-        from msplatform.storage import ArtifactStore
-        from msplatform.applications.native_tracing import _execute_sds
+        from msplatform.compute.api import calculate
+        from msplatform.inputs.native_trace_request import NativeTraceRequest
         from msplatform.particle_release.realization import realize_particle_release, particle_document
-        from msplatform.applications.tracing import inspect_results
         from tests.contracts.test_support.dual_cone_native_author import write_dual_cone_author_fixture
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -365,16 +364,13 @@ class SdsOptionsTests(unittest.TestCase):
             workspace = root / "workspace"
             workspace.mkdir()
             context = SimpleNamespace(workspace=workspace, tools={"simion": Path(sys.executable)})
-            store = ArtifactStore(root / "store")
-            run_id, work = store.begin_run()
-            (work / "author.json").write_bytes(author.read_bytes())
             with patch("msplatform.execution.native_source_guard.guard_native_source", guarded), \
+                    patch("msplatform.applications.native_tracing.preflight_native", return_value={"host_available": True}), \
                     patch("msplatform.applications.native_tracing._native_owner_evidence", return_value={"kind": "inert"}), \
                     patch("msplatform.applications.native_tracing._run_sds_stages", return_value=(trajectory, {})):
-                with store.run_writer(run_id), store.reserve(100_000_000) as reservation:
-                    store.mark_running(run_id)
-                    _execute_sds(store, recipe, context, run_id, work, reservation, None, 100_000_000)
-            self.assertEqual(inspect_results(run_id, artifact_root=store.root)["run_state"]["execution_status"], "succeeded")
+                result = calculate(NativeTraceRequest(recipe), context=context, artifact_root=root / "store",
+                                   reserve_bytes=100_000_000)
+            self.assertEqual(result["run_state"]["execution_status"], "succeeded")
 
 
     def test_sds_compilation_preflight_does_not_claim_unread_cfd(self):

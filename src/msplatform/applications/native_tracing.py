@@ -21,7 +21,9 @@ from msplatform.inputs import native_trace_request
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
 from msplatform.io.manifest_records import file_record
 from msplatform.inputs.native_trace_contract import drive_with_frozen_clock, validate_native
-from msplatform.particle_release.realization import particle_document, realize_particle_release
+from msplatform.particle_release.realization import (
+    RECORDED_BIRTH_RESOURCE, _realize_particle_release, particle_document, realize_particle_release,
+)
 from msplatform.results.particle_data import read_particle_data, summarize_particle_data, write_particle_data
 from msplatform.results.model import TraceResult
 from msplatform.storage import ArtifactStore
@@ -745,7 +747,9 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
                                 "actual native fields and particle tracing remain separately qualified"])}
     from msplatform.adapters.simion.assembly_fields import plan_fields_execution
     model = compile_simion_model(inputs)
-    from msplatform.applications.simion_tracing_plan import compile_focus_observation_planes, plan_tracing_execution
+    from msplatform.applications.simion_tracing_plan import (
+        _plan_tracing_execution, compile_focus_observation_planes, plan_tracing_execution,
+    )
     from msplatform.applications.capability_planning import validate_native_trace_plan
     from msplatform.applications.oa_focus_model import validate_focus_authority
     # Admission protects the selected field throughout planning; no native process is started.
@@ -769,8 +773,14 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
             _admit_simion_field_reference(inputs, expected_model=model, field_numerics=inputs['numerics']['fields'], artifact=selected_field)
         directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="msplatform-preflight-"))
         root = Path(directory)
+        recorded_birth_snapshot = None
         for name, snapshot in inputs["resource_snapshots"].items():
-            (root / name).write_bytes(base64.b64decode(snapshot["bytes_base64"]))
+            payload = base64.b64decode(snapshot["bytes_base64"])
+            if name == RECORDED_BIRTH_RESOURCE:
+                # Both the realization and its independent comparison use the same frozen bytes.
+                recorded_birth_snapshot = payload
+            else:
+                (root / name).write_bytes(payload)
         clocks = {"clock_authority": file_record(root / "instrument_clock_authority_v1.json"),
                   "instrument_epoch": file_record(root / "instrument_epoch_v1.json")}
         focus_authority = None
@@ -790,7 +800,8 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
             stack.enter_context(guarded_file_identity(testplane, expected_bytes=focus_testplane_record["bytes"],
                                                        expected_sha256=focus_testplane_record["sha256"]))
         hs1 = _hs1_request(inputs, root)
-        for particles in realize_particle_release(inputs["resolved_release"], resource_root=root):
+        for particles in _realize_particle_release(inputs["resolved_release"], resource_root=root,
+                                                  recorded_birth_snapshot=recorded_birth_snapshot):
             propagation, observations = _flight_request(inputs, instrument, particles, focus_authority=focus_authority)
             if discovery:
                 author = copy.deepcopy(inputs["drive"]["pulse"])
@@ -816,7 +827,11 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
                 trace_arguments["neutral_sampled_field_reference"] = selected_field.reference
             if focus_testplane_record is not None:
                 trace_arguments["focus_testplane_record"] = focus_testplane_record
-            validate_native_trace_plan(plan_tracing_execution, trace_arguments)
+            planner = plan_tracing_execution
+            if recorded_birth_snapshot is not None:
+                trace_arguments["_recorded_birth_snapshot"] = recorded_birth_snapshot
+                planner = _plan_tracing_execution
+            validate_native_trace_plan(planner, trace_arguments)
     available = _native_host_available(context, check_host=check_host, simion=True)
     return {"field_source": selected[0], "particle_tracer": selected[1], "field_assembly_strategy": selected[2],
             "implemented": True, "host_available": available, "native_verified": False,
@@ -1019,17 +1034,19 @@ def run_native_trace(request: native_trace_request.NativeTraceRequest, *, contex
     if not report["host_available"]:
         raise ValueError("selected native execution tools are unavailable")
     run_id, work = store.begin_run(scope=inputs["assembly"]["name"], operation="particle-tracing")
-    if request.source_bytes is not None:
-        (work / "author.json").write_bytes(request.source_bytes)
-    if tracing_execution is not None:
-        _write(work / "tracing_execution.json", tracing_execution)
-    _write(work / "resolved.json", inputs)
-    _write(work / "preflight.json", report)
     with store.run_writer(run_id):
         try:
             with store.reserve(reserve_bytes) as reservation:
                 store.mark_running(run_id)
-                _execute(store, inputs, context, run_id, work, reservation, source_revision, reserve_bytes,
+                account = _growth_accountant(store, reservation, reserve_bytes, work)
+                if request.source_bytes is not None:
+                    (work / "author.json").write_bytes(request.source_bytes)
+                if tracing_execution is not None:
+                    _write(work / "tracing_execution.json", tracing_execution)
+                _write(work / "resolved.json", inputs)
+                _write(work / "preflight.json", report)
+                account(work)
+                _execute(store, inputs, context, run_id, work, reservation, source_revision, account,
                          **({"tracing_execution": tracing_execution} if tracing_execution is not None else {}))
         except BaseException as error:
             status = store.run_status(run_id)["execution_status"]
@@ -1045,13 +1062,12 @@ def run_native_trace(request: native_trace_request.NativeTraceRequest, *, contex
 from msplatform.execution.owner import store_growth_accountant as _growth_accountant
 
 
-def _execute_sds(store, inputs, context, run_id, work, reservation, source_revision, budget):
+def _execute_sds(store, inputs, context, run_id, work, reservation, source_revision, account):
     """Publish one original-birth SDS run through the existing managed stage owners."""
     from msplatform.execution.native_artifact_controls import protect_native_controls
     from msplatform.applications.simion_source_admission import guard_simion_native_source
     from msplatform.execution.native_worker_evidence import summarize_native_workers
 
-    account = _growth_accountant(store, reservation, budget, work)
     frozen_sds = _materialize_sds_inputs(inputs, work / "sds_inputs")
     resources = work / "frozen_resources"
     resources.mkdir()
@@ -1117,10 +1133,9 @@ def _execute_sds(store, inputs, context, run_id, work, reservation, source_revis
                           provenance_assets=[input_id, *(row["asset_id"] for row in receipts.values() if row["asset_id"])])
 
 
-def _execute(store, inputs, context, run_id, work, reservation, source_revision, budget, *, tracing_execution=None):
+def _execute(store, inputs, context, run_id, work, reservation, source_revision, account, *, tracing_execution=None):
     if inputs["gas_environment"]["status"] == "sds":
-        return _execute_sds(store, inputs, context, run_id, work, reservation, source_revision, budget)
-    account = _growth_accountant(store, reservation, budget, work)
+        return _execute_sds(store, inputs, context, run_id, work, reservation, source_revision, account)
     from msplatform.applications import simion_operations as simion
     from msplatform.execution.native_artifact_controls import protect_native_controls
     instrument = _assembly(inputs)

@@ -23,10 +23,15 @@ def _mother_records(records):
 
 def validate_birth_source(packet: Mapping) -> tuple[list, ParticleMother, ClockIdentity]:
     """Validate the complete canonical birth cohort independently of geometry."""
+    return _validate_birth_source(packet)
+
+
+def _validate_birth_source(packet, *, recorded_birth_snapshot=None):
     if isinstance(packet, Mapping) and packet.get('role') == 'canonical_recorded_birth_realization':
-        from .authoring import load_recorded_release
+        from .authoring import _load_recorded_release
         source = packet['recorded_source']
-        rebuilt = load_recorded_release(source['record'], clock=ClockIdentity(**packet['clock']),
+        rebuilt = _load_recorded_release(source['record'], clock=ClockIdentity(**packet['clock']),
+            snapshot=recorded_birth_snapshot,
             frame_id=source['frame_id'], source_component_id=source['source_component_id'],
             species_id=source['species_id'], species_kind=source['species_kind'], relative_weights=source['relative_weights'],
             instrument_origin_us=source['instrument_origin_us'], expected_particle_ids=source['expected_particle_ids'])

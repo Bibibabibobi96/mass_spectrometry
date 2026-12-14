@@ -291,6 +291,10 @@ class PublicRecordedBirthTests(unittest.TestCase):
             _flight_request(recipe, instrument, particles)
 
     def test_frozen_recorded_birth_public_preflight_and_tamper_refusal(self):
+        from unittest.mock import patch
+        from msplatform.applications import native_tracing
+        from msplatform.io import release_state_table
+        from msplatform.particle_release.realization import _realize_particle_release
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             name = 'oa_split_tof_native_small_v1'
@@ -308,8 +312,32 @@ class PublicRecordedBirthTests(unittest.TestCase):
                 'relative_weights':release['relative_weights'], 'particle_ids':[row['particle_id'] for row in generated]}
             author=root/'author.json';author.write_text(json.dumps(study),encoding='utf8')
             recipe=read_trace_author(author).to_dict()
-            self.assertTrue(preflight_native(recipe)['implemented'])
-            self.assertFalse(preflight_native(recipe)['native_verified'])
+            write_bytes = Path.write_bytes
+            def only_small_resources(path, data):
+                self.assertNotEqual(path.name, 'recorded_birth.parquet')
+                return write_bytes(path, data)
+            with patch.object(Path, 'write_bytes', only_small_resources), patch.object(
+                    release_state_table, '_read_release_state_table', wraps=release_state_table._read_release_state_table) as read:
+                capabilities = preflight_native(recipe)
+            self.assertTrue(capabilities['implemented'])
+            self.assertFalse(capabilities['native_verified'])
+            self.assertEqual(read.call_count, 2)  # Realization and the planner's independent comparison.
+            self.assertEqual(read.call_args_list[0].args, (payload,))
+            self.assertIs(read.call_args_list[0].args[0], read.call_args_list[1].args[0])
+
+            def forged_mother(*args, **kwargs):
+                packets = _realize_particle_release(*args, **kwargs)
+                next(iter(packets[0]['mother']['records'].values()))['particle_weight'] += 1
+                return packets
+            with patch.object(native_tracing, '_realize_particle_release', forged_mother):
+                with self.assertRaisesRegex(ValueError, 'realization differs from its bound source'):
+                    preflight_native(recipe)
+            with self.assertRaises(TypeError):
+                realize_particle_release(recipe['resolved_release'], _recorded_birth_snapshot=payload)
+            for path in (str(source_path), '../birth.parquet', 'birth.csv'):
+                release = dict(recipe['resolved_release'], source_record=dict(study['release']['source_record'], path=path))
+                with self.assertRaisesRegex(ValueError, r'declared relative \.parquet'):
+                    _realize_particle_release(release, recorded_birth_snapshot=payload)
             frozen=root/'frozen';frozen.mkdir();(frozen/'recorded_birth.parquet').write_bytes(base64.b64decode(recipe['resource_snapshots']['recorded_birth.parquet']['bytes_base64']))
             actual=realize_particle_release(recipe['resolved_release'],resource_root=frozen)[0]
             self.assertEqual(actual['recorded_source']['species_kind'],'ion')

@@ -65,8 +65,12 @@ def write_release_state_table(path: Path, states: Sequence[Mapping[str, Any]]) -
 
 def read_release_state_table(path: Path) -> list[dict[str, Any]]:
     _require_path(path)
+    return _read_release_state_table(path)
+
+
+def _read_release_state_table(source: Path | bytes) -> list[dict[str, Any]]:
     try:
-        table = pq.ParquetFile(path).read()
+        table = pq.ParquetFile(pa.BufferReader(source) if isinstance(source, bytes) else source).read()
     except (OSError, pa.ArrowInvalid) as error:
         raise ValueError("release state-table is unreadable") from error
     if not table.schema.equals(_SCHEMA, check_metadata=True):

@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 from typing import Callable, Mapping
 
-from msplatform.particle_release.birth_admission import validate_birth_source as _validate_birth_source
+from msplatform.particle_release.birth_admission import _validate_birth_source
 from msplatform.contracts.clock import ClockIdentity, require_same_clock
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.contracts.particle_state import validate_component_particle_state_rows
@@ -23,8 +23,8 @@ def _require_admission(callback, label):
     return callback
 
 
-def _birth_states(packet, geometry):
-    rows, mother, clock = _validate_birth_source(packet)
+def _birth_states(packet, geometry, *, recorded_birth_snapshot=None):
+    rows, mother, clock = _validate_birth_source(packet, recorded_birth_snapshot=recorded_birth_snapshot)
     plan = geometry['composition_plan']
     poses = {row['instance_id']:RigidTransform.from_contract(row['transform']) for row in plan['composition']['instances']}
     projected = []
@@ -179,7 +179,7 @@ def compile_focus_observation_planes(model, *, particles, clock_records, propaga
 
 def plan_tracing_execution(model, **options):
     """Plan a complete executable cohort with real runtime bindings."""
-    if 'scientific_focus_only' in options:
+    if {'scientific_focus_only', '_recorded_birth_snapshot'} & options.keys():
         raise TypeError('Use scientific focus compilation, not a relaxed execution plan')
     return _plan_tracing_execution(model, **options)
 
@@ -194,7 +194,8 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
                             rf_ip_hs1_admission: Callable[..., dict] | None = None,
                             ip_mr_hs1_admission: Callable[..., dict] | None = None,
                             neutral_ip_hs1_admission: Callable[..., dict] | None = None,
-                            focus_authority_validator: Callable[..., dict] | None = None, scientific_focus_only=False) -> dict | list:
+                            focus_authority_validator: Callable[..., dict] | None = None, scientific_focus_only=False,
+                            _recorded_birth_snapshot=None) -> dict | list:
     """Validate the complete cohort and an explicit ordinal unit partition.
 
     The shared dispatcher controls real concurrency; units fix replay boundaries. Handoff producer
@@ -333,7 +334,7 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
         raise ValueError('only explicit segmented upstream propagation may request a cut stop')
     clock = ClockIdentity(document['drive']['clock']['clock_epoch_id'],document['drive']['clock']['authority_sha256'])
     consumed = propagation['consumed_plane_events']
-    rows,mother,source_clock = _birth_states(particles,geometry)
+    rows,mother,source_clock = _birth_states(particles,geometry,recorded_birth_snapshot=_recorded_birth_snapshot)
     if split:
         _validate_split_birth_instance(raw_geometry, rows)
     if static_world:

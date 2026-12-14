@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -148,11 +149,30 @@ def load_recorded_release(record: Mapping[str, Any], *, clock: ClockIdentity, fr
                           relative_weights: Mapping[int | str, float] | None,
                           instrument_origin_us: float, expected_particle_ids: Sequence[int]) -> dict[str, Any]:
     """Read explicitly bound birth rows without sampling or changing particle identities."""
+    return _load_recorded_release(record, clock=clock, frame_id=frame_id, source_component_id=source_component_id,
+        species_id=species_id, species_kind=species_kind, relative_weights=relative_weights,
+        instrument_origin_us=instrument_origin_us, expected_particle_ids=expected_particle_ids)
+
+
+def _load_recorded_release(record, *, clock, frame_id, source_component_id, species_id, species_kind,
+                           relative_weights, instrument_origin_us, expected_particle_ids, snapshot: bytes | None = None):
     if not isinstance(clock, ClockIdentity):
         raise ValueError("recorded birth requires an explicit clock identity")
-    selected = validate_file_record(dict(record), "recorded birth source")
-    if not Path(selected["path"]).is_absolute():
-        raise ValueError("recorded birth source path must be absolute")
+    if snapshot is None:
+        selected = validate_file_record(dict(record), "recorded birth source")
+        if not Path(selected["path"]).is_absolute():
+            raise ValueError("recorded birth source path must be absolute")
+    else:
+        # A captured declaration is not a disk file record or a path to reopen.
+        selected = dict(record)
+        path = selected.get("path")
+        if (set(selected) != {"path", "bytes", "sha256"} or not isinstance(path, str) or not path
+                or Path(path).anchor or ".." in Path(path).parts or Path(path).suffix != ".parquet"):
+            raise ValueError("recorded birth snapshot requires a declared relative .parquet path")
+        if (type(snapshot) is not bytes or type(selected["bytes"]) is not int or len(snapshot) != selected["bytes"]
+                or not isinstance(selected["sha256"], str)
+                or hashlib.sha256(snapshot).hexdigest().upper() != selected["sha256"].upper()):
+            raise ValueError("recorded birth snapshot differs from its frozen source")
     ids = list(expected_particle_ids)
     if not ids or any(type(pid) is not int or pid <= 0 for pid in ids) or len(set(ids)) != len(ids):
         raise ValueError("expected recorded birth IDs must be unique positive integers")
@@ -171,11 +191,14 @@ def load_recorded_release(record: Mapping[str, Any], *, clock: ClockIdentity, fr
             weights[key] = value
         if set(weights) != set(ids):
             raise ValueError("recorded birth weights must cover the complete expected mother")
-    from msplatform.io.release_state_table import read_release_state_table
+    from msplatform.io.release_state_table import _read_release_state_table, read_release_state_table
 
-    verify_record("recorded birth source", selected)
-    generated = read_release_state_table(Path(selected["path"]))
-    verify_record("recorded birth source", selected)
+    if snapshot is None:
+        verify_record("recorded birth source", selected)
+        generated = read_release_state_table(Path(selected["path"]))
+        verify_record("recorded birth source", selected)
+    else:
+        generated = _read_release_state_table(snapshot)
     if [row["particle_id"] for row in generated] != ids:
         raise ValueError("recorded birth rows differ from the explicit ordered mother IDs")
     from msplatform.contracts.species import validate_release_species

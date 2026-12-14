@@ -112,6 +112,7 @@ class SimionFieldReferenceTests(unittest.TestCase):
         from tests.contracts.test_support.species import fixture_ion_species
         from msplatform.results.particle_data import write_particle_data
         from msplatform.applications.native_tracing import _execute
+        from msplatform.execution.owner import store_growth_accountant
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             recipe,model,_,_,_=fixture(root)
@@ -172,7 +173,8 @@ class SimionFieldReferenceTests(unittest.TestCase):
                  patch('msplatform.applications.simion_operations.build_geometry') as build, \
                  patch('msplatform.applications.simion_operations.prepare_model') as prepare, \
                  patch('msplatform.applications.simion_operations.solve_fields') as solve:
-                _execute(store,recipe,context,'run',work,'reservation',None,10_000_000)
+                account=store_growth_accountant(store,'reservation',10_000_000,work)
+                _execute(store,recipe,context,'run',work,'reservation',None,account)
             fly.assert_called_once();build.assert_not_called();prepare.assert_not_called();solve.assert_not_called()
             # This conversion seam tests orchestration only, not native ground certification.
             ground.assert_called_once_with(selected,context=context)

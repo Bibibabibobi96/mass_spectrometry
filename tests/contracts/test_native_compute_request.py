@@ -253,8 +253,9 @@ class NativeComputeRequestTests(unittest.TestCase):
             document['recording']['observation_times_us'][-1] += 5.0
             author_path.unlink()
             calls = []
+            budget = 1_000_000
 
-            def execute(store, recipe, context, run_id, work, *args, **kwargs):
+            def execute(store, recipe, context, run_id, work, reservation, *_args, **_kwargs):
                 calls.append((recipe, run_id))
                 self.assertEqual(recipe, direct.to_dict())
                 if len(calls) == 1:
@@ -264,6 +265,15 @@ class NativeComputeRequestTests(unittest.TestCase):
                     self.assertEqual((work / 'author.json').read_bytes(), captured)
                     self.assertEqual(native_tracing._author_sha256(work), file_sha256(work / 'author.json'))
                 self.assertTrue(recipe['resource_snapshots'])
+                self.assertEqual(store.run_status(run_id)['execution_status'], 'running')
+                files = {'resolved.json', 'preflight.json', 'tracing_execution.json'}
+                if len(calls) == 2:
+                    files.add('author.json')
+                self.assertEqual({path.name for path in work.iterdir()}, files)
+                used = sum(path.stat().st_size for path in work.iterdir())
+                with store._db() as db:
+                    self.assertEqual(db.execute("SELECT remaining FROM reservations WHERE id=?", (reservation,)).fetchone(),
+                                     (budget - used,))
                 raise RuntimeError('inert downstream failure')
 
             context = SimpleNamespace(workspace=root / 'native-owner')
@@ -271,8 +281,27 @@ class NativeComputeRequestTests(unittest.TestCase):
                     patch('msplatform.applications.native_tracing._execute', side_effect=execute):
                 for request in (direct, adapted):
                     with self.assertRaisesRegex(RuntimeError, 'inert downstream failure'):
-                        calculate(request, context=context, artifact_root=root / 'store', reserve_bytes=4096)
+                        calculate(request, context=context, artifact_root=root / 'store', reserve_bytes=budget,
+                                  tracing_execution={'unit_size': 1})
+                blocked = root / 'blocked'
+                with patch('msplatform.storage.store.shutil.disk_usage', return_value=SimpleNamespace(free=0)), \
+                        self.assertRaisesRegex(OSError, 'insufficient physical capacity'):
+                    calculate(direct, context=context, artifact_root=blocked, reserve_bytes=budget)
+                with self.assertRaisesRegex(ValueError, 'Store growth exceeds reserved budget'):
+                    calculate(adapted, context=context, artifact_root=root / 'over-budget', reserve_bytes=1)
             self.assertEqual(len(calls), 2)
+            for path, state in ((blocked, 'queued'), (root / 'over-budget', 'failed')):
+                scoped = ArtifactStore(path)
+                row, = scoped.list_runs()
+                status = scoped.run_status(row['run_id'])
+                self.assertEqual(status['execution_status'], state)
+                self.assertTrue(status['reason'])
+                self.assertEqual(status['publication_status'], 'unpublished')
+                work_files = list((path / status['work_path']).iterdir())
+                self.assertEqual(bool(work_files), state == 'failed')
+                with scoped._db() as db:
+                    self.assertEqual(db.execute("SELECT count(*) FROM reservations").fetchone(), (0,))
+                    self.assertEqual(db.execute("SELECT count(*) FROM run_writers").fetchone(), (0,))
             store = ArtifactStore(root / 'store')
             self.assertTrue(all(store.run_status(run_id)['execution_status'] == 'failed' for _, run_id in calls))
 
