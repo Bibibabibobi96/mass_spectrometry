@@ -13,8 +13,13 @@ if (Test-Path -LiteralPath $hostExecutionLeaseSupport -PathType Leaf) {
 try {
 $errors = [Collections.Generic.List[string]]::new()
 
-$tracked = @(& git -C $repoRoot ls-files)
-if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed.' }
+$encoding = [Console]::OutputEncoding
+try {
+  [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+  $listing = (& git -C $repoRoot ls-files -z) -join "`n"
+  if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed.' }
+} finally { [Console]::OutputEncoding = $encoding }
+$tracked = @($listing -split [char]0 | Where-Object { $_ })
 $installedStructuralSeeds = @{
   'src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0' = @{ Bytes = 16403404; Sha256 = '0632f72ad60e5f43cab2a51b518ac1f565be6d5aa617a8d8e84c4ff499ed4ea9' }
   'src/msplatform/adapters/simion/resources/1_instance_seed.iob' = @{ Bytes = 20856; Sha256 = '0b34d1277d4c65f62972e01a82d03705d1691113cbe87c52082d17abdf577917' }

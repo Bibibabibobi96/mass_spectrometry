@@ -171,12 +171,14 @@ class LightweightGateIntegrationTests(unittest.TestCase):
             shutil.copy2(self.repo_root / "tools/repository/verify_repository_hygiene.ps1", script)
             subprocess.run(["git", "init", "--quiet", str(checkout)], cwd=checkout,
                            check=True, capture_output=True, timeout=10)
+            subprocess.run(["git", "config", "--local", "core.quotePath", "true"], cwd=checkout,
+                           check=True, capture_output=True, timeout=10)
             for name in ("scratch", "unregistered-output", ".tools"):
                 (checkout / name).mkdir()
             (checkout / "debug.log").write_text("local debugging", encoding="utf-8")
             def verify():
                 return subprocess.run(["pwsh", "-NoProfile", "-File", str(script)], cwd=checkout,
-                                      capture_output=True, text=True, timeout=30)
+                                      capture_output=True, timeout=30)
             accepted = verify()
             self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
             seed = checkout / "src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0"
@@ -190,7 +192,7 @@ class LightweightGateIntegrationTests(unittest.TestCase):
             seed.write_bytes(original_seed + b"tampered")
             rejected_seed = verify()
             self.assertNotEqual(rejected_seed.returncode, 0)
-            self.assertIn("registered structural template identity differs", rejected_seed.stderr)
+            self.assertIn(b"registered structural template identity differs", rejected_seed.stderr)
             seed.write_bytes(original_seed)
             retired = seed.parent / "iob_instance_seeds/iob_seed_placeholder_02.pa0"
             retired.parent.mkdir()
@@ -199,16 +201,21 @@ class LightweightGateIntegrationTests(unittest.TestCase):
                            check=True, capture_output=True, timeout=10)
             rejected_duplicate = verify()
             self.assertNotEqual(rejected_duplicate.returncode, 0)
-            self.assertIn(retired.relative_to(checkout).as_posix(), rejected_duplicate.stderr)
+            self.assertIn(retired.relative_to(checkout).as_posix().encode("ascii"), rejected_duplicate.stderr)
             subprocess.run(["git", "rm", "-f", retired.relative_to(checkout).as_posix()], cwd=checkout,
                            check=True, capture_output=True, timeout=10)
-            payload = checkout / "field.pa0"
-            payload.write_bytes(b"small generated fixture")
-            subprocess.run(["git", "add", "field.pa0"], cwd=checkout, check=True,
-                           capture_output=True, timeout=10)
-            rejected = verify()
-            self.assertNotEqual(rejected.returncode, 0)
-            self.assertIn("generated/binary artifact", rejected.stderr)
+            for relative in ("field.pa0", "\u7535\u573a.pa0", "artifacts/\u7ed3\u679c.bin"):
+                with self.subTest(path=relative):
+                    payload = checkout / relative
+                    payload.parent.mkdir(parents=True, exist_ok=True)
+                    payload.write_bytes(b"small generated fixture")
+                    subprocess.run(["git", "add", "--", relative], cwd=checkout, check=True,
+                                   capture_output=True, timeout=10)
+                    rejected = verify()
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertIn(b"generated/binary artifact is tracked by Git:", rejected.stderr)
+                    subprocess.run(["git", "rm", "-f", "--", relative], cwd=checkout,
+                                   check=True, capture_output=True, timeout=10)
 
 
 class ChangedDevelopmentStandardsTests(unittest.TestCase):
