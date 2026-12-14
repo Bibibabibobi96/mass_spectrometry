@@ -101,9 +101,27 @@ class PublicOaFocusAuthorityTests(unittest.TestCase):
             source.write_bytes(b'{"released": true}')
 
     def test_guarded_projection_binds_campaign_contract_and_model(self):
+        import hashlib
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from msplatform.adapters.simion.model_execution import _clock_reference
+        from msplatform.applications import native_tracing as tracing, simion_tracing_plan
+        from msplatform.applications.capability_planning import validate_native_trace_plan
+        from msplatform.io.manifest_records import file_record
+        from msplatform.particle_release.realization import particle_document, realize_particle_release
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             author, author_input, _ = make_focus_native_input(root)
+            source = root / "focus_campaign.json"
+            body = json.loads(source.read_bytes())
+            body["operating_point"]["instance_center_y_mm"] = 1.25
+            payload = json.dumps(body).encode()
+            source.write_bytes(payload)
+            author_input["model_input_sources"]["oa_focus_campaign"]["sha256"] = hashlib.sha256(payload).hexdigest()
+            author_input["composition"]["instances"][0]["transform"]["translation_mm"][1] = 1.25
+            author.write_text(json.dumps(author_input), encoding="utf-8")
             native_input = read_trace_author(author).to_dict()
             duplicate = copy.deepcopy(author_input)
             duplicate["release"] = copy.deepcopy(native_input["resolved_release"])
@@ -130,8 +148,6 @@ class PublicOaFocusAuthorityTests(unittest.TestCase):
                 if os.name == "nt":
                     with self.assertRaises(PermissionError):
                         campaign.unlink()
-            from types import SimpleNamespace
-            from msplatform.applications.native_tracing import preflight_native
             exe = root / "simion.exe"
             exe.write_bytes(b"INERT_NOT_SIMION")
             testplane = root / "examples/test_plane/testplanelib.lua"
@@ -139,37 +155,72 @@ class PublicOaFocusAuthorityTests(unittest.TestCase):
             testplane.write_text("-- inert TestPlane fixture", encoding="utf-8")
             context = SimpleNamespace(tools={"simion": exe}, python_executable=exe, powershell_executable=exe,
                                       workspace=root)
-            from unittest.mock import patch
-            from msplatform.applications import simion_tracing_plan
-            captured_planes = []
-            plan_execution = simion_tracing_plan.plan_tracing_execution
+            clocks = {}
+            for key, name in (("clock_authority", "instrument_clock_authority_v1.json"),
+                              ("instrument_epoch", "instrument_epoch_v1.json")):
+                path = frozen / name
+                path.write_bytes(base64.b64decode(native_input["resource_snapshots"][name]["bytes_base64"]))
+                clocks[key] = file_record(path)
+            clock_reference = dict(contract=clocks["clock_authority"], authority=clocks["instrument_epoch"], data_root=str(frozen))
+            self.assertEqual(_clock_reference(model.document, clock_reference).name, "instrument_epoch_v1.json")
+            particles, = realize_particle_release(native_input["resolved_release"])
+            propagation, observations = tracing._flight_request(native_input, tracing._assembly(native_input),
+                                                               particles, focus_authority=authority)
+            testplane_record = file_record(testplane, "required_evidence")
+            arguments = dict(model=model, particles=particle_document(particles), clock_records=clocks, propagation=propagation,
+                observations=observations, numerics=native_input["numerics"]["tracing"]["simion"], focus_testplane_record=testplane_record)
+            plan_tracing_execution = simion_tracing_plan.plan_tracing_execution
+            plan = validate_native_trace_plan(plan_tracing_execution, arguments)
+            self.assertEqual(plan["focus_testplane_identity"], {key: testplane_record[key] for key in ("bytes", "sha256")})
+            with self.assertRaisesRegex(ValueError, "both original clock records"):
+                validate_native_trace_plan(plan_tracing_execution, dict(arguments, clock_records=None))
 
-            def capture_plan(*args, **kwargs):
-                plan = plan_execution(*args, **kwargs)
-                captured_planes.extend(plan["flight"]["oa_focus_runtime"]["planes"])
-                self.assertIn("sha256", plan["focus_testplane_identity"])
-                return plan
+            compile_planes = simion_tracing_plan.compile_focus_observation_planes
+            host_planes = []
 
-            with patch.object(simion_tracing_plan, "plan_tracing_execution", side_effect=capture_plan):
-                report = preflight_native(native_input, context=context)
+            def check_live_guard(*args, **kwargs):
+                if os.name == "nt":
+                    with self.assertRaises(PermissionError):
+                        testplane.write_bytes(b"guard must deny replacement")
+                planes = compile_planes(*args, **kwargs)
+                host_planes.extend(planes)
+                return planes
+
+            with (patch("tempfile.TemporaryDirectory", side_effect=AssertionError("host preflight allocated scratch")),
+                  patch("subprocess.Popen", side_effect=AssertionError("preflight launched a process")),
+                  patch.object(simion_tracing_plan, "compile_focus_observation_planes", side_effect=check_live_guard) as compile_host):
+                report = tracing.preflight_native(native_input, context=context)
+                with self.assertRaisesRegex(ValueError, "requires an explicit SIMION executable and TestPlane"):
+                    tracing.preflight_native(native_input)
+                compile_host.assert_called_once()
+            self.assertTrue(report["host_available"])
             self.assertFalse(report["native_verified"])
             self.assertEqual(report["verification_scope"], "scientific_compilation_only")
-            def deny_tools(*args, **kwargs):
-                raise AssertionError("scientific focus validation probed host tools")
-
-            with patch("msplatform.io.executable_files.missing_executable_files", side_effect=deny_tools):
-                pure = preflight_native(native_input, context=context, check_host=False)
-                self.assertEqual(pure, preflight_native(native_input, check_host=False))
+            pure = tracing.preflight_native(native_input, check_host=False)
             self.assertIsNone(pure["host_available"])
             self.assertFalse(pure["native_verified"])
             self.assertEqual(pure["verification_scope"], "scientific_focus_authority_and_planes")
             self.assertEqual(pure["focus_testplane_status"], "not_checked")
             self.assertEqual([plane["observation_id"] for plane in pure["focus_observation_planes"]],
                              ["oa_focus_exit", "oa_focus_plane"])
-            self.assertEqual(pure["focus_observation_planes"], captured_planes)
+            self.assertEqual(pure["focus_observation_planes"], host_planes)
+            self.assertEqual(host_planes, plan["flight"]["oa_focus_runtime"]["planes"])
+            self.assertEqual([plane["center_mm"] for plane in host_planes], [[0., 1.25, 0.]] * 2)
+
+            def stale_testplane(path, *args, **kwargs):
+                record = file_record(path, *args, **kwargs)
+                if path == testplane:
+                    testplane.write_bytes(testplane.read_bytes().replace(b"fixture", b"altered"))
+                return record
+
+            with (patch.object(tracing, "file_record", side_effect=stale_testplane),
+                  self.assertRaisesRegex(ValueError, "guarded file SHA-256 does not match")):
+                tracing.preflight_native(native_input, context=context)
+            with self.assertRaisesRegex(AssertionError, "TestPlane SHA-256 changed"):
+                validate_native_trace_plan(plan_tracing_execution, arguments)
             testplane.unlink()
             with self.assertRaisesRegex(ValueError, "TestPlane"):
-                preflight_native(native_input, context=context)
+                tracing.preflight_native(native_input, context=context)
             changed = copy.deepcopy(native_input)
             changed["component_requests"]["oa"]["design"]["geometry_profile"]["profile_id"] = "forged"
             with self.assertRaises(ValueError), ExitStack() as stack:
@@ -177,3 +228,5 @@ class PublicOaFocusAuthorityTests(unittest.TestCase):
             campaign.write_bytes(b"tamper")
             with self.assertRaises((ValueError, OSError)), ExitStack() as stack:
                 _guarded_focus_authority(native_input, model, resource_root=frozen, stack=stack)
+            with self.assertRaisesRegex(AssertionError, "OA focus campaign byte count changed"):
+                validate_native_trace_plan(plan_tracing_execution, arguments)

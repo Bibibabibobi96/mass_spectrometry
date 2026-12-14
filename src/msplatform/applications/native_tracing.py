@@ -14,7 +14,6 @@ import copy
 from contextlib import ExitStack
 import json
 from pathlib import Path
-import tempfile
 from typing import Any
 
 from msplatform.inputs import native_trace_request
@@ -761,7 +760,7 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
     _validate_model_clock_epoch(model.document, lambda: json.loads(base64.b64decode(
         inputs["resource_snapshots"]["instrument_epoch_v1.json"]["bytes_base64"])).get("instrument_time_us"))
     from msplatform.applications.simion_tracing_plan import (
-        _plan_tracing_execution, compile_focus_observation_planes, plan_tracing_execution,
+        _plan_tracing_execution, compile_focus_observation_planes,
     )
     from msplatform.applications.capability_planning import validate_native_trace_plan
     # Admission protects the selected field throughout planning; no native process is started.
@@ -783,65 +782,54 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
             selected_field = stack.enter_context(guard_simion_native_source(frozen['reference'], expected_kind='field_bundle',
                                              expected_artifact_root=context.workspace/'artifacts', artifact_store=artifact_store))
             _admit_simion_field_reference(inputs, expected_model=model, field_numerics=inputs['numerics']['fields'], artifact=selected_field)
-        root = None
         snapshots = inputs["resource_snapshots"]
 
         def snapshot_bytes(name):
             return base64.b64decode(snapshots[name]["bytes_base64"])
 
-        def materialize(name):
-            nonlocal root
-            if root is None:
-                root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="msplatform-preflight-")))
-            path = root / name
-            path.write_bytes(snapshot_bytes(name))
-            return path
-
         # Both the realization and its independent comparison use the same frozen bytes.
         recorded_birth_snapshot = snapshot_bytes(RECORDED_BIRTH_RESOURCE) if RECORDED_BIRTH_RESOURCE in snapshots else None
-        clocks = None
-        if focus and check_host:
-            # This explicit host probe still goes through the public planner and its file contract.
-            clocks = {"clock_authority": file_record(materialize("instrument_clock_authority_v1.json")),
-                      "instrument_epoch": file_record(materialize("instrument_epoch_v1.json"))}
-        focus_authority = None
-        focus_plane_facts = None
         focus_testplane_record = None
         focus_planes = []
-        if focus and check_host:
-            materialize("oa_focus_campaign.json")
-            focus_authority = _guarded_focus_authority(inputs, model, resource_root=root, stack=stack)
-            from msplatform.io.executable_files import missing_executable_files
-            if context is None or missing_executable_files({'simion': context.tools.get('simion')}):
-                raise ValueError("OA focus preflight requires an explicit SIMION executable and TestPlane")
-            from msplatform.io.file_identity import guarded_file_identity
-            testplane = Path(context.tools["simion"]).resolve().parent / "examples/test_plane/testplanelib.lua"
-            if missing_executable_files({"TestPlane": testplane}):
-                raise ValueError("OA focus preflight requires the installed SIMION TestPlane library")
-            focus_testplane_record = file_record(testplane, "required_evidence")
-            stack.enter_context(guarded_file_identity(testplane, expected_bytes=focus_testplane_record["bytes"],
-                                                       expected_sha256=focus_testplane_record["sha256"]))
-        elif focus:
-            from msplatform.applications.oa_focus_model import _compile_focus_projection
+        if focus:
+            from msplatform.applications.oa_focus_model import _compile_focus_projection, _component_contract_path
             from msplatform.io.strict_json import parse_json_object
 
             campaign = parse_json_object(snapshot_bytes("oa_focus_campaign.json"), source="frozen OA focus campaign")
-            contract = parse_json_object(snapshot_bytes("oa_focus_component_contract.json"), source="frozen OA component contract")
+            contract_name = "oa_focus_component_contract.json"
+            contract_bytes = snapshot_bytes(contract_name)
+            if check_host:
+                from msplatform.io.file_identity import guarded_file_identity
+
+                stack.enter_context(guarded_file_identity(_component_contract_path(), expected_bytes=len(contract_bytes),
+                                                           expected_sha256=snapshots[contract_name]["sha256"]))
+            contract = parse_json_object(contract_bytes, source="frozen OA component contract")
             projected = _compile_focus_projection(campaign, component_contract=contract, **_focus_projection_options(inputs, model))
             if projected["model"].document != model.document:
                 raise ValueError("OA focus campaign projection differs from the selected native model")
             focus_plane_facts = projected["plane_facts"]
-        hs1 = _hs1_request(inputs, root, snapshot_bytes=snapshot_bytes)
+            if check_host:
+                from msplatform.io.executable_files import missing_executable_files
+
+                if context is None or missing_executable_files({'simion': context.tools.get('simion')}):
+                    raise ValueError("OA focus preflight requires an explicit SIMION executable and TestPlane")
+                testplane = Path(context.tools["simion"]).resolve().parent / "examples/test_plane/testplanelib.lua"
+                if missing_executable_files({"TestPlane": testplane}):
+                    raise ValueError("OA focus preflight requires the installed SIMION TestPlane library")
+                focus_testplane_record = file_record(testplane, "required_evidence")
+                stack.enter_context(guarded_file_identity(testplane, expected_bytes=focus_testplane_record["bytes"],
+                                                           expected_sha256=focus_testplane_record["sha256"]))
+        hs1 = _hs1_request(inputs, None, snapshot_bytes=snapshot_bytes)
         hs1_source = ((snapshot_bytes("hs1_vendor.lua"), snapshot_bytes("hs1_environment.json"))
                       if hs1 is not None else None)
-        for particles in _realize_particle_release(inputs["resolved_release"], resource_root=root,
+        for particles in _realize_particle_release(inputs["resolved_release"],
                                                   recorded_birth_snapshot=recorded_birth_snapshot):
-            propagation, observations = _flight_request(inputs, instrument, particles, focus_authority=focus_authority)
+            propagation, observations = _flight_request(inputs, instrument, particles)
             if discovery:
                 author = copy.deepcopy(inputs["drive"]["pulse"])
                 observations["observation_times_us"] = author["candidate_times_us"]
                 observations["pulse_discovery"] = {"phase": "discovery", "author": author}
-            if focus and not check_host:
+            if focus:
                 planes = compile_focus_observation_planes(model, particles=particle_document(particles),
                     propagation=propagation, observations=observations,
                     numerics=inputs["numerics"]["tracing"]["simion"], focus_plane_facts=focus_plane_facts)
@@ -851,7 +839,7 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
                 continue
             # Preflight uses the same canonical application bindings as trace planning.
             # The adapter still validates inputs; no callback or solver is supplied by the author.
-            trace_arguments = dict(model=model, particles=particle_document(particles), clock_records=clocks,
+            trace_arguments = dict(model=model, particles=particle_document(particles), clock_records=None,
                 propagation=propagation, observations=observations, numerics=inputs["numerics"]["tracing"]["simion"])
             if ip_mr:
                 trace_arguments.update(hs1_request=hs1, ip_mr_field_reference=selected_field.reference)
@@ -859,13 +847,13 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
                 trace_arguments["hs1_request"] = hs1
             if local_mr:
                 trace_arguments["neutral_sampled_field_reference"] = selected_field.reference
-            if focus_testplane_record is not None:
-                trace_arguments["focus_testplane_record"] = focus_testplane_record
-            planner = plan_tracing_execution if clocks is not None else _plan_tracing_execution
             if recorded_birth_snapshot is not None:
                 trace_arguments["_recorded_birth_snapshot"] = recorded_birth_snapshot
-                planner = _plan_tracing_execution
-            validate_native_trace_plan(planner, trace_arguments, _hs1_source=hs1_source)
+            validate_native_trace_plan(_plan_tracing_execution, trace_arguments, _hs1_source=hs1_source)
+        if focus_testplane_record is not None:
+            from msplatform.io.manifest_records import verify_record
+
+            verify_record("OA focus TestPlane", focus_testplane_record)
     available = _native_host_available(context, check_host=check_host, simion=True)
     return {"field_source": selected[0], "particle_tracer": selected[1], "field_assembly_strategy": selected[2],
             "implemented": True, "host_available": available, "native_verified": False,

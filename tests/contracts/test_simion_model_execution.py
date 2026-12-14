@@ -217,7 +217,8 @@ class ModelExecutionTests(unittest.TestCase):
                 if case == 'contract_tamper':
                     Path(reference['contract']['path']).write_bytes(b'{}')
                 elif case == 'epoch_tamper':
-                    Path(reference['authority']['path']).write_bytes(b'{"instrument_time_us": 1}')
+                    epoch = Path(reference['authority']['path'])
+                    epoch.write_bytes(epoch.read_bytes().replace(b'0.0', b'1.0', 1))
                 elif case == 'wrong_identity':
                     document['drive']['clock']['authority_sha256'] = 'F'*64
                 elif case == 'swapped_path':
@@ -232,6 +233,9 @@ class ModelExecutionTests(unittest.TestCase):
                 with self.subTest(case=case):
                     if case == 'valid':
                         self.assertEqual(_clock_reference(document, reference), Path('inputs/instrument_epoch.json'))
+                    elif case == 'epoch_tamper':
+                        with self.assertRaisesRegex(AssertionError, 'model clock authority SHA-256 changed'):
+                            _clock_reference(document, reference)
                     else:
                         with self.assertRaises((AssertionError, ValueError)):
                             _clock_reference(document, reference)
