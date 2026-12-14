@@ -270,7 +270,7 @@ function Invoke-ResourceBudgetedProcess {throw 'NATIVE_MUST_NOT_START'}
 function Initialize-RfSimionPaBasis {throw 'REFINE_MUST_NOT_START'}
 function Invoke-RfSimionAdaptiveBatchWave {throw 'FLY_MUST_NOT_START'}
 $configPath=Join-Path $Run 'run_config.json';$config=Get-Content $configPath -Raw|ConvertFrom-Json -AsHashtable
-$context=Initialize-RfStoreSimionPreparedContinuation -ManifestPath (Join-Path $Parent 'run_manifest.json') -RunDir $Run -PythonExe $Python -RepositoryRoot $Run -RunConfig $config -RunConfigPath $configPath -CaseName interface_readiness -InputNames @('resolved_design','particle_table','simion_program_source','numerical_contract','simion_layout_template_iob','simion_layout_template_con') -BatchPlanPath (Join-Path $Run 'inputs/simion_execution_batch_plan.json') -DispatchPlanPath (Join-Path $Run 'NATIVE_MUST_NOT_CREATE')
+$context=Initialize-RfStoreSimionPreparedContinuation -ManifestPath (Join-Path $Parent 'run_manifest.json') -RunDir $Run -PythonExe $Python -RepositoryRoot $Run -RunConfig $config -RunConfigPath $configPath -TrajectoryRetentionClass compact -CaseName interface_readiness -InputNames @('resolved_design','particle_table','simion_program_source','numerical_contract','simion_layout_template_iob','simion_layout_template_con') -BatchPlanPath (Join-Path $Run 'inputs/simion_execution_batch_plan.json') -DispatchPlanPath (Join-Path $Run 'NATIVE_MUST_NOT_CREATE')
 try{
  if(-not$context.all_reused-or$context.units.Count-ne2){throw 'Installed RF worker lost the original complete units'}
  if(Test-Path (Join-Path $Run 'NATIVE_MUST_NOT_CREATE')){throw 'All-reuse started dispatch'}

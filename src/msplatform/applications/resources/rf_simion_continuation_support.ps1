@@ -7,7 +7,7 @@ function Initialize-RfStoreSimionPreparedContinuation {
           [Parameter(Mandatory)]$RunConfig,[Parameter(Mandatory)][string]$RunConfigPath,
           [Parameter(Mandatory)][string]$CaseName,[Parameter(Mandatory)][string[]]$InputNames,
           [Parameter(Mandatory)][string]$BatchPlanPath,[Parameter(Mandatory)][string]$DispatchPlanPath,
-          [switch]$PrivateWorkerConfiguration)
+          [Parameter(Mandatory)][string]$TrajectoryRetentionClass,[switch]$PrivateWorkerConfiguration)
     $manifest = (Resolve-Path -LiteralPath $ManifestPath).Path
     if ([IO.Path]::GetFileName($manifest) -cne 'run_manifest.json') {
         throw 'RF continuation requires an explicit run manifest.'
@@ -27,7 +27,7 @@ function Initialize-RfStoreSimionPreparedContinuation {
         Protect-RfSimionContinuationEvidence -Chain $context.chain -Guards $context.guards
         $arguments = @('-m','msplatform.applications.rf_continuation','prepare',
             '--predecessor',$parent,'--project',$RunConfig.project,'--mode',$RunConfig.mode,'--run-dir',$RunDir,
-            '--case',$CaseName,'--retention','compact','--output-layout','prepared')
+            '--case',$CaseName,'--retention',$TrajectoryRetentionClass,'--output-layout','prepared')
         if ($PrivateWorkerConfiguration) { $arguments += '--private-worker-configuration' }
         foreach ($name in $InputNames) { $arguments += @('--input',$name) }
         $planned = & $PythonExe @arguments

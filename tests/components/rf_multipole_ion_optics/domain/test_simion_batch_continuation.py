@@ -389,7 +389,7 @@ exit 0
                     from msplatform.applications.rf_continuation import main
                     buffer = StringIO()
                     arguments = ["prepare", "--predecessor", str(parent), "--project", "rf_multipole_ion_optics",
-                        "--mode", mode, "--run-dir", str(child), "--case", case, "--retention", "compact",
+                        "--mode", mode, "--run-dir", str(child), "--case", case, "--retention", science["artifact_retention"]["class"],
                         "--output-layout", "prepared", "--private-worker-configuration"]
                     for name in names:
                         arguments.extend(("--input", name))
@@ -408,13 +408,15 @@ exit 0
                         (parent / path).parent.mkdir(parents=True, exist_ok=True)
                         (parent / path).write_text(path.name, encoding="utf-8")
                     _write_state(parent / state)
+                    trajectory = Path(f"results/trajectory_samples__batch_{index:02d}.parquet")
+                    _write_trajectory(parent / trajectory)
                     receipt = Path(f"results/simion_batch_completion__{case}__batch_{index:02d}.json")
                     (parent / receipt).write_text(json.dumps({"schema_version": 2, "state_format": TRANSPORT_TABLE_FORMAT,
                     "role": "multipole_simion_completed_batch", "case": case,
                         "batch_index": index, "particle_id_min": index, "particle_id_max": index, "particle_count": 1,
-                        "outputs": [path.as_posix() for path in (log, state, summary)],
+                        "outputs": [path.as_posix() for path in (log, state, summary, trajectory)],
                         "field_binding_sha256": field_binding_sha256}), encoding="utf-8")
-                    outputs.extend(parent / path for path in (log, state, summary, receipt))
+                    outputs.extend(parent / path for path in (log, state, summary, trajectory, receipt))
                 def publish():
                     value = build_run_manifest(parent / "run_config.json", "failed", output_paths=outputs, retention_api=_manifest_retention_api)
                     (parent / "run_manifest.json").write_text(json.dumps(value), encoding="utf-8")
@@ -468,15 +470,17 @@ $ErrorActionPreference='Stop'
 $child=$env:RF_TEST_CHILD;$parent=$env:RF_TEST_PARENT
 $configPath=$env:RF_TEST_CONFIG
 $config=Get-Content $configPath -Raw|ConvertFrom-Json -AsHashtable
-$selection=@{}
-if ($env:RF_TEST_CONFIG -cne (Join-Path $child 'run_config.json')) {$selection.PrivateWorkerConfiguration=$true}
+$dispatch=Join-Path $child 'unexpected_dispatch.json'
 $context=Initialize-RfStoreSimionPreparedContinuation -ManifestPath (Join-Path $parent 'run_manifest.json') `
  -RunDir $child -PythonExe $env:RF_TEST_PYTHON -RepositoryRoot $PWD `
- -RunConfig $config -RunConfigPath $configPath -CaseName $env:RF_TEST_CASE @selection `
+ -RunConfig $config -RunConfigPath $configPath -CaseName $env:RF_TEST_CASE -PrivateWorkerConfiguration `
  -InputNames @('resolved_design','particle_table','simion_program_source','numerical_contract','simion_layout_template_iob','simion_layout_template_con') `
- -BatchPlanPath (Join-Path $child 'inputs/simion_execution_batch_plan.json') -DispatchPlanPath 'unused'
+ -BatchPlanPath (Join-Path $child 'inputs/simion_execution_batch_plan.json') -DispatchPlanPath $dispatch -TrajectoryRetentionClass $config.artifact_retention.class
 try{
- if(-not$context.all_reused-or$context.units.Count-ne2){throw 'Real initialization lost completed units'}
+ if(-not$context.all_reused-or$context.units.Count-ne2-or(Test-Path -LiteralPath $dispatch)){throw 'Real initialization lost completed units or started dispatch'}
+ foreach($unit in $context.units.Values){
+  if($unit.terminal_outputs.Count-ne5-or@($unit.terminal_outputs.path -match 'trajectory_samples__batch_.*\.parquet$').Count-ne1){throw 'Original receipt and its four outputs were not retained'}
+ }
  $blocked=$false
  try{$handle=[IO.File]::Open((Join-Path $parent 'run_manifest.json'),[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::ReadWrite);$handle.Dispose()}
  catch{$blocked=$true}
@@ -490,6 +494,15 @@ try{
                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertIn("INITIALIZATION=PASS", result.stdout)
+                trajectory = parent / "results/trajectory_samples__batch_02.parquet"
+                self.assertEqual([row["particle_id"] for row in read_trajectory(trajectory)], [1])
+                sealed_trajectory = trajectory.read_bytes()
+                try:
+                    trajectory.write_bytes(sealed_trajectory[:-1] + bytes([sealed_trajectory[-1] ^ 1]))
+                    with self.assertRaisesRegex(ContractError, "hash differs"):
+                        prepare()
+                finally:
+                    trajectory.write_bytes(sealed_trajectory)
                 for changed in ("simion_layout_template_iob", "simion_layout_template_con"):
                     path = child / "inputs" / f"{changed}.json"
                     path.write_text("changed native layout", encoding="utf-8")

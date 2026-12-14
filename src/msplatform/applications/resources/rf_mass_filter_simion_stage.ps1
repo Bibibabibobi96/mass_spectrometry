@@ -405,7 +405,7 @@ $runConfig.inputs.simion_fly_physics=Join-Path $inputDir 'simion_fly_physics.jso
         $continuation=Initialize-RfStoreSimionPreparedContinuation -ManifestPath $ContinuationPredecessorManifestPath `
             -RunDir $package.artifact_run_dir `
             -PythonExe $python -RepositoryRoot $repoRoot -RunConfig $runConfig -RunConfigPath $runConfigPath `
-            -PrivateWorkerConfiguration -CaseName 'mass_filter_reference' -BatchPlanPath $batchPlan -DispatchPlanPath $dispatchPlan `
+            -PrivateWorkerConfiguration -TrajectoryRetentionClass $trajectoryRetention -CaseName 'mass_filter_reference' -BatchPlanPath $batchPlan -DispatchPlanPath $dispatchPlan `
             -InputNames @('resolved_design','particle_table','simion_field_identity',
                 'simion_program_source','simion_rf_drive_kernel','simion_iob_builder','simion_gem','simion_gem_include','simion_fly2','source_states',
                 'simion_layout_template_iob','simion_layout_template_con')

@@ -257,7 +257,8 @@ $ErrorActionPreference='Stop'
 $script:calls=0
 function Initialize-RfStoreSimionPreparedContinuation {
  param($ManifestPath,$RunDir,$CaseName,$InputNames,$BatchPlanPath,$DispatchPlanPath,
-       $PythonExe,$RepositoryRoot,$RunConfig,$RunConfigPath,[switch]$PrivateWorkerConfiguration)
+       $PythonExe,$RepositoryRoot,$RunConfig,$RunConfigPath,$TrajectoryRetentionClass,[switch]$PrivateWorkerConfiguration)
+ if($TrajectoryRetentionClass-cne$trajectoryRetention){throw 'Continuation did not use the already selected retention class'}
  if(-not$PrivateWorkerConfiguration-or$RunConfigPath-cne$privateDraft){throw 'Continuation did not consume the private configuration'}
  if($ManifestPath-cne'parent/run_manifest.json'-or$RunDir-cne$env:RF_TEST_TEMP){throw 'Wrong predecessor or physical owner'}
  foreach($name in @('resolved_design','particle_table','simion_program_source','simion_rf_drive_kernel','simion_iob_builder','simion_gem','simion_fly2','source_states')){
@@ -273,7 +274,7 @@ function Initialize-RfStoreSimionPreparedContinuation {
 $ContinuationPredecessorManifestPath='parent/run_manifest.json';$package=@{artifact_run_dir=$env:RF_TEST_TEMP}
 $artifactRoot=Join-Path $env:RF_TEST_TEMP 'artifacts/components/rf_multipole_ion_optics'
 $privateDraft=Join-Path $env:RF_TEST_TEMP 'rf_run_configuration.json'
-$python='unused';$repoRoot=$PWD;$runConfig=@{};$runDir='alias'
+$python='unused';$repoRoot=$PWD;$runConfig=@{artifact_retention=@{class='solver_review'}};$runDir='alias'
 $package.configuration_contribution=$privateDraft
 $batchPlan=Join-Path $env:RF_TEST_TEMP 'batches.json';$dispatchPlan=Join-Path $env:RF_TEST_TEMP 'dispatch.json'
 foreach($runner in @('src/msplatform/applications/resources/rf_interface_simion_stage.ps1','src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1')){
@@ -291,7 +292,13 @@ foreach($runner in @('src/msplatform/applications/resources/rf_interface_simion_
  $bindings=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.IfStatementAst]-and
   $n.Extent.Text.StartsWith('if($ContinuationPredecessorManifestPath)')},$true))
  if($bindings.Count-ne1){throw 'Recovery has no unique normal-entry binding'}
+ $retention=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-ceq'$trajectoryRetention'},$true)
+ . ([scriptblock]::Create($retention.Extent.Text))
  . ([scriptblock]::Create($bindings[0].Extent.Text))
+ $waveRetention=@(foreach($table in $ast.FindAll({param($n)$n-is[Management.Automation.Language.HashtableAst]},$true)){
+  foreach($pair in $table.KeyValuePairs){if($pair.Item1.Extent.Text-ceq'TrajectoryRetentionClass'){& ([scriptblock]::Create($pair.Item2.Extent.Text))}}
+ })
+ if($waveRetention.Count-ne1-or$waveRetention[0]-cne$trajectoryRetention){throw 'Continuation and wave retention differ'}
  if(-not$continuation.all_reused-or$batchPlanDocument.batch_count-ne2){throw 'CLI did not use recovered partition'}
 }
 if($script:calls-ne2){throw 'Shared recovery not called'}
