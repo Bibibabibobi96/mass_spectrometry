@@ -163,6 +163,9 @@ XLSX 接收人工导出。严格配对使用相同粒子 ID，并区分
 `--require-paired-particle-ids`，导入器自动编号不能用于配对。真实ID按输入顺序传给
 [公共峰函数](../../../../../tests/analysis/README.md)，不排序或取共同命中交集。Formal验证与跨求解器诊断
 已由各自入口声明配对并验证来源；五质量分析继续只消费分布指标，不把每物种局部ID与混合束全局ID自动配对。
+配对时，双方都有的有限初态数值必须逐粒子一致；任一共同列冲突即拒绝配对。
+缺少初态字段或观测值时，仍可按原始 ID 比较 TOF，但不发布共源映射。仅当双方记录的初始 X/Y/Z 与能量完整且一致时，
+才发布共源映射；这些数值的一致不等于验证了时钟、参考系或完整的六维初态。
 
 `msplatform oa-peak single` 和 `msplatform oa-peak compare` 的结果在 `metrics.analysis_metadata` 登记
 `common_gaussian_kde_nominal_mass_v1`：既有`mass_grid_Da`及质量指标仍按

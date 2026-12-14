@@ -58,6 +58,38 @@ class PeakComparisonStoreTests(unittest.TestCase):
             with self.assertRaises((ValueError,AssertionError)):
                 read_comparison_table(run,report['comparison_spectra_product'],product='spectra')
 
+    def test_paired_mapping_never_borrows_a_conflicting_or_unrecorded_source(self):
+        from msplatform.analysis.single_reflection_peak_analysis import SOURCE_COLUMNS, compare_peak_frames
+        from msplatform.applications.oa_peak_analysis import load_contract
+
+        z = np.arange(-2., 3.)
+        left = pd.DataFrame(dict(particle_id=[1, 2, 3, 4, 5], tof_us=72 + .001*z + .0001*z**2,
+                                 initial_x_mm=.1*z, initial_y_mm=.2*z, initial_z_mm=z, initial_energy_eV=5+.1*z))
+        original_id_import = {"particle_id_generated": False}
+        settings = load_contract()[1]
+
+        def compare(right, *, paired=True):
+            result = compare_peak_frames(left, right, 524., settings, left_import=original_id_import,
+                right_import=original_id_import, left_label="left", right_label="right",
+                paired_particle_ids_required=paired)
+            return result[4], result[8]
+
+        self.assertIsNotNone(compare(left)[1])
+        for column in sorted(SOURCE_COLUMNS):
+            changed = left.copy()
+            changed[column] = changed[column].to_numpy()[::-1]
+            with self.subTest(column=column), self.assertRaisesRegex(ValueError, column):
+                compare(changed)
+        mismatch = left.drop(columns="initial_energy_eV").assign(initial_z_mm=z[::-1])
+        with self.assertRaisesRegex(ValueError, "initial_z_mm"):
+            compare(mismatch)
+        self.assertEqual(compare(mismatch, paired=False)[0]["sample_relationship"], "independent_runs")
+        for partial in (left.drop(columns="initial_z_mm"), left.assign(initial_z_mm=np.nan)):
+            paired, source = compare(partial)
+            self.assertIn("paired_tof_difference", paired)
+            self.assertNotIn("source_mapping", paired)
+            self.assertIsNone(source)
+
     def test_request_rejects_bad_pairing(self):
         with self.assertRaises(ValueError):
             OaPeakComparisonRequest(Path('a'),Path('b'),524.,bootstrap_resamples=1)

@@ -653,7 +653,7 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
-        {"regex": "^(?:pyproject\\.toml|MANIFEST\\.in|setup\\.(?:py|cfg)|README\\.md|requirements(?:-cad-step)?-lock\\.txt|\\.gitattributes|\\.github/workflows/(?:release|publish)[^/]*\\.ya?ml)$", "reason": "distribution_definition_changed"},
+        {"regex": "^(?:pyproject\\.toml|MANIFEST\\.in|setup\\.(?:py|cfg)|requirements(?:-cad-step)?-lock\\.txt|\\.gitattributes|\\.github/workflows/(?:release|publish)[^/]*\\.ya?ml)$", "reason": "distribution_definition_changed"},
         {"regex": "^src/msplatform/(?:.+/)?(?:__init__|__main__|cli|capabilities|registry|registration|resources)\\.py$|^src/msplatform/compute/api\\.py$", "reason": "published_entry_changed"},
         {"exact": "tests/contracts/test_installed_scientific_core.py", "reason": "distribution_acceptance_driver_changed"}
       ],

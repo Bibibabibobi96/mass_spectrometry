@@ -150,6 +150,20 @@ def compare_peak_frames(left_frame: pd.DataFrame, right_frame: pd.DataFrame,
     ):
         raise ValueError("Paired comparison forbids generated particle_id values")
 
+    source_frame: pd.DataFrame | None = None
+    if paired_particle_ids_required:
+        shared = SOURCE_COLUMNS.intersection(left_frame.columns, right_frame.columns)
+        complete = shared == SOURCE_COLUMNS
+        for column in sorted(shared):
+            left = left_frame[column].to_numpy(dtype=float, na_value=np.nan)
+            right = right_frame[column].to_numpy(dtype=float, na_value=np.nan)
+            comparable = np.isfinite(left) & np.isfinite(right)
+            if np.any(left[comparable] != right[comparable]):
+                raise ValueError(f"Paired comparison recorded initial conditions differ: {column}")
+            complete = complete and bool(comparable.all())
+        if complete:
+            source_frame = right_frame
+
     left_metrics, left_spectra = compute_peak_metrics(
         left_frame["tof_us"].to_numpy(), nominal_mass_Da, settings,
         include_result_metadata=True,
@@ -235,11 +249,6 @@ def compare_peak_frames(left_frame: pd.DataFrame, right_frame: pd.DataFrame,
             ),
             "max_abs_ns": float(np.max(np.abs(paired_tof_delta_ns))),
         }
-    source_frame: pd.DataFrame | None = None
-    if paired_particle_ids_required and SOURCE_COLUMNS.issubset(right_frame.columns):
-        source_frame = right_frame
-    elif paired_particle_ids_required and SOURCE_COLUMNS.issubset(left_frame.columns):
-        source_frame = left_frame
     left_source_arrays: dict[str, np.ndarray] | None = None
     right_source_arrays: dict[str, np.ndarray] | None = None
     if source_frame is not None:

@@ -91,7 +91,9 @@ def compare_particle_trajectories(request: OaTrajectoryComparisonRequest, *, art
         verify = held.enter_context(guarded_input_records(records.values()))
         report = json.loads(Path(request.arrivals_report['path']).read_text(encoding='utf-8-sig'))
         verify()
-        reference = report['source_mapping_product']
+        reference = report.get('source_mapping_product')
+        if not isinstance(reference, dict):
+            raise ValueError('trajectory comparison requires an explicit paired source mapping product')
         paired = dict(reference, path=str(Path(request.arrivals_report['path']).parent/PAIRED_FILENAME))
         verify_paired = held.enter_context(guarded_input_records((paired,)))
         records['particle_pairing/'+PAIRED_FILENAME] = paired

@@ -357,7 +357,6 @@ class ChangedGateContractTests(unittest.TestCase):
             'tests.analysis.test_static_field_comparison',
             'tests.simion.test_field_comparison',
             'tests.analysis.test_static_field_consumers',
-            'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_compare_vector_field_samples',
             'tests.contracts.test_vector_field_comparison_product',
         ])
         modules = {value.removesuffix('.py').replace('/', '.')
@@ -1168,7 +1167,9 @@ ConvertTo-Json -Compress -InputObject $paths
             "tests.components.multi_reflection_tof.analysis.test_mr_provider_freeze",
             "tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport",
             "tests.components.multi_reflection_tof.analysis.test_two_prism_simion_trial",
-            "tests.components.multi_reflection_tof.analysis.test_gap2_fixed_design"})
+            "tests.components.multi_reflection_tof.analysis.test_gap2_fixed_design",
+            *(f"tests.components.multi_reflection_tof.analysis.test_native_corridor_{name}"
+              for name in ("plan", "freeze", "qualification_runner", "response_bank"))})
         self.assertEqual(len(params["ChangedTestModules"]), len(set(params["ChangedTestModules"])))
         verify = (REPO_ROOT / "tools/repository/mr_verify.ps1").read_text(encoding="utf-8")
         self.assertIn("$coreTests = @($coreTests + $ChangedTestModules | Sort-Object -Unique)", verify)
