@@ -156,6 +156,7 @@ def run_observed_process(
     operation_id: str | None = None,
     _native_work_session: Any = None,
     child_owns_host_grants: bool = False,
+    require_store_worker_ack: bool = False,
 ) -> dict[str, Any]:
     """Execute one explicit process under the unchanged owner, without a timeout.
 
@@ -170,6 +171,10 @@ def run_observed_process(
         window_style=window_style, child_owns_host_grants=child_owns_host_grants)
     from msplatform.execution.native_artifact_controls import current_native_artifact_scope
     scope = current_native_artifact_scope()
+    if type(require_store_worker_ack) is not bool or require_store_worker_ack and scope is None:
+        raise ValueError("Store worker ACK requires an opted-in protected process")
+    if require_store_worker_ack:
+        request["require_store_worker_ack"] = True
     if child_owns_host_grants and scope is None:
         raise ValueError("A grant-owning child requires the protected native Store scope")
     if scope is not None:
@@ -201,6 +206,7 @@ def _invoke_process_owner(context, request, resource_name, interpret):
     command = [str(context.powershell_executable), "-NoLogo", "-NoProfile", "-NonInteractive",
                "-File", str(resource_path(resource_name))]
     child_environment = dict(os.environ)
+    child_environment.pop("MSPLATFORM_STORE_WORKER_ACK_PIPE", None)
     child_environment["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"] = str(context.host_state_path)
     child_environment["SIMULATION_PYTHON_EXE"] = str(context.python_executable)
     payload = json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8")
@@ -271,6 +277,7 @@ def _read_native_control_json(path):
 
 def _invoke_native_artifact_owner(context, request, scope, interpret, resource_name, *, stage_writer=None):
     """Handshake with the existing process owner before permitting native launch."""
+    from msplatform.contracts.native_process_receipt import same_process_creation_time
     from msplatform.storage.native_control_evidence import acquired_host_owner, reconcile_native_receipt
     work = Path(scope["work_directory"])
     if not work.is_absolute() or not work.is_dir():
@@ -280,18 +287,29 @@ def _invoke_native_artifact_owner(context, request, scope, interpret, resource_n
     paths = {name: str(prefix.with_suffix("." + name + ".json")) for name in ("host", "ack", "worker", "worker-ack", "receipt")}
     if request.get('containment') == 'windows_job_v1':
         paths['job_owner'] = str(prefix.with_suffix('.job-owner.json'))
-    def publish(name, data):
+    require_ack = request.get("require_store_worker_ack") is True
+
+    def publish(name, data, *, authorize=False):
         path = Path(paths[name])
         temporary = path.with_suffix(path.suffix + ".tmp")
+        install = os.rename if require_ack else os.replace  # Windows rename never replaces a decision.
         temporary.write_text(json.dumps(data), encoding="utf-8")
         for attempt in range(100):
             try:
-                os.replace(temporary, path)
+                if authorize:
+                    with acknowledgement_lock:
+                        if "error" in outcome:
+                            raise outcome["error"]
+                        if process.poll() is not None or control.closed:
+                            raise ValueError("Store worker bridge or control pipe closed before acknowledgement")
+                        install(temporary, path)
+                else:
+                    install(temporary, path)
                 break
-            except PermissionError:
-                if attempt == 99:
+            except PermissionError as error:
+                if (authorize and error is outcome.get("error")) or attempt == 99:
                     raise
-                time.sleep(0.02)
+                time.sleep(0.02)  # Never hold the acknowledgement lock while retrying.
     request = dict(request, native_artifact={"nonce": nonce, "parent_pid": os.getpid(), **paths})
     command = [str(context.powershell_executable), "-NoLogo", "-NoProfile", "-NonInteractive",
                "-File", str(resource_path(resource_name))]
@@ -300,14 +318,45 @@ def _invoke_native_artifact_owner(context, request, scope, interpret, resource_n
     for name in ('MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN', 'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID',
                  'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE'):
         environment.pop(name, None)
+    # Only the opted-in owner retains the request pipe as out-of-band cancellation.
+    environment.pop("MSPLATFORM_STORE_WORKER_ACK_PIPE", None)
+    if require_ack:
+        environment["MSPLATFORM_STORE_WORKER_ACK_PIPE"] = "1"
     process = subprocess.Popen(command, cwd=resource_path(resource_name).parent, env=environment,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    control = process.stdin if require_ack else None
+    if require_ack:
+        process.stdin = None  # communicate() must not close the live control pipe.
     outcome = {}
+    acknowledgement_lock = threading.Lock() if require_ack else None
+
+    def close_control(error=None):
+        if control is not None:
+            with acknowledgement_lock:
+                try:
+                    control.close()
+                except OSError as close_error:
+                    if error is not None:
+                        error.add_note(f"Store worker control pipe close failed: {close_error}")
+
     def communicate():
         try:
-            outcome["result"] = process.communicate(json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8"))
+            payload = json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            if control is not None:
+                control.write(payload + b"\n")
+                control.flush()
+                payload = None
+            outcome["result"] = process.communicate(payload)
         except BaseException as error:
-            outcome["error"] = error
+            if require_ack:
+                with acknowledgement_lock:
+                    outcome["error"] = error
+                close_control(error)
+                _finish_bridge_after_failure(process, error)
+            else:
+                outcome["error"] = error
+        finally:
+            close_control()
     thread = threading.Thread(target=communicate, daemon=True)
     thread.start()
     binding_id = None
@@ -322,6 +371,10 @@ def _invoke_native_artifact_owner(context, request, scope, interpret, resource_n
                 if host.get("nonce") != nonce or host.get("inherited") is not False:
                     raise ValueError("native host handshake identity differs or is inherited")
                 owner = acquired_host_owner(context.host_state_path, host["token"])
+                if require_ack and (owner["pid"] != process.pid or host.get("owner_pid") != process.pid
+                        or type(host.get("owner_started")) is not int
+                        or not same_process_creation_time(str(int(owner["started"])), str(host["owner_started"]))):
+                    raise ValueError("Store worker bridge differs from the acquired host owner")
                 common = dict(host_state_path=context.host_state_path, host_token=host["token"], host_owner=owner,
                               claim_ids=scope["claim_ids"], reservation_ids=scope["reservation_ids"])
                 if stage_writer is not None:
@@ -355,7 +408,9 @@ def _invoke_native_artifact_owner(context, request, scope, interpret, resource_n
                     if worker.get("registration") == "registered":
                         scope["store"].record_native_worker(binding_id, process_id=worker["process_id"],
                             started_at_utc_ticks=worker["started_at_utc_ticks"])
-                    elif worker.get("registration") != "quick_exit":
+                    elif worker.get("registration") == "denied" and require_ack:
+                        raise ValueError(f"Store worker startup denied: {worker.get('error')}")
+                    elif worker.get("registration") != "quick_exit" or require_ack:
                         raise ValueError("native registration status differs")
                 worker_recorded = True
                 if updated:
@@ -365,16 +420,31 @@ def _invoke_native_artifact_owner(context, request, scope, interpret, resource_n
                         acknowledgement.update(process_id=worker['process_id'],
                             started_at_utc_ticks=worker['started_at_utc_ticks'],
                             job_started_at_utc_ticks=worker['job_started_at_utc_ticks'])
-                    publish('worker-ack',acknowledgement)
+                    if require_ack:
+                        actual_started = worker.get("actual_started_at_utc_ticks")
+                        if type(actual_started) is not int or actual_started <= 0:
+                            raise ValueError("Store worker has no original launch creation identity")
+                        acknowledgement.update(process_id=worker["process_id"], started_at_utc_ticks=actual_started)
+                    publish('worker-ack',acknowledgement,authorize=require_ack)
             time.sleep(0.02)
     except BaseException as error:
         failure = error
     if failure is not None:
         # Failure before launch denies the ACK; failure after launch leaves the
         # binding active. The owner drains the native process before returning.
-        if binding_id is None:
-            publish("ack", {"nonce": nonce, "error": str(failure)})
-        publish("worker-ack", {"nonce": nonce, "error": str(failure)})
+        if require_ack:
+            try:
+                name = "ack" if binding_id is None else "worker-ack"
+                if not Path(paths[name]).exists():  # Never overwrite positive authority.
+                    publish(name, {"nonce": nonce, "binding_id": binding_id, "error": str(failure)})
+            except (OSError, ValueError) as denial_error:
+                failure.add_note(f"Store worker denial publication failed: {denial_error}")
+            finally:
+                close_control(failure)
+        else:
+            if binding_id is None:
+                publish("ack", {"nonce": nonce, "error": str(failure)})
+            publish("worker-ack", {"nonce": nonce, "error": str(failure)})
     thread.join()
     if failure is not None:
         raise failure

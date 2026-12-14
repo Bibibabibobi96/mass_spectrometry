@@ -1002,6 +1002,53 @@ function Write-RepositoryProcessStartObservation {
   Write-ResourceUsage -Usage $usage -Path $Observation.usage_path
 }
 
+function Assert-RepositoryStoreWorkerAckIdentity {
+  param($Ack,[string]$Nonce,[string]$BindingId,[int]$ProcessId,[long]$Started)
+  if($Ack-isnot[Collections.IDictionary]-or$Ack.Contains('error')-or
+    $Ack.nonce-isnot[string]-or$Ack.nonce-cne$Nonce-or$Ack.binding_id-isnot[string]-or$Ack.binding_id-cne$BindingId-or
+    ($Ack.process_id-isnot[int]-and$Ack.process_id-isnot[long])-or$Ack.process_id-le0-or$Ack.process_id-ne$ProcessId-or
+    ($Ack.started_at_utc_ticks-isnot[int]-and$Ack.started_at_utc_ticks-isnot[long])-or
+    $Ack.started_at_utc_ticks-le0-or$Ack.started_at_utc_ticks-ne$Started){
+    throw 'Store worker acknowledgement denies or differs from the original worker.'
+  }
+}
+
+function Assert-RepositoryStoreWorkerAcknowledged {
+  param([Parameter(Mandatory)][long]$Started)
+  $start=$env:MSPLATFORM_STORE_WORKER_ACK|ConvertFrom-Json -AsHashtable
+  Remove-Item Env:MSPLATFORM_STORE_WORKER_ACK -ErrorAction Stop
+  if($start.nonce-cnotmatch'^[a-f0-9]{32}$'-or-not$start.binding_id-or$Started-le0){
+    throw 'Invalid Store worker launch capability.'
+  }
+  $controller=Get-Process -Id ([int]$start.parent_pid) -ErrorAction Stop
+  $owner=$null
+  try{
+    $owner=Get-Process -Id ([int]$start.owner_pid) -ErrorAction Stop
+    if($controller.SafeHandle.IsInvalid-or$owner.SafeHandle.IsInvalid-or
+      $controller.StartTime.ToUniversalTime().Ticks-ne$start.parent_started-or
+      $owner.StartTime.ToUniversalTime().Ticks-ne$start.owner_started){
+      throw 'Store worker controller or host owner creation identity differs.'
+    }
+    while(-not($controller.HasExited-or$owner.HasExited)){
+      if(Test-Path -LiteralPath $start.worker_ack -PathType Leaf){
+        $ack=Get-Content -LiteralPath $start.worker_ack -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+        Assert-RepositoryStoreWorkerAckIdentity $ack $start.nonce $start.binding_id $PID $Started
+        if($controller.HasExited-or$owner.HasExited){break}
+        return
+      }
+      if(Test-Path -LiteralPath $start.worker -PathType Leaf){
+        $worker=Get-Content -LiteralPath $start.worker -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+        if($worker.registration-ceq'denied'){throw 'Store worker startup was denied.'}
+      }
+      Start-Sleep -Milliseconds 30
+    }
+    throw 'Controller or host owner exited before Store worker acknowledgement.'
+  }finally{
+    if($null-ne$owner){$owner.Dispose()}
+    $controller.Dispose()
+  }
+}
+
 function Invoke-ResourceBudgetedProcess {
   [CmdletBinding()]
   param(
@@ -1012,7 +1059,7 @@ function Invoke-ResourceBudgetedProcess {
     [switch]$RequireImmutableInputDrain,
     [string]$WindowStyle='Hidden',
     $ProcessObservationMetadata=$null,[scriptblock]$OnStarted=$null,[scriptblock]$OnStartFailure=$null,
-    [string]$TrackedScratch=''
+    [scriptblock]$OnPendingStartFailure=$null,[string]$TrackedScratch=''
   )
   Assert-RepositoryProcessObservationMetadata -Metadata $ProcessObservationMetadata -UsagePath $UsagePath
   if(@('Hidden','Normal')-cnotcontains$WindowStyle){throw 'window_style requires exactly Hidden or Normal'}
@@ -1039,7 +1086,9 @@ function Invoke-ResourceBudgetedProcess {
   $failure=$null;$rootExitConfirmed=$false;$rootReturnCode=$null;$rootProcessStartedAtUtcTicks=$null
   $trackedProcessIds=@([int]$process.Id);$trackedProcessStartedAtUtcTicks=@{}
   $observation.root_process_id=[int]$process.Id;$observation.root_process_started_at_utc_ticks=$null
+  $startupPending=$null-ne$OnPendingStartFailure;$startupHandle=$null
   try{
+    if($startupPending){$startupHandle=$process.SafeHandle}
     try{$rootProcessStartedAtUtcTicks=[int64]$process.StartTime.ToUniversalTime().Ticks}
     catch{
       $identityFailure=$_
@@ -1054,6 +1103,7 @@ function Invoke-ResourceBudgetedProcess {
     $trackedProcessIds=@([int]$process.Id)
     $trackedProcessStartedAtUtcTicks=@{([string]$process.Id)=$rootProcessStartedAtUtcTicks}
     if($null-ne$OnStarted){& $OnStarted $process $rootProcessStartedAtUtcTicks}
+    $startupPending=$false
     $processSpecification=[pscustomobject]@{file_path=$FilePath}
     $danger=$false;$managedActive=$true
     while($managedActive){
@@ -1103,7 +1153,13 @@ function Invoke-ResourceBudgetedProcess {
         Write-Warning "RESOURCE_OBSERVATION_WARNING=finalization_failed ERROR=$($_.Exception.Message)" -WarningAction Continue
       }
     }
-  }catch{$failure=$_}finally{
+  }catch{
+    $failure=$_
+    if($startupPending){
+      try{& $OnPendingStartFailure $process $startupHandle $failure.Exception.Message}
+      catch{$failure.Exception.Data['startup_denial_error']=$_.Exception.Message}
+    }
+  }finally{
     # Observation failure must not return the caller's input guards while this
     # directly owned root still writes. This handle does not attest descendants.
     if(-not$rootExitConfirmed){

@@ -9,7 +9,6 @@ from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
-import time
 from typing import Any, Mapping
 
 from msplatform.contracts.native_process_receipt import same_process_creation_time, validate_writer_completion
@@ -290,24 +289,15 @@ def require_active_store_worker(store_root: Path, store_run_id: str, operation_i
         process_id: int, started: int | None = None, *, label: str) -> dict:
     """Read the existing exact Store/host writer registration; never acquire a grant."""
     database = Path(store_root).resolve(strict=True) / 'catalog.sqlite'
-    row = None
-    # Common process_owner records the worker before acknowledging launch. Allow
-    # only that bounded initial registration handoff, never native work meanwhile.
-    deadline = time.monotonic() + 5.0
-    while row is None:
-        with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as db:
-            rows = db.execute('''SELECT host_state_path,host_token,host_owner,worker_started
-                FROM native_bindings WHERE run_id=? AND operation_id=? AND worker_pid=?
-                AND state='active' ''',
-                (store_run_id, operation_id, process_id)).fetchall()
-        if len(rows) > 1:
-            raise ValueError('ambiguous '+label+' active worker')
-        row = rows[0] if rows else None
-        if row is None:
-            if time.monotonic() >= deadline:
-                raise ValueError(label+' has no exact active Store worker')
-            time.sleep(.03)
-    state, token, owner, birth = row
+    with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as db:
+        rows = db.execute("""SELECT host_state_path,host_token,host_owner,worker_started
+            FROM native_bindings WHERE run_id=? AND operation_id=? AND worker_pid=? AND state='active' """,
+            (store_run_id, operation_id, process_id)).fetchall()
+    if not rows:
+        raise ValueError(label+' has no exact active Store worker')
+    if len(rows) != 1:
+        raise ValueError('ambiguous '+label+' active worker')
+    state, token, owner, birth = rows[0]
     if started is not None and not same_process_creation_time(str(birth),str(started)):
         raise ValueError(label+' worker creation identity differs')
     host=validate_host_binding(Path(state),token,json.loads(owner))['record']

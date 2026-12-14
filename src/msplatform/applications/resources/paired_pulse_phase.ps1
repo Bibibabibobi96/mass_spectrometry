@@ -3,20 +3,21 @@ param([Parameter(Mandatory)][string]$PhaseSpec,[Parameter(Mandatory)][string]$Py
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $packageRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-# Store-bound exact worker identity is mandatory before creating files or native work.
+$executionResources=Join-Path $packageRoot 'execution/resources'
+. (Join-Path $executionResources 'resource_process_support.ps1')
+# Wait in this original root, before invoking Python or any scientific child.
 $started=(Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks
+Assert-RepositoryStoreWorkerAcknowledged -Started $started
 $authenticatedSpec=& $Python -I -B -c 'import json,sys;from pathlib import Path;from msplatform.execution.paired_pulse_worker import authenticate_phase;print(json.dumps(authenticate_phase(Path(sys.argv[1]),int(sys.argv[2]),int(sys.argv[3]))))' $PhaseSpec $PID $started
 if($LASTEXITCODE-ne0){throw 'Paired pulse requires its exact active managed Store phase capability.'}
 $spec=$authenticatedSpec|ConvertFrom-Json -AsHashtable -Depth 100
 $env:MASS_SPECTROMETRY_PAIRED_PULSE_PHASE_SPEC=$PhaseSpec
 $Phase=[string]$spec.phase;$RunId=[string]$spec.run_id;$Request=[string]$spec.request
 $RepoRoot=[string]$spec.repository_root;$SimionExe=[string]$spec.simion_exe
-$executionResources=Join-Path $packageRoot 'execution/resources'
 . (Join-Path $executionResources 'run_artifact_support.ps1')
 $hostContext=$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON|ConvertFrom-Json -AsHashtable
 $pathContext=@{host_resource_state_path=[string]$hostContext.host_state_path;execution_root=$env:MASS_SPECTROMETRY_EXECUTION_ROOT}
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
-. (Join-Path $executionResources 'resource_process_support.ps1')
 . (Join-Path $packageRoot 'adapters/simion/resources/short_pa_path_support.ps1')
 . (Join-Path $executionResources 'dependencies.ps1')
 . (Join-Path $packageRoot 'adapters/simion/resources/frontend_flight_support.ps1')

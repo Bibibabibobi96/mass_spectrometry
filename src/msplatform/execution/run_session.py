@@ -437,8 +437,9 @@ class RunSession:
                     immutable_input_records: Sequence[Mapping[str, Any]] = (),
                     window_style: str = "Hidden",
                     run_in_native_work: bool = False,
-                    child_owns_host_grants: bool = False) -> dict[str, Any]:
-        """Run one declared operation, optionally metering its existing private scratch."""
+                    child_owns_host_grants: bool = False,
+                    require_store_worker_ack: bool = False) -> dict[str, Any]:
+        """Run one declared operation with optional Store-bound worker admission."""
         if type(run_in_native_work) is not bool:
             raise ValueError("run_in_native_work requires a boolean")
         if run_in_native_work and limits is None:
@@ -497,6 +498,8 @@ class RunSession:
                 protected["_native_work_session"] = self
             if child_owns_host_grants:
                 protected["child_owns_host_grants"] = True
+            if require_store_worker_ack is not False:
+                protected["require_store_worker_ack"] = require_store_worker_ack
             receipt = run_observed_process(self.context, executable=executable, arguments=arguments,
                 working_directory=working_directory, run_directory=self.artifact_run_dir,
                 stdout_path=stdout, stderr_path=stderr, usage_path=usage,

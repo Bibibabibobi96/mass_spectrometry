@@ -243,7 +243,7 @@ def _execute(session: RunSession, *, request_path, request_record, resource_reco
             arguments=['-NoLogo','-NoProfile','-NonInteractive','-File',resource['path'],
                        '-PhaseSpec',str(path),'-Python',str(session.context.python_executable)],
             role=role,stage=stage,limits={'transient_run_directory_bytes':committed_new_bytes},
-            immutable_input_records=immutable)
+            immutable_input_records=immutable,require_store_worker_ack=True)
         if name != 'comsol' or adopt:
             session.run_process('pulse_'+name, **launch)
             return

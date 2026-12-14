@@ -37,6 +37,9 @@ class PairedOwnerRecoveryTests(unittest.TestCase):
         self.script = self.root / "paired_pulse_phase.ps1"
         self.script.write_text(r'''param($PhaseSpec,$Python)
 $ErrorActionPreference='Stop'
+. '__PROCESS_SUPPORT__'
+$started=(Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks
+Assert-RepositoryStoreWorkerAcknowledged -Started $started
 $spec=Get-Content $PhaseSpec -Raw|ConvertFrom-Json -AsHashtable
 $run=$env:MASS_SPECTROMETRY_RUN_DIRECTORY
 if((Split-Path -Leaf $run)-cne$spec.run_id){throw 'run identity differs'}
@@ -68,7 +71,8 @@ $receipt=@{operations=@();resource_releases=@();writer_completion_unknown=$false
 [IO.File]::WriteAllText((Join-Path $run ('results/paired_pulse_'+$spec.phase+'_native_completion.json')),($receipt|ConvertTo-Json -Depth 20 -Compress))
 [IO.File]::WriteAllText((Join-Path $run 'results/inert.rows.csv'),"particle_id,state`n41,terminal`n")
 if($env:INERT_FAILURE){exit 7}
-'''.replace('__REPO__', str(Path(__file__).resolve().parents[3])),encoding='utf-8')
+'''.replace('__REPO__', str(Path(__file__).resolve().parents[3])).replace(
+            '__PROCESS_SUPPORT__', str(resource_path('resource_process_support.ps1'))),encoding='utf-8')
         from tests.assembly.paired_accelerator.test_paired_pulse_current_static_source import PairedPulseCurrentStaticTests
         witness = PairedPulseCurrentStaticTests()
         self.addCleanup(witness.doCleanups)
