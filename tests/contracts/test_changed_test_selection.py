@@ -1964,7 +1964,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
                     self.assertIn("tests/contracts/test_scientific_core_boundaries.py", common)
 
     def test_current_mass_spectrum_pipeline_selects_its_actual_product_consumers(self) -> None:
-        paths = ('src/msplatform/analysis/spectra/mass_spectrum.py',
+        paths = ('src/msplatform/analysis/spectra/calibration.py', 'src/msplatform/analysis/spectra/mass_spectrum.py',
                  'src/msplatform/applications/mass_spectrum.py', 'src/msplatform/results/mass_spectrum.py')
         expected = {'tests/contracts/test_historical_mass_analysis.py',
                     'tests/contracts/test_mass_spectrum_products.py',
