@@ -475,6 +475,7 @@ function Get-GateChangedTests {
         [Parameter(Mandatory)][string]$RepoRoot,
         [string]$PythonExe,
         [object[]]$ConsumerRoutes = @(),
+        [Collections.IDictionary]$ChangedStatus = @{},
         [switch]$FullScope
     )
     if ($null -eq $Route.PSObject.Properties['test_selection']) { return $null }
@@ -578,6 +579,19 @@ function Get-GateChangedTests {
         $partition = $Route.repository_gate_partition
         $preservesOwner = [string]$selection.module_parameter -cne [string]$partition.parameter
     }
+    # A complete partitioned owner must replace Core for changed source identity.
+    # An existing explicit path without a Git status does not establish an addition.
+    $ownerFallback = -not $FullScope -and $preservesOwner -and $Route.command.runner -ceq 'powershell' -and
+        $null -ne $Route.PSObject.Properties['repository_gate_partition'] -and
+        $null -ne $Route.PSObject.Properties['repository_gate_command'] -and
+        $Route.repository_gate_command.parameters.PSObject.Properties.Match('PreflightOnly').Value -eq $true -and
+        @($ChangedPaths | Where-Object {
+            $_ -notin $related -and -not (Test-DocumentationPath $_) -and (
+                $ChangedStatus[$_] -in @('D','T') -or ($_ -in $unmappedProduction -and (
+                    $ChangedStatus[$_] -eq 'A' -or
+                    -not (Test-Path -LiteralPath (Join-Path $RepoRoot $_) -PathType Leaf))))
+        }).Count -gt 0
+    $FullScope = $FullScope -or $ownerFallback
     $excluded = @(if ($null -ne $selection.PSObject.Properties['exclude_modules']) { $selection.exclude_modules })
     $explicitFallback = $false
     if (-not $FullScope -and $unmappedProduction.Count -gt 0 -and -not $preservesOwner) {
@@ -633,18 +647,36 @@ function Get-GateChangedTests {
             }
         )
     }
+    $supplement = @()
+    if ($ownerFallback) {
+        # The complete owner's roster excludes registered consumers in other roots.
+        # A removed authority can still have surviving, explicit consumers.
+        $missing = @($unmappedProduction | Where-Object {
+            -not (Test-Path -LiteralPath (Join-Path $RepoRoot $_) -PathType Leaf)
+        })
+        if ($missing.Count -and $null -ne $selection.PSObject.Properties['dependencies']) {
+            foreach ($dependency in $selection.dependencies) {
+                if (Get-ChangedRouteReason -Route $dependency -Paths $missing) { $mappedModules += @($dependency.modules) }
+            }
+        }
+        $supplement = @($mappedModules | Where-Object { $_ -notin $modules -and $_ -notin $excluded } | Sort-Object -Unique)
+        $mappedModules = @()
+    }
     return [pscustomobject]@{
         Modules = @($modules + $mappedModules | Where-Object {$_-notin$excluded} | Sort-Object -Unique)
+        SupplementalModules = $supplement
+        OwnerFallback = $ownerFallback
         Expanded = -not $explicitFallback -and ($expanded -or $mappedModules.Count -gt 0)
         # Expanded can cover only a project's selected roots. Equality with
         # the sole declared scope proves that every scope member was included.
-        CompleteOwner = -not $explicitFallback -and $expanded -and $roots.Count -eq 1 -and
+        CompleteOwner = $ownerFallback -or (-not $explicitFallback -and $expanded -and $roots.Count -eq 1 -and
             $null -ne $selection.PSObject.Properties['scope'] -and
-            ([string]$roots[0]).TrimEnd('/') -ceq ([string]$selection.scope).TrimEnd('/')
+            ([string]$roots[0]).TrimEnd('/') -ceq ([string]$selection.scope).TrimEnd('/'))
         OnlyTestModules = $explicitFallback -or (-not $expanded -and $related.Count -eq $ChangedPaths.Count)
         DependencyProfile = if (-not $explicitFallback -and $related.Count -eq 0 -and $mappedProfiles.Count -gt 0 -and
             'locked' -notin $mappedProfiles) { 'stdlib' } else { [string]$Route.dependency_profile }
-        Reason = if ($FullScope) { 'full_scope_test_owner_discovery' }
+        Reason = if ($ownerFallback) { 'complete_owner_for_changed_source_identity' }
+            elseif ($FullScope) { 'full_scope_test_owner_discovery' }
             elseif ($explicitFallback -and $excluded.Count) { 'explicit_discovery_preserves_native_exclusions' }
             elseif ($explicitFallback) { 'explicit_discovery_with_mapped_consumers' }
             elseif ($unmappedProduction.Count -gt 0) { 'changed_tests_augment_original_owner_for_unmapped_source' }

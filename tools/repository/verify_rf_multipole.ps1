@@ -17,7 +17,7 @@ $projectRoot = (Resolve-Path (Join-Path $repoRoot 'src/msplatform/components/rf_
 $selectedVariants = if ($StructuralVariant -eq 'All') { @('quadrupole','hexapole','octupole') } else { @($StructuralVariant) }
 if (($PreflightOnly -and $SelectedTestModules.Count) -or
     (($PreflightOnly -or $SelectedTestModules.Count) -and $Level -ne 'Static') -or
-    (($PreflightOnly -or $SelectedTestModules.Count) -and $ChangedTestModules.Count) -or
+    ($SelectedTestModules.Count -and $ChangedTestModules.Count) -or
     ($PreflightValidated -and -not $SelectedTestModules.Count)) {
   throw 'Static preflight and selected test modules are mutually exclusive with other modes.'
 }
@@ -109,6 +109,13 @@ if ($LASTEXITCODE -ne 0) { throw 'Quadrupole mass-filter L1 contract gate failed
 & $python (Join-Path $repoRoot 'src/msplatform/analysis/entry_aperture_l0.py') --check
 if ($LASTEXITCODE -ne 0) { throw 'Entry-aperture L0 reference gate failed.' }
 }
+if (($PreflightOnly -or $Level -eq 'Core') -and $ChangedTestModules.Count) {
+  $testModules = @($ChangedTestModules | Sort-Object -Unique)
+  Write-Output "PROJECT_TEST_MODULES=$($testModules -join ',')"
+  Push-Location $repoRoot
+  try { & $python -m tools.repository.gate_unittest @testModules } finally { Pop-Location }
+  if ($LASTEXITCODE -ne 0) { throw 'Changed RF test modules failed.' }
+}
 if ($PreflightOnly) {
   'MULTIPOLE_STATIC_PREFLIGHT=PASS PYTHON_TESTS=DEFERRED'
   return
@@ -139,13 +146,6 @@ if ($SelectedTestModules.Count) {
 # before the repository-wide RF analysis suite and PowerShell tree parse; those
 # broader regressions remain part of Static integration verification.
 if ($Level -eq 'Core') {
-  if ($ChangedTestModules.Count -gt 0) {
-    $testModules = @($ChangedTestModules | Sort-Object -Unique)
-    Write-Output "PROJECT_TEST_MODULES=$($testModules -join ',')"
-    Push-Location $repoRoot
-    try { & $python -m tools.repository.gate_unittest @testModules } finally { Pop-Location }
-    if ($LASTEXITCODE -ne 0) { throw 'Changed RF test modules failed.' }
-  }
   "PROJECT_GATE=PASS PROJECT=rf_multipole_ion_optics LEVEL=$Level STRUCTURAL_VARIANT=$StructuralVariant"
   return
 }

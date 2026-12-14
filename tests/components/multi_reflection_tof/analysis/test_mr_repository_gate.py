@@ -42,6 +42,7 @@ class MrRepositoryGateTests(unittest.TestCase):
             "import json,os,sys\nfrom pathlib import Path\n"
             "name=Path(__file__).stem\n"
             "with Path(os.environ['MR_GATE_CALLS']).open('a') as f: f.write(json.dumps([name,*sys.argv[1:]])+'\\n')\n"
+            "assert name != 'gate_unittest' or 'SIMION_EXE' not in os.environ\n"
             "raise SystemExit(7 if os.environ.get('MR_GATE_FAIL')==name else 0)\n"
         )
         for name in ("gate_unittest.py", "owner_contracts.py"):
@@ -91,7 +92,7 @@ class MrRepositoryGateTests(unittest.TestCase):
                 command += " -" + name + " @(" + ",".join(map(quote, modules)) + ")"
         environment = dict(os.environ, MR_GATE_CALLS=str(self.calls_path), MR_GATE_FAIL=fail,
             MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(self.root / "never-created-host.sqlite3"),
-            ProgramFiles=str(self.root / "no-vendor"))
+            ProgramFiles=str(self.root / "no-vendor"), SIMION_EXE=str(self.root / "not-a-solver.exe"))
         environment.pop("SIMION_LUA_EXE", None)
         if env_lua is not None:
             environment["SIMION_LUA_EXE"] = str(env_lua)
@@ -149,12 +150,20 @@ class MrRepositoryGateTests(unittest.TestCase):
         self.assertFalse(any(call[0] in {"gate_unittest", "owner_contracts"} for call in calls))
         self.assertIn("MRTOF_STATIC_PREFLIGHT=PASS PYTHON_TESTS=DEFERRED", result.stdout)
         self.assertNotIn("PROJECT_GATE=PASS", result.stdout)
+        extra = "tests.contracts.test_mr_condition_terminal"
         self.runner.write_text("function incomplete {\n")
-        result, calls = self.run_gate(preflight=True, registry=True)
+        result, calls = self.run_gate(preflight=True, registry=True, changed=(extra,))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("PowerShell syntax gate failed", result.stderr)
+        self.assertNotIn("gate_unittest", [row[0] for row in calls])
         self.assertEqual(calls[-1], ["exit"])
         self.runner.write_text("# Inert syntax fixture.\n")
+        for fail in ("", "gate_unittest"):
+            result, calls = self.run_gate(preflight=True, registry=True, changed=(extra,), fail=fail)
+            self.assertEqual(result.returncode == 0, not fail, result.stderr)
+            self.assertEqual(calls[-2:], [["gate_unittest", extra], ["exit"]])
+            self.assertEqual("MRTOF_STATIC_PREFLIGHT=PASS" in result.stdout, not fail)
+            self.assertNotIn("PROJECT_GATE=PASS", result.stdout)
         for failed, message in (("owner_contracts", "owner source contracts are invalid"), ("gate_unittest", "core contract tests failed"), ("lua", "plain-Lua regression failed")):
             result, calls = self.run_gate(level="Core", fail=failed)
             self.assertNotEqual(result.returncode, 0)

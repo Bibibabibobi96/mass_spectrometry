@@ -23,7 +23,7 @@ $savedSimionExe = $env:SIMION_EXE
 try {
   if (($PreflightOnly -and $SelectedTestModules.Count) -or
       (($PreflightOnly -or $SelectedTestModules.Count) -and $Level -ne 'Static') -or
-      (($PreflightOnly -or $SelectedTestModules.Count) -and $ChangedTestModules.Count) -or
+      ($SelectedTestModules.Count -and $ChangedTestModules.Count) -or
       ($PreflightValidated -and -not $SelectedTestModules.Count)) {
     throw 'Static preflight and selected test modules are mutually exclusive with other modes.'
   }
@@ -154,7 +154,14 @@ print(standalone_lua() or "")
     Write-Output 'MRTOF_PLAIN_LUA=SKIP REASON=Lua_runtime_unavailable'
   }
 
-  if ($PreflightOnly) { 'MRTOF_STATIC_PREFLIGHT=PASS PYTHON_TESTS=DEFERRED' }
+  if ($PreflightOnly) {
+    if ($ChangedTestModules.Count) {
+      Push-Location $repoRoot
+      try { & $python -m tools.repository.gate_unittest @ChangedTestModules } finally { Pop-Location }
+      if ($LASTEXITCODE -ne 0) { throw 'MR-TOF changed consumer tests failed.' }
+    }
+    'MRTOF_STATIC_PREFLIGHT=PASS PYTHON_TESTS=DEFERRED'
+  }
   else { "PROJECT_GATE=PASS PROJECT=multi_reflection_tof LEVEL=$Level COMMERCIAL_SOLVER_EXECUTED=false" }
 } finally {
   $env:PYTHONPATH = $savedPythonPath

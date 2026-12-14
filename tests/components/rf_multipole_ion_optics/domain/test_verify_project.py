@@ -104,8 +104,10 @@ class VerifyProjectTests(unittest.TestCase):
         future = self.test_root / "new_area/test_variant.py"
         future.parent.mkdir()
         future.write_text("# unknown owner-root discovery fixture\n", encoding="utf-8")
+        extra = "tests.components.rf_multipole_ion_optics.domain.test_extra"
         preflight = self.run_gate("-Level", "Static", "-StructuralVariant", "quadrupole",
-                                  "-FreshnessPrevalidated", "-PowerShellSyntaxPrevalidated", "-PreflightOnly")
+                                  "-FreshnessPrevalidated", "-PowerShellSyntaxPrevalidated", "-PreflightOnly",
+                                  "-ChangedTestModules", extra)
         self.assertEqual(preflight.returncode, 0, preflight.stdout + preflight.stderr)
         self.assertIn("PYTHON_TESTS=DEFERRED", preflight.stdout)
         preflight_calls = [json.loads(line) for line in self.log.read_text().splitlines()]
@@ -116,8 +118,13 @@ class VerifyProjectTests(unittest.TestCase):
             self.assertEqual(worker.returncode, 0, worker.stdout + worker.stderr)
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         test_calls = [row[1:] for row in calls if row[0].endswith("gate_unittest.py")]
-        self.assertEqual(test_calls, [[module] for module in modules])
-        self.assertEqual(len(calls), 5, calls)  # L0, L1, aperture preflight; two selected test workers.
+        self.assertEqual(test_calls, [[module] for module in [extra, *modules]])
+        self.assertEqual(len(calls), 6, calls)  # L0/L1/aperture, one actual external consumer, two workers.
+        result = self.run_gate("-Level", "Static", "-StructuralVariant", "quadrupole",
+                               "-FreshnessPrevalidated", "-PowerShellSyntaxPrevalidated", "-PreflightOnly",
+                               "-ChangedTestModules", extra, fail=extra)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("MULTIPOLE_STATIC_PREFLIGHT=PASS", result.stdout)
 
     def test_partition_refuses_mixed_foreign_duplicate_and_failed_selected_tests(self):
         module = "tests.components.rf_multipole_ion_optics.analysis.test_variant"

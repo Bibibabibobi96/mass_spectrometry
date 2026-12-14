@@ -2085,11 +2085,13 @@ $results|ConvertTo-Json -Depth 8 -Compress
                     self.assertIn("tests/contracts/test_installed_scientific_core.py", common)
                     self.assertIn("tests/contracts/test_scientific_core_boundaries.py", common)
 
-    def test_changed_mixed_deleted_and_shared_inputs_preserve_original_core_contract(self) -> None:
+    def test_unknown_production_expands_owner_but_test_changes_keep_core(self) -> None:
         mr_test = f"{MR}/analysis/test_mirror_fixed_grid_voltage_correction.py"
         rf_test = f"{RF}/analysis/test_mass_filter_l1.py"
-        cases = [("mr_mixed", ["src/msplatform/components/multi_reflection_tof/unknown_partition_probe.py", mr_test]),
-                 ("rf_mixed", ["src/msplatform/components/rf_multipole/unknown_partition_probe.ps1", rf_test]),
+        cases = [("mr_mixed", ["src/msplatform/components/multi_reflection_tof/unknown_partition_probe.py",
+                               "src/msplatform/applications/resources/mr_workpoint_assessment.ps1", mr_test]),
+                 ("rf_mixed", ["src/msplatform/components/rf_multipole/variants/quadrupole/unknown_partition_probe.ps1",
+                               "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1", rf_test]),
                  ("rf_gate", ["tools/repository/verify_rf_multipole.ps1"]),
                  ("rf_deleted", [f"{RF}/analysis/test_deleted_partition_probe.py"]),
                  ("rf_shared", [f"{RF}/test_support/partition_probe.py"])]
@@ -2116,15 +2118,27 @@ $results|ConvertTo-Json -Depth 20 -Compress
             for name, stages in json.loads(result.stdout).items():
                 owner = 'multi_reflection_tof_static' if name == 'mr_mixed' else 'rf_multipole_quadrupole_static'
                 selected = [stage for stage in stages if stage['name'].startswith(owner) and stage['selected']]
-                self.assertEqual(len(selected), 1, name)
                 parameters = selected[0]['command']['parameters']
+                if name.endswith('_mixed'):
+                    self.assertEqual(len(selected), 5, name)
+                    self.assertEqual(parameters['Level'], 'Static', name)
+                    self.assertTrue(parameters['PreflightOnly'])
+                    modules = [module for part in selected[1:]
+                               for module in part['command']['parameters']['SelectedTestModules']]
+                    roots = (f'{MR}/analysis', f'{MR}/simion') if name == 'mr_mixed' else (f'{RF}/analysis',)
+                    expected = {p.relative_to(REPO_ROOT).with_suffix('').as_posix().replace('/', '.')
+                                for root in roots for p in (REPO_ROOT / root).rglob('test_*.py')}
+                    self.assertCountEqual(modules, expected)
+                    self.assertEqual(parameters['ChangedTestModules'], [
+                        'tests.contracts.test_mr_condition_terminal' if name == 'mr_mixed' else
+                        'tests.components.rf_multipole_ion_optics.domain.test_simion_runner_contract'])
+                    continue
+                self.assertEqual(len(selected), 1, name)
                 self.assertEqual(parameters['Level'], 'Core', name)
                 self.assertNotIn('SelectedTestModules', parameters)
                 self.assertNotIn('PreflightOnly', parameters)
-                expected = ({mr_test[:-3].replace('/', '.')} if name == 'mr_mixed' else
-                            {rf_test[:-3].replace('/', '.')} if name == 'rf_mixed' else expected_rf)
-                if name == 'rf_gate':
-                    expected = {f"{RF}/analysis/test_cross_solver_gate_contract".replace('/', '.')}
+                expected = ({f"{RF}/analysis/test_cross_solver_gate_contract".replace('/', '.')}
+                            if name == 'rf_gate' else expected_rf)
                 self.assertCountEqual(parameters['ChangedTestModules'], expected, name)
 
     def test_unknown_fixture_and_deleted_test_execute_the_remaining_owner_tests(self) -> None:

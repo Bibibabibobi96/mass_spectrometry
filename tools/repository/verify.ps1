@@ -492,12 +492,13 @@ foreach ($route in $routes) {
         $testSelection = if ($hasTestSelection) {
             Get-GateChangedTests -Route $route -ChangedPaths $ownerChangedPaths `
                 -KnownTestRoots $knownTestRoots -RepoRoot $repoRoot -PythonExe $PythonExe `
-                -ConsumerRoutes $routes -FullScope:($FullScope -or $ownerScope)
+                -ConsumerRoutes $routes -ChangedStatus $changedStatus -FullScope:($FullScope -or $ownerScope)
         }
+        $ownerFallback = $null -ne $testSelection -and $testSelection.OwnerFallback
         $preserveCommand = $hasTestSelection -and
             $null -ne $route.test_selection.PSObject.Properties['preserve_command'] -and
             [bool]$route.test_selection.preserve_command
-        if ($null -ne $testSelection -and
+        if ($null -ne $testSelection -and -not $ownerFallback -and
             ($preserveCommand -or -not $testSelection.OnlyTestModules) -and
             $null -ne $route.test_selection.PSObject.Properties['module_parameter']) {
             # The project gate merges this list with its own Core modules.  A
@@ -526,8 +527,8 @@ foreach ($route in $routes) {
             $selectedPowerShellSubsetParents[$name] = $true
         }
         $partitions = @()
-        if (($null -eq $testSelection -or -not $testSelection.OnlyTestModules) -and
-            (Test-CompletePartitionOwnerCommand -Route $route -Command $command -TestSelection $testSelection -RepoRoot $repoRoot)) {
+        if ($ownerFallback -or (($null -eq $testSelection -or -not $testSelection.OnlyTestModules) -and
+            (Test-CompletePartitionOwnerCommand -Route $route -Command $command -TestSelection $testSelection -RepoRoot $repoRoot))) {
             $partitionArguments = @{Route=$route;RepoRoot=$repoRoot}
             if ($null -ne $testSelection -and ($testSelection.CompleteOwner -or
                 ($command.runner -eq 'powershell' -and ($FullScope -or $ownerScope)))) {
@@ -537,6 +538,12 @@ foreach ($route in $routes) {
             $command = $(if ($null -ne $route.PSObject.Properties['repository_gate_command']) {
                 $route.repository_gate_command
             } else { $route.command }) | ConvertTo-Json -Depth 32 | ConvertFrom-Json -Depth 32
+            if ($ownerFallback -and $testSelection.SupplementalModules.Count) {
+                $command.parameters | Add-Member -NotePropertyName ([string]$route.test_selection.module_parameter) `
+                    -NotePropertyValue @($testSelection.SupplementalModules | ForEach-Object {
+                        $_.Substring(0, $_.Length - 3).Replace('/', '.')
+                    })
+            }
         }
         if (-not $partitions.Count -and -not $FullScope -and -not $ownerScope) {
             $partitions = @(Get-SelectedPartialTestPartitions -Route $route -Command $command `
