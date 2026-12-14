@@ -1897,17 +1897,32 @@ $result|ConvertTo-Json -Compress
 
 
     def test_installed_paired_pulse_analysis_routes_real_consumers(self) -> None:
+        paired = "tests.assembly.paired_accelerator."
+        source = "src/msplatform/results/single_reflection_source.py"
         candidates = {
-            "src/msplatform/analysis/paired_accelerator_pulse.py": "installed_paired_pulse_analysis_changed",
-            "src/msplatform/results/single_reflection_source.py": "canonical_handoff_changed",
+            "src/msplatform/analysis/paired_accelerator_pulse.py": (paired + "test_paired_accelerator_pulse_comparison",),
+            source: ("tests.assembly.frontend.test_comsol_prepulse_replay",
+                     paired + "test_paired_accelerator_pulse_execute",
+                     paired + "test_paired_accelerator_pulse_preparation",
+                     paired + "test_paired_accelerator_pulse_runtime",
+                     "tests.execution.test_dependencies"),
         }
-        for path, reason in candidates.items():
+        self.prepare_path_plans(candidates)
+        for path, expected in candidates.items():
             with self.subTest(path=path):
                 self.assertTrue((REPO_ROOT / path).is_file())
-                stages = self.routed_stages(path)
-                self.assertEqual(set(stages), {"machine_contracts", "instrument_assembly"})
-                self.assertEqual(stages["instrument_assembly"], reason)
-
+                request, _ = self.plan("-ChangedPath", path)
+                selected = {row["name"]: row for row in request["stages"] if row["selected"]}
+                def modules(names):
+                    return [name.removesuffix(".py").replace("/", ".") for stage in names
+                            for name in _explicit_test_module_arguments(selected[stage]["command"])]
+                assembly = [name for name in selected if name.startswith("instrument_assembly")]
+                self.assertCountEqual(modules(assembly), expected)
+                self.assertEqual(modules(("installed_distribution",)), [
+                    "tests.contracts.test_installed_scientific_core.InstalledScientificCoreTests.verify_single_wheel_smoke_outside_worktree"])
+                if path == source:
+                    contracts = modules(name for name in selected if name.startswith("machine_contracts"))
+                    self.assertEqual(contracts.count("tests.contracts.test_paired_saved_model_guard"), 1)
 
     def test_shared_field_admission_routes_actual_consumers(self) -> None:
         cases = {
@@ -1952,9 +1967,15 @@ $result|ConvertTo-Json -Compress
                 with self.subTest(dependency=dependency["source_repo_path"]):
                     self.assertIn("instrument_assembly", self.routed_stages(dependency["source_repo_path"]))
             for package in group["python_packages"]:
+                root = package["source_repo_path"]
                 for suffix in ("new_module.py", "nested/deleted_module.py"):
-                    with self.subTest(package=package["source_repo_path"], suffix=suffix):
-                        self.assertIn("instrument_assembly", self.routed_stages(package["source_repo_path"] + "/" + suffix))
+                    with self.subTest(package=root, suffix=suffix):
+                        stages = self.routed_stages(f"{root}/{suffix}")
+                        if root == "src/msplatform":  # Delivery closure, not an Assembly owner.
+                            self.assertIn("machine_contracts", stages)
+                            self.assertNotIn("instrument_assembly", stages)
+                        else:
+                            self.assertIn("instrument_assembly", stages)
 
     def test_installed_mesh_resources_real_plan_selects_exact_owner_modules(self) -> None:
         base = 'src/msplatform/adapters/comsol/matlab/'

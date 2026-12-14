@@ -3336,6 +3336,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/results/single_reflection_source.py", "reason": "paired_saved_model_source_changed"}],
+            "modules": ["tests/contracts/test_paired_saved_model_guard.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
                 "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
@@ -5125,6 +5130,17 @@
               "tests/assembly/frontend/test_frontend_flight_continuation.py",
               "tests/assembly/frontend/test_frontend_native_completion.py",
               "tests/execution/test_native_path_consumers.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/results/single_reflection_source.py", "reason": "paired_pre_pulse_source_changed"}],
+            "modules": [
+              "tests/assembly/frontend/test_comsol_prepulse_replay.py",
+              "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_execute.py",
+              "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_preparation.py",
+              "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_runtime.py",
+              "tests/execution/test_dependencies.py"
             ],
             "dependency_profile": "locked"
           },
