@@ -1086,8 +1086,7 @@
               "tests/contracts/test_simion_projected_nodes_io.py",
               "tests/contracts/test_simion_assembly_background_workpoints.py",
               "tests/contracts/test_simion_assembly_local_geometry.py",
-              "tests/contracts/test_simion_assembly_collision_carrier_plan.py",
-              "tests/simion/test_projection_collision_carrier.py"
+              "tests/contracts/test_simion_assembly_collision_carrier_plan.py"
             ],
             "dependency_profile": "locked"
           },
@@ -4736,7 +4735,7 @@
           },
           {
             "matches": [{"regex": "^src/msplatform/(?:applications/simion_tracing_execution|adapters/simion/(?:tracing_workbench|resources/(?:build_tracing_iob|iob_core|export_detached_standalone_pa|raw_collision_pa)))\\.(?:py|lua)$", "reason": "native_assembly_workbench_consumer_changed"}],
-            "modules": ["tests/contracts/test_assembly_pulse_workbench.py", "tests/contracts/test_simion_assembly_collision_carrier_plan.py", "tests/simion/test_projection_collision_carrier.py"],
+            "modules": ["tests/contracts/test_assembly_pulse_workbench.py", "tests/contracts/test_simion_assembly_collision_carrier_plan.py", "tests/execution/test_projection_collision_carrier.py"],
             "dependency_profile": "locked"
           },
           {

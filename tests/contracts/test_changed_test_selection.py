@@ -169,7 +169,7 @@ class ChangedTestSelectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="integration_dependency_fixture_") as directory:
             root = Path(directory)
             common = root / "tools/repository"
-            for folder in (common, *(root / ("tests/" + name) for name in ("assembly", "execution", "contracts", "simion"))):
+            for folder in (common, *(root / ("tests/" + name) for name in ("assembly", "execution", "contracts"))):
                 folder.mkdir(parents=True)
             for name in ("verify_integration.ps1", "gate_catalog_support.ps1", "parallel_gate_support.ps1",
                          "require_powershell7.ps1", "gate_unittest.py"):
@@ -185,9 +185,9 @@ class ChangedTestSelectionTests(unittest.TestCase):
             (common / "gate_catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
             direct = "tests.execution.test_owner_probe"
             shared = "tests.contracts.test_assembly_pulse_workbench"
-            native = "tests.simion.test_projection_collision_carrier"
+            native = "tests.contracts.test_simion_assembly_collision_carrier_plan"
             foreign = "tests.contracts.test_foreign_probe"
-            for package in ("tests", "tests/assembly", "tests/execution", "tests/contracts", "tests/simion"):
+            for package in ("tests", "tests/assembly", "tests/execution", "tests/contracts"):
                 (root / package / "__init__.py").write_text("", encoding="utf-8")
             for name in (direct, shared, native, foreign):
                 (root / (name.replace(".", "/") + ".py")).write_text(
