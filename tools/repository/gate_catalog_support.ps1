@@ -528,8 +528,8 @@ function Get-GateChangedTests {
         $excluded = @(if ($null -ne $selection.PSObject.Properties['exclude_modules']) { $selection.exclude_modules })
         # A plain discovery fallback cannot see explicitly mapped consumers
         # outside its roots. Include them even when another input is unknown.
-        if ([string]$Route.command.runner -eq 'python' -and ($excluded.Count -gt 0 -or
-            ($mappedModules.Count -gt 0 -and $null -eq $Route.PSObject.Properties['repository_gate_partition']))) {
+        if (($excluded.Count -gt 0 -or ($mappedModules.Count -gt 0 -and
+            $null -eq $Route.PSObject.Properties['repository_gate_partition'])) -and [string]$Route.command.runner -eq 'python') {
             $modules = @(
                 foreach ($root in $roots) {
                     Get-ChildItem -LiteralPath (Join-Path $RepoRoot $root) -Filter 'test_*.py' -File -Recurse |
