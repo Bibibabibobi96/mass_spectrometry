@@ -1070,6 +1070,12 @@
         ],
         "dependencies": [
           {
+            "matches": [{"exact": "src/msplatform/adapters/simion/resources/scientific_event_csv.lua", "reason": "scientific_event_csv_writer_changed"}],
+            "modules": ["tests/contracts/test_project_gate_prevalidation.py"],
+            "additive": true,
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {"exact": "src/msplatform/contracts/rf_pa_identity.py", "reason": "rf_prepared_field_lineage_changed"},
               {"exact": "src/msplatform/results/rf_prepared_field_lineage.py", "reason": "rf_prepared_field_lineage_changed"},
@@ -3766,6 +3772,8 @@
       "stage": "simion_backend",
       "dependency_profile": "locked",
       "matches": [
+        {"exact": "src/msplatform/adapters/simion/resources/scientific_event_csv.lua", "reason": "scientific_event_csv_writer_changed"},
+        {"exact": "tests/test_support/standalone_lua.py", "reason": "standalone_lua_test_helper_changed"},
         {
           "regex": "^src/msplatform/adapters/simion/(?:rf_tracing_collection|tracing_collection|tracing_observations)\\.py$",
           "reason": "simion_native_collection_changed"
@@ -3860,6 +3868,11 @@
           "tests/simion/"
         ],
         "dependencies": [
+          {
+            "matches": [{"exact": "src/msplatform/adapters/simion/resources/scientific_event_csv.lua", "reason": "scientific_event_csv_writer_changed"}, {"exact": "tests/test_support/standalone_lua.py", "reason": "standalone_lua_test_helper_changed"}],
+            "modules": ["tests/simion/test_scientific_event_io.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [
               {"exact": "src/msplatform/adapters/simion/workbench_seed.py", "reason": "workbench_seed_consumer_changed"},
@@ -5214,6 +5227,7 @@
       "dependency_profile": "locked",
       "owner_kind": "component",
       "matches": [
+        {"exact": "src/msplatform/adapters/simion/resources/scientific_event_csv.lua", "reason": "scientific_event_csv_writer_changed"},
         {"exact": "src/msplatform/applications/resources/component_focus_flight_action.ps1", "reason": "oa_focus_frozen_stage_changed"},
         {"exact": "src/msplatform/applications/resources/focus_python.ps1", "reason": "oa_focus_frozen_stage_changed"},
         {
@@ -5283,6 +5297,8 @@
       "dependency_profile": "locked",
       "owner_kind": "component",
       "matches": [
+        {"exact": "src/msplatform/adapters/simion/resources/scientific_event_csv.lua", "reason": "scientific_event_csv_writer_changed"},
+        {"exact": "src/msplatform/adapters/simion/resources/scientific_event_reconciliation.lua", "reason": "mr_scientific_event_reconciliation_changed"},
         {"exact": "src/msplatform/analysis/recorded_joint_trial.py", "reason": "recorded_joint_trial_changed"},
         {"regex": "^src/msplatform/(?:applications/(?:mr_(?:operating_point|field_execution|initial_field|condition_sources)|oa_mr_timing)|inputs/mr_operations)\\.py$", "reason": "mr_continuous_operating_point_changed"},
         {"exact": "src/msplatform/applications/mr_analysis.py", "reason": "mr_managed_field_execution_changed"},
@@ -5662,6 +5678,12 @@
         ],
         "module_parameter": "ChangedTestModules",
         "dependencies": [
+          {
+            "matches": [{"exact": "src/msplatform/adapters/simion/resources/scientific_event_csv.lua", "reason": "scientific_event_csv_writer_changed"}, {"exact": "src/msplatform/adapters/simion/resources/scientific_event_reconciliation.lua", "reason": "mr_scientific_event_reconciliation_changed"}, {"exact": "src/msplatform/adapters/simion/resources/mr_transport.lua", "reason": "mr_transport_scientific_event_callback_changed"}, {"exact": "tests/test_support/standalone_lua.py", "reason": "standalone_lua_test_helper_changed"}],
+            "modules": ["tests/components/multi_reflection_tof/analysis/test_scientific_event_io.py"],
+            "additive": true,
+            "dependency_profile": "locked"
+          },
           {
             "matches": [
               {"regex": "^src/msplatform/(?:applications/(?:mr_(?:operating_point|field_execution|initial_field|condition_sources)|oa_mr_timing)|inputs/mr_operations)\\.py$", "reason": "mr_continuous_operating_point_changed"}
@@ -8207,6 +8229,7 @@
       "dependency_profile": "locked",
       "owner_kind": "component",
       "matches": [
+        {"exact": "src/msplatform/adapters/simion/resources/scientific_event_csv.lua", "reason": "scientific_event_csv_writer_changed"},
         {"exact": "src/msplatform/analysis/ip_post_extraction_diagnostics.py", "reason": "ion_processor_post_extraction_observation_changed"},
         {"exact": "src/msplatform/results/ip_post_extraction.py", "reason": "ion_processor_post_extraction_product_changed"},
         {"regex": "^src/msplatform/applications/ip_(?:post_extraction_diagnostics|gui_diagnostic_delivery)\\.py$", "reason": "ion_processor_packet_publication_changed"},
@@ -8387,6 +8410,14 @@
         "roots": ["tests/components/ion_processor/"],
         "scope": "tests/components/ion_processor/",
         "dependencies": [
+          {
+            "matches": [{"exact": "src/msplatform/adapters/simion/resources/scientific_event_csv.lua", "reason": "scientific_event_csv_writer_changed"}],
+            "modules": [
+              "tests/components/ion_processor/test_frozen_prepare_resources.py",
+              "tests/components/ion_processor/test_runtime_replay.py"
+            ],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"exact": "src/msplatform/analysis/ip_post_extraction_diagnostics.py", "reason": "ion_processor_post_extraction_observation_changed"}, {"exact": "src/msplatform/results/ip_post_extraction.py", "reason": "ion_processor_post_extraction_product_changed"}, {"exact": "src/msplatform/applications/ip_post_extraction_diagnostics.py", "reason": "ion_processor_packet_publication_changed"}],
             "modules": ["tests/components/ion_processor/test_post_extraction_diagnostics.py"],

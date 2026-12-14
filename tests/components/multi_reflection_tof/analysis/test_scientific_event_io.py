@@ -8,7 +8,6 @@ import hashlib
 import json
 import sys
 from pathlib import Path
-import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -19,6 +18,8 @@ from msplatform.applications import mr_batch_continuation as continuation
 from msplatform.analysis import recorded_joint_trial as prepared
 from msplatform.applications import mr_bunch_source as pilot
 from msplatform.adapters.simion.resources import native_resource_path
+from tests.test_support.standalone_lua import standalone_lua
+
 ROOT=Path(__file__).resolve().parents[4]
 
 class ScientificEventIoTests(unittest.TestCase):
@@ -76,8 +77,8 @@ class ScientificEventIoTests(unittest.TestCase):
 
     def test_actual_mr_emitter_keeps_underscored_event_kind_and_requires_locator(self):
         import subprocess
-        lua = Path(shutil.which("lua") or shutil.which("lua5.1") or 'C:/Program Files/SIMION-2020/lua.exe')
-        if not lua.is_file():
+        lua = standalone_lua()
+        if lua is None:
             self.skipTest('Lua runtime unavailable')
         source = (native_resource_path("mr_transport.lua")).read_text(encoding='utf-8')
         block = source[source.index('-- The frozen sidecar'):source.index('-- Official SIMION initialize/other_actions/terminate')]
@@ -104,8 +105,8 @@ class ScientificEventIoTests(unittest.TestCase):
 
     def test_actual_trajectory_callback_preserves_large_sparse_ids_and_sampling(self):
         import subprocess
-        lua=Path(shutil.which("lua") or shutil.which("lua5.1") or 'C:/Program Files/SIMION-2020/lua.exe')
-        if not lua.is_file():
+        lua = standalone_lua()
+        if lua is None:
             self.skipTest('Lua runtime unavailable')
         source=(native_resource_path("mr_transport.lua")).read_text(encoding='utf-8')
         block=source[source.index('-- The frozen sidecar'):source.index('local static_field_adjust')]
@@ -130,8 +131,8 @@ class ScientificEventIoTests(unittest.TestCase):
 
     def test_stopping_callback_does_not_record_an_unaccepted_trial_step(self):
         import subprocess
-        lua = Path(shutil.which("lua") or shutil.which("lua5.1") or 'C:/Program Files/SIMION-2020/lua.exe')
-        if not lua.is_file():
+        lua = standalone_lua()
+        if lua is None:
             self.skipTest('Lua runtime unavailable')
         source = (native_resource_path("mr_transport.lua")).read_text(encoding='utf-8')
         callbacks = source[source.index('function segment.other_actions()'):source.index('function segment.terminate_run()')]
@@ -399,8 +400,8 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
         import subprocess
         import shutil
         pwsh = shutil.which('pwsh')
-        lua = Path(shutil.which("lua") or shutil.which("lua5.1") or 'C:/Program Files/SIMION-2020/lua.exe')
-        if not pwsh or not lua.is_file():
+        lua = standalone_lua()
+        if not pwsh or lua is None:
             self.skipTest('PowerShell/Lua unavailable')
         source = (ROOT / 'src/msplatform/applications/resources/oa_mr_continuous_stage.ps1').read_text(encoding='utf-8')
         start = source.index('    $guiOperating=$guiWorkbenchIob.Replace(')
@@ -490,8 +491,8 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
 
     def test_actual_typed_emitter_keeps_integer_ids_and_mixed_precision(self):
         import subprocess
-        lua = Path(shutil.which("lua") or shutil.which("lua5.1") or 'C:/Program Files/SIMION-2020/lua.exe')
-        if not lua.is_file():
+        lua = standalone_lua()
+        if lua is None:
             self.skipTest('Lua runtime unavailable')
         source = (native_resource_path("mr_transport.lua")).read_text(encoding='utf-8')
         block = source[source.index('-- The frozen sidecar'):source.index('-- Official SIMION initialize/other_actions/terminate')]
