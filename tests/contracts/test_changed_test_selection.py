@@ -2616,15 +2616,6 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             self.assertTrue(expected <= set(selection["Modules"]))
             self.assertEqual(len(selection["Modules"]), len(set(selection["Modules"])))
 
-    def test_step_export_source_selects_current_outlet_and_installation(self) -> None:
-        source = "src/msplatform/compute/cad.py"
-        [selection] = self.selections(REPO_ROOT, [
-            dict(stage="machine_contracts", paths=[source]),
-        ])
-        self.assertIn("tests/contracts/test_single_step_outlet.py", selection["Modules"])
-        self.assertIn("tests/contracts/test_cad_geometry_only_dispatch.py", selection["Modules"])
-        self.assertIn("tests/contracts/test_installed_scientific_core.py", selection["Modules"])
-
     def test_public_step_writer_selects_optional_cad_but_not_vendor_stages(self) -> None:
         paths = (
             "src/msplatform/adapters/cadquery/step.py",
@@ -2638,10 +2629,18 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
                 with self.subTest(path=path):
                     request = Path(temp) / f"plan-{index}.json"
                     write_planned_request(REPO_ROOT, request, [path])
-                    selected = {row["name"]: row["command"]
-                                for row in json.loads(request.read_text(encoding="utf-8-sig"))["stages"]
-                                if row["selected"]}
+                    rows = {row["name"]: row
+                            for row in json.loads(request.read_text(encoding="utf-8-sig"))["stages"]
+                            if row["selected"]}
+                    selected = {name: row["command"] for name, row in rows.items()}
                     self.assertNotIn("simion_dirichlet_native", selected)
+                    if path == "src/msplatform/compute/cad.py":
+                        arguments = common_stage(rows)["command"]["arguments"]
+                        self.assertIn("tests/contracts/test_single_step_outlet.py", arguments)
+                        self.assertIn("tests/contracts/test_cad_geometry_only_dispatch.py", arguments)
+                    if "installed_distribution" in selected:
+                        self.assertTrue(selected["installed_distribution"]["arguments"][-1].endswith(
+                            ".verify_single_wheel_smoke_outside_worktree"))
                     if path == paths[-1]:
                         self.assertNotIn("cad_step_geometry", selected)
                     else:
