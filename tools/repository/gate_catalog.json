@@ -656,7 +656,7 @@
       "dependency_profile": "locked",
       "matches": [
         {"regex": "^(?:pyproject\\.toml|MANIFEST\\.in|setup\\.(?:py|cfg)|requirements(?:-cad-step)?-lock\\.txt|\\.gitattributes|\\.github/workflows/(?:release|publish)[^/]*\\.ya?ml)$", "reason": "distribution_definition_changed"},
-        {"exact": "tests/contracts/test_installed_scientific_core.py", "reason": "distribution_acceptance_driver_changed"},
+        {"regex": "^tests/contracts/(?:test_installed_scientific_core|test_support/(?:installed_(?:generic_geometry|ip_mr_tracing|observation|rf_continuation|static_field|strict_json|workbench_seed)_probe|carrier_rf_pulse_scalar_owner_fixture|registered_component|rf_ip_inert_leaf|rf_ip_installed_probe|terminal_evidence_fixture))\\.py$", "reason": "distribution_acceptance_driver_changed"},
         {"regex": "^src/msplatform/(?:.+/)?(?:__init__|__main__|cli|capabilities|registry|registration|resources)\\.py$|^src/msplatform/compute/api\\.py$", "reason": "published_entry_changed"}
       ],
       "command": {
@@ -999,7 +999,7 @@
           "reason": "installed_comsol_mesh_consumer_changed"
         },
         {
-          "regex": "^tests/contracts/test_support/installed_(?:strict_json|workbench_seed|static_field|recorded_birth|sfi_consumer)_probe\\.py$",
+          "regex": "^tests/contracts/test_support/installed_(?:strict_json|workbench_seed|static_field)_probe\\.py$",
           "reason": "installed_probe_support_changed"
         },
         {
@@ -1488,7 +1488,7 @@
           },
           {
             "matches": [
-              {"regex": "^tests/contracts/test_support/installed_(?:strict_json|workbench_seed|static_field|recorded_birth|sfi_consumer)_probe\\.py$", "reason": "installed_probe_support_changed"},
+              {"regex": "^tests/contracts/test_support/installed_(?:strict_json|workbench_seed|static_field)_probe\\.py$", "reason": "installed_probe_support_changed"},
               {"exact": "src/msplatform/contracts/schemas/composition_plan.schema.json", "reason": "installed_composition_registry_resource_changed"},
               {"exact": "tests/components/ion_processor/fixtures/ip_exporters_old_witness.json", "reason": "installed_probe_witness_changed"},
               {"exact": "tests/components/rf_multipole_ion_optics/fixtures/rf_convergence_old_witness.json", "reason": "installed_probe_witness_changed"},

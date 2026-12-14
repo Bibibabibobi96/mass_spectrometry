@@ -402,17 +402,20 @@ class ChangedGateContractTests(unittest.TestCase):
             with self.subTest(caller=caller):
                 self.assertIn('static_field_comparison_tests', self.routed_stages(caller))
 
-    def test_installed_probe_support_keeps_contracts_separate_from_distribution(self):
-        request, _ = self.plan('-ChangedPath', 'tests/contracts/test_support/installed_static_field_probe.py')
-        selected = [r for r in request['stages'] if r['selected']]
-        self.assertFalse(any(r['name'] == 'installed_distribution' for r in selected))
+    def test_distribution_probe_changes_run_dual_install_without_expanding_machine_contracts(self):
+        paths = ('tests/contracts/test_support/installed_static_field_probe.py',
+                 'tests/test_support/standalone_lua.py')
+        self.prepare_path_plans(paths)
+        request, _ = self.plan('-ChangedPath', paths[0])
+        selected = [row for row in request['stages'] if row['selected']]
+        install, = [row for row in selected if row['name'] == 'installed_distribution']
+        self.assertTrue(install['command']['arguments'][-1].endswith(
+            '.verify_wheel_and_sdist_install_and_compute_outside_worktree'))
         self.assert_complete_contract_modules(
-            [r for r in selected if r['name'].startswith('machine_contracts')],
+            [row for row in selected if row['name'].startswith('machine_contracts')],
             {'tests.contracts.test_installed_scientific_core'})
-        for name in ('strict_json', 'workbench_seed', 'static_field'):
-            with self.subTest(helper=name):
-                self.assertIn('machine_contracts', self.routed_stages(
-                    'tests/contracts/test_support/installed_' + name + '_probe.py'))
+        unrelated, _ = self.plan('-ChangedPath', paths[1])
+        self.assertNotIn('installed_distribution', {row['name'] for row in unrelated['stages']})
 
     def test_public_recorded_birth_selects_current_sources_and_installed_boundaries(self):
         # The sibling selector matrix checks the other three source paths independently.
