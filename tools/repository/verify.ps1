@@ -291,8 +291,10 @@ if ($FullScope) {
 }
 $fullDistributionReasons = @('distribution_definition_changed', 'distribution_acceptance_driver_changed')
 $distribution = $routes | Where-Object stage -eq 'installed_distribution'
-if ($distribution -and -not $FullScope -and -not $ownerScope -and
-    (Get-ChangedRouteReason -Route $distribution -Paths $changedPaths) -notin $fullDistributionReasons) {
+$distributionReason = if ($distribution -and -not ($FullScope -or $ownerScope)) {
+    Get-ChangedRouteReason -Route $distribution -Paths $changedPaths
+}
+if ($distribution -and -not ($FullScope -or $ownerScope -or $distributionReason)) {
     $packagePaths = @($changedPaths | Where-Object { $_ -like 'src/msplatform/*' })
     $dataPaths = @($packagePaths | Where-Object { $_ -notlike '*.py' })
     $packaged = @()
@@ -301,12 +303,13 @@ if ($distribution -and -not $FullScope -and -not $ownerScope -and
         if ($LASTEXITCODE) { throw 'Cannot determine packaged data members.' }
         $packaged = @($packaged | ConvertFrom-Json)
     }
-    $distribution.matches += @(($packaged + @($packagePaths | Where-Object {
+    # Installation checks do not establish ownership of a changed member.
+    if ($packaged -or ($packagePaths | Where-Object {
         $file = Join-Path $repoRoot $_
         $_ -notlike '*/docs/*' -and ($changedStatus[$_] -in @('D','T') -or -not (Test-Path -LiteralPath $file -PathType Leaf) -or ($_ -like '*.py' -and
             ($changedStatus[$_] -ne 'M' -or
                 (Select-String -Quiet -LiteralPath $file -Pattern 'importlib|pkgutil|__import__|entry_points'))))
-    })) | Sort-Object -Unique | ForEach-Object { [pscustomobject]@{exact=$_; reason='installed_member_changed'} })
+    } | Select-Object -First 1)) { $distributionReason = 'installed_member_changed' }
 }
 $codeExtensions = @('.py', '.ps1', '.m', '.lua', '.gem')
 $hasCodeChange = $FullScope -or (Test-AnyPath {
@@ -322,7 +325,7 @@ $hasDocumentationChange = $FullScope -or (Test-AnyPath {
     Test-DocumentationPath $_
 })
 $isDocumentationOnly = -not $ownerScope -and -not $FullScope -and $changedPaths.Count -gt 0 -and
-    (-not $distribution -or -not (Get-ChangedRouteReason -Route $distribution -Paths $changedPaths)) -and -not (Test-AnyPath {
+    -not $distributionReason -and -not (Test-AnyPath {
     # The standards' rule document is also a policy change, not the prose-only fast path.
     -not (Test-DocumentationPath $_) -or $_ -eq 'docs/DEVELOPMENT_STANDARDS.md'
 })
@@ -465,6 +468,8 @@ foreach ($route in $routes) {
             ($null -ne $route.PSObject.Properties['owner'] -and [string]$route.owner -in $Owner)) { 'explicit_owner' } else { '' }
     } elseif ($FullScope) {
         'full_scope'
+    } elseif ($name -eq 'installed_distribution') {
+        $distributionReason
     } elseif ($hasTestSelection) {
         $routeMatch = Get-ChangedRouteReason -Route $route -Paths $changedPaths -CollectPaths
         $ownerChangedPaths = $routeMatch.Paths
