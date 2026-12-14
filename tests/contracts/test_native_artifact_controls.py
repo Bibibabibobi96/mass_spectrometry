@@ -190,6 +190,15 @@ def _single_fault_controller(root: str, asset: str, started, mode: str) -> None:
         text = resource_path(name).read_text(encoding="utf-8")
         if name == "process_owner.ps1":
             if mode == "quick":
+                owner_path = str(base / "fixture-owner.json").replace("'", "''")
+                marker = "$guards=[Collections.Generic.List[string]]::new()"
+                text = text.replace(marker, (
+                    f"Write-NativeControlJson '{owner_path}' "
+                    "@{pid=$PID;birth=[Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime().ToFileTimeUtc()}\n"
+                    + marker))
+                marker = '    $onStarted={param($Process,$Started)'
+                text = text.replace(marker, marker +
+                    "\n      if(-not$Process.WaitForExit(10000)){throw 'Quick fixture worker did not exit'}")
                 needle = "      while($registration-eq'registered'-and-not(Test-Path"
                 injection = "      if($registration-eq'quick_exit'){while(-not(Test-Path -LiteralPath '" + str(base / "release-single") + "')){Start-Sleep -Milliseconds 30}}\n"
                 text = text.replace(needle, injection + needle)
@@ -1057,6 +1066,11 @@ Write-Output 'CHILD_RELEASED'
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell required")
     def test_single_quick_receipt_recovers_after_controller_death(self) -> None:
+        import pywintypes
+        import win32api
+        import win32event
+        from tests.contracts.test_support.fixture_process import _creation_filetime
+
         context = get_context("spawn")
         started = context.Event()
         controller = context.Process(target=_single_fault_controller, args=(str(self.root), self.asset, started, "quick"))
@@ -1088,10 +1102,30 @@ Write-Output 'CHILD_RELEASED'
             self.assertEqual(self.store.recover_interrupted_runs(), [])
             self.assertEqual(self.store.collect(100)["released_bytes"], 5)
         finally:
-            (self.root / "release-single").touch()
-            if controller.is_alive():
-                controller.terminate()
-                controller.join(20)
+            primary = sys.exception()
+            try:
+                (self.root / "release-single").touch()
+                if controller.is_alive():
+                    controller.terminate()
+                    controller.join(20)
+                identity_path = self.root / "fixture-owner.json"
+                if identity_path.is_file():
+                    identity = json.loads(identity_path.read_text(encoding="utf-8"))
+                    try:
+                        handle = win32api.OpenProcess(0x00101000, False, identity["pid"])
+                    except pywintypes.error as error:
+                        if error.winerror != 87:  # PID no longer exists.
+                            raise
+                    else:
+                        try:
+                            if _creation_filetime(int(handle)) == identity["birth"]:
+                                self.assertEqual(win32event.WaitForSingleObject(handle, 10000), win32event.WAIT_OBJECT_0)
+                        finally:
+                            handle.Close()
+            except Exception as cleanup_error:
+                if primary is None:
+                    raise
+                primary.add_note(f"Owned quick fixture cleanup failed: {cleanup_error}")
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell required")
     def test_live_worker_registration_failure_never_becomes_quick_exit(self) -> None:
@@ -1499,6 +1533,7 @@ Write-Output 'CHILD_RELEASED'
             worker_file = Path(str(receipt_path).replace(".receipt.json", ".worker.json"))
             original = worker_file.read_bytes()
             invalid = json.loads(original)
+            self.assertEqual(invalid["registration"], "registered")
             invalid["nonce"] = "other"
             worker_file.write_text(json.dumps(invalid), encoding="utf-8")
             self.assertEqual(self.store.recover_interrupted_runs(), [])
