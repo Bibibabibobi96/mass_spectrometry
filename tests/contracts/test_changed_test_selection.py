@@ -2545,6 +2545,8 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
 
     def test_simion_stage_adapters_select_their_moved_consumers(self) -> None:
         prefix = "src/msplatform/adapters/simion/"
+        runtime = "src/msplatform/applications/resources/build_oatof_simion_runtime.ps1"
+        completion = prefix + "rf_batch_completion.py"
         modules = {
             prefix + "field_worker.py": ["tests/contracts/test_simion_field_worker.py",
                                          "tests/contracts/test_store_field_worker.py",
@@ -2554,20 +2556,38 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             prefix + "geometry_execution.py": ["tests/contracts/test_geometry_execution.py",
                                                "tests/contracts/test_joint_geometry_plan.py",
                                                "tests/contracts/test_platform_api.py"],
-            "src/msplatform/applications/resources/build_oatof_simion_runtime.ps1": [
+            runtime: [
                 "tests/contracts/test_oa_two_zone_simion.py",
                 "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_historical_simion_delivery.py"],
-            prefix + "rf_batch_completion.py": ["tests/contracts/test_simion_tracing_units.py"],
+            completion: ["tests/contracts/test_simion_tracing_units.py"],
         }
         cases = [dict(stage="machine_contracts", paths=[path]) for path in modules]
+        cases.append(dict(stage="rf_multipole_domain_tests", paths=[completion]))
+        *machine, rf = self.selections(REPO_ROOT, cases)
         shared = [f"tests/contracts/test_{name}.py" for name in (
-            "installed_scientific_core", "python_dependency_contract",
-            "scientific_core_boundaries")]
-        for (path, expected), selection in zip(modules.items(), self.selections(REPO_ROOT, cases), strict=True):
+            "python_dependency_contract", "scientific_core_boundaries")]
+        for (path, expected), selection in zip(modules.items(), machine, strict=True):
             with self.subTest(path=path):
                 self.assertIsNotNone(selection)
                 self.assertCountEqual(selection["Modules"], expected + shared)
                 self.assertTrue(all((REPO_ROOT / module).is_file() for module in selection["Modules"]))
+
+        self.assertCountEqual(rf["Modules"], [
+            f"{RF}/domain/test_simion_batch_{kind}.py" for kind in ("completion", "continuation")])
+
+        # The shipped PowerShell resource needs the named off-checkout smoke,
+        # not discovery of the installation test module in machine contracts.
+        with tempfile.TemporaryDirectory(prefix="simion_runtime_install_plan_") as directory:
+            request = Path(directory) / "plan.json"
+            write_planned_request(REPO_ROOT, request, [runtime])
+            stages = {row["name"]: row for row in json.loads(
+                request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+        installation = stages["installed_distribution"]
+        self.assertEqual(installation["command"]["arguments"], [
+            "-m", "tools.repository.gate_unittest",
+            "tests.contracts.test_installed_scientific_core.InstalledScientificCoreTests."
+            "verify_single_wheel_smoke_outside_worktree"])
+        self.assertIn("development_standards", installation["requires_stages"])
 
     def test_independent_oa_and_downstream_field_select_actual_readers_and_workers(self) -> None:
         oa_owner = "orthogonal_accelerator__single_reflection_tof_static"
