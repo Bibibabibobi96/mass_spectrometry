@@ -796,10 +796,8 @@ function Set-GateStageResult {
             catalog_path = root / "tools/repository/gate_catalog.json"
             catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
             route = catalog["routes"][1]
-            weights = route["repository_gate_partition"]["measured_seconds"]
-            if mode == "unknown":
-                weights.pop("test_e")
-            elif mode == "short":
+            if mode == "short":
+                weights = route["repository_gate_partition"]["measured_seconds"]
                 route["repository_gate_partition"]["measured_seconds"] = {k: v / 100 for k, v in weights.items()}
             elif mode == "no_shared_ruff":
                 leaf = "src/msplatform/workflows/field_plan.json"
@@ -812,7 +810,7 @@ function Set-GateStageResult {
             environment = dict(os.environ, PARTIAL_EVENTS=str(events))
             for key in ("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN", "PARTIAL_PARALLEL", "PARTIAL_FAIL", "PARTIAL_LATE_FAILURE", "PARTIAL_DISPATCH_DEADLINE"):
                 environment.pop(key, None)
-            parallel = mode in {"heavy", "unknown", "failed", "late_failure"}
+            parallel = mode in {"heavy", "failed", "late_failure"}
             if parallel:
                 environment["PARTIAL_PARALLEL"] = "1"
             if mode in {"failed", "late_failure"}:
@@ -827,8 +825,8 @@ function Set-GateStageResult {
             environment["PARTIAL_DISPATCH_DEADLINE"] = str(time.monotonic() + 55)
             result = subprocess.run(
                 ["pwsh", "-NoProfile", "-File", str(root / "tools/repository/verify.ps1"),
-                 "-PythonExe", sys.executable, "-ChangedPath", leaf, "-MaxConcurrency",
-                 "1" if mode == "serial" else "2", "-SummaryPath", str(summary)], cwd=root,
+                 "-PythonExe", sys.executable, "-ChangedPath", leaf, "-MaxConcurrency", "2",
+                 "-SummaryPath", str(summary)], cwd=root,
                 env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             output = result.stdout + result.stderr
             self.assertEqual(result.returncode != 0, mode in {"failed", "late_failure"}, output)
@@ -839,7 +837,6 @@ function Set-GateStageResult {
             executed = parts if parallel else [parent]
             actual = [m for part in executed for m in part["command"]["parameters"]["SelectedTestModules"]]
             self.assertCountEqual(actual, [m[:-3].replace("/", ".") for m in modules])
-            self.assertEqual(len(actual), len(set(actual)))
             for part in executed:
                 self.assertEqual(part["command"]["script"], "tools/repository/verify_integration.ps1")
                 self.assertNotIn("ChangedTestModules", part["command"]["parameters"])
@@ -898,7 +895,8 @@ function Set-GateStageResult {
         self.check_selected_powershell_dispatch("late_failure")
 
     def test_selected_powershell_cost_fallbacks_keep_one_real_subset_and_ruff(self) -> None:
-        for mode in ("short", "unknown", "serial", "inherited", "no_shared_ruff"):
+        # The shared planner's unknown-weight and one-worker cases are in the batched cost matrix.
+        for mode in ("short", "inherited", "no_shared_ruff"):
             with self.subTest(mode=mode):
                 self.check_selected_powershell_dispatch(mode)
 
