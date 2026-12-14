@@ -250,39 +250,26 @@ if ($FullScope) {
                 $_.owner_input_roots | ForEach-Object { ([string]$_).TrimEnd('/') }
             }
         })
-        $roots = (@($sourceOwner, ('src/msplatform/components/' + $sourceOwner),
-            ('tests/components/' + $sourceOwner), ('tests/assembly/' + $sourceOwner), ('tests/' + $sourceOwner)) +
-            $assemblyScopes) | Sort-Object -Unique | Where-Object {
-                Test-Path -LiteralPath (Join-Path $repoRoot $_) -PathType Container
-            }
+        $roots = @($sourceOwner, ('src/msplatform/components/' + $sourceOwner),
+            ('tests/components/' + $sourceOwner), ('tests/assembly/' + $sourceOwner), ('tests/' + $sourceOwner)) + $assemblyScopes
+        $matches = @($ownerRoutes | ForEach-Object { $_.matches })
+        if (-not @($matches | Where-Object {
+            $null -ne $_.PSObject.Properties['exact'] -or $null -ne $_.PSObject.Properties['regex']
+        }).Count) {
+            $roots += @($matches | Where-Object { $null -ne $_.PSObject.Properties['prefix'] } |
+                ForEach-Object { [string]$_.prefix })
+        }
         foreach ($root in ($roots | Sort-Object -Unique)) {
-            Get-ChildItem -LiteralPath (Join-Path $repoRoot $root) -File -Recurse | Where-Object {
+            $directory = Join-Path $repoRoot $root
+            if (-not (Test-Path -LiteralPath $directory -PathType Container)) { continue }
+            Get-ChildItem -LiteralPath $directory -File -Recurse | Where-Object {
                 $_.Extension -in @('.py','.ps1','.m','.lua','.gem') -and $_.FullName -notmatch '[\\/]docs[\\/]history[\\/]'
             } | ForEach-Object { ConvertTo-RepositoryPath $_.FullName }
         }
-        foreach ($route in $ownerRoutes) {
-            foreach ($match in $route.matches) {
-                if ($null -ne $match.PSObject.Properties['exact'] -and
-                    (Test-Path -LiteralPath (Join-Path $repoRoot $match.exact) -PathType Leaf)) {
-                    [string]$match.exact
-                }
-            }
-        }
-        $hasSpecificMatches = @($ownerRoutes | ForEach-Object {
-            @($_.matches | Where-Object {
-                $null -ne $_.PSObject.Properties['exact'] -or $null -ne $_.PSObject.Properties['regex']
-            })
-        }).Count -gt 0
-        if (-not $hasSpecificMatches) {
-            foreach ($route in $ownerRoutes) {
-                foreach ($match in $route.matches) {
-                    if ($null -ne $match.PSObject.Properties['prefix'] -and
-                        (Test-Path -LiteralPath (Join-Path $repoRoot $match.prefix) -PathType Container)) {
-                        Get-ChildItem -LiteralPath (Join-Path $repoRoot $match.prefix) -File -Recurse | Where-Object {
-                            $_.Extension -in @('.py','.ps1','.m','.lua','.gem') -and $_.FullName -notmatch '[\\/]docs[\\/]history[\\/]'
-                        } | ForEach-Object { ConvertTo-RepositoryPath $_.FullName }
-                    }
-                }
+        foreach ($match in $matches) {
+            if ($null -ne $match.PSObject.Properties['exact'] -and
+                (Test-Path -LiteralPath (Join-Path $repoRoot $match.exact) -PathType Leaf)) {
+                [string]$match.exact
             }
         }
     }
