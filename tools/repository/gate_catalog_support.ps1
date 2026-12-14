@@ -305,9 +305,10 @@ function Read-GateCatalog {
                         -not (Test-Path -LiteralPath (Join-Path $RepoRoot $sourcePath) -PathType Container)) {
                         throw "Gate runtime dependency package missing or invalid: $sourcePath"
                     }
-                    # Match declared source/resource changes, including additions
-                    # and removals, with the same delivery exclusions as freezing.
+                    # The distribution root describes delivery. Assembly consumers
+                    # are selected by the catalog. Scoped packages still expand.
                     $suffixes = @('\.py')
+                    if ($sourcePath.TrimEnd('/') -eq 'src/msplatform') { $suffixes = @('(?<=/)__init__\.py') }
                     if ($package.PSObject.Properties['resource_suffixes']) {
                         $suffixes += @(foreach ($suffix in $package.resource_suffixes) {
                             [regex]::Escape([string]$suffix)
@@ -317,7 +318,7 @@ function Read-GateCatalog {
                     $packageMatches.Add([pscustomobject]@{
                         regex = '^' + [regex]::Escape($sourcePath.TrimEnd('/') + '/') +
                             '(?!(?:[^/]+/)*(?:tests|test_support|testing_support|history|generated|__pycache__|assets|artifacts|vendor|third_party|third-party|\.git|\.venv)/)' +
-                            '(?!(?:[^/]+/)*test_[^/]*\.py$)(?!.*_test\.py$).+' + $extensionPattern
+                            '(?!(?:[^/]+/)*test_[^/]*\.py$)(?!.*_test\.py$).*' + $extensionPattern
                         reason = 'declared_runtime_dependency_changed'
                     })
                 }
@@ -525,7 +526,10 @@ function Get-GateChangedTests {
     }
     if (-not $FullScope -and $unmappedProduction.Count -gt 0 -and -not $preservesOwner) {
         $excluded = @(if ($null -ne $selection.PSObject.Properties['exclude_modules']) { $selection.exclude_modules })
-        if ($excluded.Count -gt 0 -and [string]$Route.command.runner -eq 'python') {
+        # A plain discovery fallback cannot see explicitly mapped consumers
+        # outside its roots. Include them even when another input is unknown.
+        if ([string]$Route.command.runner -eq 'python' -and ($excluded.Count -gt 0 -or
+            ($mappedModules.Count -gt 0 -and $null -eq $Route.PSObject.Properties['repository_gate_partition']))) {
             $modules = @(
                 foreach ($root in $roots) {
                     Get-ChildItem -LiteralPath (Join-Path $RepoRoot $root) -Filter 'test_*.py' -File -Recurse |
@@ -534,12 +538,13 @@ function Get-GateChangedTests {
                 }
             )
             return [pscustomobject]@{
-                Modules = @($modules | Sort-Object -Unique)
+                Modules = @($modules + $mappedModules | Where-Object { $_ -notin $excluded } | Sort-Object -Unique)
                 Expanded = $false
                 CompleteOwner = $false
                 OnlyTestModules = $true
                 DependencyProfile = [string]$Route.dependency_profile
-                Reason = 'explicit_discovery_preserves_native_exclusions'
+                Reason = if ($excluded.Count) { 'explicit_discovery_preserves_native_exclusions' }
+                         else { 'explicit_discovery_with_mapped_consumers' }
             }
         }
         return $null

@@ -18,8 +18,7 @@ INTERFACE_RUNNER = (
 MASS_FILTER_RUNNER = (
     REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1"
 )
-MASS_FILTER_WORKFLOW = REPO_ROOT / "src/msplatform/workflows/rf_mass_filter"
-SAME_SOLVER_WORKFLOW = REPO_ROOT / "src/msplatform/workflows/resources"
+RF_RESOURCES = ("applications/resources", "adapters/comsol/launcher", "adapters/simion/resources", "execution/resources")
 SIMION_CONFIG_CORE = REPO_ROOT / "src/msplatform/applications/resources/rf_simion_run_inputs.ps1"
 SIMION_LUA_CONFIG = REPO_ROOT / "src/msplatform/adapters/simion/resources/rf_run_config.ps1"
 SIMION_EXECUTION_SUPPORT = (
@@ -130,12 +129,6 @@ def _powershell_functions(source: str) -> set[str]:
     return set(re.findall(r"(?im)^\s*function\s+([A-Za-z0-9_-]+)\b", source))
 
 
-def _runtime_function_names() -> set[str]:
-    return set().union(
-        *(_powershell_functions(_read(path)) for path in RUNTIME_ROOT.glob("*.ps1"))
-    )
-
-
 class WorkflowArchitectureContractTests(unittest.TestCase):
     def test_native_spec_executes_the_frozen_config_and_kernel_environment(self) -> None:
         pwsh = shutil.which("pwsh")
@@ -179,8 +172,8 @@ Get-Content $specification.stdout|Write-Output
         paths = (
             *PROJECT_ROOT.rglob("*"),
             *(REPO_ROOT / "src/msplatform/analysis").rglob("*"),
-            *(REPO_ROOT / "src/msplatform/workflows").rglob("rf_*"),
-            *(REPO_ROOT / "src/msplatform/backends").rglob("*"),
+            *(REPO_ROOT / "src/msplatform/applications").glob("rf_*.py"),
+            *(REPO_ROOT / "src/msplatform/adapters").rglob("rf_*"),
         )
         self.assertTrue(paths)
         for path in paths:
@@ -190,21 +183,19 @@ Get-Content $specification.stdout|Write-Output
                 forbidden.search(_read(path)),
                 f"{path.relative_to(REPO_ROOT)} depends on a tests/ production entry",
             )
-    def test_runtime_modules_keep_execution_safety_contract(self) -> None:
-        for path in RUNTIME_ROOT.glob("*.ps1"):
-            source = _read(path)
-            self.assertRegex(source, r"\$ErrorActionPreference\s*=\s*'Stop'")
-            self.assertNotRegex(source, r"(?i)tests[/\\](?:support|cross_solver)")
 
-    def test_tests_do_not_redefine_runtime_mechanisms(self) -> None:
-        runtime_functions = _runtime_function_names()
+    def test_runtime_modules_keep_execution_safety_contract(self) -> None:
+        runtime_functions = set()
+        for directory in RF_RESOURCES:
+            for path in (REPO_ROOT / "src/msplatform" / directory).glob("rf_*.ps1"):
+                source = _read(path)
+                self.assertRegex(source, r"\$ErrorActionPreference\s*=\s*'Stop'", path)
+                self.assertNotRegex(source, r"(?i)tests[/\\](?:support|cross_solver)", path)
+                runtime_functions.update(_powershell_functions(source))
+        self.assertTrue(runtime_functions)
         for path in (REPO_ROOT / "tests/components/rf_multipole_ion_optics").rglob("*.ps1"):
-            overlap = _powershell_functions(_read(path)) & runtime_functions
-            self.assertEqual(
-                overlap,
-                set(),
-                f"{path} redefines runtime mechanisms: {sorted(overlap)}",
-            )
+            self.assertFalse(_powershell_functions(_read(path)) & runtime_functions, path)
+
     def test_workflow_locations_and_dependency_direction_are_blocking(self) -> None:
         expected_entries = {
             "quadrupole_transport_runtime_functional": {
@@ -325,7 +316,6 @@ Get-Content $specification.stdout|Write-Output
         self.assertIn("theory_masses(baseline, mode)", simion_evaluator)
         self.assertIn("msplatform.components.rf_multipole.mass_filter_reference import theory_masses", comparison_evaluator)
         comparison_owner = _read(REPO_ROOT/"src/msplatform/applications/rf_response_comparison.py")
-        self.assertIn("comsol_manifest: Path, simion_manifest: Path, l1_manifest: Path", comparison_owner)
         self.assertIn("copy_portable_run_inputs", comparison_owner)
         self.assertIn("run_managed_stage", comparison_owner)
         self.assertFalse((RUNTIME_ROOT/"compare_responses.ps1").exists())
@@ -334,7 +324,7 @@ Get-Content $specification.stdout|Write-Output
         self.assertIn("compare_recorded_runs", same_owner)
         self.assertIn("copy_portable_run_inputs", same_owner)
         self.assertNotIn("workflows.rf_convergence_comparison", same_owner)
-        self.assertFalse((SAME_SOLVER_WORKFLOW/"run_comparison.ps1").exists())
+        self.assertFalse((RUNTIME_ROOT/"run_comparison.ps1").exists())
 
     def test_dedicated_runners_have_no_mode_switch_or_inline_lua_core(self) -> None:
         for runner_path in DEDICATED_RUNNERS:

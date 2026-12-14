@@ -97,12 +97,11 @@ class TimedResult(unittest.TextTestResult):
 
     def _record(self, test, outcome, reason=None, exception=None, duration=None):
         identity = _source_identity(test)
-        parent = getattr(test, "test_case", None)
         row = dict(schema_version=1, invocation_id=self.invocation_id, seq=len(self.records) + 1,
                    source_sha=self.source_sha, stage=self.stage, **identity,
                    outcome=outcome, reason=reason, duration_seconds=duration,
                    exception_summary=exception,
-                   subtest_parent=_source_identity(parent, digest_source=False)["test_key"] if parent else None)
+                   subtest_parent=identity["test_key"] if identity["entity_kind"] == "subtest" else None)
         self.records.append(row)
         self._emit("TEST_OUTCOME_JSON", row)
 

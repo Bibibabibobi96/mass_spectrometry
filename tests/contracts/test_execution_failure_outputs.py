@@ -67,7 +67,7 @@ class FailureOutputTests(unittest.TestCase):
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.native_artifact_controls import protect_native_controls
         from msplatform.execution.resources import resource_path
-        from tests.repository.test_native_artifact_controls import NativeArtifactControlsTests
+        from tests.contracts.test_native_artifact_controls import NativeArtifactControlsTests
 
         fixture = NativeArtifactControlsTests()
         fixture.setUp()

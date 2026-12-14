@@ -18,7 +18,7 @@ from msplatform.execution.native_source_guard import guard_ready_store_evidence,
 from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.storage import ArtifactStore
-from tests.repository.test_native_artifact_controls import _host
+from tests.contracts.test_native_artifact_controls import _host
 
 PARENT = "20261206_140000__test__python__outer"
 CHILD = PARENT + "-child"

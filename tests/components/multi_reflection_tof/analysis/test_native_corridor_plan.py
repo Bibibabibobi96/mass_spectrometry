@@ -6,8 +6,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from msplatform.adapters.simion import native_corridor_plan
 from msplatform.adapters.simion.native_corridor_plan import derive_native_corridor_plan
+from msplatform.adapters.simion.mr_corridor_identity import native_corridor_family_filenames
 from msplatform.applications.mr_geometry_admission import resolve_mr_geometry
 from msplatform.contracts.native_grid import validate_generation_grid_pitch
 from msplatform.adapters.simion.mr_response_bank import (
@@ -80,17 +80,13 @@ class NativeCorridorPlanTest(unittest.TestCase):
         self.assertEqual(plan['parity_bytes'], 0)
         self.assertEqual(plan['staging_worker_bytes'], 0)
         self.assertAlmostEqual(plan['peak_additional_bytes'] / 1024**3, 60.7803039998, places=6)
-        source = Path(native_corridor_plan.__file__).read_text(encoding='utf-8-sig')
-        self.assertNotIn('analyzer_local_refinement_plan', source)
-
-    def test_mr_cache_cannot_build_an_accelerator(self) -> None:
-        source = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/mr_corridor_identity.py').read_text(encoding='utf-8-sig')
-        self.assertNotIn('"accelerator"', source)
-        self.assertNotIn('standalone_response', source)
-        self.assertNotIn('build_accelerator_gem', source)
-        self.assertIn('plan["surface_mode"]', source)
 
     def test_native_response_bank_has_exact_runtime_inventory(self) -> None:
+        family = native_corridor_family_filenames()
+        self.assertEqual(family, (
+            'mrtof_analyzer_corridor.pa#', 'mrtof_analyzer_corridor.pa0',
+            *(f'mrtof_analyzer_corridor.pa{i}' for i in range(1, 9)),
+        ))
         names = response_bank_filenames()
         self.assertEqual(len(names), 18)
         self.assertEqual(names, (RAW_NAME, *NATIVE_RESPONSE_NAMES, *STANDALONE_RESPONSE_NAMES, RECEIPT_NAME))

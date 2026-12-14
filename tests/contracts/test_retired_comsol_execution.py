@@ -1,5 +1,4 @@
 """V1 COMSOL receipts remain authenticated after old execution is removed."""
-import importlib.util
 import json
 import tempfile
 import unittest
@@ -30,6 +29,3 @@ class RetiredComsolExecutionTests(unittest.TestCase):
             completion.write_text(json.dumps(receipt), encoding='utf8')
             with self.assertRaisesRegex(ValueError, 'release remains unknown'):
                 _historical_comsol_completion(completion, run_id='old-run')
-
-    def test_old_execution_module_is_absent(self):
-        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))

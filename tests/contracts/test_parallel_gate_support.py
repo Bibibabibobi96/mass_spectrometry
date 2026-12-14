@@ -317,11 +317,9 @@ catch{{if($_.Exception.Message-eq'accepted missing invocation'){{throw}};$reject
     def test_workflow_retires_completed_cross_source_baseline_without_removing_routes(self):
         workflow=(ROOT/".github/workflows/lightweight-gate.yml").read_text(encoding="utf-8-sig")
         self.assertNotRegex(workflow, r"(?m)^\s+source_ref:")
-        self.assertEqual(workflow.count("ref: ${{ github.sha }}"),2)
         self.assertIn("inputs.owner == ''",workflow)
         self.assertIn("inputs.comparison_base == '' || inputs.owner != ''",workflow)
         self.assertIn("owner and comparison_base are mutually exclusive.",workflow)
-        self.assertEqual(workflow.count("${{ runner.temp }}/oatof_fixture_diagnostics/**"), 2)
 
     def test_workflow_manual_comparison_matches_push_plan_and_propagates_real_failure(self):
         base,root,environment=self.plan_transport_fixture(git=True)

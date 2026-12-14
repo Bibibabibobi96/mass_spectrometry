@@ -176,7 +176,7 @@ os._exit(77)
     def test_store_rejects_missing_or_mismatched_job_proof(self):
         import copy
         from msplatform.storage import ArtifactStore
-        from tests.repository.test_native_artifact_controls import _host
+        from tests.contracts.test_native_artifact_controls import _host
         store = ArtifactStore(self.root/'store')
         work = store.new_work(); (work/'field').write_bytes(b'inert')
         asset = store.put_asset('field', 'job-fixture', work)

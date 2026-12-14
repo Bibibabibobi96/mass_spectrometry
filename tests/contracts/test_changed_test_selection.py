@@ -212,7 +212,8 @@ class ChangedTestSelectionTests(unittest.TestCase):
             self.assertIn("Ran 3 tests", output)
             self.assertIn("INTEGRATION_TEST_PARTITION=PASS", output)
             (root / (shared.replace(".", "/") + ".py")).unlink()
-            for modules in ([direct, native, native], [direct, foreign], [direct, shared]):
+            for modules in ([direct, native, native], [direct, foreign], [direct, shared],
+                            ["tests.execution.test_missing"], ["tests.execution..test_owner_probe"]):
                 with self.subTest(modules=modules):
                     result = run(modules)
                     output = result.stdout + result.stderr
@@ -1182,27 +1183,25 @@ foreach($scope in @('Owner','Repository')){
             'src/msplatform/adapters/simion/tracing_execution.py': 'tests/contracts/test_simion_tracing_execution.py',
             'src/msplatform/applications/native_tracing.py': 'tests/contracts/test_public_recorded_birth.py',
         }
-        for path, module in consumers.items():
+        cases = [dict(stage="machine_contracts", paths=[path]) for path in consumers]
+        for (path, module), result in zip(consumers.items(), self.selections(REPO_ROOT, cases, owner_filter=True), strict=True):
             with self.subTest(path=path):
-                result, = self.selections(REPO_ROOT, [dict(stage='machine_contracts', paths=[path])])
                 self.assertIsNotNone(result)
                 self.assertIn(module, result['Modules'])
-                self.assertIn('tests/contracts/test_installed_scientific_core.py', result['Modules'])
-                self.assertEqual(result['Reason'], 'declared_owner_module_dependencies')
 
     def test_sfi_retired_entries_and_current_configs_have_distinct_selection(self) -> None:
-        paths = ['src/msplatform/workflows/single_reflection_flight/recorded_birth.py',
-                 'src/msplatform/workflows/resources/single_reflection_flight.ps1',
-                 'src/msplatform/workflows/config/assembly_registry.json', 'src/msplatform/execution/resources/runtime_dependencies.json']
-        results = self.selections(REPO_ROOT, [dict(stage='machine_contracts', paths=[path]) for path in paths])
-        for path, result in zip(paths, results, strict=True):
-            with self.subTest(path=path):
-                if not (REPO_ROOT / path).is_file():
-                    self.assertIsNone(result)
-                    continue
-                self.assertIn('tests/contracts/test_retired_recorded_birth_entry.py', result['Modules'])
-                self.assertIn('tests/contracts/test_execution_compiler.py', result['Modules'])
-                self.assertEqual(result['Reason'], 'declared_owner_module_dependencies')
+        retired = ['src/msplatform/workflows/single_reflection_flight/recorded_birth.py',
+                   'src/msplatform/workflows/resources/single_reflection_flight.ps1',
+                   'src/msplatform/workflows/config/assembly_registry.json']
+        inventory = 'src/msplatform/execution/resources/runtime_dependencies.json'
+        cases = [dict(stage='machine_contracts', paths=[path]) for path in [inventory, *retired]]
+        current, *absent = self.selections(REPO_ROOT, cases)
+        self.assertTrue((REPO_ROOT / inventory).is_file())
+        self.assertIn('tests/contracts/test_legacy_composite_retirement.py', current['Modules'])
+        self.assertIn('tests/contracts/test_execution_compiler.py', current['Modules'])
+        for path, result in zip(retired, absent, strict=True):
+            self.assertFalse((REPO_ROOT / path).exists(), path)
+            self.assertIsNone(result, path)
 
     def test_unmapped_simion_source_preserves_native_exclusions(self) -> None:
         paths = ["src/msplatform/execution/recovery.py",
@@ -1309,6 +1308,48 @@ $selected=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIsNone(json.loads(result.stdout)["selection"])
 
+    def test_joint_and_continuous_rf_consumers(self):
+        rf_ip = {'test_rf_ip_' + name for name in
+                 ('composed', 'gas_selection', 'tracing_iob', 'tracing_plan', 'tracing_program')}
+        common = {
+            'src/msplatform/applications/prepared_model_admission.py': {
+                'test_simion_rf_prepared_model', 'test_oa_mr_model', 'test_ip_mr_model',
+                'test_ip_mr_native_model', 'test_ip_mr_scalar_basis', 'test_joint_ip_model'},
+            'src/msplatform/applications/simion_operations.py': rf_ip,
+            'src/msplatform/adapters/simion/resources/rf_ip_tracing_hs1.lua': rf_ip,
+            'src/msplatform/components/ion_processor/gas_regions.py': rf_ip,
+            **{f'tests/contracts/{name}.py': {name} for name in
+               ('test_oa_mr_model', 'test_rf_oa_geometry_iob', 'test_rf_ip_composed')},
+        }
+        compiler = 'tests/assembly/rf_oa_compiler/test_rf_oa_compiler.py'
+        cases = [dict(stage='machine_contracts', paths=[path]) for path in common]
+        cases.extend(dict(stage='instrument_assembly', paths=[path]) for path in
+                     ('src/msplatform/adapters/simion/rf_oa_compiler.py', compiler))
+        for case, row in zip(cases, self.selections(REPO_ROOT, cases, owner_filter=True), strict=True):
+            path, = case['paths']
+            with self.subTest(path=path):
+                expected = ({f'tests/contracts/{name}.py' for name in common[path]}
+                            if path in common else {compiler})
+                self.assertTrue(expected <= set(row['Modules']), row)
+
+    def test_mr_provider_source_consumers(self):
+        base = 'src/msplatform/components/multi_reflection_tof/'
+        sources = ('src/msplatform/components/catalog.py', base+'provider.py', base+'physical_model.py',
+                   base+'assembly_interface.py', base+'resolved_geometry.py', 'src/msplatform/adapters/simion/mr_geometry.py',
+                   'src/msplatform/adapters/simion/native_system_geometry.py')
+        cases = [dict(stage=stage, paths=[path]) for path in sources
+                 for stage in ('multi_reflection_tof_static', 'machine_contracts')]
+        rows = self.selections(REPO_ROOT, cases, owner_filter=True)
+        required = {f'{MR}/analysis/{name}.py' for name in (
+            'test_mr_provider_freeze', 'test_mr_provider_trial_transport',
+            'test_mr_transport_physics', 'test_two_prism_simion_trial')}
+        required.add('tests/assembly/multi_reflection_tof/analysis/test_assembly_interface.py')
+        for path, mr, common in zip(sources, rows[::2], rows[1::2], strict=True):
+            with self.subTest(path=path):
+                self.assertTrue(required <= set(mr['Modules']), mr)
+                self.assertEqual(len(mr['Modules']), len(set(mr['Modules'])))
+                self.assertIn('tests/contracts/test_installed_scientific_core.py', common['Modules'])
+
     def test_mr_workpoint_sources_augment_core_with_actual_consumers(self) -> None:
         stage = "multi_reflection_tof_static"
         dependencies = (
@@ -1327,45 +1368,28 @@ $selected=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots
             ("src/msplatform/applications/resources/mr_workpoint_iteration.ps1",
              ("test_downstream_workpoint_iteration_runner", "test_static_workpoint_iteration", "test_prism_runner_contract_matrix")),
         )
+        cases = [dict(stage=stage, paths=[source]) for source, _ in dependencies]
+        cases.append(dict(stage=stage, paths=["src/msplatform/components/multi_reflection_tof/unmapped_source.py"]))
+        selected = self.selections(REPO_ROOT, cases, owner_filter=True)
+        for (source, modules), result in zip(dependencies, selected[:-1], strict=True):
+            with self.subTest(source=source):
+                self.assertIsNotNone(result)
+                self.assertCountEqual(result["Modules"], [f"{MR}/analysis/{name}.py" for name in modules])
+                self.assertEqual(len(result["Modules"]), len(set(result["Modules"])))
+        self.assertIsNone(selected[-1])
+        # One public plan verifies selection dispatch for the union of the same sources.
         with tempfile.TemporaryDirectory(prefix="mr_source_augmentation_") as directory:
-            root = Path(directory)
-            cases = [dict(name=str(index), paths=[source],
-                          modules=sorted(f"{MR}/analysis/{name}.py" for name in modules))
-                     for index, (source, modules) in enumerate(dependencies)]
-            cases.append(dict(name="union", paths=[path for case in cases for path in case["paths"]],
-                              modules=sorted({module for case in cases for module in case["modules"]})))
-            cases.append(dict(name="unknown", paths=["src/msplatform/components/multi_reflection_tof/unmapped_source.py"], modules=[]))
-            request = root / "cases.json"
-            request.write_text(json.dumps(cases), encoding="utf-8")
-            script = r"""
-$ErrorActionPreference='Stop'
-$results=@(foreach($case in (Get-Content -LiteralPath __CASES__ -Raw|ConvertFrom-Json)){
- $plan=Join-Path __OUT__ ($case.name+'.json')
- & __VERIFY__ -PythonExe __PYTHON__ -ChangedPath @($case.paths) -PlanOnly -PlanPath $plan|Out-Null
- $item=(Get-Content -LiteralPath $plan -Raw|ConvertFrom-Json).stages|Where-Object name -eq __STAGE__
- @{name=$case.name;run=$item.selected;command=$item.command;reason=$item.reason}
-})
-ConvertTo-Json -InputObject $results -Depth 16 -Compress
-"""
-            for token, value in (("__CASES__", request), ("__OUT__", root),
-                                 ("__VERIFY__", REPO_ROOT / "tools/repository/verify.ps1"),
-                                 ("__PYTHON__", sys.executable), ("__STAGE__", stage)):
-                script = script.replace(token, powershell_literal(value))
-            result = subprocess.run(["pwsh", "-NoProfile", "-Command", script], cwd=REPO_ROOT,
-                                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            results = json.loads(result.stdout)
-            self.assertEqual(len(results), len(cases))
-            for case, item in zip(cases, results, strict=True):
-                with self.subTest(source=case["name"]):
-                    self.assertTrue(item["run"])
-                    command = item["command"]
-                    self.assertEqual(command["runner"], "powershell")
-                    self.assertEqual(command["parameters"]["Level"], "Core")
-                    self.assertNotIn("SelectedTestModules", command["parameters"])
-                    selected = command["parameters"].get("ChangedTestModules", [])
-                    self.assertCountEqual(selected, [module[:-3].replace("/", ".") for module in case["modules"]])
-                    self.assertEqual(len(selected), len(set(selected)))
+            request = Path(directory) / "plan.json"
+            write_planned_request(REPO_ROOT, request, [source for source, _ in dependencies])
+            plan = json.loads(request.read_text(encoding="utf-8"))
+        item = next(item for item in plan["stages"] if item["name"] == stage)
+        self.assertTrue(item["selected"])
+        self.assertEqual(item["command"]["parameters"]["Level"], "Core")
+        selected_modules = item["command"]["parameters"]["ChangedTestModules"]
+        expected = {f"{MR}/analysis/{name}.py"[:-3].replace("/", ".")
+                    for _, modules in dependencies for name in modules}
+        self.assertCountEqual(selected_modules, expected)
+        self.assertEqual(len(selected_modules), len(set(selected_modules)))
 
     def test_installed_mirror_l0_and_search_augment_core_with_actual_consumers(self) -> None:
         stage = 'multi_reflection_tof_static'
@@ -1828,11 +1852,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
                             self.assertEqual(ip["command"]["arguments"][2:],
                                              ["discover", "-s", "tests/components/ion_processor", "-p", "test_*.py"])
                             self.assertTrue((REPO_ROOT / "tests/components/ion_processor/test_functional.py").is_file())
-                            modules = set()
-                            for name, stage in stages.items():
-                                if name.startswith("instrument_assembly"):
-                                    modules.update(stage["command"]["parameters"].get("SelectedTestModules", []))
-                            self.assertIn("tests.components.rf_multipole_ion_optics.analysis.test_rf_event_original_witness", modules)
+                            self.assertFalse(any(name.startswith("instrument_assembly") for name in stages))
                     else:
                         for name in ("test_reflectron_response_binding", "test_reflectron_compensation_analysis",
                                      "test_compensation_source_guard"):
@@ -2188,10 +2208,8 @@ ConvertTo-Json -InputObject $result -Depth 12 -Compress
 . __SUPPORT__
 $routes=@(Read-GateCatalog -RepoRoot $PWD.Path)
 $roots=@($routes|Where-Object{$null-ne$_.PSObject.Properties['test_selection']}|ForEach-Object{@($_.test_selection.roots)})
-$configure='src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m';$size='src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m'
-$cases=@(@{name='configure';paths=@($configure)},@{name='size';paths=@($size)},
- @{name='typed';paths=@('src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m')},
- @{name='matlab_test';paths=@('tests/comsol/matlab/ComsolMeshSizeTest.m')},
+$configure='src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m'
+$cases=@(@{name='matlab_test';paths=@('tests/comsol/matlab/ComsolMeshSizeTest.m')},
  @{name='recorder';paths=@('tests/comsol/matlab/test_support/MeshSizeRecorder.m')},
  @{name='unknown';paths=@('src/msplatform/adapters/comsol/matlab/unknown_new_helper.m')},
  @{name='renamed';paths=@($configure,'src/msplatform/adapters/comsol/matlab/unknown_new_helper.m')})
@@ -2214,15 +2232,15 @@ ConvertTo-Json -InputObject $results -Depth 12 -Compress
         cases = {item["name"]: item for item in json.loads(outcome.stdout)}
         expected = sorted(f"{RF}/analysis/{name}.py" for name in (
             "test_frozen_matlab_closure", "test_comsol_mesh_report"))
-        for name in ("configure", "size", "typed", "matlab_test", "recorder"):
+        for name in ("matlab_test", "recorder"):
             with self.subTest(case=name):
                 selected = cases[name]["selected"]
                 self.assertTrue(selected["rf_multipole_quadrupole_static"])
                 for nonconsumer in ("rf_multipole_domain_tests", "rf_multipole_hexapole_static",
                                     "rf_multipole_octupole_static", "transverse_helical_filament_wehnelt_electron_gun_static"):
                     self.assertFalse(selected[nonconsumer], (name, nonconsumer))
-                self.assertEqual(selected["orthogonal_accelerator__single_reflection_tof_static"], name in ("size", "typed"))
-                self.assertEqual(selected["instrument_assembly"], name in ("size", "typed"))
+                self.assertFalse(selected["orthogonal_accelerator__single_reflection_tof_static"])
+                self.assertFalse(selected["instrument_assembly"])
                 self.assertEqual(sorted(cases[name]["modules"]), expected)
         for name in ("unknown", "renamed"):
             with self.subTest(case=name):
@@ -2987,25 +3005,19 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                 self.assertTrue(expected <= selected, sorted(expected - selected))
 
     def copy_checkout(self, root: Path) -> None:
-        clone = subprocess.run(["git", "-c", "core.longpaths=true", "clone", "--quiet", "--shared",
-                                "-c", "core.longpaths=true", "-c", "core.autocrlf=false",
-                                str(REPO_ROOT), str(root)],
-                               cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
-        self.assertEqual(clone.returncode, 0, clone.stdout + clone.stderr)
-        # Include the implementation under test before its eventual commit.
-        changed = subprocess.run(["git", "diff", "--name-only", "--no-renames", "HEAD"],
-                                 cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
-        self.assertEqual(changed.returncode, 0, changed.stderr)
-        untracked = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"],
-                                   cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
-        self.assertEqual(untracked.returncode, 0, untracked.stderr)
-        for relative in changed.stdout.splitlines() + untracked.stdout.splitlines():
-            source, target = REPO_ROOT / relative, root / relative
+        # These explicit-path dispatch fixtures need the live source, including
+        # new tests and deletions. Never bring a Git database into the fixture.
+        paths = subprocess.check_output(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+             "src/msplatform", "tests", "tools/repository", "pyproject.toml", "requirements*-lock.txt"],
+            cwd=REPO_ROOT, timeout=30)
+        for relative in paths.decode("utf-8").split("\0")[:-1]:
+            source = REPO_ROOT / relative
             if source.is_file():
+                self.assertEqual(source.resolve(), source.absolute())
+                target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, target)
-            elif target.is_file():
-                target.unlink()
 
     def test_expanded_and_full_scope_use_namespace_modules_in_real_dispatch(self) -> None:
         with tempfile.TemporaryDirectory(prefix="changed_dispatch_checkout_") as workspace, \

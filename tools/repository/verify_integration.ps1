@@ -42,40 +42,40 @@ try {
             Write-Output 'INTEGRATION_PREFLIGHT=PASS PYTHON_TESTS=DEFERRED'
             return
         }
-        $discovered = @(
-            foreach ($root in @('tests/assembly', 'tests/execution')) {
-                Get-ChildItem -LiteralPath (Join-Path $repoRoot $root) -Filter 'test_*.py' -File -Recurse |
-                    ForEach-Object {
-                        $_.FullName.Substring($repoRoot.Length + 1, $_.FullName.Length - $repoRoot.Length - 4).Replace('\', '.').Replace('/', '.')
-                    }
-            }
-        )
         if ($SelectedTestModules.Count) {
             $testModules = @($SelectedTestModules | Sort-Object -Unique)
-            $outsideDiscovery = @($testModules | Where-Object { $_ -notin $discovered })
-            $declared = @(
-                if ($outsideDiscovery.Count) {
-                    # Leaf selection may include shared-contract tests explicitly
-                    # assigned to this owner. Complete discovery is unchanged.
-                    . (Join-Path $PSScriptRoot 'gate_catalog_support.ps1')
-                    $route = Read-GateCatalog -RepoRoot $repoRoot | Where-Object stage -eq 'instrument_assembly'
-                    $selection = $route.test_selection
-                    $excluded = @(if ($selection.PSObject.Properties['exclude_modules']) { $selection.exclude_modules })
-                    foreach ($dependency in $selection.dependencies) {
-                        foreach ($path in $dependency.modules) {
-                            if ($path -cmatch '^tests/(?:[A-Za-z0-9_]+/)*test_[A-Za-z0-9_]+\.py$' -and
-                                $path -notin $excluded -and (Test-Path -LiteralPath (Join-Path $repoRoot $path) -PathType Leaf)) {
-                                $path.Substring(0, $path.Length - 3).Replace('/', '.')
-                            }
-                        }
+            $invalid = 'Integration test partition has duplicate, missing or foreign modules.'
+            if ($testModules.Count -ne $SelectedTestModules.Count) { throw $invalid }
+            $selection = $null
+            foreach ($module in $testModules) {
+                if ($module -cnotmatch '\Atests(?:\.[A-Za-z0-9_]+)*\.test_[A-Za-z0-9_]+\z') { throw $invalid }
+                $path = $module.Replace('.', '/') + '.py'
+                if ($path -cnotmatch '^tests/(assembly|execution)/') {
+                    if ($null -eq $selection) {
+                        . (Join-Path $PSScriptRoot 'gate_catalog_support.ps1')
+                        $selection = (Read-GateCatalog -RepoRoot $repoRoot | Where-Object stage -eq 'instrument_assembly').test_selection
+                        $excluded = if ($selection.PSObject.Properties['exclude_modules']) { $selection.exclude_modules }
                     }
+                    if ($path -in $excluded -or $path -cnotin $selection.dependencies.modules) { throw $invalid }
                 }
-            )
-            if ($testModules.Count -ne $SelectedTestModules.Count -or
-                @($outsideDiscovery | Where-Object { $_ -cnotin $declared }).Count) {
-                throw 'Integration test partition has duplicate, missing or foreign modules.'
+                # Check the selected path from its root without traversing links or unrelated modules.
+                $entry = $repoRoot
+                foreach ($part in $path.Split('/')) {
+                    $item = Get-Item -LiteralPath (Join-Path $entry $part) -ErrorAction SilentlyContinue
+                    if (-not $item -or $item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw $invalid }
+                    $entry = $item.FullName
+                }
+                if ($item.PSIsContainer) { throw $invalid }
             }
         } else {
+            $discovered = @(
+                foreach ($root in @('tests/assembly', 'tests/execution')) {
+                    Get-ChildItem -LiteralPath (Join-Path $repoRoot $root) -Filter 'test_*.py' -File -Recurse |
+                        ForEach-Object {
+                            $_.FullName.Substring($repoRoot.Length + 1, $_.FullName.Length - $repoRoot.Length - 4).Replace('\', '.').Replace('/', '.')
+                        }
+                }
+            )
             $testModules = @($discovered + $ChangedTestModules | Sort-Object -Unique)
         }
         & $PythonExe -m tools.repository.gate_unittest @testModules -v
