@@ -6522,7 +6522,7 @@
       "owner_components": ["orthogonal_accelerator", "single_reflection_tof"],
       "owner_input_roots": ["tests/assembly/single_reflection_oa_tof_mass_analyzer/"],
       "matches": [
-        {"exact": "src/msplatform/inputs/oa_ideal_source_experiment.py", "reason": "oa_ideal_source_request_changed"},
+        {"regex": "^src/msplatform/(?:inputs/oa_ideal_source_experiment|analysis/oa_ideal_source_conclusions|applications/oa_ideal_(?:case|source|replay|worker_context))\\.py$", "reason": "oa_ideal_source_experiment_changed"},
         {"exact": "src/msplatform/results/oa_recorded_axial_source.py", "reason": "oa_recorded_axial_source_changed"},
         {"exact": "src/msplatform/analysis/oa_solver_diagnostics.py", "reason": "oa_solver_diagnostics_changed"},
         {"regex": "^src/msplatform/(?:applications/oa_midgrid|inputs/oa_design|compute/oa_acceptance|results/oa_two_zone_products)\\.py$", "reason": "oa_midgrid_application_and_acceptance_changed"},
@@ -6777,8 +6777,18 @@
         "module_parameter": "SelectedTestModules",
         "dependencies": [
           {
-            "matches": [{"exact": "src/msplatform/inputs/oa_ideal_source_experiment.py", "reason": "oa_ideal_source_request_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:inputs/oa_ideal_source_experiment|analysis/oa_ideal_source_conclusions|applications/oa_ideal_(?:case|source|replay))\\.py$", "reason": "oa_ideal_source_experiment_changed"}],
             "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_ideal_source_experiment.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/applications/oa_ideal_case.py", "reason": "oa_ideal_source_paired_particles_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_ideal_paired_particles.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/applications/oa_ideal_(?:source|replay|worker_context)\\.py$", "reason": "oa_ideal_source_comparison_execution_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_ideal_source_comparison.py"],
             "dependency_profile": "locked"
           },
           {
@@ -6964,6 +6974,11 @@
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_two_zone_comsol_calculation.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_installed_paths.py"
             ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/applications/oa_radial.py", "reason": "oa_radial_source_admission_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_radial_source_admission.py", "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_radial_case_boundary.py"],
             "dependency_profile": "locked"
           },
           {
@@ -8225,6 +8240,7 @@
       "owner_kind": "component",
       "matches": [
         {"exact": "src/msplatform/analysis/ip_post_extraction_diagnostics.py", "reason": "ion_processor_post_extraction_observation_changed"},
+        {"exact": "src/msplatform/results/ip_post_extraction.py", "reason": "ion_processor_post_extraction_product_changed"},
         {"exact": "src/msplatform/applications/results_export.py", "reason": "ip_numbered_run_export_changed"},
         {"exact": "src/msplatform/visualization/ip_field_diagnostics.py", "reason": "ion_processor_field_visualization_changed"},
         {"exact": "src/msplatform/results/ip_frozen_runtime.py", "reason": "ion_processor_frozen_runtime_changed"},
@@ -8403,12 +8419,12 @@
         "scope": "tests/components/ion_processor/",
         "dependencies": [
           {
-            "matches": [{"exact": "src/msplatform/analysis/ip_post_extraction_diagnostics.py", "reason": "ion_processor_post_extraction_observation_changed"}],
+            "matches": [{"exact": "src/msplatform/analysis/ip_post_extraction_diagnostics.py", "reason": "ion_processor_post_extraction_observation_changed"}, {"exact": "src/msplatform/results/ip_post_extraction.py", "reason": "ion_processor_post_extraction_product_changed"}],
             "modules": ["tests/components/ion_processor/test_post_extraction_diagnostics.py"],
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/applications/results_export.py", "reason": "ip_numbered_run_export_changed"}],
+            "matches": [{"exact": "src/msplatform/applications/results_export.py", "reason": "ip_numbered_run_export_changed"}, {"exact": "src/msplatform/results/ip_post_extraction.py", "reason": "ion_processor_post_extraction_product_changed"}],
             "modules": ["tests/components/ion_processor/test_ip_post_extraction_products.py"],
             "dependency_profile": "locked"
           },
