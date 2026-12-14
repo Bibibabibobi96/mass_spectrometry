@@ -7247,6 +7247,7 @@
         "rf_multipole_generated_publications"
       ],
       "matches": [
+        {"exact": "src/msplatform/applications/rf_paired_source.py", "reason": "rf_paired_source_publication_changed"},
         {"exact": "src/msplatform/components/round_rod_geometry.py", "reason": "rf_multipole_shared_project_changed"},
         {"exact": "src/msplatform/contracts/rf_pa_identity.py", "reason": "rf_recorded_prepared_convergence_changed"},
         {"exact": "src/msplatform/results/rf_prepared_field_lineage.py", "reason": "rf_recorded_prepared_convergence_changed"},
@@ -7494,6 +7495,16 @@
         "scope": "tests/components/rf_multipole_ion_optics/",
         "preserve_command": true,
         "dependencies": [
+          {
+            "matches": [{"exact": "src/msplatform/applications/rf_paired_source.py", "reason": "rf_paired_source_publication_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_generate_interface_particle_table.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/adapters/comsol/matlab/prepare_interface_readiness_run.m", "reason": "rf_comsol_interface_readiness_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_comsol_workflow_architecture_contract.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [
               {"exact": "src/msplatform/contracts/rf_pa_identity.py", "reason": "rf_recorded_prepared_convergence_changed"},
