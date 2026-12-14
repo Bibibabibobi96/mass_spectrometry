@@ -190,6 +190,10 @@
         {
           "exact": "src/msplatform/execution/resources/run_paths.ps1",
           "reason": "canonical_native_path_projection_changed"
+        },
+        {
+          "exact": "src/msplatform/execution/resources/native_run_path.lua",
+          "reason": "canonical_native_path_projection_changed"
         }
       ],
       "command": {
