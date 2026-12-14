@@ -410,6 +410,7 @@ class InterfaceParticleTableTests(unittest.TestCase):
         self.assertFalse((REPOSITORY_ROOT / "src/msplatform/workflows/rf_interface_readiness/__init__.py").exists())
 
     def test_bundle_cli_rejects_mixed_branch_arguments(self) -> None:
+        legacy = ["--particles", "100", "--operating-point", "unused", "--output", "unused", "--metadata", "unused"]
         with tempfile.TemporaryDirectory() as root_text:
             result = subprocess.run(
                 [
@@ -425,8 +426,7 @@ class InterfaceParticleTableTests(unittest.TestCase):
                     str(RESOLVED),
                     "--bundle-output-dir",
                     root_text,
-                    "--particles",
-                    "100",
+                    *legacy,
                 ],
                 check=False,
                 capture_output=True,
@@ -435,7 +435,8 @@ class InterfaceParticleTableTests(unittest.TestCase):
                 timeout=60,
             )
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("unrecognized arguments: --particles 100", result.stderr)
+            self.assertIn("unrecognized arguments: " + " ".join(legacy), result.stderr)
+            self.assertEqual(list(Path(root_text).iterdir()), [])
 
     def test_bundle_cli_generates_and_validates_current_contract(self) -> None:
         with tempfile.TemporaryDirectory() as root_text:

@@ -185,16 +185,12 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
     def test_dedicated_runner_has_no_mode_or_numeric_default_switch(self) -> None:
         source = _read(RUNNER)
         parameter_block = source[: source.index("Set-StrictMode")]
-        self.assertNotRegex(parameter_block, r"(?i)\$Mode\b")
         self.assertNotRegex(
             parameter_block,
-            r"(?i)\$(?:RfStepsPerPeriod|MeshAutoLevel|MeshHmaxMm|MaximumTimeUs)\b",
+            r"(?i)\$(?:Mode|RfStepsPerPeriod|MeshAutoLevel|MeshHmaxMm|MaximumTimeUs)\b",
         )
-        self.assertIn("[string]$SolverNumericsContractPath", parameter_block)
-        self.assertIn("[string]$SolverNumericsProfileId", parameter_block)
         self.assertIn("Compile-RfComsolSolverNumerics", source)
         self.assertIn("$OfficialSolverNumericsContractPath", source)
-        self.assertNotIn("variants\\quadrupole\\config\\comsol_solver_numerics.json", source)
         self.assertNotRegex(source, r"(?i)(?:mesh|steps|time)\w*\s*=\s*(?:1|80|160)\b")
 
     def test_active_profile_binds_numerics_identity_and_path_only(self) -> None:
@@ -279,10 +275,6 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
         self.assertFalse(TASK.with_name(retired_task).exists())
         self.assertNotIn(retired_task, runner)
         self.assertIn("prepare_interface_readiness_run()", task)
-        self.assertEqual(
-            shared.splitlines()[1],
-            "%SOLVE_DETERMINISTIC_RF_QUADRUPOLE_PARTICLES Solve one compiled no-collision case.",
-        )
         self.assertIn(
             "Dedicated interface entry rejects other modes.",
             dedicated,

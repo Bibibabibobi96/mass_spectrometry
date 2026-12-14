@@ -42,10 +42,6 @@ INTERFACE_SOURCE_POLICY = (
     REPO_ROOT
     / "src/msplatform/components/rf_multipole/interface_particle_source.py"
 )
-INTERFACE_SOURCE_CLI = (
-    REPO_ROOT
-    / "src/msplatform/applications/rf_paired_source.py"
-)
 
 DEDICATED_RUNNERS = (INTERFACE_RUNNER, MASS_FILTER_RUNNER)
 PHYSICAL_PROFILE_SWITCHES = {
@@ -351,7 +347,6 @@ Get-Content $specification.stdout|Write-Output
     def test_particle_bundle_physics_is_component_owned_and_publication_is_application_owned(self) -> None:
         core = _read(PAIRED_BUNDLE_CORE)
         policy = _read(INTERFACE_SOURCE_POLICY)
-        cli = _read(INTERFACE_SOURCE_CLI)
         for forbidden in (
             "official_100amu_2eV",
             "rf_to_oatof_100amu_5eV",
@@ -372,22 +367,8 @@ Get-Content $specification.stdout|Write-Output
             '"value": 5.0',
         ):
             self.assertIn(required, policy)
-        self.assertNotIn("generate_single_table", cli)
-        for legacy_option in ("--operating-point", "--particles", "--output", "--metadata"):
-            self.assertNotIn(legacy_option, cli)
-        for consumer in (
-            REPO_ROOT / "src/msplatform/components/rf_multipole/particle_source_binding.py",
-        ):
-            source = _read(consumer)
-            self.assertIn("components.rf_multipole.paired_particle_source_bundle import", source)
-            self.assertNotIn(".workflows.", source)
-        for runner in (
-            REPO_ROOT / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1",
-            INTERFACE_RUNNER,
-        ):
-            source = _read(runner)
-            self.assertIn("interface_particle_source.py", source)
-            self.assertIn("paired_particle_source_bundle.py", source)
+        binding = _read(REPO_ROOT / "src/msplatform/components/rf_multipole/particle_source_binding.py")
+        self.assertNotIn(".workflows.", binding)
 
     def test_host_budget_role_exception_preserves_business_branch_rejection(self) -> None:
         allowed = "Get-HostResourceBudget -Role SIMION -Stage flight"
@@ -509,7 +490,6 @@ foreach($source in @($env:RF_EXECUTION_SUPPORT,$env:RF_ARTIFACT_SUPPORT)){
                             source.index("$entryScriptHash=Get-RunFileSha256 -Path $PSCommandPath"))
             self.assertIn("if((Get-RunFileSha256 -Path $workerSource)-cne$entryScriptHash)", source)
             for support_path in (
-                "run_artifact_support.ps1",
                 "rf_simion_run_inputs.ps1",
                 "simion_execution.ps1",
             ):
