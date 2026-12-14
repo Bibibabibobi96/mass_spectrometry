@@ -366,25 +366,6 @@ class NativeCalculationTests(unittest.TestCase):
             self.assertEqual(store.asset_status(asset)['state'],'ready')
             self.assertEqual(before,{path:path.read_bytes() for path in source.rglob('*') if path.is_file()})
 
-    def test_diagnostics_use_new_canonical_output_when_source_has_no_table(self):
-        from tests.components.ion_processor.test_diagnostics import DiagnosticsTests
-        from msplatform.applications.ip_diagnostics import prepare_data
-
-        fixture = DiagnosticsTests("test_current_discrete_events_read_only_canonical_product")
-        fixture.setUp()
-        self.addCleanup(fixture.doCleanups)
-        expected = prepare_data(fixture.run, historical_sample_record=fixture.sample_record())
-        with tempfile.TemporaryDirectory() as directory:
-            canonical = Path(directory) / "particle_state.parquet"
-            source = fixture.run / "results/particle_state.parquet"
-            canonical.write_bytes(source.read_bytes())
-            source.unlink()
-            before = {path: path.read_bytes() for path in fixture.run.rglob("*") if path.is_file()}
-            actual = prepare_data(fixture.run, canonical_state=canonical, historical_sample_record=fixture.sample_record())
-            for name in ("sources", "terminals", "tracks", "exit_efficiencies"):
-                self.assertEqual(actual[name], expected[name])
-            self.assertEqual({path: path.read_bytes() for path in fixture.run.rglob("*") if path.is_file()}, before)
-
     def test_population_kernel_matches_immutable_original_analyzer_witness(self):
         import base64
         import hashlib

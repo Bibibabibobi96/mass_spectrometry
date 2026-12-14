@@ -154,13 +154,23 @@ class DiagnosticsTests(unittest.TestCase):
 
     def test_missing_or_corrupt_current_events_never_read_raw_fallback(self):
         path = self.run / "results/particle_state.parquet"
+        sample = self.sample_record()
         original = path.read_bytes()
+        expected = prepare_data(self.run, historical_sample_record=sample)
         path.unlink()
         with self.assertRaisesRegex(ValueError, "missing declared"):
-            prepare_data(self.run, historical_sample_record=self.sample_record())
+            prepare_data(self.run, historical_sample_record=sample)
+        with tempfile.TemporaryDirectory() as directory:
+            canonical = Path(directory) / "particle_state.parquet"
+            canonical.write_bytes(original)
+            before = {p: p.read_bytes() for p in self.run.rglob("*") if p.is_file()}
+            actual = prepare_data(self.run, canonical_state=canonical, historical_sample_record=sample)
+            for name in ("sources", "terminals", "tracks", "exit_efficiencies"):
+                self.assertEqual(actual[name], expected[name])
+            self.assertEqual({p: p.read_bytes() for p in self.run.rglob("*") if p.is_file()}, before)
         path.write_bytes(b"corrupt")
         with self.assertRaises(Exception):
-            prepare_data(self.run, historical_sample_record=self.sample_record())
+            prepare_data(self.run, historical_sample_record=sample)
         path.write_bytes(original)
 
     def test_interpolation_limits_and_loss_not_alive(self) -> None:
