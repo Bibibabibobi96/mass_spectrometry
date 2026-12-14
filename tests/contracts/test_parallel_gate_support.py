@@ -75,33 +75,36 @@ Invoke-ResolvedGateStage -RepoRoot {quote(ROOT)} -Stage native -RequestPath {quo
     def test_native_fixture_io_mode_is_explicit_and_executable_scoped(self):
         from unittest.mock import Mock, patch
         from tests.simion import test_dirichlet_patch_basis as fixture
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(fixture, "SIMION", root / "configured" / "simion.exe"))
         native = [str(fixture.SIMION), '--nogui', '--noprompt', 'lua', 'owned.lua', 'same-input']
         self.assertEqual(fixture._fixture_execution_command(native, disable_async_io=False), native)
         actual = fixture._fixture_execution_command(native, disable_async_io=True)
         self.assertEqual(actual[:3] + actual[5:], native)
         self.assertEqual(actual[3:5], ['--lua', fixture._ASYNC_IO_PRELUDE])
         for command in ([sys.executable, '-c', 'pass'], ['pwsh', '-Command', 'exit 0'],
-                        [str(Path(tempfile.gettempdir()) / 'simion.exe'), 'lua', 'owned.lua']):
+                        [str(root / 'unowned' / 'simion.exe'), *native[1:]]):
             self.assertEqual(fixture._fixture_execution_command(command, disable_async_io=False), command)
             with self.assertRaisesRegex(ValueError, 'configured SIMION'):
                 fixture._fixture_execution_command(command, disable_async_io=True)
+        with self.assertRaisesRegex(ValueError, 'headless SIMION'):
+            fixture._fixture_execution_command([native[0], 'lua', 'owned.lua'], disable_async_io=True)
         with self.assertRaisesRegex(ValueError, 'conflicts'):
             fixture._fixture_execution_command(actual, disable_async_io=True)
-        with tempfile.TemporaryDirectory() as directory:
-            process = Mock(pid=123, returncode=0)
-            process.poll.return_value = 0
-            process.communicate.return_value = (b'ASYNC_IO_CONTROL applied=false', b'')
-            process._handle = 123
-            with patch.object(fixture.subprocess, 'Popen', return_value=process) as launch, \
-                    patch.object(fixture.fixture_process, '_creation_filetime', return_value=123), \
-                    patch.object(fixture, '_save_native_evidence') as save:
-                fixture.run_native_fixture(native, root=Path(directory), disable_async_io=True)
-            self.assertEqual(launch.call_args.args[0], actual)
-            metadata = save.call_args.args[2]
-            self.assertEqual(metadata['original_command'], native)
-            self.assertEqual(metadata['command'], actual)
-            self.assertEqual(metadata['io_mode'], 'explicit_async_disabled')
-            self.assertEqual(metadata['control_lua_prelude'], fixture._ASYNC_IO_PRELUDE)
+        process = Mock(pid=123, returncode=0)
+        process.poll.return_value = 0
+        process.communicate.return_value = (b'ASYNC_IO_CONTROL applied=false', b'')
+        process._handle = 123
+        with patch.object(fixture.subprocess, 'Popen', return_value=process) as launch, \
+                patch.object(fixture.fixture_process, '_creation_filetime', return_value=123), \
+                patch.object(fixture, '_save_native_evidence') as save:
+            fixture.run_native_fixture(native, root=root, disable_async_io=True)
+        self.assertEqual(launch.call_args.args[0], actual)
+        metadata = save.call_args.args[2]
+        self.assertEqual(metadata['original_command'], native)
+        self.assertEqual(metadata['command'], actual)
+        self.assertEqual(metadata['io_mode'], 'explicit_async_disabled')
+        self.assertEqual(metadata['control_lua_prelude'], fixture._ASYNC_IO_PRELUDE)
 
     def test_native_fixture_checkpoint_and_timeout_primary_evidence(self):
         from unittest.mock import Mock, patch
@@ -762,7 +765,8 @@ if($script:released-ne0){{throw 'unacquired lease was released'}}
             temporary = root / "temporary"
             for path in (common, temporary, root / "src/msplatform/components", root / "tests"):
                 path.mkdir(parents=True)
-            for name in ("verify.ps1", "parallel_gate_support.ps1",
+            subprocess.run(["git", "init", "--quiet"], cwd=root, check=True, capture_output=True, timeout=30)
+            for name in ("verify.ps1", "parallel_gate_support.ps1", "verify_repository_hygiene.ps1",
                          "require_powershell7.ps1", "resource_process_support.ps1"):
                 source = ROOT / ("src/msplatform/execution/resources" if name in ("require_powershell7.ps1", "resource_process_support.ps1") else "tools/repository") / name
                 destination = root / source.relative_to(ROOT)
@@ -782,6 +786,8 @@ function Read-GateCatalog {
 function Get-HostResourceBudget { param($Stage, $Role) return @{} }
 function Enter-HostResourceStage { param($Stage, $Role, $Budget) return @{} }
 function Exit-HostResourceStage { param($Lease) }
+function Enter-HostExecutionLease { param($Role) return @{} }
+function Exit-HostExecutionLease { param($Lease) }
 """, encoding="utf-8", newline="\n")
             (common / "verify_documentation.ps1").write_text(
                 "param($PythonExe,[switch]$StructureOnly,[string[]]$ChangedPath=@())\nWrite-Output 'ROOT_DOCUMENTATION_MARKER'\n",
@@ -791,6 +797,10 @@ function Exit-HostResourceStage { param($Lease) }
                 "print('ROOT_TEXT_MARKER')\n", encoding="utf-8", newline="\n")
             (common / "fixture_regression.py").write_text(
                 "print('ROOT_REGRESSION_MARKER')\n", encoding="utf-8", newline="\n")
+            for command in (["git", "add", "--", "tools/repository/fixture_regression.py"],
+                            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                             "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Fixture"]):
+                subprocess.run(command, cwd=root, check=True, capture_output=True, timeout=30)
             driver = root / "driver.ps1"
             driver.write_text(f"""
 param($PythonExe, $SummaryPath)
@@ -824,11 +834,13 @@ exit $LASTEXITCODE
                     records = {record["name"]: record for record in document["stages"]}
                     self.assertEqual(document["status"], "FAIL" if exit_code or documentation_fails else "PASS")
                     self.assertEqual(records['documentation']['status'], 'FAIL' if documentation_fails else 'PASS')
+                    self.assertEqual(records["repository_hygiene"]["status"], "PASS")
                     self.assertEqual(records["repository_text_bytes"]["status"], "PASS")
                     self.assertEqual(records["ruff_changed_python"]["status"], "PASS")
                     self.assertEqual(records["development_standards"]["status"],
                                      "FAIL" if exit_code else "PASS")
                     self.assertEqual(records["fixture_regression"]["status"], "PASS")
+                    self.assertEqual(completed.stdout.count("REPOSITORY_HYGIENE=PASS TRACKED_FILES=1"), 1)
                     self.assertEqual(completed.stdout.count("ROOT_TEXT_MARKER"), 1)
                     self.assertEqual(completed.stdout.count("ROOT_DOCUMENTATION_MARKER"), 1)
                     for name in ("repository_text_bytes", "development_standards", "ruff_changed_python"):
