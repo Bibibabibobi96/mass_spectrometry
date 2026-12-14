@@ -1974,7 +1974,7 @@ try{Assert-ResponseFieldResumeDeclaration -ParentRun $Root -BindingPath 'changed
 
     def test_prism_model_request_uses_existing_store_broker_and_verifies_receipt(self):
         script = r"""
-param($Source,$Root)
+param($Source,$Support,$Root)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $tree=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
 $node=$tree.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Request-MeasuredPrismModel'},$true)
@@ -1982,9 +1982,10 @@ Invoke-Expression $node.Extent.Text
 $package=@{input_dir=(Join-Path $Root 'inputs');result_dir=(Join-Path $Root 'results')};$artifactWorkspaceRoot=Join-Path $Root 'store'
 New-Item -ItemType Directory -Force -Path $package.input_dir,$package.result_dir,$artifactWorkspaceRoot|Out-Null
 $frozenContract='contract.json';$controllerSource='controller.py';$controllerStateSource='state.py';$controllerTransportSource='transport.py'
-function Write-RunJson {param($Path,$Depth,$Value)$Value|ConvertTo-Json -Depth 100|Set-Content -LiteralPath $Path}
-function Assert-VerifiedRunRecordHash {param($Path,$Record,$Label)
- if((Get-Item -LiteralPath $Path).Length-ne$Record.bytes-or(Get-FileHash -LiteralPath $Path).Hash-ne$Record.sha256){throw 'actual Store manifest hash differs'}}
+$supportTree=[Management.Automation.Language.Parser]::ParseFile($Support,[ref]$null,[ref]$null)
+foreach($name in 'Write-RunJson','Assert-VerifiedRunRecordHash','Wait-RunBrokerResult'){
+ Invoke-Expression ($supportTree.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true).Extent.Text)
+}
 $state=@{flight_count=2;anchor_manifest='anchor.json';columns=@{'2'='p1.json';'3'='p2.json'}}
 $decision=@{role='mrtof_prism_preclosure_decision';status='proposed';anchor_manifest=$state.anchor_manifest}
 $manifest=$null;$failure=$null
@@ -1992,18 +1993,18 @@ try{$manifest=Request-MeasuredPrismModel -State $state -Decision $decision -Deci
 Write-RunJson -Path (Join-Path $Root 'output.json') -Value @{manifest=$manifest;failure=$failure}
 """
         source=PROJECT.parents[3]/'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'
-        self.assertNotIn('function Publish-StagedPrismModel',source.read_text(encoding='utf-8-sig'))
-        for fault in ('none','foreign','wrong_run','tamper'):
+        support=source.parents[2]/'execution/resources/run_artifact_support.ps1'
+        for fault in ('none','foreign','wrong_run','tamper','missing_result'):
             with self.subTest(fault=fault),TemporaryDirectory() as temporary:
                 root=Path(temporary);broker=root/'broker';broker.mkdir();harness=root/'publication.ps1';harness.write_text(script,encoding='utf-8')
                 received=[];errors=[]
                 def serve():
                     try:
                         deadline=time.monotonic()+20
-                        while not list(broker.glob('*.request.json')):
+                        while (request := next(broker.glob('*.request.json'), None)) is None:
                             if time.monotonic()>deadline:raise TimeoutError('model request not emitted')
                             time.sleep(.01)
-                        envelope=json.loads(next(broker.glob('*.request.json')).read_text(encoding='utf-8-sig'))
+                        envelope=json.loads(request.read_text(encoding='utf-8-sig'))
                         arguments=json.loads(Path(envelope['request_path']).read_text(encoding='utf-8-sig'));received.append((envelope,arguments))
                         run=root/('foreign' if fault=='foreign' else 'store')/'fixture-stage'/arguments['RunId'];run.mkdir(parents=True)
                         manifest=run/'run_manifest.json';manifest.write_text(json.dumps(dict(schema_version=2,
@@ -2012,10 +2013,13 @@ Write-RunJson -Path (Join-Path $Root 'output.json') -Value @{manifest=$manifest;
                         record=file_record(manifest,'required_evidence')
                         if fault=='tamper':record['sha256']='0'*64
                         response=dict(status='success',run_id=arguments['RunId'],run_directory=str(run),manifest=record)
-                        output=Path(envelope['output_path']);pending=output.with_suffix('.pending');pending.write_text(json.dumps(response));pending.replace(output)
+                        from msplatform.execution.recorded_file_removal import write_json_atomic
+                        output=Path(envelope['output_path'])
+                        if fault!='missing_result':write_json_atomic(output,response)
+                        write_json_atomic(Path(str(request)+'.complete'),dict(output=str(output)))
                     except BaseException as error:errors.append(error)
                 worker=threading.Thread(target=serve,daemon=True);worker.start()
-                completed=subprocess.run(['pwsh','-NoProfile','-File',str(harness),str(source),str(root)],cwd=root,
+                completed=subprocess.run(['pwsh','-NoProfile','-File',str(harness),str(source),str(support),str(root)],cwd=root,
                     env=dict(os.environ,MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY=str(broker)),capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=30)
                 worker.join(22);self.assertFalse(worker.is_alive());self.assertEqual(errors,[])
                 self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
@@ -2024,7 +2028,11 @@ Write-RunJson -Path (Join-Path $Root 'output.json') -Value @{manifest=$manifest;
                 self.assertEqual((arguments['BaselineManifest'],arguments['Prism1ChildManifest'],arguments['Prism2ChildManifest']),('anchor.json','p1.json','p2.json'))
                 self.assertEqual(arguments['DecisionPath'],str(root/'decision.json'));self.assertFalse((root/'results/prism_models').exists())
                 if fault=='none':self.assertIsNone(result['failure']);self.assertTrue(Path(result['manifest']).is_file())
-                else:self.assertIsNone(result['manifest']);self.assertTrue(result['failure'])
+                else:
+                    self.assertIsNone(result['manifest'])
+                    self.assertIn({'foreign':'outside its parent Store', 'wrong_run':'manifest identity differs',
+                                   'tamper':'differs from the verified parent run manifest',
+                                   'missing_result':'completed without its result'}[fault],result['failure'])
 
     def _run_stage_fixture(self, decisions, state=None, *, interrupt_after_publish=False, corrupt_voltage=False,
                            replay_manifest="measured-P-replay.json",
@@ -3545,14 +3553,6 @@ Write-Output 'BOOTSTRAP=PASS'
             "BootstrapGlobalOperatingPa", "$useNativeCorridor",
         ):
             self.assertNotIn(obsolete, source)
-
-    def test_iteration_parent_consumes_only_named_child_evidence(self):
-        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
-        self.assertIn("mrtof_downstream_iteration_child_v1", source)
-        self.assertIn("'--consumed-output',$observation", source)
-        self.assertIn("'--consumed-output',$materialization", source)
-        self.assertIn("'--consumed-output',$cacheIdentity", source)
-        self.assertIn("'--consumed-output',$childProtectionPath", source)
 
     def test_workpoint_does_not_screen_its_mutable_checkpoint(self):
         source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")

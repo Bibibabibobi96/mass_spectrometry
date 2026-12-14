@@ -375,6 +375,7 @@ class NativeCorridorFreezeTest(unittest.TestCase):
 
     def test_qualification_binds_only_the_frozen_author_before_managed_admission(self) -> None:
         from msplatform.applications import native_pa_stages
+        from msplatform.execution.run_session import RunSession
 
         run_store_corridor_action = native_pa_stages.run_store_corridor_action
         package = Path(native_pa_stages.__file__).resolve().parents[1]
@@ -404,10 +405,38 @@ class NativeCorridorFreezeTest(unittest.TestCase):
             "host_state_path": self.root / "host.sqlite3", "policy_path": self.root / "policy.json",
             "execution_root": self.root / "execution",
         }
-        def verify_held_generation(*args, **kwargs):
+        def verify_held_generation(execution, **kwargs):
             with self.store._db() as db:
                 claims = db.execute("SELECT COUNT(*) FROM claims").fetchone()[0]
             self.assertEqual(claims, 1)
+            descriptor = kwargs["descriptor"]
+            qualification = descriptor["mode"] == mode
+            script = qualification_script if qualification else response_script
+            option = "-FrozenInputDirectory" if qualification else "-CoarseRawGenerationManifest"
+            argument = frozen if qualification else self.coarse_manifest
+            authority = frozen / MANIFEST_NAME if qualification else self.coarse_manifest
+            with TemporaryDirectory(dir=self.root) as temporary:
+                stage = Path(temporary)
+                for folder in ("inputs", "logs", "results"):
+                    (stage / folder).mkdir()
+                session = RunSession(execution, self.store.root, kwargs["run_id"],
+                    descriptor["project"], descriptor["mode"],
+                    {"run_dir": str(stage), "artifact_run_dir": str(stage)}, {},
+                    stage / "inputs" / "request.json", stage / "result.json")
+                session.run_config.write_text('{"inputs": {}}', encoding="utf-8")
+
+                def inert_process(operation, *, arguments, immutable_input_records, **_options):
+                    self.assertEqual(operation, "native_action")
+                    self.assertEqual(arguments[3], str(script))
+                    self.assertEqual(arguments[arguments.index(option) + 1], str(argument))
+                    self.assertFalse({"-PreparedIdentityPath", "-PreparedGemPath"} & set(arguments))
+                    selected = {Path(record["path"]): record["sha256"] for record in immutable_input_records}
+                    self.assertEqual(selected[authority], file_sha256(authority))
+                    (stage / "summary.json").write_text('{"status": "success"}', encoding="utf-8")
+
+                with patch.object(session, "run_process", side_effect=inert_process) as worker:
+                    self.assertEqual(kwargs["action"](session)["status"], "success")
+                worker.assert_called_once()
             return {"admitted": True}
 
         with patch("msplatform.execution.owner.run_managed_stage", side_effect=verify_held_generation) as managed:

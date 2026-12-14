@@ -24,9 +24,7 @@ def _pa_operation_source_records():
 def _store_coarse_action(session, *, script: Path, action_arguments: Sequence[str],
                          source_records: Sequence[Mapping[str, Any]], prepared_identity: Mapping[str, Any],
                          prepared_gem: str) -> dict[str, Any]:
-    """Run the reviewed PowerShell scientific action inside its Store stage."""
-    from msplatform.execution.recorded_file_removal import write_json_atomic
-    from msplatform.execution.stage_sources import declare_stage_payload
+    """Bind the mandatory, already derived coarse identity and GEM to this run."""
     identity = session.input_dir / 'coarse_raw_identity.json'
     gem = session.input_dir / 'mrtof_analyzer.gem'
     prepared_records = {}
@@ -39,16 +37,26 @@ def _store_coarse_action(session, *, script: Path, action_arguments: Sequence[st
             stream.write(content)
         prepared_records[name] = file_record(target, 'required_evidence')
     session.add_inputs(prepared_records.items())
+    return _store_pa_action(session, script=script,
+        action_arguments=[*action_arguments, '-PreparedIdentityPath', str(identity), '-PreparedGemPath', str(gem)],
+        source_records=[*prepared_records.values(), *source_records])
+
+
+def _store_pa_action(session, *, script: Path, action_arguments: Sequence[str],
+                     source_records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Run the owner's reviewed PowerShell argument vector inside its Store stage."""
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.execution.stage_sources import declare_stage_payload
+
     package = session.declare_file(session.input_dir / 'native_action_package.json', 'required_evidence')
     write_json_atomic(package, {'run_dir': str(session.run_dir), 'artifact_run_dir': str(session.artifact_run_dir), 'input_dir': str(session.input_dir), 'result_dir': str(session.result_dir), 'log_dir': str(session.log_dir), 'run_config': str(session.run_config), 'summary': str(session.artifact_run_dir / 'summary.json')})
     package_record = file_record(package, 'required_evidence')
     session.add_input('native_action_package', package_record)
-    immutable_records = [package_record, file_record(script, 'required_evidence'),
-                         *prepared_records.values(), *source_records]
+    immutable_records = [package_record, file_record(script, 'required_evidence'), *source_records]
     immutable_records = list({str(Path(record['path']).resolve()): record for record in immutable_records}.values())
 
     try:
-        session.run_process('native_action', executable=session.context.powershell_executable, arguments=['-NoProfile', '-NonInteractive', '-File', str(script), '-PackagePath', str(package), *action_arguments, '-PreparedIdentityPath', str(identity), '-PreparedGemPath', str(gem)], role='GATE', stage='native_analyzer_coarse_raw', limits=None, environment={'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': '', 'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID': '', 'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE': ''}, immutable_input_records=immutable_records)
+        session.run_process('native_action', executable=session.context.powershell_executable, arguments=['-NoProfile', '-NonInteractive', '-File', str(script), '-PackagePath', str(package), *action_arguments], role='GATE', stage='native_analyzer_coarse_raw', limits=None, environment={'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': '', 'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID': '', 'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE': ''}, immutable_input_records=immutable_records)
     except BaseException as failure:
         failure.failure_output_paths = declare_stage_payload(session)
         raise
@@ -215,7 +223,7 @@ def run_store_corridor_action(*, store, kind: str, request_path: Path, workspace
             *(file_record(path.resolve(), 'required_evidence') for path in sorted(paths)),
             *_pa_operation_source_records(),
         ]
-        action = partial(_store_coarse_action, script=script, action_arguments=arguments, source_records=records)
+        action = partial(_store_pa_action, script=script, action_arguments=arguments, source_records=records)
         return run_managed_stage(
             context, descriptor={'project': 'multi_reflection_tof', 'mode': kind,
                                  'software': ['SIMION 2020', 'Python 3.11']}, run_id=run_id,

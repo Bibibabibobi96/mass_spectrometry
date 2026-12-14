@@ -1,10 +1,6 @@
 """MR geometry, electrical identity and historical cold-evidence checks."""
 from __future__ import annotations
 import copy
-import importlib.util
-import os
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -133,6 +129,7 @@ class PublicationOwnerTests(unittest.TestCase):
 class RetiredMrWriterTests(unittest.TestCase):
     def test_no_legacy_mr_writer_module_or_broker_is_installed(self):
         from importlib.resources import files
+        from tests.test_support.retirement import module_is_retired, retired_module_execution_is_refused
 
         application_files = files('msplatform.applications')
         self.assertFalse((application_files/'resources/mr_cad_worker.ps1').is_file())
@@ -147,10 +144,6 @@ class RetiredMrWriterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             for module in modules:
                 with self.subTest(module=module):
-                    self.assertIsNone(importlib.util.find_spec(module))
-                    env = dict(os.environ, PYTHONPATH=os.pathsep.join(map(os.path.abspath, sys.path)))
-                    result = subprocess.run([sys.executable, '-B', '-m', module, '--help'],
-                                            cwd=directory, env=env, capture_output=True, text=True, timeout=15)
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn('No module named', result.stderr)
+                    self.assertTrue(module_is_retired(module))
+                    self.assertTrue(retired_module_execution_is_refused(module, cwd=Path(directory)), module)
             self.assertEqual(list(Path(directory).iterdir()), [])

@@ -320,9 +320,9 @@ class MRTransportPhysicsTests(unittest.TestCase):
             inherited["two_prism_low_field_reference_section"],
             resolve_geometry(authority, **pure_geometry_inputs(authority))["two_prism_low_field_reference_section"],
         )
-        with patch("msplatform.adapters.simion.native_system_geometry.resolve_geometry",
-                   side_effect=AssertionError("already resolved geometry must not be compiled again")):
-            origins = resolve_static_iob_origins(reviewed, resolved_geometry=inherited)
+        with self.assertRaisesRegex(ModelContractError, "shared-bias physical topology is incomplete"):
+            resolve_geometry(reviewed, **pure_geometry_inputs(reviewed))
+        origins = resolve_static_iob_origins(reviewed, resolved_geometry=inherited)
         detector_box = inherited["detector"]["box"]
         detector_span = reviewed["simion"]["detector_pa_span_mm"]
         self.assertEqual(origins["detector"], tuple(

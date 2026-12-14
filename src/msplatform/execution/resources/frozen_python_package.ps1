@@ -263,9 +263,9 @@ import pathlib
 import site
 import sys
 
-distribution_count = int(sys.argv[1])
-distribution_names = sys.argv[2:2 + distribution_count]
-module_names = sys.argv[2 + distribution_count:]
+requirements = json.load(sys.stdin)
+distribution_names = requirements['distributions']
+module_names = requirements['modules']
 distributions = []
 modules = []
 user_site = pathlib.Path(site.getusersitepackages()).resolve()
@@ -311,10 +311,12 @@ print(json.dumps({
 '@
             $isolationArguments = @([string]$packageRoots.Count) + $packageRoots +
                 @([string]$ForbiddenRoots.Count) + $ForbiddenRoots
-            $probeArguments = $isolationArguments +
-                @([string]$DistributionNames.Count) + $DistributionNames +
-                $RequiredModuleNames
-            $probeText = (& $Python -I -X utf8 -B -c $probe @probeArguments | Out-String).Trim()
+            $requirements = @{distributions=@($DistributionNames);modules=@($RequiredModuleNames)} | ConvertTo-Json -Compress
+            $savedOutputEncoding = $OutputEncoding
+            try {
+                $OutputEncoding = [Text.UTF8Encoding]::new($false)
+                $probeText = ($requirements | & $Python -I -X utf8 -B -c $probe @isolationArguments | Out-String).Trim()
+            } finally { $OutputEncoding = $savedOutputEncoding }
             if ($LASTEXITCODE -ne 0) {
                 throw 'Frozen Python third-party dependency probe failed.'
             }

@@ -174,7 +174,7 @@ class TwoZoneSimionTests(unittest.TestCase):
                 config.write_text(json.dumps(dict(schema_version=2,run_id=run_id,project='software_fixture',
                     mode='record_projection',inputs={},artifact_retention=dict(policy_version=1,
                         **{'class':'solver_review'},reason='inert selected record projection'))))
-                manifest=build_run_manifest(config,'success',retention_api=lambda:_retention_api(session,None),
+                manifest=build_run_manifest(config,'success',retention_api=lambda:_retention_api(session.classify_file,None),
                     output_paths=result['output_paths'],extra_fields=result['manifest_extra_fields'])
                 product=manifest['products']['evaluation']
                 for name,record in product['data'].items():

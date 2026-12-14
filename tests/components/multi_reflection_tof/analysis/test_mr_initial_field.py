@@ -1850,22 +1850,6 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertAlmostEqual(sum(delta * normal for delta, normal in
                 zip(offset, edge['upstream_outward_normal'], strict=True)), 0.0)
 
-    def test_refined_mesh_reads_the_current_store_design_without_geometry_sidecar(self):
-        from msplatform.storage import ArtifactStore
-
-        store = ArtifactStore(self.root / "store")
-        assembly = store.new_work()
-        (assembly / "composition_plan.json").write_bytes(self.paths["composition_plan"].read_bytes())
-        assembly_id = store.put_asset("geometry", "mirror-grid-assembly", assembly)
-        conditions = store.new_work()
-        for role in ("physical_model", "oa_component_contract"):
-            (conditions / (role + ".json")).write_bytes(Path(self.request[role]["path"]).read_bytes())
-        inputs_id = store.put_asset("conditions", "mirror-grid-conditions", conditions)
-        geometry, phase_y = operating._resolve_refinement_geometry(store, operating.Design(assembly_id, inputs_id))
-        model = read_current_physical_model(Path(self.request["physical_model"]["path"])).document
-        self.assertEqual(geometry, resolve_mr_geometry(model, accelerator_geometry_authority=geometry_authority(model)))
-        self.assertEqual(phase_y, model["mirror"]["theory_requirements"]["real_3d_l0_voltage_family_profile"]["axis_probe_y_mm"])
-
     def test_sampling_ownership_is_derived_on_the_same_physical_lattice(self):
         parent = dict(box_mm=[0, -2, -6, 4, 2, 6], pitch_mm=[1, 1, 1], dimensions=[5, 5, 13])
         local = dict(box_mm=[0, -1, -4, 2, 1, 4], pitch_mm=[.5, .5, .5], dimensions=[5, 5, 17],
@@ -1900,6 +1884,14 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             (work / f"{role}.json").write_bytes(Path(self.request[role]["path"]).read_bytes())
         (work / "numerical_contract.json").write_text(json.dumps(numerical))
         input_id = store.put_asset("conditions", "fixture", work)
+        assembly = store.new_work()
+        plan_bytes = self.paths["composition_plan"].read_bytes()
+        (assembly / "composition_plan.json").write_bytes(plan_bytes)
+        assembly_id = store.put_asset("geometry", "mirror-grid-assembly", assembly)
+        composition = json.loads(plan_bytes)
+        pose = next(row["transform"] for row in composition["composition"]["instances"]
+                    if row["component_id"] == "orthogonal_accelerator")
+        composition["composition"]["connections"][0]["transverse_offset_mm"] = [0.0] * 3
         source_manifest = self.root / "source_manifest.json"
         source_manifest.write_text("{}", encoding="utf-8")
         profile_id = self.request["oa_geometry_profile_id"]
@@ -1908,12 +1900,11 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         with store.run_writer(focus_run):
             store.mark_running(focus_run)
             (focus_work / "oa_focus.json").write_text(json.dumps({
-                "source_run_id": "original-oa", "source_manifest_sha256": file_record(source_manifest)["sha256"]}),
-                encoding="utf-8")
-            store.publish_run(focus_work, run_id=focus_run, required_assets=(input_id,))
-        focus = operating.Workpoint(focus_run, operating.Design("fixture-assembly", input_id),
+                "source_run_id": "original-oa", "source_manifest_sha256": file_record(source_manifest)["sha256"],
+                "oa_pose": pose}), encoding="utf-8")
+            store.publish_run(focus_work, run_id=focus_run, required_assets=(assembly_id, input_id))
+        focus = operating.Workpoint(focus_run, operating.Design(assembly_id, input_id),
                                     operating.Step.OA_FOCUS, None)
-        composition = json.loads(self.paths["composition_plan"].read_text())
         controls = {k: self.request[k] for k in ("surface_allowance_bytes_per_level",
                     "resource_limits", "resource_budget", "refine_iteration_budget")}
         controls.update(grid=dict(parent=dict(box_mm=[0, -162, -360, 96, 478, 360], pitch_mm=[1.] * 3),
@@ -1934,6 +1925,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertEqual(json.loads((root / "composition_plan.json").read_text()), composition)
                 sampling = json.loads(req.sampling_plan.read_text())
                 self.assertEqual(sampling["source_request"], file_record(req.request))
+                self.assertEqual(sampling["axis_y_mm"],
+                    model["mirror"]["theory_requirements"]["real_3d_l0_voltage_family_profile"]["axis_probe_y_mm"])
                 self.assertEqual(sum(row["count"] for row in sampling["regional_ownership"]), 701)
                 self.assertNotIn("exact_k_manifest", authored)
             return focused_input_asset
@@ -1942,12 +1935,19 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         # Substitute admitted OA and final managed launch boundaries only;
         # the native input compiler, lattice ownership and both Store seals are real.
         with patch.object(operating, "hold_published_workpoint", return_value=nullcontext(focus)), patch.object(
-                operating, "resolve_focused_assembly", return_value=composition), patch.object(
                 fields, "run_mirror_response_basis", side_effect=inspect_request) as runner, patch(
                 "msplatform.applications.oa_focus_results.hold_focus_trace", return_value=nullcontext({
                     "manifest_path": source_manifest, "authority": observed_authority})):
             result = fields.run_focused_mirror_response(store, focus, approved_native=True, **options)
             self.assertEqual(fields.run_focused_mirror_response(store, focus, approved_native=True, **options), result)
+            with store.claim_verified(assembly_id) as held:
+                sealed_plan = held / "composition_plan.json"
+            sealed_plan.write_bytes(plan_bytes + b"\n")
+            try:
+                with self.assertRaisesRegex(ValueError, "published asset is incomplete or modified"):
+                    fields.run_focused_mirror_response(store, focus, approved_native=True, **options)
+            finally:
+                sealed_plan.write_bytes(plan_bytes)
             with self.assertRaisesRegex(ValueError, "selected by the sealed Assembly"):
                 fields.run_focused_mirror_response(store, focus, approved_native=True,
                     **dict(options, controls=dict(controls, oa_geometry_profile_id=profile_id)))

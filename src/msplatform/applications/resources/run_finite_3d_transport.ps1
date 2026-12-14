@@ -248,12 +248,8 @@ function Copy-FiniteComsolRuntime {
   })
   Assert-FrozenPythonPackage -Package $frozenPackage
   . (Get-FrozenPythonPackageFile -Package $frozenPackage -RelativePath 'src/msplatform/execution/resources/frozen_python_package.ps1')
-  # Bound Win32 command-line size without dropping any required module probe.
-  for($moduleOffset=0;$moduleOffset-lt$coreModules.Count;$moduleOffset+=100){
-    $moduleEnd=[Math]::Min($moduleOffset+99,$coreModules.Count-1)
-    Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPackage -Module msplatform `
-      -Arguments @('--help') -RequiredModuleNames @($coreModules[$moduleOffset..$moduleEnd]) -ForbiddenRoots @($repoRoot) -ProbeOnly|Out-Null
-  }
+  Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPackage -Module msplatform `
+    -Arguments @('--help') -RequiredModuleNames $coreModules -ForbiddenRoots @($repoRoot) -ProbeOnly|Out-Null
 
   return @{code_root=$codeRoot;inventory_path=$codeInventory;files=$inventory}
 }

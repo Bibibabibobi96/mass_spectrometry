@@ -226,8 +226,9 @@ class RecordedContourAnalysisTests(unittest.TestCase):
 
 
 class ReplayPackageTests(unittest.TestCase):
-    def fixture(self, root):
-        source=root/"producer";folder=source/"simion/case_01";folder.mkdir(parents=True)
+    def fixture(self, root, *, source=None):
+        source = root / "producer" if source is None else source
+        folder=source/"simion/case_01";folder.mkdir(parents=True)
         inputs=source/"inputs";inputs.mkdir()
         cohort=inputs/"source.csv";census=inputs/"census.csv"
         cohort.write_text("particle_id,instrument_time_us,mass_amu,charge_state,position_x_mm,position_y_mm,position_z_mm,velocity_x_m_s,velocity_y_m_s,velocity_z_m_s\n1,20,524,1,0,0,0,0,0,-40000\n")
@@ -505,12 +506,14 @@ class ManagedReplayTests(unittest.TestCase):
         if not powershell:
             self.skipTest("PowerShell 7 needed for actual observed inert process")
         store = ArtifactStore(root/"store")
-        fixture_root = root/"store/runs/2026/12/historical" if source_in_store else root
-        source, folder, _, author, _ = self.fixture(fixture_root)
         if source_in_store:
-            outside_author = root/"replay-author.json"
-            shutil.copyfile(author, outside_author)
-            author = outside_author
+            with store.inplace_asset("native_reference", "historical-prism-source") as (source_asset, archive, _, seal):
+                source, _, _, author, _ = self.fixture(root, source=archive / "producer")
+                seal()
+            with store.claim_verified(source_asset) as sealed:
+                self.assertEqual(source, sealed / "producer")
+        else:
+            source, _, _, author, _ = self.fixture(root)
         context = ExecutionContext(workspace=root/"workspace", python_executable=Path(sys.executable),
             powershell_executable=Path(powershell), tools={"simion": root/"simion.exe"},
             host_state_path=root/"host.sqlite3", policy_path=resource_path("host_resource_policy.json"),

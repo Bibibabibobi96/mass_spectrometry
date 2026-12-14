@@ -235,13 +235,20 @@ class PythonPackageSelectionTests(unittest.TestCase):
             companion = author / 'fixturepkg/companion.py'
             companion.write_text('ORIGINAL = True\n', encoding='utf-8')
             original = module.read_bytes()
+            long_module = '冻结闭包_' * 12 + '末项'
+            module_file = f'fixturepkg/{long_module}.py'
+            (author / module_file).write_text('raise RuntimeError("origin probe must not run the module")')
+            (author / 'live_only_fixture.py').write_text('VALUE = "live"')
             package = freeze_python_package(author, frozen,
-                relative_paths=['fixturepkg/entry.py', 'fixturepkg/companion.py'])
+                relative_paths=['fixturepkg/entry.py', 'fixturepkg/companion.py', module_file])
+            required = ['fixturepkg.entry'] + [f'fixturepkg.{long_module}'] * 600
+            self.assertGreater(len(subprocess.list2cmdline(required)), 32767)
             marker = root / 'executed marker.txt'
             arguments = [str(marker), 'Unicode 测试', 'two spaces and \"quotes\"', 'trailing space ']
             config = root / 'request.json'
-            config.write_text(json.dumps({'package': package, 'arguments': arguments,
-                                          'author': str(author), 'cwd': str(cwd)}, ensure_ascii=False), encoding='utf-8')
+            request = {'package': package, 'arguments': arguments, 'author': str(author),
+                       'cwd': str(cwd), 'required': required}
+            config.write_text(json.dumps(request, ensure_ascii=False), encoding='utf-8')
             script = root / 'probe.ps1'
             script.write_text("""param([string]$Helper,[string]$Config,[string]$Mode)
 $ErrorActionPreference='Stop'
@@ -250,7 +257,7 @@ $c=Get-Content -LiteralPath $Config -Raw -Encoding utf8 | ConvertFrom-Json
 if($Mode -eq 'assert') { Assert-FrozenPythonPackage -Package $c.package; exit 0 }
 $options=@{Python=$env:FROZEN_TEST_PYTHON;Package=$c.package;Module='fixturepkg.entry';
  Arguments=@($c.arguments);ForbiddenRoots=@($c.author);WorkingDirectory=$c.cwd}
-if($Mode -eq 'probe') { $options.ProbeOnly=$true }
+if($Mode -eq 'probe') { $options.ProbeOnly=$true; $options.RequiredModuleNames=@($c.required) }
 Invoke-IsolatedFrozenPythonModule @options | ConvertTo-Json -Depth 30 -Compress
 """, encoding='utf-8')
             environment = {**os.environ, 'FROZEN_TEST_PYTHON': sys.executable, 'PYTHONPATH': str(author)}
@@ -272,6 +279,16 @@ Invoke-IsolatedFrozenPythonModule @options | ConvertTo-Json -Depth 30 -Compress
             self.assertEqual(probe.returncode, 0, probe.stdout + probe.stderr)
             result = json.loads(probe.stdout)
             self.assertFalse(result['module_invoked'])
+            self.assertTrue(result['python_no_user_site'])
+            self.assertEqual([record['name'] for record in result['frozen_modules']], required)
+            self.assertEqual(Path(result['frozen_modules'][-1]['origin']).resolve(), (frozen / module_file).resolve())
+            for name, reason in [('json', 'required module escaped frozen roots'),
+                                 ('live_only_fixture', 'required frozen module has no file origin')]:
+                with self.subTest(required=name):
+                    config.write_text(json.dumps({**request, 'required': [name]}), encoding='utf-8')
+                    refused = invoke('probe')
+                    self.assertNotEqual(refused.returncode, 0)
+                    self.assertIn(reason, refused.stderr)
             self.assertFalse(marker.exists())
             invocation = result['invocation']
             self.assertEqual(Path(invocation['file_path']).resolve(), Path(sys.executable).resolve())
@@ -304,7 +321,7 @@ Invoke-IsolatedFrozenPythonModule @options | ConvertTo-Json -Depth 30 -Compress
             self.assertEqual(module.read_bytes(), original)
             frozen_module.write_bytes(original)
             frozen_module.write_bytes(bytes([original[0] ^ 1]) + original[1:])
-            rejected = invoke('assert')
+            rejected = invoke('probe')
             self.assertNotEqual(rejected.returncode, 0)
             self.assertIn('Frozen Python dependency hash differs', rejected.stderr)
             self.assertEqual(module.read_bytes(), original)
