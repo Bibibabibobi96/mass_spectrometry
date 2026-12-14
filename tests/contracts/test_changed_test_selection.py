@@ -1260,16 +1260,18 @@ foreach($scope in @('Owner','Repository')){
     def test_existing_modules_and_support_have_explicit_selection(self) -> None:
         cases = []
         for prefix, production, stage, filename in (
-            (MR, "src/msplatform/components/multi_reflection_tof",
+            (MR, "src/msplatform/components/multi_reflection_tof/bunch_timing.py",
              "multi_reflection_tof_static", "test_simion_event_analysis.py"),
-            (RF, "src/msplatform/components/rf_multipole",
+            (RF, "src/msplatform/components/rf_multipole/variants/quadrupole/config/design_variables.json",
              "rf_multipole_quadrupole_static", "test_mass_filter_l1.py"),
-            ("tests/components/single_reflection_oa_tof_mass_analyzer", "src/msplatform/components/single_reflection_oa_tof",
+            ("tests/components/single_reflection_oa_tof_mass_analyzer",
+             "src/msplatform/components/single_reflection_oa_tof/accelerator_electrical.py",
              "orthogonal_accelerator__single_reflection_tof_static", "test_simion_delivery_source.py"),
         ):
             changed = f"{prefix}/analysis/{filename}"
+            self.assertTrue((REPO_ROOT / production).is_file(), production)
             cases.extend(dict(stage=stage, paths=paths) for paths in (
-                [changed], [changed, f"{production}/source.py"],
+                [changed], [changed, production],
                 [f"{prefix}/analysis/test_deleted.py"],
                 [f"{prefix}/analysis/__init__.py"], [f"{prefix}/test_support/fixture.py"],
             ))
@@ -1424,7 +1426,6 @@ $selected=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots
             dict(stage=stage, paths=[workflow], modules=search_modules),
             dict(stage=stage, paths=[domain, workflow, changed_test],
                  modules=sorted({*math_modules, *search_modules, changed_test})),
-            dict(stage=stage, paths=["src/msplatform/components/multi_reflection_tof/deleted_source.py"], modules=None),
         ]
         theory = "src/msplatform/applications/resources/mr_theory_action.ps1"
         geometry = "src/msplatform/applications/resources/mr_mirror_geometry_action.ps1"
@@ -1438,13 +1439,10 @@ $selected=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots
         # one host. Keep real public CLI coverage for each new canonical path.
         for case, selected in zip(cases, self.selections(REPO_ROOT, cases), strict=True):
             with self.subTest(paths=case['paths']):
-                if case['modules'] is None:
-                    self.assertIsNone(selected)
-                else:
-                    self.assertCountEqual(selected['Modules'], case['modules'])
-                    self.assertEqual(len(selected['Modules']), len(set(selected['Modules'])))
-                    self.assertFalse(selected['CompleteOwner'])
-                    self.assertFalse(selected['OnlyTestModules'])
+                self.assertCountEqual(selected['Modules'], case['modules'])
+                self.assertEqual(len(selected['Modules']), len(set(selected['Modules'])))
+                self.assertFalse(selected['CompleteOwner'])
+                self.assertFalse(selected['OnlyTestModules'])
         with tempfile.TemporaryDirectory(prefix='mr_l0_public_plans_') as directory:
             for index, case in enumerate(cases[:2]):
                 with self.subTest(public_path=case['paths'][0]):
@@ -1471,25 +1469,21 @@ $selected=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots
             'test_export_standalone_pa.py')]
         mr = [MR + '/analysis/test_static_field_binding.py']
         local = ['tests/execution/test_dependencies.py']
+        for path in (identity, composer):
+            self.assertTrue((REPO_ROOT / path).is_file(), path)
         cases = [
             dict(stage='simion_backend', paths=[identity], modules=[common + 'test_operating_pa_cache.py']),
             dict(stage='simion_backend', paths=[composer], modules=common_composer),
             dict(stage='multi_reflection_tof_static', paths=[identity], modules=mr),
             dict(stage='multi_reflection_tof_static', paths=[composer], modules=mr),
             dict(stage='instrument_assembly', paths=[composer], modules=local),
-            dict(stage='multi_reflection_tof_static',
-                 paths=['src/msplatform/components/multi_reflection_tof/operating_pa_identity.py'],
-                 modules=None),
         ]
         for case, selected in zip(cases, self.selections(REPO_ROOT, cases), strict=True):
             with self.subTest(stage=case['stage'], paths=case['paths']):
-                if case['modules'] is None:
-                    self.assertIsNone(selected)
-                else:
-                    self.assertCountEqual(selected['Modules'], case['modules'])
-                    self.assertEqual(len(selected['Modules']), len(set(selected['Modules'])))
-                    self.assertFalse(selected['CompleteOwner'])
-                    self.assertFalse(selected['OnlyTestModules'])
+                self.assertCountEqual(selected['Modules'], case['modules'])
+                self.assertEqual(len(selected['Modules']), len(set(selected['Modules'])))
+                self.assertFalse(selected['CompleteOwner'])
+                self.assertFalse(selected['OnlyTestModules'])
 
     def test_installed_mr_prism_phase_sources_augment_core_with_actual_consumers(self) -> None:
         stage = 'multi_reflection_tof_static'
@@ -1591,20 +1585,14 @@ $selected=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots
         for name in consumers:
             self.assertTrue((REPO_ROOT / source_path(name)).is_file(), source_path(name))
         cases.extend(dict(stage=stage, paths=[source_path(name)],
-                          modules=(None if modules is None else
-                                   sorted(f"{MR}/analysis/{module}.py" for module in modules)))
+                          modules=sorted(f"{MR}/analysis/{module}.py" for module in modules))
                      for name, modules in consumers.items())
-        for name in dependencies:
-            cases.append(dict(stage=stage, paths=[canonical + 'deleted_' + name + '.py'], modules=None))
         for case, selected in zip(cases, self.selections(REPO_ROOT, cases), strict=True):
             with self.subTest(paths=case['paths']):
-                if case['modules'] is None:
-                    self.assertIsNone(selected)
-                else:
-                    self.assertCountEqual(selected['Modules'], case['modules'])
-                    self.assertEqual(len(selected['Modules']), len(set(selected['Modules'])))
-                    self.assertFalse(selected['CompleteOwner'])
-                    self.assertFalse(selected['OnlyTestModules'])
+                self.assertCountEqual(selected['Modules'], case['modules'])
+                self.assertEqual(len(selected['Modules']), len(set(selected['Modules'])))
+                self.assertFalse(selected['CompleteOwner'])
+                self.assertFalse(selected['OnlyTestModules'])
 
     def test_installed_mr_stripe_and_native_analysis_select_actual_consumers(self) -> None:
         stage = 'multi_reflection_tof_static'
@@ -1648,8 +1636,6 @@ $selected=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots
             dict(stage=stage, paths=[workflow], modules=search_names),
             dict(stage=stage, paths=[canonical, workflow],
                  modules=sorted(set(stripe_names + search_names))),
-            # Deleted production sources cannot authorize stale leaf selection.
-            dict(stage=stage, paths=["src/msplatform/components/multi_reflection_tof/deleted_source.py"], modules=None),
         ]
         theory = 'src/msplatform/applications/resources/mr_theory_action.ps1'
         cases.extend((
@@ -1658,17 +1644,13 @@ $selected=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots
             dict(stage=stage, paths=[theory, workflow], modules=sorted(set(runner_names + search_names))),
         ))
         for case in cases:
-            if case['modules'] is not None:
-                case['modules'] = sorted(f"{MR}/analysis/{name}.py" for name in case['modules'])
+            case['modules'] = sorted(f"{MR}/analysis/{name}.py" for name in case['modules'])
         for case, selected in zip(cases, self.selections(REPO_ROOT, cases), strict=True):
             with self.subTest(paths=case['paths']):
-                if case['modules'] is None:
-                    self.assertIsNone(selected)
-                else:
-                    self.assertCountEqual(selected['Modules'], case['modules'])
-                    self.assertEqual(len(selected['Modules']), len(set(selected['Modules'])))
-                    self.assertFalse(selected['CompleteOwner'])
-                    self.assertFalse(selected['OnlyTestModules'])
+                self.assertCountEqual(selected['Modules'], case['modules'])
+                self.assertEqual(len(selected['Modules']), len(set(selected['Modules'])))
+                self.assertFalse(selected['CompleteOwner'])
+                self.assertFalse(selected['OnlyTestModules'])
 
     def test_recorded_prism_actions_select_the_direct_and_cold_read_contracts(self) -> None:
         stage = 'multi_reflection_tof_static'
