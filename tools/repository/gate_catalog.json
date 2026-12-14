@@ -2581,7 +2581,8 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/adapters/simion/rf_batch_completion.py", "reason": "simion_rf_completion_changed"}],
+            "matches": [{"exact": "src/msplatform/adapters/simion/rf_batch_completion.py", "reason": "simion_rf_completion_changed"},
+                        {"exact": "src/msplatform/adapters/simion/native_completion.py", "reason": "installed_native_completion_consumer_changed"}],
             "modules": [
               "tests/contracts/test_simion_tracing_units.py"
             ],
@@ -3904,8 +3905,7 @@
             ],
             "modules": [
               "tests/simion/test_native_completion.py",
-              "tests/components/multi_reflection_tof/analysis/test_mrtof_batch_flight.py",
-              "tests/contracts/test_simion_tracing_units.py"
+              "tests/components/multi_reflection_tof/analysis/test_mrtof_batch_flight.py"
             ],
             "dependency_profile": "locked"
           },

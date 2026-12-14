@@ -2476,16 +2476,17 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
     def test_native_completion_selects_parser_and_actual_consumers(self) -> None:
         current = "src/msplatform/adapters/simion/native_completion.py"
         retired = "src/msplatform/analysis/native_completion.py"
-        selected, old_selection = self.selections(REPO_ROOT, [
+        selected, recovery, old_selection = self.selections(REPO_ROOT, [
             dict(stage="simion_backend", paths=[current]),
+            dict(stage="machine_contracts", paths=[current]),
             dict(stage="simion_backend", paths=[retired]),
         ], owner_filter=True)
         self.assertIsNotNone(selected)
         self.assertCountEqual(selected["Modules"], [
             "tests/simion/test_native_completion.py",
             "tests/components/multi_reflection_tof/analysis/test_mrtof_batch_flight.py",
-            "tests/contracts/test_simion_tracing_units.py",
         ])
+        self.assertEqual(recovery["Modules"].count("tests/contracts/test_simion_tracing_units.py"), 1)
         self.assertIsNone(old_selection)
 
     def test_recorded_rf_owners_select_existing_domain_tests(self) -> None:
