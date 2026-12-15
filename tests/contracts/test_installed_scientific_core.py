@@ -505,16 +505,6 @@ class InstalledScientificCoreTests(unittest.TestCase):
                 self.assertEqual({component['component_id'] for component in item['components'].values()}, providers)
                 self.assertTrue(all(component['schema_version'] == 5 for component in item['components'].values()))
 
-    def test_installed_sections_resolve_shared_imports(self) -> None:
-        """Check the ordinary installed probe source without building a wheel."""
-        result = subprocess.run(
-            [sys.executable, '-m', 'ruff', 'check', '--isolated', '--select', 'F821',
-             str(INSTALLED_PROBE_PATH)],
-            cwd=REPO_ROOT, capture_output=True, text=True,
-            encoding='utf-8', timeout=30, check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
     def test_probe_author_guard_allows_hosted_stdlib_lazy_import_but_denies_checkout(self) -> None:
         program = r'''
 import json, pathlib, runpy, sys

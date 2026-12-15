@@ -4,7 +4,7 @@ import importlib.util
 
 
 
-import base64, copy, csv, hashlib, importlib, importlib.metadata, json, math, os, pathlib, shutil, subprocess, sys, sysconfig
+import base64, csv, hashlib, importlib, importlib.metadata, json, math, os, pathlib, shutil, subprocess, sys, sysconfig
 
 from contextlib import contextmanager
 import time
@@ -334,9 +334,8 @@ weight = {weight}
 with section_timing('b_native_preflight', sys.argv[2]):
     import importlib.util
     from importlib.resources import files as installed_files
-    from msplatform import assembly as installed_assembly, components as installed_components, examples as installed_examples
+    from msplatform import examples as installed_examples
     from msplatform.adapters import simion as installed_simion
-    from msplatform.contracts.machine_contracts import ContractError as InstalledContractError
     from msplatform.inputs.tracing_author import read_trace_author as installed_load_recipe
     from msplatform.particle_release.authoring import prepare_mass_scan as installed_prepare_mass_scan
     assert installed_missing_module('msplatform.workflows.mass_scan')
@@ -1766,7 +1765,6 @@ from msplatform.contracts import transport_interface as installed_transport_inte
 assert pathlib.Path(installed_transport_interface.__file__).resolve() == simion_pure / 'msplatform/contracts/transport_interface.py'
 assert installed_transport_interface.normalize_cell_mm_xyz(.2) == {'x':.2,'y':.2,'z':.2}
 assert not {"cooled_frontend.lua", "sample_cooled_field.lua"} & installed_native_resources
-from importlib.resources import files as installed_resource_files
 for retired_resource in ("cooled_frontend.lua", "sample_cooled_field.lua"):
     assert not (simion_pure / "msplatform/backends/simion/resources" / retired_resource).is_file()
 
@@ -3143,7 +3141,6 @@ assert reference_count > 0
 from unittest.mock import patch
 from msplatform import assembly as assembly_api, components as component_api, examples as example_api
 from msplatform import particle_release as particle_release_api
-from msplatform.applications import simion_operations as simion_api
 from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
 from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 from msplatform.applications.assembly_fields import admit_split_field_facts
@@ -5943,7 +5940,6 @@ from msplatform.components.rf_multipole import finite_length_transport as rf_l1_
 from msplatform.results.rf_mass_filter_response import read_response_reference as rf_l1_read_response
 from msplatform.execution.context import load_environment as rf_l1_load_environment
 from msplatform.execution.capacity_policy import capture_capacity_policy as rf_l1_capture_capacity
-from msplatform.execution.completion import no_particle_batch_completion_api as rf_l1_completion
 import msplatform.execution.owner as rf_l1_owner
 assert not hasattr(rf_l1_owner, 'resume_finalization')
 from msplatform.io.manifest_records import verify_record as rf_l1_verify
