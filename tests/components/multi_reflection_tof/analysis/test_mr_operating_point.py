@@ -505,7 +505,7 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertEqual(calls, [])
                 with (
                     patch.object(operating, 'hold_first_prism_trajectory', return_value=(object(), assets[2])),
-                    patch.object(operating, '_check_prism_result_policy'),
+                    patch.object(operating, '_check_prism_result_policy', return_value=(object(), assets[2], None)),
                     patch.object(operating, '_check_fitted_transport'),
                     patch.object(fields, 'trace_prism_transport',
                                  side_effect=lambda _context, *, drift, **_: prism_point(Step.FIRST_PRISM, drift)),
@@ -580,7 +580,7 @@ class OperatingPointTests(unittest.TestCase):
                 calls.clear()
                 with (
                     patch.object(operating, 'hold_first_prism_trajectory', return_value=(object(), assets[2])),
-                    patch.object(operating, '_check_prism_result_policy'),
+                    patch.object(operating, '_check_prism_result_policy', return_value=(object(), assets[2], None)),
                     patch.object(operating, '_check_fitted_transport'),
                     patch.object(fields, 'trace_prism_transport',
                                  side_effect=lambda _context, *, drift, **_: prism_point(Step.FIRST_PRISM, drift)),
@@ -590,7 +590,8 @@ class OperatingPointTests(unittest.TestCase):
                     patch('msplatform.components.multi_reflection_tof.workpoint_math.select_stripe_trial', return_value=stripe_trial) as select,
                     patch.object(operating, '_check_stripe_trial', return_value=(stripe_trial, object())),
                     patch.object(operating, 'measure_detector_focus', return_value=detector) as measure,
-                    patch.object(operating, '_read_prism_particle_data'),
+                    patch.multiple(operating, _hold_authored_transport_trial=lambda *_: (None, None),
+                                   _read_prism_particle_data=lambda *_: None),
                     patch.object(operating, '_read_detector_trial', side_effect=lambda *a, **k: (dict(detector), object())),
                 ):
                     end = submit(full)
@@ -1287,28 +1288,46 @@ class OperatingPointTests(unittest.TestCase):
                         self.fail("unrelated drift was accepted")
 
     def test_measured_second_prism_cold_binding_rejects_qualification_and_foreign_births(self):
-        from contextlib import ExitStack
+        from importlib.resources import files
         from types import SimpleNamespace
         from unittest.mock import patch
 
         from msplatform.applications import mr_operating_point as mr
+        from msplatform.components.multi_reflection_tof.prism_handoff import audit_two_prism_voltage_definition
+        from msplatform.components.multi_reflection_tof.workpoint_math import prism_fit_angle_degrees
         from msplatform.storage import ArtifactStore
 
         with TemporaryDirectory() as folder:
             root = Path(folder)
             store = ArtifactStore(root / "store")
+            model = files("msplatform.components.multi_reflection_tof").joinpath("config/mr_physical_model_v2.json").read_bytes()
+            targets = {"positive_mirror_turn_y_mm": audit_two_prism_voltage_definition(json.loads(model))["target_project_y_mm"],
+                       "signed_low_field_angle_degrees": prism_fit_angle_degrees(.3)}
+            limits = {"positive_mirror_turn_y_mm": .005, "signed_low_field_angle_degrees": .01}
             ids = []
             for name in ("assembly", "conditions", "native"):
                 work = store.new_work()
-                (work / "fixture.json").write_text("{}", encoding="utf-8")
+                if name == "conditions":
+                    (work / "physical_model.json").write_bytes(model)
+                else:
+                    (work / "fixture.json").write_text("{}", encoding="utf-8")
                 ids.append(store.put_asset(name, name, work))
             design = Design(*ids[:2])
+            drift_id, work = store.begin_run(scope="mrtof")
+            mirror = Workpoint("mirror", design, Step.MIRROR, None)
+            drift = Workpoint(drift_id, design, Step.DRIFT_PERIOD, mirror.run_id)
+            with store.run_writer(drift_id):
+                store.mark_running(drift_id)
+                (work / "drift_period.json").write_text(
+                    '{"target_tangent_ratio_vy_over_vz":0.3,"response_run":"fixture-response"}', encoding="utf-8")
+                mr.publish_workpoint(store, work, design, Step.DRIFT_PERIOD, mirror,
+                                     run_id=drift_id, required_assets=(ids[2],))
             p1_id, work = store.begin_run(scope="mrtof")
-            p1 = Workpoint(p1_id, design, Step.FIRST_PRISM, "drift")
+            p1 = Workpoint(p1_id, design, Step.FIRST_PRISM, drift_id)
             with store.run_writer(p1_id):
                 store.mark_running(p1_id)
                 mr.publish_workpoint(store, work, design, Step.FIRST_PRISM,
-                    Workpoint("drift", design, Step.DRIFT_PERIOD, "mirror"), run_id=p1_id, required_assets=())
+                    drift, run_id=p1_id, required_assets=())
             policy = root / "policy.json"
             policy.write_text('{"schema_version":1,"role":"execution_stage_policy","stages":{}}',
                               encoding="utf-8")
@@ -1319,7 +1338,14 @@ class OperatingPointTests(unittest.TestCase):
             def held_point(owner, run, **options):
                 return nullcontext((p1, original)) if run == p1_id else hold(owner, run, **options)
 
-            with patch.object(mr, "_hold_workpoint_result", side_effect=held_point):
+            with (patch.object(mr, "_hold_workpoint_result", side_effect=held_point),
+                  patch.object(ArtifactStore, "native_run_status", return_value={"state": "ready", "asset_id": ids[2]})):
+                with mr.hold_operating_point_request(store, context=context, request=MrOperatingPointRequest(
+                        resume=p1_id, prism_fit={"turn_y_tolerance_mm": .005, "angle_tolerance_degrees": .01})) as strict:
+                    qualified_request = strict[0]
+                    qualified_stage = f"{strict[1]}__sim__simion__p2-{qualified_request}-1"
+                    qualified_reference = {"manifest": {"path": str(root / qualified_stage / "run_manifest.json")},
+                                           "product_id": "trajectory"}
                 with mr.hold_operating_point_request(store, context=context, request=MrOperatingPointRequest(
                         resume=p1_id, prism_fit={"maximum_trials": 20})) as producer:
                     producer_id, stamp, *_ = producer
@@ -1332,22 +1358,24 @@ class OperatingPointTests(unittest.TestCase):
                     stage = f"{stamp}__sim__simion__p2-{producer_id}-20"
                     reference = {"manifest": {"path": str(root / stage / "run_manifest.json")}, "product_id": "trajectory"}
                     family = {"cache_key": "cache", "generation_sha256": "generation"}
-                    receipt = root / "native.json"
-                    receipt.write_text(json.dumps({"payload": {"continuation_trial_run_id": stage,
-                                                               "regional_voltage_family": family}}), encoding="utf-8")
-                    manifest = {"inputs": {"execution_request": {"path": str(receipt)}}}
-                    measured = SimpleNamespace(reference=reference, metadata={"regional_voltage_family": family})
+                    for trial, trial_family in ((stage, family), (qualified_stage, None)):
+                        receipt = root / trial / "inputs" / "execution_request.json"
+                        receipt.parent.mkdir(parents=True)
+                        receipt.write_text(json.dumps({"payload": {"continuation_trial_run_id": trial,
+                                                                   "regional_voltage_family": trial_family}}), encoding="utf-8")
+                    measured = SimpleNamespace(reference=reference, metadata={"regional_voltage_family": family,
+                        "second_prism_entry": {"surface_id": "second_prism_entry"}})
                     births = [{"particle_id": 1}]
                     data = {"initial_states": births, "metadata": {"frame_id": "instrument", "clock": "same-clock"}}
                     with (patch("msplatform.applications.mr_condition_sources.enter_native_stage",
-                                return_value=(None, manifest, None, None, None)),
+                                side_effect=lambda _held, _store, rec, **_: (rec, None, None, None, None)),
                           patch("msplatform.applications.pa_family_store.hold_store_pa_family_generation",
                                 return_value=nullcontext(None)) as generation,
-                          patch.object(mr, "hold_first_prism_trajectory", return_value=(measured, ids[2])),
+                          patch.object(mr, "_open_transport_trajectory", return_value=(measured, ids[2])),
                           patch.object(mr, "_read_prism_particle_data", return_value=data) as decoded,
                           patch.object(mr, "_check_fitted_transport") as check):
                         run = mr.publish_second_prism_workpoint(store, p1, trajectory_reference=reference,
-                            targets={}, tolerances=None, request_run_id=request_id)
+                            targets=targets, tolerances=None, request_run_id=request_id)
                         cold = ArtifactStore(root / "store")
                         with mr.hold_published_workpoint(cold, run) as point:
                             self.assertEqual(point, Workpoint(run, design, Step.SECOND_PRISM, p1_id))
@@ -1356,15 +1384,34 @@ class OperatingPointTests(unittest.TestCase):
                         self.assertIsNone(record["tolerances"])
                         self.assertEqual(generation.call_count, 2)
                         self.assertTrue(check.call_args.kwargs["require_stripe_entry"])
+                        self.assertIs(check.call_args.kwargs["data"], data)
+                        self.assertEqual(decoded.call_count, 4)
                         with self.assertRaisesRegex(ValueError, "cannot satisfy a qualification request"):
                             mr.publish_second_prism_workpoint(store, p1, trajectory_reference=reference,
                                 targets={}, tolerances={"x": 1}, request_run_id=request_id)
                         with self.assertRaisesRegex(ValueError, "cannot satisfy a qualification request"):
                             mr.publish_second_prism_workpoint(store, p1, trajectory_reference=reference,
                                 targets={}, tolerances=None)
+                        for widened in (dict(limits, positive_mirror_turn_y_mm=.5),
+                                        dict(limits, signed_low_field_angle_degrees=1.),
+                                        {"positive_mirror_turn_y_mm": .005}):
+                            with self.assertRaisesRegex(ValueError, "thresholds differ from its frozen request"):
+                                mr.publish_second_prism_workpoint(store, p1, trajectory_reference=reference,
+                                    targets=targets, tolerances=widened, request_run_id=qualified_request)
+                        with self.assertRaisesRegex(ValueError, "targets differ from its sealed Drift"):
+                            mr.publish_second_prism_workpoint(store, p1, trajectory_reference=reference,
+                                targets=dict(targets, positive_mirror_turn_y_mm=targets["positive_mirror_turn_y_mm"]+.02),
+                                tolerances=limits, request_run_id=qualified_request)
+                        with self.assertRaisesRegex(ValueError, "not its authored native trial"):
+                            mr.publish_second_prism_workpoint(store, p1, trajectory_reference=reference,
+                                targets=targets, tolerances=limits, request_run_id=qualified_request)
+                        qualified = mr.publish_second_prism_workpoint(store, p1, trajectory_reference=qualified_reference,
+                            targets=targets, tolerances=limits, request_run_id=qualified_request)
+                        with mr.hold_published_workpoint(cold, qualified) as point:
+                            self.assertEqual(point.previous_run_id, p1_id)
                         decoded.side_effect = [data, dict(data, initial_states=[{"particle_id": 2}])]
                         with ExitStack() as held, self.assertRaisesRegex(ValueError, "original P1 births"):
-                            mr._check_prism_result_policy(held, cold, request_id, p1, measured, original, None)
+                            mr._check_prism_result_policy(held, cold, request_id, p1, reference, original, targets, None)
 
     def test_detector_mirror_direction_uses_selected_drift_and_original_response(self):
         from types import SimpleNamespace
@@ -1614,6 +1661,7 @@ class OperatingPointTests(unittest.TestCase):
         self.assertEqual(calls, [(100., 0.)])
 
     def test_detector_workpoint_resumes_only_from_a_measured_in_limit_trial(self):
+        from types import SimpleNamespace
         from unittest.mock import patch
 
         from msplatform.applications import mr_operating_point as mr
@@ -1628,7 +1676,14 @@ class OperatingPointTests(unittest.TestCase):
                 (work / "fixture.json").write_text("{}", encoding="utf-8")
                 assets.append(store.put_asset(kind, kind, work))
             design = Design(*assets[:2])
-            stripe = Workpoint("stripe", design, Step.STRIPE_FOCUS, "p2")
+            stripe_id, work = store.begin_run(scope="mrtof")
+            stripe = Workpoint(stripe_id, design, Step.STRIPE_FOCUS, "p2")
+            with store.run_writer(stripe_id):
+                store.mark_running(stripe_id)
+                publish_workpoint(store, work, design, Step.STRIPE_FOCUS,
+                                  Workpoint("p2", design, Step.SECOND_PRISM, "p1"), run_id=stripe_id, required_assets=())
+            policy = Path(folder) / "policy.json"
+            policy.write_text('{"schema_version":1,"role":"execution_stage_policy","stages":{}}', encoding="utf-8")
             reference = dict(product_id="trajectory", manifest={"path": "stopped native detector trial"})
             observation = dict(trajectory=reference, trajectory_asset_id=assets[2],
                                detector_slope_us_per_mm=-.2, mirror_voltages_v=[0., 1., 2., 3., 4.])
@@ -1639,7 +1694,9 @@ class OperatingPointTests(unittest.TestCase):
 
             with (patch.object(mr, "_hold_workpoint_result", side_effect=open_result),
                   patch.object(mr, "_read_prism_particle_data"),
-                  patch.object(mr, "_read_detector_trial", side_effect=lambda *a, **k: (dict(observation), object()))):
+                  patch.object(mr, "_read_detector_trial",
+                               side_effect=lambda *a, **k: (dict(observation, trajectory=a[5]), object())),
+                  patch("msplatform.applications.mr_condition_sources.enter_native_stage") as enter):
                 with self.assertRaisesRegex(ValueError, "exceeds the declared focus limit"):
                     mr.publish_detector_workpoint(store, stripe, trajectory_reference=reference,
                                                   te1_coordinate=.5, maximum_abs_slope_us_per_mm=.1)
@@ -1649,6 +1706,29 @@ class OperatingPointTests(unittest.TestCase):
                 with mr.hold_published_workpoint(reopened, run) as point:
                     self.assertEqual(point, Workpoint(run, design, Step.DETECTOR_FOCUS, stripe.run_id))
                 self.assertFalse((reopened.inspect_run(run) / "particle_data").exists())
+                with mr.hold_operating_point_request(store,
+                        context=SimpleNamespace(stage_policy_path=policy, environment=None),
+                        request=MrOperatingPointRequest(resume=stripe_id, detector_fit={
+                            "maximum_abs_slope_us_per_mm": .01, "te1_coordinate": .5, "half_span_mm": .1})) as request:
+                    for measured in (-.03, 0.):
+                        observation["detector_slope_us_per_mm"] = measured
+                        with self.assertRaisesRegex(ValueError, "threshold differs from its frozen request"):
+                            mr.publish_detector_workpoint(store, stripe, trajectory_reference=reference,
+                                te1_coordinate=.5, maximum_abs_slope_us_per_mm=.1, request_run_id=request[0])
+                    observation["detector_slope_us_per_mm"] = -.01
+                    with self.assertRaisesRegex(ValueError, "not its authored native trial"):
+                        mr.publish_detector_workpoint(store, stripe, trajectory_reference=reference,
+                            te1_coordinate=.5, maximum_abs_slope_us_per_mm=.01, request_run_id=request[0])
+                    stage = f"{request[1]}__sim__simion__te1-{request[0]}-1"
+                    trial = dict(reference, manifest={"path": str(Path(folder) / stage / "run_manifest.json")})
+                    receipt = Path(folder) / stage / "inputs" / "execution_request.json"
+                    receipt.parent.mkdir(parents=True)
+                    receipt.write_text(json.dumps({"payload": {"continuation_trial_run_id": stage}}), encoding="utf-8")
+                    enter.return_value = (trial["manifest"], None, None, None, None)
+                    boundary = mr.publish_detector_workpoint(store, stripe, trajectory_reference=trial,
+                        te1_coordinate=.5, maximum_abs_slope_us_per_mm=.01, request_run_id=request[0])
+                    with mr.hold_published_workpoint(reopened, boundary) as point:
+                        self.assertIs(point.step, Step.DETECTOR_FOCUS)
                 observation["detector_slope_us_per_mm"] = -.1
                 with self.assertRaisesRegex(ValueError, "differs from its native selected trial"):
                     with mr.hold_published_workpoint(reopened, run):
@@ -1814,9 +1894,16 @@ class OperatingPointTests(unittest.TestCase):
             with (patch.object(mr, "_hold_workpoint_result", side_effect=open_result),
                   patch.object(mr, "_read_prism_particle_data"),
                   patch.object(mr, "_read_detector_trial", side_effect=lambda *a, **k: (dict(observation), object())),
-                  patch.object(fields, "trace_prism_transport") as fly):
+                  patch.object(fields, "trace_prism_transport") as fly,
+                  patch("msplatform.applications.mr_condition_sources.enter_native_stage") as enter):
                 with mr.hold_operating_point_request(store, request=author, context=context) as frozen:
                     request_id = frozen[0]
+                    stage = f"{frozen[1]}__sim__simion__te1-{request_id}-1"
+                    reference["manifest"] = {"path": str(Path(folder) / stage / "run_manifest.json")}
+                    receipt = Path(folder) / stage / "inputs" / "execution_request.json"
+                    receipt.parent.mkdir(parents=True)
+                    receipt.write_text(json.dumps({"payload": {"continuation_trial_run_id": stage}}), encoding="utf-8")
+                    enter.return_value = (reference["manifest"], None, None, None, None)
                     with self.assertRaisesRegex(ValueError, "conflicts with its sealed"):
                         mr.publish_detector_workpoint(store, stripe, trajectory_reference=reference,
                             te1_coordinate=0., maximum_abs_slope_us_per_mm=.3, request_run_id=request_id)

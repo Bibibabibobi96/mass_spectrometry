@@ -254,12 +254,13 @@ def hold_operating_point_request(store, *, request=None, resume_run_id=None, con
     from msplatform.execution.stage_policy import merge_overrides
     from msplatform.inputs.mr_operations import MrOperatingPointRequest
     from msplatform.inputs.native_trace_request import NativeTraceRequest
-    from msplatform.io.file_identity import canonical_json_sha256, file_sha256, guarded_file_identity
+    from msplatform.io.file_identity import canonical_json_sha256, file_sha256, guarded_file_identity, held_read_file
     from msplatform.io.manifest_records import validate_file_record
     from msplatform.io.strict_json import load_json_object, parse_json_object
 
     if (request is None) == (resume_run_id is None):
         raise ValueError('MR operating request requires one authored request or one saved workpoint')
+    input_records = {}
     with ExitStack() as held:
         if request is not None:
             if type(request) is not MrOperatingPointRequest or context is None or context.stage_policy_path is None:
@@ -303,16 +304,16 @@ def hold_operating_point_request(store, *, request=None, resume_run_id=None, con
                     raise ValueError('MR OA request must be a frozen NativeTraceRequest')
                 oa['request'] = oa['request'].to_dict()
             wire['oa'] = oa
-            input_records = {}
             def project_path(value):
                 if isinstance(value, Path):
                     path = value.resolve(strict=True)
                     if not path.is_file():
                         raise ValueError('MR authored path must select a file')
-                    held.enter_context(guarded_file_identity(path))
-                    record = {'path': str(path), 'bytes': path.stat().st_size, 'sha256': file_sha256(path)}
-                    input_records[str(path)] = record
-                    return str(path)
+                    key = str(path)
+                    if key not in input_records:
+                        identity = held.enter_context(guarded_file_identity(path))
+                        input_records[key] = {'path': key, 'bytes': identity.bytes_count, 'sha256': identity.sha256}
+                    return key
                 raise TypeError('unsupported MR authored input')
             try:
                 wire = json.loads(json.dumps(wire, allow_nan=False, ensure_ascii=False, default=project_path))
@@ -347,9 +348,13 @@ def hold_operating_point_request(store, *, request=None, resume_run_id=None, con
                         return isinstance(value, str) and value == target
                     for record in previous_contract.get('input_records', []):
                         if contains_path(wire, record['path']):
-                            held.enter_context(guarded_file_identity(record['path'], expected_bytes=record['bytes'],
-                                                                     expected_sha256=record['sha256']))
-                            input_records[record['path']] = record
+                            known = input_records.get(record['path'])
+                            if known is None:
+                                held.enter_context(guarded_file_identity(record['path'], expected_bytes=record['bytes'],
+                                                                         expected_sha256=record['sha256']))
+                                input_records[record['path']] = record
+                            elif known != record:
+                                raise ValueError('MR source records disagree about the same file')
             def guard_recorded_sources(value):
                 if isinstance(value, dict):
                     if ({'path', 'exists', 'bytes', 'sha256'} <= set(value) and value['exists'] is True
@@ -384,8 +389,7 @@ def hold_operating_point_request(store, *, request=None, resume_run_id=None, con
             for name, asset in (('assembly', design.assembly_asset_id), ('conditions', design.conditions_asset_id)):
                 _, _, records = held.enter_context(store.claim_token_with_records(asset, verify=True))
                 assets[name] = {'asset_id': asset, 'records': records}
-            policy_path = Path(context.stage_policy_path).resolve(strict=True)
-            with guarded_file_identity(policy_path):
+            with held_read_file(context.stage_policy_path) as policy_path:
                 policy_bytes = policy_path.read_bytes()
             policy = parse_json_object(policy_bytes, source='MR execution stage policy')
             if (set(policy) != {'schema_version', 'role', 'stages'}
@@ -541,8 +545,9 @@ def hold_operating_point_request(store, *, request=None, resume_run_id=None, con
                     or file_sha256(source_path) != source['manifest_sha256']):
                 raise ValueError('MR request OA source identity differs')
         for record in identity['input_records']:
-            held.enter_context(guarded_file_identity(record['path'], expected_bytes=record['bytes'],
-                                                     expected_sha256=record['sha256']))
+            if input_records.get(record['path']) != record:
+                held.enter_context(guarded_file_identity(record['path'], expected_bytes=record['bytes'],
+                                                         expected_sha256=record['sha256']))
         values = dict(identity['request'])
         if identity['native_oa']:
             values['oa'] = dict(values['oa'], request=NativeTraceRequest(values['oa']['request']))
@@ -921,17 +926,21 @@ def read_prism_transport_observations(
 
 def hold_transport_trajectory(held, store, reference, *, drift_run):
     """Reopen the one registered continuous trajectory without copying particle data."""
-    from pathlib import Path
+    return _open_transport_trajectory(held, store, reference, drift_run=drift_run)
+
+
+def _open_transport_trajectory(held, store, reference, *, drift_run, guarded_record=None):
     from msplatform.applications.mr_condition_sources import registered_native_manifest_record, same_stage_record
     from msplatform.results.artifacts import open_artifact
 
     path = Path(reference["manifest"]["path"])
-    record = registered_native_manifest_record(store, str(path))
+    record = registered_native_manifest_record(store, str(path)) if guarded_record is None else guarded_record
     status = store.native_run_status(path.parent.name)
     if (not same_stage_record(record, reference["manifest"]) or status is None or status["state"] != "ready"):
         raise ValueError("MR transport requires its exact stopped trajectory in the same Store")
     asset = status["asset_id"]
-    held.enter_context(store.claim(asset))
+    if guarded_record is None:
+        held.enter_context(store.claim(asset))
     trajectory = open_artifact(reference, expected_kind="trajectory_result")
     if (trajectory.producer["mode"] != "mr_prism_transport" or trajectory.producer["status"] != "success"
             or trajectory.metadata.get("drift_workpoint") != drift_run):
@@ -940,10 +949,13 @@ def hold_transport_trajectory(held, store, reference, *, drift_run):
 
 
 def hold_first_prism_trajectory(held, store, reference, *, drift_run):
-    trajectory, asset = hold_transport_trajectory(held, store, reference, drift_run=drift_run)
-    if trajectory.metadata.get("second_prism_entry", {}).get("surface_id") != "second_prism_entry":
+    return _require_prism_entry(hold_transport_trajectory(held, store, reference, drift_run=drift_run))
+
+
+def _require_prism_entry(result):
+    if result[0].metadata.get("second_prism_entry", {}).get("surface_id") != "second_prism_entry":
         raise ValueError("first prism requires its successful matching P2 entry evidence")
-    return trajectory, asset
+    return result
 
 
 def _read_prism_particle_data(trajectory):
@@ -1244,21 +1256,26 @@ def measure_detector_focus(store, stripe: Workpoint, run_trial, *,
         if parent != stripe:
             raise ValueError("detector focus requires the exact sealed Stripe workpoint")
         original = _read_prism_particle_data(stripe_trace)
-        _, birth_axis = _detector_geometry(held, store, stripe.design, original["metadata"]["frame_id"])
+        geometry = _detector_geometry(held, store, stripe.design, original["metadata"]["frame_id"])
         detector_particles = detector_focus_particle_ids(original["initial_states"],
-            reference_particle_id=reference_particle_id, half_span_mm=half_span_mm, birth_axis=birth_axis)
+            reference_particle_id=reference_particle_id, half_span_mm=half_span_mm, birth_axis=geometry[1])
         reference = run_trial(detector_particles, te1_coordinate)["trajectory"]
         return _read_detector_trial(held, store, stripe, stripe_trace, original, reference,
                                     detector_particles=detector_particles, te1_coordinate=te1_coordinate,
-                                    incident_plane_offset_mm=incident_plane_offset_mm)[0]
+                                    incident_plane_offset_mm=incident_plane_offset_mm, geometry=geometry)[0]
 
 
 def _read_detector_trial(held, store, stripe, stripe_trace, original, reference, *,
-                         detector_particles, te1_coordinate, incident_plane_offset_mm=None):
+                         detector_particles, te1_coordinate, incident_plane_offset_mm=None,
+                         guarded_record=None, geometry=None):
     from msplatform.analysis.oa_mr_timing import measure_incident_plane_focus, measure_typed_detector_focus
 
-    trajectory, asset = hold_transport_trajectory(
-        held, store, reference, drift_run=stripe_trace.metadata["drift_workpoint"])
+    drift = stripe_trace.metadata["drift_workpoint"]
+    if guarded_record is None:
+        trajectory, asset = hold_transport_trajectory(held, store, reference, drift_run=drift)
+    else:
+        trajectory, asset = _open_transport_trajectory(held, store, reference, drift_run=drift,
+                                                      guarded_record=guarded_record)
     trial = trajectory.metadata
     base_sha = stripe_trace.metadata["physical_source_sha256"]
     ids = tuple(trial.get("detector_particle_ids", ()))
@@ -1273,7 +1290,8 @@ def _read_detector_trial(held, store, stripe, stripe_trace, original, reference,
     if data["initial_states"] != original["initial_states"]:
         raise ValueError("detector trial changed the original release")
     metadata = original["metadata"]
-    detector_instance, birth_axis = _detector_geometry(held, store, stripe.design, metadata["frame_id"])
+    detector_instance, birth_axis = (geometry if geometry is not None else
+                                     _detector_geometry(held, store, stripe.design, metadata["frame_id"]))
     result = dict(trajectory=reference, trajectory_asset_id=asset, mirror_voltages_v=trial["mirror_voltages_v"])
     plane = trial.get("detector_incident_plane")
     if incident_plane_offset_mm is not None:
@@ -1331,11 +1349,12 @@ def publish_detector_workpoint(store, stripe: Workpoint, *, trajectory_reference
             store, stripe.run_id, expected_step=Step.STRIPE_FOCUS))
         if parent != stripe:
             raise ValueError("detector focus requires the exact sealed Stripe workpoint")
+        step, incident_offset, guarded_record = _hold_detector_trial_author(
+            held, store, request_run_id, trajectory_reference, te1_coordinate, maximum_abs_slope_us_per_mm)
         measured, _ = _read_detector_trial(held, store, stripe, stripe_trace,
             _read_prism_particle_data(stripe_trace), trajectory_reference,
             detector_particles=None, te1_coordinate=te1_coordinate,
-            incident_plane_offset_mm=_detector_request_offset(store, request_run_id))
-        step = detector_terminal_step(store, request_run_id, te1_coordinate, maximum_abs_slope_us_per_mm)
+            incident_plane_offset_mm=incident_offset, guarded_record=guarded_record)
         if step is Step.DETECTOR_FOCUS:
             require_detector_focus(measured["detector_slope_us_per_mm"], maximum_abs_slope_us_per_mm)
         asset = measured.pop("trajectory_asset_id")
@@ -1350,16 +1369,18 @@ def publish_detector_workpoint(store, stripe: Workpoint, *, trajectory_reference
                                      run_id=run, required_assets=(asset,), request_run_id=request_run_id)
 
 
-def _detector_request_offset(store, run_id):
-    if run_id is not None:
-        options = _read_operating_request(store, run_id)["identity"]["request"]["detector_fit"]
-        return options.get("incident_plane_offset_mm")
+def _hold_detector_trial_author(held, store, run_id, reference, coordinate, slope_limit):
+    document = _read_operating_request(store, run_id) if run_id is not None else None
+    options = document["identity"]["request"]["detector_fit"] if document is not None else None
+    step = detector_terminal_step(options, coordinate, slope_limit, authored=document is not None)
+    guarded_record, _ = (_hold_authored_transport_trial(held, store, reference, document, "te1",
+                         options.get("maximum_trials", 1)) if document is not None else (None, None))
+    return step, options.get("incident_plane_offset_mm") if options is not None else None, guarded_record
 
 
-def detector_terminal_step(store, request_run_id, coordinate, slope_limit):
-    """A threshold-free result is allowed only by a matching sealed measurement request."""
-    if request_run_id is not None:
-        request = _read_operating_request(store, request_run_id)["identity"]["request"]["detector_fit"]
+def detector_terminal_step(request, coordinate, slope_limit, *, authored):
+    """Bind qualification or measurement to its sealed author before consuming a result."""
+    if authored:
         if detector_request_step(request) is Step.DETECTOR_MEASUREMENT:
             probe = request["te1_coordinate"]
             cap = request.get("maximum_trials", 1)
@@ -1367,6 +1388,10 @@ def detector_terminal_step(store, request_run_id, coordinate, slope_limit):
                     or cap == 2 and coordinate not in (0., probe)):
                 raise ValueError("detector result conflicts with its sealed measurement-only request")
             return Step.DETECTOR_MEASUREMENT
+        authored_limit = request["maximum_abs_slope_us_per_mm"] if request is not None else None
+        if (any(type(value) not in (int, float) or not 0 < value < math.inf
+                for value in (authored_limit, slope_limit)) or slope_limit != authored_limit):
+            raise ValueError("detector focus threshold differs from its frozen request")
     if slope_limit is not None:
         return Step.DETECTOR_FOCUS
     raise ValueError("detector measurement requires a matching sealed measurement-only request")
@@ -1480,37 +1505,84 @@ def measured_prism_producer(store, selection, first):
     return document
 
 
-def _check_prism_result_policy(held, store, request_run_id, first, trajectory, first_trajectory, tolerances):
+def _hold_authored_transport_trial(held, store, reference, document, stage, maximum, ordinal=None):
+    """Hold the stopped native trial of this exact author, within its declared budget."""
     from msplatform.applications.mr_condition_sources import enter_native_stage
-    from msplatform.applications.pa_family_store import hold_store_pa_family_generation
+    from msplatform.applications.mr_field_execution import _prism_continuation_trial_id
     from msplatform.io.strict_json import load_json_object
 
-    fit = (_read_operating_request(store, request_run_id)["identity"]["request"]["prism_fit"]
-           if request_run_id is not None else None)
+    record = reference["manifest"] if isinstance(reference, Mapping) else None
+    path = record.get("path") if isinstance(record, Mapping) else None
+    actual = Path(path).parent.name if isinstance(path, str) else ""
+    attempt = actual.rsplit("-", 1)[-1]
+    if ordinal is None and re.fullmatch(r"[1-9][0-9]*", attempt):
+        ordinal = int(attempt)
+    if (type(ordinal) is not int or type(maximum) is not int or not 1 <= ordinal <= maximum
+            or actual != _prism_continuation_trial_id(document["run_id"], document["stamp"], ordinal, stage=stage)):
+        raise ValueError(f"{stage.upper()} is not its authored native trial within the declared budget")
+    sealed, _, _, _, _ = enter_native_stage(held, store, record, mode="mr_prism_transport", ready=True)
+    # The native guard has resolved and held this canonical path in this same stack.
+    payload = load_json_object(Path(sealed["path"]).parent / "inputs" / "execution_request.json")["payload"]
+    if payload.get("continuation_trial_run_id") != actual:
+        raise ValueError(f"{stage.upper()} differs from its sealed native trial identity")
+    return sealed, payload
+
+
+def _check_prism_result_policy(held, store, request_run_id, first, reference, first_trajectory, targets, tolerances):
+    from msplatform.applications.pa_family_store import hold_store_pa_family_generation
+    from msplatform.components.multi_reflection_tof.prism_handoff import audit_two_prism_voltage_definition
+    from msplatform.components.multi_reflection_tof.workpoint_math import prism_fit_angle_degrees, prism_target_tangent_ratio
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
+    from msplatform.io.strict_json import load_json_object
+
+    author = _read_operating_request(store, request_run_id) if request_run_id is not None else None
+    fit = author["identity"]["request"]["prism_fit"] if author is not None else None
     selection = measured_prism_trial(fit)
-    reference = trajectory.reference["manifest"] if tolerances is None else None
     criteria = ("turn_y_tolerance_mm", "angle_tolerance_degrees")
     no_criteria = request_run_id is not None and (
         fit is None or (isinstance(fit, dict) and all(fit.get(key) is None for key in criteria)))
-    if tolerances is not None and no_criteria:
-        raise ValueError("measured P2 cannot satisfy a qualification request without authored criteria")
+    if request_run_id is not None:
+        axes = ("positive_mirror_turn_y_mm", "signed_low_field_angle_degrees")
+        if tolerances is not None and no_criteria:
+            raise ValueError("measured P2 cannot satisfy a qualification request without authored criteria")
+        if not no_criteria:
+            limits = {axis: fit.get(key) for axis, key in zip(axes, criteria, strict=True)}
+            if (not isinstance(tolerances, Mapping) or set(tolerances) != set(limits)
+                    or any(type(value) not in (int, float) or not 0 < value < math.inf
+                           for value in (*limits.values(), *tolerances.values())) or tolerances != limits):
+                raise ValueError("P2 qualification thresholds differ from its frozen request")
+        drift = held.enter_context(hold_published_workpoint(store, first.previous_run_id))
+        if drift.step is not Step.DRIFT_PERIOD or drift.design != first.design:
+            raise ValueError("second prism requires the matching drift workpoint")
+        persisted = load_json_object(store.inspect_run(drift.run_id) / "drift_period.json")
+        directory = held.enter_context(store.claim_verified(first.design.conditions_asset_id))
+        model = read_current_physical_model(directory / "physical_model.json").document
+        expected_targets = dict(zip(axes, (
+            audit_two_prism_voltage_definition(model)["target_project_y_mm"],
+            prism_fit_angle_degrees(prism_target_tangent_ratio(persisted))), strict=True))
+        if (not isinstance(targets, Mapping) or any(type(value) not in (int, float) for value in targets.values())
+                or targets != expected_targets):
+            raise ValueError("P2 fit targets differ from its sealed Drift and physical model")
     if tolerances is None and selection is None and no_criteria:
         # A newly executed measurement is charged to its own sealed author.
-        ordinal = Path(reference["path"]).parent.name.rsplit("-", 1)[-1]
+        ordinal = Path(reference["manifest"]["path"]).parent.name.rsplit("-", 1)[-1]
         if ordinal.isdecimal() and ordinal == str(int(ordinal)) and int(ordinal) > 0:
             selection = {"producer_request_id": request_run_id, "ordinal": int(ordinal)}
     if (selection is None) != (tolerances is not None):
         raise ValueError("measured P2 cannot satisfy a qualification request or omit its sealed producer")
+    if author is None:
+        trajectory, asset = hold_first_prism_trajectory(held, store, reference, drift_run=first.previous_run_id)
+        return trajectory, asset, None
+    producer = measured_prism_producer(store, selection, first) if selection is not None else author
+    producer_fit = producer["identity"]["request"]["prism_fit"] or {}
+    guarded_record, payload = _hold_authored_transport_trial(held, store, reference, producer, "p2",
+        producer_fit.get("maximum_trials", 1), selection["ordinal"] if selection is not None else None)
+    trajectory, asset = _require_prism_entry(_open_transport_trajectory(
+        held, store, reference, drift_run=first.previous_run_id, guarded_record=guarded_record))
     if selection is None:
-        return
-    producer = measured_prism_producer(store, selection, first)
-    expected = f'{producer["stamp"]}__sim__simion__p2-{producer["run_id"]}-{selection["ordinal"]}'
-    if Path(reference["path"]).parent.name != expected:
-        raise ValueError("measured P2 is not its authored native trial")
-    _, manifest, _, _, _ = enter_native_stage(held, store, reference, mode="mr_prism_transport", ready=True)
-    payload = load_json_object(Path(manifest["inputs"]["execution_request"]["path"]))["payload"]
+        return trajectory, asset, None
     family = trajectory.metadata.get("regional_voltage_family")
-    if (payload.get("continuation_trial_run_id") != expected or family != payload.get("regional_voltage_family")
+    if (family != payload.get("regional_voltage_family")
             or (family is None and selection["producer_request_id"] != request_run_id)):
         raise ValueError("measured P2 differs from its sealed native trial or field generation")
     if family is not None:
@@ -1523,6 +1595,7 @@ def _check_prism_result_policy(held, store, request_run_id, first, trajectory, f
             or actual["metadata"]["clock"] != original["metadata"]["clock"]
             or actual["metadata"]["frame_id"] != original["metadata"]["frame_id"]):
         raise ValueError("measured P2 differs from original P1 births, frame or clock")
+    return trajectory, asset, actual
 
 
 def publish_second_prism_workpoint(store, first_prism: Workpoint, *, trajectory_reference, targets, tolerances,
@@ -1534,11 +1607,10 @@ def publish_second_prism_workpoint(store, first_prism: Workpoint, *, trajectory_
           as (saved, first_trajectory), ExitStack() as held):
         if saved != first_prism:
             raise ValueError("fitted prism checkpoint requires its exact saved first prism")
-        trajectory, asset = hold_first_prism_trajectory(
-            held, store, trajectory_reference, drift_run=saved.previous_run_id)
-        _check_prism_result_policy(held, store, request_run_id, saved, trajectory, first_trajectory, tolerances)
+        trajectory, asset, data = _check_prism_result_policy(
+            held, store, request_run_id, saved, trajectory_reference, first_trajectory, targets, tolerances)
         _check_fitted_transport(trajectory, first_trajectory, targets, tolerances,
-                                require_stripe_entry=tolerances is None)
+                                data=data, require_stripe_entry=tolerances is None)
         run, work = store.begin_run(scope="mrtof", operation="operating-point")
         with store.run_writer(run):
             store.mark_running(run)
@@ -1620,16 +1692,18 @@ def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None
                 if parent.design != design:
                     raise ValueError("fitted prism workpoint design differs from its first prism")
                 drift_run = parent.previous_run_id
-            trajectory, asset = hold_first_prism_trajectory(held, store, record["trajectory"], drift_run=drift_run)
-            if asset not in manifest["required_assets"]:
-                raise ValueError("prism workpoint does not retain its native trajectory")
             if step is Step.SECOND_PRISM:
                 if (record.get("qualification") == "measured_only") != (record["tolerances"] is None):
                     raise ValueError("P2 checkpoint qualification differs from its stored observation")
-                _check_prism_result_policy(held, store, summary.get("request_run_id"), parent,
-                                           trajectory, first_trajectory, record["tolerances"])
+                trajectory, asset, data = _check_prism_result_policy(held, store, summary.get("request_run_id"), parent,
+                    record["trajectory"], first_trajectory, record["targets"], record["tolerances"])
+            else:
+                trajectory, asset = hold_first_prism_trajectory(held, store, record["trajectory"], drift_run=drift_run)
+            if asset not in manifest["required_assets"]:
+                raise ValueError("prism workpoint does not retain its native trajectory")
+            if step is Step.SECOND_PRISM:
                 _check_fitted_transport(trajectory, first_trajectory, record["targets"], record["tolerances"],
-                                        require_stripe_entry=record["tolerances"] is None)
+                                        data=data, require_stripe_entry=record["tolerances"] is None)
         elif step is Step.STRIPE_FOCUS:
             from msplatform.components.multi_reflection_tof.workpoint_math import STRIPE_RESIDUALS, require_stripe_closure
 
@@ -1668,12 +1742,15 @@ def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None
             if step is Step.DETECTOR_MEASUREMENT and "maximum_abs_slope_us_per_mm" in frozen:
                 raise ValueError("detector measurement must not contain a qualification threshold")
             limit = frozen.pop("maximum_abs_slope_us_per_mm", None)
-            if detector_terminal_step(store, summary.get("request_run_id"), coordinate, limit) is not step:
+            request_id = summary.get("request_run_id")
+            terminal, incident_offset, guarded_record = _hold_detector_trial_author(
+                held, store, request_id, frozen["trajectory"], coordinate, limit)
+            if terminal is not step:
                 raise ValueError("detector record differs from its declared terminal step")
             measured, trajectory = _read_detector_trial(held, store, parent, stripe_trace,
                 _read_prism_particle_data(stripe_trace), frozen["trajectory"],
                 detector_particles=None, te1_coordinate=coordinate,
-                incident_plane_offset_mm=_detector_request_offset(store, summary.get("request_run_id")))
+                incident_plane_offset_mm=incident_offset, guarded_record=guarded_record)
             if measured.pop("trajectory_asset_id") not in manifest["required_assets"] or measured != frozen:
                 raise ValueError("detector workpoint differs from its native selected trial")
             if step is Step.DETECTOR_FOCUS:
