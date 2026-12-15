@@ -584,7 +584,7 @@ class OperatingPointTests(unittest.TestCase):
                     patch.object(fields, 'fit_prism_transport',
                                  side_effect=lambda _context, *, first_prism, **_: prism_point(Step.SECOND_PRISM, first_prism)),
                     patch.object(operating, '_hold_stripe_inputs', side_effect=stripe_inputs),
-                    patch.object(operating, '_select_stripe_trial', return_value=stripe_trial) as select,
+                    patch('msplatform.components.multi_reflection_tof.workpoint_math.select_stripe_trial', return_value=stripe_trial) as select,
                     patch.object(operating, '_check_stripe_trial', return_value=(stripe_trial, object())),
                     patch.object(operating, 'measure_detector_focus', return_value=detector) as measure,
                     patch.object(operating, '_read_prism_particle_data'),
@@ -1515,7 +1515,7 @@ class OperatingPointTests(unittest.TestCase):
                 axis.solve_fixed_e_l0_member(field, slope_gate_per_v=None, maximum_trials=1, **controls)
 
     def test_stripe_fit_remeasures_with_authored_axes_phase_and_budget(self):
-        from msplatform.applications.mr_operating_point import _select_stripe_trial
+        from msplatform.components.multi_reflection_tof.workpoint_math import select_stripe_trial
 
         # This deliberately models only the numerical controls, not native science.
         profile = dict(active_stripe_axes=["stripe_1_voltage_v", "stripe_2_voltage_v"],
@@ -1538,44 +1538,44 @@ class OperatingPointTests(unittest.TestCase):
                 first_slow_turn_signature=dict(status="observed", phase_key=dict(
                     direction_z=1 if changed_phase and len(calls) > 1 else -1))))
 
-        trial = _select_stripe_trial(model, controls, (-200., 200.), measure,
+        trial = select_stripe_trial(model, controls, (-200., 200.), measure,
                                      maximum_trials=4, maximum_corrections=1)
         self.assertEqual(trial["stripe_biases_v"], [-202., 203.])
         self.assertEqual(tuple(trial["stripe_biases_v"]), calls[-1])
         self.assertEqual(len(set(calls)), 4)
         calls.clear()
         with self.assertRaisesRegex(ValueError, "changed or did not observe"):
-            _select_stripe_trial(model, controls, (-200., 200.),
+            select_stripe_trial(model, controls, (-200., 200.),
                 lambda pair: measure(pair, changed_phase=True), maximum_trials=20)
         calls.clear()
         with self.assertRaisesRegex(ValueError, "native trial budget"):
-            _select_stripe_trial(model, controls, (-200., 200.), measure, maximum_trials=1)
+            select_stripe_trial(model, controls, (-200., 200.), measure, maximum_trials=1)
         self.assertEqual(len(calls), 1)
 
         profile["active_stripe_axes"] = ["stripe_1_voltage_v"]
         calls.clear()
         with self.assertRaisesRegex(ValueError, "inactive S2"):
-            _select_stripe_trial(model, controls, (-200., 1.), measure, maximum_trials=20)
-        result = _select_stripe_trial(model, controls, (-200., 0.), measure,
+            select_stripe_trial(model, controls, (-200., 1.), measure, maximum_trials=20)
+        result = select_stripe_trial(model, controls, (-200., 0.), measure,
                                       maximum_trials=3, maximum_corrections=1)
         self.assertAlmostEqual(result["stripe_biases_v"][0], -202.)
         self.assertEqual(len(calls), 3)
         self.assertTrue(all(pair[1] == 0. for pair in calls))
         calls.clear()
-        accepted = _select_stripe_trial(model, controls, (-202., 0.), measure,
+        accepted = select_stripe_trial(model, controls, (-202., 0.), measure,
                                         maximum_trials=3, maximum_corrections=1)
         self.assertEqual(accepted["stripe_biases_v"], [-202., 0.])
         self.assertEqual(calls, [(-202., 0.)])
         calls.clear()
         # The seed meets the model's tolerances, but no acceptance was authored.
-        observed = _select_stripe_trial(model, controls, (-201.997, 0.), measure,
+        observed = select_stripe_trial(model, controls, (-201.997, 0.), measure,
                                        maximum_trials=3, maximum_corrections=1, measured_only=True)
         self.assertEqual(len(calls), 3)
         self.assertEqual(observed["stripe_biases_v"], list(calls[-1]))
         self.assertNotEqual(calls[-1], calls[0])
 
     def test_stripe_passing_probe_advances_without_a_correction(self):
-        from msplatform.applications.mr_operating_point import _select_stripe_trial
+        from msplatform.components.multi_reflection_tof.workpoint_math import select_stripe_trial
 
         profile = dict(active_stripe_axes=["stripe_1_voltage_v"],
             jacobian_relative_step_tiers=dict(coarse=.08, medium=.04, fine=.02,
@@ -1595,17 +1595,17 @@ class OperatingPointTests(unittest.TestCase):
                 Stripe_slow_turn_y_minus_L_mm=residual, Stripe_target_phase_y_minus_origin_mm=0.,
                 first_slow_turn_signature=dict(status="observed", phase_key=dict(direction_z=-1))))
 
-        selected = _select_stripe_trial(model, controls, (100., 0.), measure, maximum_trials=3)
+        selected = select_stripe_trial(model, controls, (100., 0.), measure, maximum_trials=3)
         self.assertEqual(selected["stripe_biases_v"], [101., 0.])
         self.assertEqual(calls, [(100., 0.), (101., 0.)])
         calls.clear()
-        selected = _select_stripe_trial(model, controls, (100., 0.), measure, maximum_trials=3, maximum_corrections=1)
+        selected = select_stripe_trial(model, controls, (100., 0.), measure, maximum_trials=3, maximum_corrections=1)
         self.assertEqual(selected["stripe_biases_v"], [101., 0.])
         self.assertEqual(calls, [(100., 0.), (101., 0.)])
 
         calls.clear()
         with self.assertRaisesRegex(ValueError, "authored correction limit"):
-            _select_stripe_trial(model, controls, (100., 0.), measure, maximum_trials=3, maximum_corrections=0)
+            select_stripe_trial(model, controls, (100., 0.), measure, maximum_trials=3, maximum_corrections=0)
         self.assertEqual(calls, [(100., 0.)])
 
     def test_detector_workpoint_resumes_only_from_a_measured_in_limit_trial(self):

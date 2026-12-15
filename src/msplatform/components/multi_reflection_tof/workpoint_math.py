@@ -368,3 +368,136 @@ def first_slow_turn_signature(
         "adjacent_fast_turns": [dict(left), dict(right)],
         "central_plane": dict(central[0]),
     }
+
+
+STRIPE_RESIDUALS = ("Stripe_slow_turn_y_minus_L_mm", "Stripe_target_phase_y_minus_origin_mm")
+
+
+def select_stripe_trial(model, numerics, seed, run_trial, *, maximum_trials, maximum_corrections=None,
+                         acceptance_tolerances=None, measured_only=False):
+    """Return only a remeasured accepted pair; field admission belongs to run_trial."""
+    import numpy as np
+
+    from msplatform.analysis.two_coordinate_control import bounded_coordinate_step, scaled_two_coordinate_step
+    from msplatform.components.multi_reflection_tof.workpoint_controller_state import relative_voltage_step
+
+    if type(maximum_trials) is not int or maximum_trials < 1:
+        raise ValueError("Stripe fitting needs a positive native trial cap")
+    profile = model["downstream_fixed_grid_workpoint_profile"]
+    loop = profile["automatic_iteration"]
+    axes = np.array(resolve_active_stripe_axes(profile), dtype=int)
+    lower, upper, scale = (np.asarray(numerics[key], dtype=float)[:2][axes]
+                           for key in ("lower_bounds_v", "upper_bounds_v", "parameter_scales_v"))
+    scaling = loop["acceptance_tolerances"] if acceptance_tolerances is None else acceptance_tolerances
+    tolerance = np.asarray([scaling[name] for name in STRIPE_RESIDUALS])
+    if np.any(~np.isfinite(tolerance)) or np.any(tolerance <= 0) or np.any(scale <= 0):
+        raise ValueError("Stripe fitting requires positive finite scales and tolerances")
+    samples = {}
+    phase = None
+
+    def nonclosure(reason):
+        pair, (_, observed) = next(reversed(samples.items()))
+        return ValueError(f"{reason}: trials {len(samples)}/{maximum_trials}, "
+                          f"last Stripe voltage {pair} V, residuals {observed.tolist()} mm, "
+                          f"limits {tolerance.tolist()} mm")
+
+    def measured(pair):
+        nonlocal phase
+        key = tuple(float(value) for value in pair)
+        if len(axes) == 1 and key[1] != 0.0:
+            raise ValueError("inactive S2 must remain grounded")
+        if any(not math.isfinite(value) for value in key) or np.any(pair[axes] < lower) or np.any(pair[axes] > upper):
+            raise ValueError("Stripe fitting trial is outside the authored voltage bounds")
+        if key not in samples:
+            if len(samples) >= maximum_trials:
+                raise nonclosure("Stripe fitting exhausted the native trial budget")
+            trial = run_trial(key)
+            sig = trial["observation"]["first_slow_turn_signature"]
+            if (list(key) != trial["stripe_biases_v"] or sig.get("status") != "observed"
+                    or not sig.get("phase_key") or (phase is not None and sig["phase_key"] != phase)):
+                raise ValueError("Stripe trial changed or did not observe the original slow-turn phase")
+            phase = sig["phase_key"]
+            residual = np.asarray([trial["observation"][name] for name in STRIPE_RESIDUALS], dtype=float)
+            if np.any(~np.isfinite(residual)):
+                raise ValueError("Stripe residuals must be finite native measurements")
+            samples[key] = trial, residual
+        return samples[key]
+
+    def can_measure(pair):
+        return tuple(pair) in samples or len(samples) < maximum_trials
+
+    def last_measurement():
+        return next(reversed(samples.values()))[0]
+
+    point = np.asarray(seed, dtype=float)
+    correction_limit = loop["maximum_iterations"]
+    if maximum_corrections is not None:
+        if type(maximum_corrections) is not int or maximum_corrections < 0:
+            raise ValueError("Stripe maximum corrections must be a nonnegative integer")
+        correction_limit = min(correction_limit, maximum_corrections)
+    for _ in range(correction_limit):
+        trial, residual = measured(point)
+        error = float(np.max(np.abs(residual / tolerance)))
+        if not measured_only and error <= 1.0:
+            return trial
+        if measured_only and len(samples) >= maximum_trials:
+            return last_measurement()
+        relative = relative_voltage_step(profile, error)
+        maximum = relative * np.maximum(np.abs(point[axes]), 1.0)
+        columns = []
+        for index, axis in enumerate(axes):
+            plus, minus = upper[index] - point[axis], point[axis] - lower[index]
+            step = min(maximum[index], plus if plus >= minus else minus)
+            if step <= 0:
+                if measured_only:
+                    return last_measurement()
+                raise ValueError("Stripe active voltage has no measurable stencil")
+            step *= 1 if plus >= minus else -1
+            sample = point.copy()
+            sample[axis] += step
+            if measured_only and not can_measure(sample):
+                return last_measurement()
+            sample_trial, response = measured(sample)
+            if not measured_only and np.max(np.abs(response / tolerance)) <= 1.0:
+                return sample_trial
+            columns.append((response - residual) / step)
+        jacobian = np.column_stack(columns)
+        scaled = jacobian * scale / tolerance[:, None]
+        if np.linalg.matrix_rank(scaled) != len(axes):
+            if measured_only:
+                return last_measurement()
+            raise ValueError("Stripe voltages do not independently control the measured active response")
+        raw, _, _ = scaled_two_coordinate_step(jacobian, residual, scale, tolerance)
+        raw *= loop["damping_factor"]
+        change, alpha = bounded_coordinate_step(point[axes], raw, maximum, lower, upper)
+        if alpha <= 0 or np.max(np.abs(change)) < loop["minimum_step_linf_v"]:
+            if measured_only:
+                return last_measurement()
+            raise ValueError("Stripe fitting cannot move within its authored bounds")
+        proposed = point.copy()
+        proposed[axes] += change
+        if measured_only and not can_measure(proposed):
+            return last_measurement()
+        _, proposed_residual = measured(proposed)
+        if not measured_only and np.max(np.abs(proposed_residual / tolerance)) >= error:
+            raise ValueError("Stripe measured correction did not improve both-axis scaled closure")
+        point = proposed
+    trial, residual = measured(point)
+    if measured_only:
+        return last_measurement()
+    if np.max(np.abs(residual / tolerance)) <= 1.0:
+        return trial
+    if maximum_corrections is not None and correction_limit == maximum_corrections:
+        raise nonclosure("Stripe fitting did not close within the authored correction limit")
+    raise nonclosure("Stripe fitting exceeded its iteration limit")
+
+
+
+def require_stripe_closure(trial, tolerances):
+    observation = trial["observation"]
+    if (observation["first_slow_turn_signature"]["status"] != "observed"
+            or not observation["first_slow_turn_signature"].get("phase_key")
+            or any(not math.isfinite(observation[name]) or (tolerances is not None
+                   and (not math.isfinite(tolerances[name]) or tolerances[name] <= 0
+                        or abs(observation[name]) > tolerances[name])) for name in STRIPE_RESIDUALS)):
+        raise ValueError("Stripe trial did not measure the admitted slow-turn phase and both residuals")
