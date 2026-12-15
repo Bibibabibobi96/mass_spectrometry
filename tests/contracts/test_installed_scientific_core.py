@@ -286,14 +286,12 @@ class InstalledScientificCoreTests(unittest.TestCase):
 
     @staticmethod
     def stripe_probe_fixture():
-        """Serialize explicit original Stripe cases; clients never read author inputs."""
-        import copy
+        """Serialize the converging Stripe authority; clients never read author inputs."""
         from msplatform.inputs.mr_physical_model import read_current_physical_model
         from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import pure_geometry_inputs
-        stripe_contract=read_current_physical_model(
+        stripe_converging=read_current_physical_model(
             REPO_ROOT/'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json'
         ).document
-        stripe_converging=copy.deepcopy(stripe_contract)
         stripe_converging['mirror']['convergence_transform']={'angle_deg':.025688744787259285,'pivot_y_mm':0.}
         stripe_converging['downstream_fixed_grid_workpoint_profile']['active_stripe_axes']=['stripe_1_voltage_v']
         stripe_converging['prism_transport']['handoff_target']={
@@ -301,16 +299,13 @@ class InstalledScientificCoreTests(unittest.TestCase):
             'mirror_axial_width_w_mm':590.519039985,'slow_energy_reference_per_charge_v':5.374387143093758,
             'total_energy_reference_per_charge_v':4377.32967207278,'clean_reference_slow_energy_per_charge_v':5.169057530804604}
         stripe_converging['downstream_fixed_grid_workpoint_profile']['automatic_iteration']['acceptance_tolerances']['P1_P2_P2_shield_low_field_angle_degrees']=.01
-        stripe_responses=[dict(contract=copy.deepcopy(stripe_case),pure_geometry_inputs=pure_geometry_inputs(stripe_case),
-                               axial_energy_per_charge_v=stripe_energy)
-                          for stripe_case,stripe_energy in ((stripe_contract,None),(stripe_contract,4050.),(stripe_converging,None))]
         stripe_sources={}
         for stripe_name,stripe_relative in (
             ('dual_stripe_l0','components/multi_reflection_tof/dual_stripe_l0.py'),
             ('mr_native_dual_stripe','applications/mr_native_dual_stripe.py')):
             stripe_content=(REPO_ROOT/'src/msplatform'/stripe_relative).read_bytes()
             stripe_sources[stripe_name]=dict(bytes=len(stripe_content),sha256=hashlib.sha256(stripe_content).hexdigest())
-        return dict(sources=stripe_sources,responses=stripe_responses,
+        return dict(sources=stripe_sources,pure_geometry_inputs=pure_geometry_inputs(stripe_converging),
                     response_metadata={'model': 'dual_stripe_nominal_response_l0',
  'geometry_status': 'positive B-spline-evaluated widths; central-ground opening and '
                     'three-dimensional clearance remain gated',
@@ -331,9 +326,6 @@ class InstalledScientificCoreTests(unittest.TestCase):
           'theory_cad_component_mapping',
           'geometry_status',
           'not_evaluated']},
-                    shape_numerics=dict(initial_ratio_half_width=.004,search_expansion_factor=1.5,
-                        maximum_search_expansions=12,root_absolute_tolerance=1e-11,
-                        root_relative_tolerance=1e-11,maximum_root_iterations=80),
                     narrow_target=dict(contract=stripe_converging,
                         resolved=dict(mirror_convergence_transform=dict(angle_deg=.025688744787259285),
                                       metadata=dict(ion_foil_slot_bridge_from_min_y_mm=2.,ion_foil_slot_bridge_from_max_y_mm=5.)),

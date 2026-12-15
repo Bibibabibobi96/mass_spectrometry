@@ -178,31 +178,36 @@ class DualStripeL0MathTest(unittest.TestCase):
         contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
         shape = build_native_stripe_shape_selection(contract).shape_root
         reduced_period_mm_per_sqrt_v = 8.913211876315327
-        target_k = 25.5
+        for target_k in (25.5, 31.5):
+            with self.subTest(target_k=target_k):
+                slow_energy = exact_k_slow_energy_per_charge_v(
+                    shape,
+                    mirror_reduced_period_mm_per_sqrt_v=reduced_period_mm_per_sqrt_v,
+                    target_period_ratio=target_k,
+                )
+                result = materialize_native_stripe_spatial_return_root(
+                    shape,
+                    source_slow_energy_per_charge_v=slow_energy,
+                    mirror_reduced_period_mm_per_sqrt_v=reduced_period_mm_per_sqrt_v,
+                    axial_energy_per_charge_v=4372.010347796059,
+                )
 
-        slow_energy = exact_k_slow_energy_per_charge_v(
-            shape,
-            mirror_reduced_period_mm_per_sqrt_v=reduced_period_mm_per_sqrt_v,
-            target_period_ratio=target_k,
-        )
-        result = materialize_native_stripe_spatial_return_root(
-            shape,
-            source_slow_energy_per_charge_v=slow_energy,
-            mirror_reduced_period_mm_per_sqrt_v=reduced_period_mm_per_sqrt_v,
-            axial_energy_per_charge_v=4372.010347796059,
-        )
+                # K*Tbar*sqrt(Ey)=L*kappa: check the selector independently at high
+                # precision, without freezing the platform-dependent numerical shape.
+                with localcontext() as context:
+                    context.prec = 80
+                    expected_energy = (
+                        Decimal(str(shape.drift_length_l_mm)) * Decimal(str(shape.kappa_1))
+                        / (Decimal(str(reduced_period_mm_per_sqrt_v)) * Decimal(str(target_k)))
+                    ) ** 2
+                self.assertAlmostEqual(slow_energy, float(expected_energy), places=12)
+                self.assertAlmostEqual(result.continuous_oscillation_count, target_k, places=12)
+                self.assertAlmostEqual(result.turning_pseudopotential_v, slow_energy, places=12)
 
-        # K*Tbar*sqrt(Ey)=L*kappa: check the selector independently at high
-        # precision, without freezing the platform-dependent numerical shape.
-        with localcontext() as context:
-            context.prec = 80
-            expected_energy = (
-                Decimal(str(shape.drift_length_l_mm)) * Decimal(str(shape.kappa_1))
-                / (Decimal(str(reduced_period_mm_per_sqrt_v)) * Decimal(str(target_k)))
-            ) ** 2
-        self.assertAlmostEqual(slow_energy, float(expected_energy), places=12)
-        self.assertAlmostEqual(result.continuous_oscillation_count, target_k, places=12)
-        self.assertAlmostEqual(result.turning_pseudopotential_v, slow_energy, places=12)
+        for target_k in (0., -1., float("nan"), float("inf")):
+            with self.subTest(target_k=target_k), self.assertRaises(ModelContractError):
+                exact_k_slow_energy_per_charge_v(shape, mirror_reduced_period_mm_per_sqrt_v=reduced_period_mm_per_sqrt_v,
+                                                target_period_ratio=target_k)
 
     def test_gauss_legendre_rule_is_cached_read_only_and_exact_for_cubic(self) -> None:
         nodes, weights = gauss_legendre_rule(8)
