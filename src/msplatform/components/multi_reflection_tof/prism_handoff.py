@@ -415,3 +415,48 @@ def post_prism_observations(events, entry: dict, declaration: dict, *,
                 }
                 break
     return measured
+
+
+def prism_seed(state, contract, to_mr, *, prism_name, target_direction):
+    from msplatform.components.multi_reflection_tof.prism_analytic import (
+        solve_triangular_prism_seed, trace_triangular_hard_boundary_prism,
+    )
+    from msplatform.contracts.particle_physics import ELEMENTARY_CHARGE_C
+    from msplatform.contracts.rigid_transform import FramedPosition, FramedVector
+
+    frame = state["frame_id"]
+    x, y, z = to_mr.transform_position(FramedPosition(frame, tuple(state["position_mm"]))).coordinates_mm
+    _, vy, vz = to_mr.transform_vector(FramedVector(frame, tuple(state["velocity_m_s"]))).components
+    block = contract["prism_transport"]
+    reference = block[prism_name]
+    prism, = (row for row in contract["prisms"]["electrodes"] if row["id"] == reference["electrode_id"])
+    left, right = sorted(prism["x_bands_mm"])
+    front, back = prism["polygons_yz_mm"]
+    if front != back or not left[1] < x < right[0]:
+        raise ValueError("prism planar seed needs matched faces and a reference ray inside the gap")
+    triangle = list(zip(front[::2], front[1::2], strict=True))
+    charge = state["charge_state"]
+    if charge == 0:
+        raise ValueError("prism seed requires a charged reference particle")
+    energy = state["mass_kg"] * (vy**2 + vz**2) / (2 * abs(charge) * ELEMENTARY_CHARGE_C)
+    window = "prism_1" if prism_name == "first_prism" else "prism_2"
+    bounds = block["two_prism_injection_l0"]["voltage_polarity_contract"]["current_initial_search_window_v"][window]
+    sign = 1 if charge > 0 else -1
+    if sign < 0:
+        bounds = (-bounds[1], -bounds[0])
+    if target_direction is None:
+        # P1 only seeds the approach to the pre-reflection. The target drift
+        # direction applies after P2, not at the P1 exit.
+        trial = trace_triangular_hard_boundary_prism(
+            triangle, (y, z), (vy, vz), energy, sum(bounds) / 2, charge_sign=sign,
+        )
+        if trial.status != "transmitted" or trial.resulting_unit_direction_yz[1] * vz <= 0:
+            raise ValueError("first-prism discovery seed must transmit toward the pre-reflection")
+        return trial
+    return solve_triangular_prism_seed(triangle, (y, z), (vy, vz), target_direction(energy, vz), energy,
+                                     charge_sign=sign, voltage_bounds_v=bounds)
+
+
+def first_prism_seed(drift, contract, to_mr):
+    """Seed one P1 trial from the measured focus and authored voltage window."""
+    return prism_seed(drift["reference_state"], contract, to_mr, prism_name="first_prism", target_direction=None)

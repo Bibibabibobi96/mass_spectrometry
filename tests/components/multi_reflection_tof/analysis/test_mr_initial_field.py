@@ -398,7 +398,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 yield
 
         with (patch.object(operating, "hold_published_workpoint", return_value=nullcontext(drift)) as reopened,
-              patch.object(operating, "first_prism_seed", return_value=SimpleNamespace(prism_bias_v=-37.)) as seed,
+              patch("msplatform.components.multi_reflection_tof.prism_handoff.first_prism_seed", return_value=SimpleNamespace(prism_bias_v=-37.)) as seed,
               patch.object(operating, "hold_focused_mirror_sources", return_value=(design, {})) as held_geometry,
               patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, policy)),
               patch("msplatform.execution.owner.standalone_native_store", side_effect=open_store) as scope,

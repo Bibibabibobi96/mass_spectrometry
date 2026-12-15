@@ -1100,8 +1100,9 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
     from msplatform.adapters.simion import native_completion
     from msplatform.adapters.simion.resources import native_resource_path
     from msplatform.applications.mr_condition_sources import registered_native_manifest_record
+    from msplatform.components.multi_reflection_tof.prism_handoff import first_prism_seed
     from msplatform.applications.mr_operating_point import (
-        Step, _hold_workpoint_result, first_prism_seed, hold_first_prism_trajectory, hold_focused_mirror_sources, hold_published_workpoint, hold_return_stripe_entry,
+        Step, _hold_workpoint_result, hold_first_prism_trajectory, hold_focused_mirror_sources, hold_published_workpoint, hold_return_stripe_entry,
         planar_return_stripe_face, prism_transport_observation_planes, publish_workpoint, read_prism_transport_observations,
         second_prism_phase_origin_observation, hold_transport_trajectory,
     )

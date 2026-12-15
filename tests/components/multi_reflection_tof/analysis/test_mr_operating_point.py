@@ -7,12 +7,13 @@ import unittest
 
 from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, hold_published_workpoint,
-    mirror_turning_bands, place_observed_oa_focus, first_prism_seed, publish_oa_focus_workpoint,
+    mirror_turning_bands, place_observed_oa_focus, publish_oa_focus_workpoint,
     publish_drift_period_workpoint, publish_sampled_mirror_workpoint, publish_workpoint,
     read_prism_transport_observations, second_prism_seed, solve_operating_point,
 )
 from msplatform.compute.api import calculate
 from msplatform.inputs.mr_operations import MrOperatingPointRequest
+from msplatform.components.multi_reflection_tof.prism_handoff import first_prism_seed
 from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
 
 
