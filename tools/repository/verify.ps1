@@ -719,9 +719,11 @@ $remainingStages = @(
 # Short checks are offered first; catalog prerequisites govern readiness.
 $executionOrder=@($priorityStages+$remainingStages|Where-Object{$stageItems.Contains($_)})
 }
+if ($ComparisonBase -or ($PlanOnly -and $InternalRequestPath) -or (-not $PlanOnly -and -not $consumePlan)) {
+    $sourcePaths = @(Get-GatePlanSourcePaths -Items @($stageItems.Values) -ChangedPaths $changedPaths)
+}
 if ($ComparisonBase) {
-    $comparisonCheckout = Get-GatePlanCheckoutState -RepoRoot $repoRoot `
-        -Paths @(Get-GatePlanSourcePaths -Items @($stageItems.Values) -ChangedPaths $changedPaths) `
+    $comparisonCheckout = Get-GatePlanCheckoutState -RepoRoot $repoRoot -Paths $sourcePaths `
         -IgnorePaths @($InternalRequestPath,$SummaryPath)
     if ($comparisonCheckout.head -cne $comparisonHead -or $comparisonCheckout.dirty_paths.Count) {
         throw 'ComparisonBase requires an unchanged, clean Git checkout.'
@@ -757,7 +759,7 @@ if ($PlanOnly) {
             input_source=$changedPathSource;changed_status=$changedStatus;documentation_only=[bool]$isDocumentationOnly;execution_order=@($executionOrder);dependency_profile=$dependencyProfile}
         $request=New-ResolvedGateStageRequest -Items @($stageItems.Values) -PythonExe $PythonExe -Selection $selection
         $request.resource_context=$resourceContext
-        $request.source_paths=@(Get-GatePlanSourcePaths -Items @($stageItems.Values) -ChangedPaths $changedPaths)
+        $request.source_paths=$sourcePaths
         $request.checkout=if ($ComparisonBase) { $comparisonCheckout } else {
             Get-GatePlanCheckoutState -RepoRoot $repoRoot -Paths $request.source_paths -IgnorePaths @($InternalRequestPath,$SummaryPath)
         }
@@ -793,9 +795,7 @@ $gateSummary.Document.scope=$Scope;$gateSummary.Document.owner=@($Owner)
 $gateSummary.Document.full_changed_scope=[bool]($FullScope-and-not$repositoryScope)
 $gateSummary.Document.planned_request=$(if($consumePlan){[IO.Path]::GetFullPath($InternalRequestPath)}else{$null})
 $gateSummary.Document.checkout = if ($consumePlan) { $resolvedPlan.checkout } elseif ($ComparisonBase) { $comparisonCheckout } else {
-    Get-GatePlanCheckoutState -RepoRoot $repoRoot `
-        -Paths @(Get-GatePlanSourcePaths -Items @($stageItems.Values) -ChangedPaths $changedPaths) `
-        -IgnorePaths @($SummaryPath)
+    Get-GatePlanCheckoutState -RepoRoot $repoRoot -Paths $sourcePaths -IgnorePaths @($SummaryPath)
 }
 $invokeInlineStage = {
     param($item)
