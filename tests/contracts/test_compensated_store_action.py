@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.adapters.simion.field_worker import _run_rebias_operations
+from msplatform.adapters.simion.field_worker import compose_and_audit_reflectron
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext
@@ -53,13 +53,13 @@ class CompensatedStoreActionTests(unittest.TestCase):
                     str(resources['audit_downstream_fields.lua']),str(audit_spec)], 'outputs':[str(audit_output)]}],
                     materializations={str(audit_spec):'return {}\n'})
                 by_path = {row['path']:row for row in source_records}
-                audit = _run_rebias_operations(session, reflectron_plan={'carrier_path':str(target),
+                composed, audit = compose_and_audit_reflectron(session, reflectron_plan={'carrier_path':str(target),
                     'response_paths':[str(paths[1]),str(paths[2])]}, rebias_plan={'responses':[
                     {'coefficient':0.1},{'coefficient':-0.2}]}, rebias_base=paths[0], by_path=by_path,
-                    copied=list(source_records), resources=resources, records=records, downstream_plan=plan,
+                    resources=resources, records=records, downstream_plan=plan,
                     limits={}, allow_asynchronous_io=None)
                 return dict(status='success', summary={'fixture':'INERT_NOT_NATIVE_QUALIFICATION'},
-                    output_paths=[str(target), audit['path']], required_output_paths=[str(target), audit['path']],
+                    output_paths=[composed['path'], audit['path']], required_output_paths=[composed['path'], audit['path']],
                     retention_preserve_paths=[], manifest_extra_fields={})
             original = RunSession.run_process
             def transport(session, operation_id, **kwargs):

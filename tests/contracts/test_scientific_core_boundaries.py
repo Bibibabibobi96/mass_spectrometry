@@ -72,7 +72,7 @@ ENVIRONMENT_PROBES = {"os.getenv", "os.environ", "os.name", "sys.path", "sys.pla
 SIMION_FIELD_APPLICATION_EDGES = {
     "adapters.simion.assembly_fields": {"__file__", "FIELD_RESOURCES", "plan_fields_execution"},
     "adapters.simion.downstream_fields_worker": {"DOWNSTREAM_RESOURCES", "run_downstream"},
-    "adapters.simion.field_worker": {"__file__", "_run_rebias_operations", "run_field_workbench_operations", "run_member"},
+    "adapters.simion.field_worker": {"__file__", "compose_and_audit_reflectron", "run_field_workbench_operations", "run_member"},
     "adapters.simion.model_execution": {"validate_model_clock"},
 }
 SIMION_DOWNSTREAM_WORKER_EDGES = {

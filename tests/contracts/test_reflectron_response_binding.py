@@ -82,7 +82,7 @@ class ReflectronResponseBindingTests(unittest.TestCase):
         self.assertEqual(result["fit_parameters"]["stage1_count"], 10)
 
     def test_rebias_composition_is_followed_by_fresh_native_audit(self):
-        from msplatform.adapters.simion.field_worker import _run_rebias_operations
+        from msplatform.adapters.simion.field_worker import compose_and_audit_reflectron
         from msplatform.adapters.simion.resources import native_resource_path
         root = self.root / "rebias"
         root.mkdir()
@@ -90,7 +90,6 @@ class ReflectronResponseBindingTests(unittest.TestCase):
         for path in (base, one, two): path.write_bytes(b"INERT_ONLY")
         records_in = [file_record(path, "solver_native_binary") for path in (base, one, two)]
         by_path = {row["path"]: row for row in records_in}
-        copied = list(records_in)
         audit_spec, audit_output = root / "audit.lua", root / "audit.json"
         resources = {name: native_resource_path(name) for name in ("compose_standalone_pa.lua", "audit_downstream_fields.lua")}
         resources_records = {"resource_" + name: file_record(path, "required_evidence") for name, path in resources.items()}
@@ -116,21 +115,23 @@ class ReflectronResponseBindingTests(unittest.TestCase):
                 index = self.expected_operation_ids.index(operation_id) + 1
                 (self.log_dir / f"operation_{index:04d}.stdout.log").write_text(marker, encoding="utf-8")
         session = Session()
-        audit = _run_rebias_operations(session, reflectron_plan={"carrier_path": str(output),
+        composed, audit = compose_and_audit_reflectron(session, reflectron_plan={"carrier_path": str(output),
             "response_paths": [str(one), str(two)]}, rebias_plan={"responses": [{"coefficient": 0.1},
-            {"coefficient": -0.2}]}, rebias_base=base, by_path=by_path, copied=copied,
+            {"coefficient": -0.2}]}, rebias_base=base, by_path=by_path,
             resources=resources, records=resources_records, downstream_plan=audit_plan, limits={},
             allow_asynchronous_io=None)
         self.assertEqual([item[0] for item in session.calls], ["compose_reflectron", "audit_rebiased_downstream"])
         self.assertTrue(session.calls[0][1]["arguments"][-2].endswith(",0.10000000000000001"))
         self.assertTrue(session.calls[0][1]["arguments"][-1].endswith(",-0.20000000000000001"))
         self.assertEqual(audit["path"], str(audit_output))
+        self.assertEqual(composed['path'], str(output))
+        self.assertNotIn(str(output), by_path)
         self.assertIn(str(output), {row["path"] for row in session.calls[1][1]["immutable_input_records"]})
         session.fail_marker = True; session.calls.clear()
         with self.assertRaisesRegex(ValueError, "composition completion marker"):
-            _run_rebias_operations(session, reflectron_plan={"carrier_path": str(output),
+            compose_and_audit_reflectron(session, reflectron_plan={"carrier_path": str(output),
                 "response_paths": [str(one), str(two)]}, rebias_plan={"responses": [{"coefficient": 0.1},
-                {"coefficient": -0.2}]}, rebias_base=base, by_path=by_path, copied=copied,
+                {"coefficient": -0.2}]}, rebias_base=base, by_path=by_path,
                 resources=resources, records=resources_records, downstream_plan=audit_plan, limits={},
                 allow_asynchronous_io=None)
         self.assertEqual([item[0] for item in session.calls], ["compose_reflectron"])

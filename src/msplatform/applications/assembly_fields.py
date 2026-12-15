@@ -11,7 +11,7 @@ from msplatform.inputs.native_trace_request import NativeTraceRequest
 from msplatform.execution.payload_inputs import require_materializer, materialize_native_inputs
 import json
 from msplatform.adapters.simion import field_audit, field_binding, field_identity, field_validation, field_worker
-from msplatform.adapters.simion.field_worker import run_member, _run_rebias_operations, run_field_workbench_operations
+from msplatform.adapters.simion.field_worker import run_member, compose_and_audit_reflectron, run_field_workbench_operations
 from msplatform.adapters.simion.model_execution import validate_model_clock
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.io.manifest_records import freeze_file
@@ -250,10 +250,12 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
     by_path = {row['path']:row for row in copied}
     frontend_records = {name:by_path[str(session.canonical_path(path))] for name,path in frontend_raw.items()}
     if rebias_plan is not None:
-        records['reuse_downstream_audit'] = _run_rebias_operations(session,
+        composed, records['reuse_downstream_audit'] = compose_and_audit_reflectron(session,
             reflectron_plan=reflectron_plan, rebias_plan=rebias_plan, rebias_base=rebias_base,
-            by_path=by_path, copied=copied, resources=resources, records=records,
+            by_path=by_path, resources=resources, records=records,
             downstream_plan=downstream_plan, limits=limits, allow_asynchronous_io=allow_asynchronous_io)
+        copied.append(composed)
+        by_path[composed['path']] = composed
     if reused_assets is not None:
         materialized_reuse = {}
         for role, row in reused_assets.items():

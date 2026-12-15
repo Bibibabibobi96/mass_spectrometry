@@ -397,7 +397,7 @@ def main() -> None:
                 primary.add_note(f"Store worker request binding failed: {secondary!r}")
 
 
-def _run_rebias_operations(session, *, reflectron_plan, rebias_plan, rebias_base, by_path, copied,
+def compose_and_audit_reflectron(session, *, reflectron_plan, rebias_plan, rebias_base, by_path,
                            resources, records, downstream_plan, limits, allow_asynchronous_io):
     """Compose the owned operating PA and separately reopen the downstream inputs."""
     target = session.declare_file(reflectron_plan['carrier_path'], 'solver_native_binary')
@@ -415,8 +415,6 @@ def _run_rebias_operations(session, *, reflectron_plan, rebias_plan, rebias_base
     if b'STANDALONE_PA_COMPOSITION=PASS' not in (session.log_dir/f'operation_{ordinal:04d}.stdout.log').read_bytes():
         raise ValueError('reflectron composition completion marker is absent')
     composed = file_record(session.canonical_path(target), 'solver_native_binary')
-    by_path[str(session.canonical_path(target))] = composed
-    copied.append(composed)
     audit_operation = downstream_plan.operations[-1]
     planned_audit_spec = Path(audit_operation['arguments'][-1])
     audit_spec = session.declare_file(planned_audit_spec, 'required_evidence')
@@ -429,11 +427,11 @@ def _run_rebias_operations(session, *, reflectron_plan, rebias_plan, rebias_base
                                       allow_asynchronous_io=allow_asynchronous_io)
     session.run_process('audit_rebiased_downstream', executable=session.context.tools['simion'],
         arguments=audit_args[1:], role='SIMION', stage='prepare', limits=limits,
-        immutable_input_records=[records['resource_audit_downstream_fields.lua'], spec_record, *copied])
+        immutable_input_records=[records['resource_audit_downstream_fields.lua'], spec_record, *by_path.values(), composed])
     ordinal = session.expected_operation_ids.index('audit_rebiased_downstream') + 1
     if b'DOWNSTREAM_NATIVE_AUDIT=PASS' not in (session.log_dir/f'operation_{ordinal:04d}.stdout.log').read_bytes():
         raise ValueError('rebiased downstream audit completion marker is absent')
-    return file_record(session.canonical_path(audit_output), 'required_evidence')
+    return composed, file_record(session.canonical_path(audit_output), 'required_evidence')
 
 
 
