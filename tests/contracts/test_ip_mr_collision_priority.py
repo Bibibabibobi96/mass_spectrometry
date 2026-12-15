@@ -30,14 +30,14 @@ class CollisionPriorityTests(unittest.TestCase):
         return dict(instances=list(reversed(instances)),roles=roles,background_bounds_mm=[[-400,600]]*3,**proof)
 
     def test_native_layout_requires_explicit_canonical_admission(self):
-        from msplatform.adapters.simion.ip_mr_field_transport import _priority_projection
+        from msplatform.applications.ip_mr_collision import project_ip_mr_priority
         with tempfile.TemporaryDirectory() as tmp:
             args=self.make_args(Path(tmp))
             evidence={key:args[key] for key in ('boxes_record','clearance_record','source_record')}
             binding={'grid':dict(origin_mm=[-400]*3,pitch_mm=[1]*3,dimensions=[1001]*3)}
-            with self.assertRaisesRegex(ValueError,'explicit source and clearance admission'):
-                _priority_projection(self.model,binding,evidence)
-            projected=_priority_projection(self.model,binding,evidence,priority_validator=compile_ip_mr_priority)
+            with self.assertRaisesRegex(ValueError,'explicit numerical boxes'):
+                project_ip_mr_priority(self.model,binding,{})
+            projected=project_ip_mr_priority(self.model,binding,evidence)
             self.assertEqual(projected['verified_priority']['analyzer_slot'],4)
             self.assertEqual(projected['verified_priority']['evidence_records'],
                 [dict(record, retention_role='required_evidence') for record in evidence.values()])

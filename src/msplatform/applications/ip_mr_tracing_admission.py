@@ -11,8 +11,8 @@ from msplatform.contracts.gas import BoxDomain
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from msplatform.adapters.simion.ip_mr_field_transport import _priority_projection, project_ip_mr_bindings
-from msplatform.applications.ip_mr_collision import compile_ip_mr_priority
+from msplatform.adapters.simion.ip_mr_field_transport import project_ip_mr_bindings
+from msplatform.applications.ip_mr_collision import project_ip_mr_priority
 from msplatform.adapters.simion.prepared_model import require_prepared_model
 from msplatform.results.scalar_sample_lineage import read_metadata_product
 from msplatform.results.scalar_sample_lineage import original_sample_source
@@ -100,8 +100,8 @@ def admit_ip_mr_tracing_fields(reference: Mapping[str, Any] | OpenedArtifact) ->
     evidence = policy.get('evidence_records')
     if not isinstance(evidence, list) or len(evidence) != 3:
         raise ValueError('three collision priority evidence records required')
-    projected = _priority_projection(model, basis, dict(zip(
-        ('boxes_record', 'clearance_record', 'source_record'), evidence, strict=True)), priority_validator=compile_ip_mr_priority)
+    projected = project_ip_mr_priority(model, basis, dict(zip(
+        ('boxes_record', 'clearance_record', 'source_record'), evidence, strict=True)))
     if projected['verified_priority'] != policy:
         raise ValueError('published collision priority differs from verified model and evidence')
     bounds = policy['background_bounds_mm']

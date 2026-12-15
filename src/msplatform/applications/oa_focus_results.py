@@ -17,7 +17,7 @@ from msplatform.components.orthogonal_accelerator.focus_campaign import Componen
 from msplatform.particle_release.release import validate_materialized_release
 from msplatform.io.release_state_table import read_release_state_table
 from msplatform.io.file_identity import file_sha256
-from msplatform.adapters.simion.oa_focus_events import _events, read_observation_wire
+from msplatform.adapters.simion.oa_focus_events import read_observation_wire
 from msplatform.execution.owner import publish_guarded_analysis
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.results.particle_data import read_particle_data
@@ -220,7 +220,8 @@ def analyze(event_csv_path,release_receipt_path,campaign_path,*,geometry_profile
             mother_particle_count=release['mother_particle_count'],geometry_profile=geometry_profile,
             identity=dict(identity,event_csv_sha256=wire_sha256))
     if observations_path is None:
-        return observed_result(_events(event_csv_path), file_sha256(event_csv_path).lower())
+        events, _ = read_observation_wire(event_csv_path, include_ordered=False)
+        return observed_result(events, file_sha256(event_csv_path).lower())
     with guarded_file_identity(event_csv_path) as wire:
         wire_record=dict(path=str(Path(event_csv_path).resolve(strict=True)),
                          bytes=wire.bytes_count, sha256=wire.sha256)

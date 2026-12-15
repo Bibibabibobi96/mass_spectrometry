@@ -12,13 +12,9 @@ _REQUIRED = {
 }
 
 
-def _events(path: Path) -> dict[int, dict[str, dict[str, float]]]:
-    return _decode(path)
-
-
-def read_observation_wire(path: Path, *, expected_record: dict):
-    """Decode a sealed native wire once and keep its full original row order."""
-    ordered = []
+def read_observation_wire(path: Path, *, expected_record: dict | None = None, include_ordered: bool = True):
+    """Decode a native wire, optionally verifying its identity and retaining row order."""
+    ordered = [] if include_ordered else None
     events = _decode(path, expected_record=expected_record, observations=ordered)
     return events, ordered
 

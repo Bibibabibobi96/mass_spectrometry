@@ -27,6 +27,37 @@ def legacy_sha256(path: Path) -> str:
 
 
 class FileIdentityTest(unittest.TestCase):
+    def test_frozen_json_preserves_bytes_and_rejects_conflicting_publishers(self):
+        import json
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / 'nested' / 'source.json'
+            value = {'name': '离子', 'count': 1}
+            file_identity.write_frozen_json(path, value)
+            expected = (json.dumps(value, indent=2, allow_nan=False) + '\n').encode('utf-8')
+            self.assertEqual(path.read_bytes(), expected)
+            file_identity.write_frozen_json(path, value)
+            with self.assertRaisesRegex(ValueError, 'refuse to replace'):
+                file_identity.write_frozen_json(path, {'count': 2})
+            self.assertEqual(path.read_bytes(), expected)
+            race = root / 'race.json'
+            def other_writer(_temporary, destination):
+                Path(destination).write_bytes(expected)
+                raise FileExistsError(destination)
+            with patch.object(file_identity, 'publish_new_file', side_effect=other_writer):
+                file_identity.write_frozen_json(race, value)
+            self.assertEqual(race.read_bytes(), expected)
+            conflict = root / 'conflict.json'
+            def conflicting_writer(_temporary, destination):
+                Path(destination).write_bytes(b'{"other": true}')
+                raise FileExistsError(destination)
+            with patch.object(file_identity, 'publish_new_file', side_effect=conflicting_writer):
+                with self.assertRaisesRegex(ValueError, 'refuse to replace'):
+                    file_identity.write_frozen_json(conflict, value)
+            self.assertEqual(conflict.read_bytes(), b'{"other": true}')
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ['conflict.json', 'nested', 'race.json'])
+
     @unittest.skipUnless(os.name == "nt", "requires Windows read-share exclusion")
     def test_held_read_file_denies_write_replace_without_hash_or_identity(self):
         with tempfile.TemporaryDirectory() as directory:

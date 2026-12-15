@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 from typing import Any, Mapping
 
-from msplatform.adapters.simion.paired_pulse import _json_once
+from msplatform.io.file_identity import write_frozen_json
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.native_artifact_controls import current_native_artifact_scope, protect_native_controls
 from msplatform.execution.native_source_guard import guard_store_manifests, store_manifest_asset
@@ -682,7 +682,7 @@ def prepare_dispatch_request(run: Path,plan_path: Path,code_root: Path,field_pa:
                  frontend_pa0_sha256=member["sha256"],workload_topology_id="paired_oa_one_ordinary_on_pa_v1",
                  field_loading_policy_id="readonly_on_pa_direct_off_zero_v1",
                  case_input_sha256=canonical_json_sha256(dict(physics=pulse_source_identity(plan),simion_numerics=simion_numerical_identity(plan),code=code)))
-    path=run/"inputs/pulse_dispatch_request.json";_json_once(path,request)
+    path=run/"inputs/pulse_dispatch_request.json";write_frozen_json(path,request)
     return dict(dispatch_request_path=str(path),particle_count=plan["particle_count"],request=request)
 
 
@@ -733,7 +733,7 @@ def materialize_batches(run: Path,plan_path: Path,dispatch: dict, *,code_root: P
                 reopen_arguments=["--nogui","--noprompt","lua",paths["build_iob.lua"],paths["build_spec.lua"],"verify"],
                 iob_path=paths["paired_pulse.iob"],receipt_path=str(receipt),paths=paths,input_identity=identity,
                 control_records=[file_record(Path(paths[name])) for name in ("paired_pulse.lua","paired_pulse.fly2","build_iob.lua","build_spec.lua")])
-            _json_once(receipt,case);cases.append(case)
+            write_frozen_json(receipt,case);cases.append(case)
     return dict(schema_version=1,role="paired_accelerator_pulse_batch_materialization",coverage=coverage,
                 scheduled_particle_ids=[plan["selected_particle_ids"][i-1] for i in seen],
                 pending_particle_ids=[pid for i,pid in enumerate(plan["selected_particle_ids"],1) if i not in seen],
@@ -756,7 +756,7 @@ def materialize_simion_continuation(plan_path: Path,run: Path,stages: dict, *,co
     dispatch_path=record_path(stages["simion_dispatch"])
     if stages.get('recovered_dispatch') is not None:
         dispatch_path=directory/'recovered_dispatch_plan.json'
-        _json_once(dispatch_path,dispatch)
+        write_frozen_json(dispatch_path,dispatch)
     workbench=materialize_batches(run,plan_path,dispatch,code_root=code_root,field_pa=field_pa,seed_iob=seed_iob,materialize_case_ids=replay)
     units_by_key={unit['key']:unit for unit in planned['units']}
     workbench["batches"].extend({**case,'continuation_source':units_by_key[case['case_id']]}

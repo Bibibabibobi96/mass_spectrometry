@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import os
 import json
+import tempfile
 from os import PathLike
 from pathlib import Path
 from typing import Any, Iterable, Iterator, TypeAlias
@@ -271,6 +272,29 @@ def publish_new_file(temporary: FilePath, target: FilePath) -> None:
         os.rename(temporary, target)
     else:
         os.link(temporary, target)
+
+
+def write_frozen_json(path: Path, value: dict[str, Any]) -> None:
+    """Atomically publish JSON once, or verify an existing value without replacing it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+                json.dump(value, stream, indent=2, allow_nan=False)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                publish_new_file(temporary, path)
+                return
+            except FileExistsError:
+                pass
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+    if json.loads(path.read_text(encoding="utf-8-sig")) != value:
+        raise ValueError(f"refuse to replace frozen preparation: {path}")
 
 
 def files_have_same_identity(left: FilePath, right: FilePath) -> bool:

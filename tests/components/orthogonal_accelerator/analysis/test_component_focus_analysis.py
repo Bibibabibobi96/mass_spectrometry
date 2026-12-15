@@ -304,7 +304,7 @@ Invoke-Expression $copies[0].Extent.Text | Out-Null
         from msplatform.adapters.simion import oa_focus_events as focus
         events = self.write_events()
         with patch.object(focus, "iter_csv_rows", wraps=iter_csv_rows) as reader:
-            result = focus._events(events)
+            result, _ = focus.read_observation_wire(events, include_ordered=False)
         reader.assert_called_once_with(events, focus._CSV_FIELDS, exact_header=focus._CSV_FIELDS)
         self.assertEqual(set(result), set(self.states))
         header = ",".join(focus._CSV_FIELDS)
@@ -313,7 +313,7 @@ Invoke-Expression $copies[0].Extent.Text | Out-Null
                         header + '\n"source,2\n'):
             events.write_text(content, encoding="utf-8")
             with self.assertRaises(ComponentFocusError):
-                focus._events(events)
+                focus.read_observation_wire(events, include_ordered=False)
 
     def test_runner_binds_small_manifest_identities_without_payload_inventory(self) -> None:
         import hashlib

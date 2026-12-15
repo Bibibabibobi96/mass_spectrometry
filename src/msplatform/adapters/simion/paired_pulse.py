@@ -12,6 +12,7 @@ from msplatform.adapters.simion.native_completion import require_one_fly_complet
 from msplatform.contracts.particle_state import binary64_serialization_close
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.adapters.simion.particle_source_wire import canonical_clock_lua, render_restart_fly2
+from msplatform.io.file_identity import write_frozen_json
 from msplatform.contracts.paired_pulse_identity import (
     pulse_source_identity, record_fingerprint, simion_field_identity, simion_numerical_identity,
 )
@@ -170,15 +171,6 @@ def render_simion_batches(
     return tasks
 
 
-def _json_once(path: Path, value: dict) -> None:
-    path.parent.mkdir(parents=True,exist_ok=True)
-    if path.exists():
-        if _read(path)!=value:
-            raise ValueError(f"refuse to replace frozen preparation: {path}")
-        return
-    _write(path,json.dumps(value,indent=2,allow_nan=False)+"\n")
-
-
 def verify_case_records(case: dict,bound, *,verify: bool=True) -> list[dict]:
     controls=[]
     for declared in case["control_records"]:
@@ -329,7 +321,7 @@ def collect_simion_batches(plan_path: Path,workbench_receipt_path: Path,run: Pat
         unknown_stop_particle_ids=sorted(unknown),logs=logs,samples=samples,
         claim="native pulse callback/census only; no numerical-equivalence or collision-entity qualification")
     if phase=="baseline":
-        _json_once(run/"results/simion_pulse_baseline.json",result)
+        write_frozen_json(run/"results/simion_pulse_baseline.json",result)
         return result
     original=_read(run/"results/simion_pulse_baseline.json")
     if (original["physical_identity"]!=result["physical_identity"] or original["simion_field_identity"]!=result["simion_field_identity"]
@@ -344,7 +336,7 @@ def collect_simion_batches(plan_path: Path,workbench_receipt_path: Path,run: Pat
     comparison=dict(schema_version=2,role="paired_accelerator_pulse_saved_default_comparison",passed=not differences,
         physical_identity=pulse_source_identity(plan),simion_numerics=result["simion_numerics"],simion_field_identity=result["simion_field_identity"],replay_samples=result["samples"],logs=logs,differences=differences,
         numerical_allowance="existing32ULP binary64 serialization only",claim="deterministic saved-default parity only; no field equivalence")
-    _json_once(run/"results/simion_pulse_replay_comparison.json",comparison)
+    write_frozen_json(run/"results/simion_pulse_replay_comparison.json",comparison)
     if differences:
         raise ValueError("saved-default pulse replay differs; comparison evidence retained")
     return comparison

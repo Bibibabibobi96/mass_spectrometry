@@ -15,10 +15,10 @@ from msplatform.applications.field_admission import load_field_model
 from msplatform.applications.ip_mr_scalar_sources import resolve_ip_mr_scalar_basis
 from msplatform.results.scalar_sample_lineage import read_json_object, read_metadata_product
 from msplatform.applications.collision_sources import plan_collision_conversions
-from msplatform.applications.ip_mr_collision import compile_ip_mr_priority
+from msplatform.applications.ip_mr_collision import project_ip_mr_priority
 
 
-from msplatform.adapters.simion.ip_mr_field_transport import _priority_projection, execute_ip_mr_collision_preparation
+from msplatform.adapters.simion.ip_mr_field_transport import execute_ip_mr_collision_preparation
 
 
 def prepare_ip_mr_field_inputs(model_reference: Mapping[str, Any], *, scalar_field_basis: Mapping[str, Any],
@@ -108,7 +108,7 @@ def prepare_ip_mr_field_inputs(model_reference: Mapping[str, Any], *, scalar_fie
         return result
     unique_refs=unique(references)
     unique_guards=unique([dict(row,retention_role=row.get('retention_role','required_evidence')) for row in guards])
-    priority_projection=_priority_projection(source.model,binding,priority_evidence,priority_validator=compile_ip_mr_priority)
+    priority_projection=project_ip_mr_priority(source.model,binding,priority_evidence)
     ids=[name for task in plan['tasks'] for name in (task['build_operation'],task['verify_operation'])]
     ids.extend(['background_build','background_verify','collision_iob_build','collision_iob_verify'])
     return dict(model=source.model,prepared_source=source.artifact.reference,geometry_plan=plan,binding=binding,

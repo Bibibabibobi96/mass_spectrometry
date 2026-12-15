@@ -57,6 +57,40 @@ def compile_ip_mr_priority(geometry: CompiledSimionGeometry, *, instances: Seque
                           for record in (boxes_record,clearance_record,source_record)],
         limitations=['no occupancy or aperture validation','no scalar support or collision qualification'])
 
+def project_ip_mr_priority(model: Any, binding: Mapping[str, Any],
+                           priority_evidence: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    """Validate explicit background/slot geometry without materializing an output."""
+    from msplatform.adapters.simion.prepared_model import model_geometry
+    from msplatform.adapters.simion.iob_placement import rigid_iob_placement
+    if not isinstance(priority_evidence,Mapping) or set(priority_evidence)!={'boxes_record','clearance_record','source_record'}:
+        raise ValueError('explicit numerical boxes and clearance/source evidence required')
+    grid=binding['grid'];origin=grid['origin_mm'];pitch=grid['pitch_mm'];dims=grid['dimensions']
+    if any(type(n) is not int or n<3 for n in dims):raise ValueError('background grid requires at least three nodes per axis')
+    compiled=model_geometry(model);geo=compiled.frontend_geometry
+    projects=geo['composition_plan']['components'];selected=geo['composition_plan']['scope']['instance_ids']
+    def component(project: str) -> str:
+        values=[name for name in selected if projects[name]['component_id']==project]
+        if len(values)!=1:raise ValueError('one explicitly selected '+project+' required')
+        return values[0]
+    rf=component('rf_multipole_ion_optics');ip=component('ion_processor')
+    mr=component('multi_reflection_tof');background_id='numerical_background'
+    roles=dict(background=background_id,rf=rf,ip=ip,analyzer=mr+'_analyzer',detector=mr+'_detector')
+    background_bounds=[[origin[i],origin[i]+(dims[i]-1)*pitch[i]] for i in range(3)]
+    instances=[dict(role=background_id,instance_index=1,priority_number=1,
+        grid={**dict(zip(('nx','ny','nz'),dims)),**dict(zip(('dx_mm','dy_mm','dz_mm'),pitch))},
+        rotation=[[1,0,0],[0,1,0],[0,0,1]],placement=dict(x_mm=origin[0],y_mm=origin[1],z_mm=origin[2],
+        az_deg=0,el_deg=0,rt_deg=0,scale=1))]
+    for index,name in enumerate((rf,ip,mr+'_analyzer',mr+'_detector'),2):
+        domain=geo['numerical_domains'][name];pose=geo['asset_poses'][name]
+        instances.append(dict(role=name,instance_index=index,priority_number=index,
+            grid={**domain['dimensions'],**{'d'+a+'_mm':domain['cell_mm_xyz'][a] for a in 'xyz'}},
+            rotation=pose['rotation'],placement=rigid_iob_placement(pose,origin_mm=[domain['instance_origin_mm'][a] for a in 'xyz'])))
+    verified=compile_ip_mr_priority(compiled,instances=instances,roles=roles,background_bounds_mm=background_bounds,**dict(priority_evidence))
+    return dict(compiled=compiled,grid=copy.deepcopy(grid),roles=roles,instances=instances,
+                background_bounds_mm=background_bounds,verified_priority=verified)
+
+
+
 def project_ip_mr_collision_iob(geometry: CompiledSimionGeometry, *, instances: Sequence[Mapping[str, Any]],
         roles: Mapping[str, str], background_bounds_mm: Sequence[Sequence[float]], boxes_record: Mapping[str, Any],
         clearance_record: Mapping[str, Any], source_record: Mapping[str, Any],

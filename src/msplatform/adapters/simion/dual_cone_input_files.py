@@ -10,6 +10,11 @@ from msplatform.adapters.simion.dual_cone_grid import device_to_workbench_offset
 SDS_FILES = ("collision_sds.lua", "mbmr.dat", "textfilelib.lua", "arraylib.lua", "m_defs.dat")
 
 
+def write_run_config(destination: Path, **options: Any) -> None:
+    """Write the SIMION run configuration using the canonical native renderer."""
+    destination.write_text(_render_run_config(**options), encoding="utf-8")
+
+
 def _lua_string(value: str | Path) -> str:
     return "[[" + str(value).replace("]]", "] ]") + "]]"
 

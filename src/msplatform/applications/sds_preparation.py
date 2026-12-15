@@ -20,7 +20,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from msplatform.inputs.sds_preparation import C0InputPreparationRequest, SDSUniformInputPreparationRequest
-from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES, _render_run_config
+from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES, write_run_config
 from msplatform.adapters.simion.dual_cone_grid import device_to_workbench_offsets
 from msplatform.adapters.simion.dual_cone_geometry import device_placement, compile_geometry_grid
 from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
@@ -469,8 +469,8 @@ def _materialize_preparation(
         source_particle_ids = [1]
 
     run_config = solver / "run_config.lua"
-    run_config.write_text(
-        _render_run_config(
+    write_run_config(
+        run_config,
             mode=mode,
             science=science,
             numerics=numerics,
@@ -481,8 +481,6 @@ def _materialize_preparation(
             gas_runtime_metadata=manifest if mode == "gas_assisted_transport" else None,
             source_particle_ids=source_particle_ids,
             native_exchange_dir=native_exchange_dir,
-        ),
-        encoding="utf-8",
     )
     inputs["simion_run_config"] = {"path": str(run_config), "sha256": file_sha256(run_config)}
     if simion_exe is not None:
