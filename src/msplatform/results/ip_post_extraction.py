@@ -29,7 +29,7 @@ def _context(value):
         if (not isinstance(ids, list) or any(type(pid) is not int or not 0 < pid <= 2**63-1 for pid in ids)
                 or ids != sorted(set(ids))):
             raise ValueError("IP post-extraction cohort identity differs")
-    if not set(value["extracted_ids"]) <= set(value["source_ids"]):
+    if not (extracted := set(value["extracted_ids"])).issubset(value["source_ids"]):
         raise ValueError("IP extracted cohort exceeds its actual source")
     if (any(value[key] is not None and not isinstance(value[key], dict) for key in ("frame", "clock"))
             or not isinstance(value["packet_status"], str) or not value["packet_status"]
@@ -50,6 +50,7 @@ def _context(value):
                        for key, number in selection.items() if key != "algorithm")):
             raise ValueError("IP post-extraction automatic time selection differs")
     json.dumps(value, allow_nan=False)
+    return extracted
 
 
 def _schema(name, context):
@@ -64,8 +65,7 @@ def _schema(name, context):
     return pa.schema(fields, metadata={b"msplatform":json.dumps(metadata, sort_keys=True, allow_nan=False).encode()})
 
 
-def _validate(name, rows, context, seen):
-    extracted = set(context["extracted_ids"])
+def _validate(name, rows, context, seen, extracted):
     for row in rows:
         if set(row) != set(_COLUMNS[name]):
             raise ValueError("IP post-extraction table columns differ")
@@ -89,8 +89,8 @@ def _validate(name, rows, context, seen):
             raise ValueError("IP post-extraction simultaneous time/bracket differs")
 
 
-def _complete(name, context, seen):
-    expected = set(context["extracted_ids"]) if name == "plane_states" or context["packet_status"] == "available" else set()
+def _complete(name, context, seen, extracted):
+    expected = extracted if name == "plane_states" or context["packet_status"] == "available" else set()
     if seen != expected:
         raise ValueError("IP post-extraction table omits its selected cohort")
 
@@ -100,15 +100,14 @@ def write_post_extraction_tables(output: Path, *, plane_states, common_time_stat
     context = dict(source_ids=sorted(sources), extracted_ids=sorted(extracted), frame=config.get("coordinate_transform"),
         clock=config["baseline"].get("clock"), packet_time_us=statistics.get("packet_time_us"), packet_status=statistics["packet_status"],
         time_selection=statistics.get("time_selection", {}), max_bracket_us=contract["max_extraction_bracket_us"])
-    _context(context)
-    tables = dict(plane_states=plane_states, common_time_states=common_time_states)
+    extracted_ids = _context(context)
     if any((output/("post_extraction_"+name+suffix)).exists() for name in TABLES for suffix in (".parquet", ".csv")):
         raise FileExistsError("IP post-extraction requires fresh tables; historical evidence is read-only")
     refs = {}
-    for name, rows in tables.items():
+    for name, rows in (("plane_states", plane_states), ("common_time_states", common_time_states)):
         seen = set()
-        _validate(name, rows, context, seen)
-        _complete(name, context, seen)
+        _validate(name, rows, context, seen, extracted_ids)
+        _complete(name, context, seen, extracted_ids)
         path = output/("post_extraction_"+name+".parquet")
         pq.write_table(pa.Table.from_pylist(rows, schema=_schema(name, context)), path, compression="zstd")
         refs[name] = dict(schema_version=1, kind=KIND, table=name, row_count=len(rows),
@@ -129,7 +128,7 @@ def open_ip_post_extraction_table(reference: Mapping, table: str, *, batch_size:
                 or stats.get("kind") != KIND or not isinstance(stats.get("tables"), dict) or set(stats["tables"]) != set(TABLES)):
             raise ValueError("unsupported current IP post-extraction result")
         context = stats["table_context"]
-        _context(context)
+        extracted_ids = _context(context)
         if (type(stats.get("source_count")) is not int or stats["source_count"] != len(context["source_ids"])
                 or type(stats.get("extracted_count")) is not int or stats["extracted_count"] != len(context["extracted_ids"])
                 or isinstance(stats.get("packet_time_us"), bool)
@@ -155,9 +154,9 @@ def open_ip_post_extraction_table(reference: Mapping, table: str, *, batch_size:
             def validated():
                 seen = set()
                 for batch in source.iter_batches(batch_size=batch_size):
-                    _validate(table, batch.to_pylist(), context, seen)
+                    _validate(table, batch.to_pylist(), context, seen, extracted_ids)
                     yield batch
-                _complete(table, context, seen)
+                _complete(table, context, seen, extracted_ids)
             batches = validated()
             try:
                 yield schema, batches
