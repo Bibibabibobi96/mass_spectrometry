@@ -237,7 +237,7 @@ def run_scalar_stages(inputs: dict, instrument: Any, particles: Any, *, context:
         ref = artifact.reference
         key = canonical_json_sha256({"stage": "scalar_explicit_source", "kind": kind,
             "manifest_sha256": ref["manifest"]["sha256"], "product_id": ref["product_id"]})
-        selected, receipt = stage_cache(name, key, kind, lambda: open_artifact(ref, expected_kind=kind))
+        selected, receipt = stage_cache(name, key, kind, lambda: open_artifact(ref, expected_kind=kind), ref)
         if selected.reference != ref:
             raise ValueError("protected scalar source differs from the explicitly frozen source")
         receipts[name] = receipt

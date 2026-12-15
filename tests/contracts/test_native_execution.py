@@ -92,7 +92,7 @@ class NativeExecutionTests(unittest.TestCase):
                 "simion": {"bytes": path.stat().st_size, "sha256": file_sha256(path)}})
 
     def test_reference_cache_second_call_verifies_kind_and_avoids_producer(self):
-        artifact = SimpleNamespace(kind="geometry_artifact", reference={"manifest": {"path": "inert"}, "product_id": "geometry"})
+        artifact = SimpleNamespace(kind="geometry_artifact", reference={"manifest": {"path": "inert", "sha256": "A"*64}, "product_id": "geometry"})
         opened = []
 
         @contextmanager
@@ -117,8 +117,20 @@ class NativeExecutionTests(unittest.TestCase):
                         self.assertEqual(receipt["reused"], expected_reuse)
             self.assertEqual(len(calls), 1)
             self.assertEqual(opened, ["geometry_artifact", "geometry_artifact"])
+            with patch("msplatform.execution.native_source_guard.guard_native_source", guard), ExitStack() as stack:
+                def pinned(key, digest):
+                    return _native_reference(store, stack, key, lambda: self.fail("unexpected native launch"),
+                        kind="geometry_artifact", raw_root=Path(directory), claims=[], calls=calls,
+                        account=lambda _work: None, required_manifest_sha256=digest)
 
-    def test_missing_prepared_model_dependency_recomputes_only_its_stage(self):
+                self.assertIs(pinned("inert-test-key", "A"*64)[0], artifact)
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    pinned("inert-test-key", "B"*64)
+                with self.assertRaisesRegex(ValueError, "rebuilding is disabled"):
+                    pinned("missing", "A"*64)
+                self.assertEqual(len(calls), 1)
+
+    def test_missing_prepared_model_dependency_refuses_silent_rebuild(self):
         missing = {"old-model": False}
         geometry = SimpleNamespace(kind="geometry_artifact", reference={"manifest": {"path": "geometry"}, "product_id": "geometry"})
         old = SimpleNamespace(kind="prepared_model", reference={"manifest": {"path": "old-model"}, "product_id": "model"})
@@ -142,12 +154,11 @@ class NativeExecutionTests(unittest.TestCase):
                 with ExitStack() as stack:
                     _, geometry_receipt = _native_reference(store, stack, "g", lambda: self.fail("geometry reused"),
                         kind="geometry_artifact", raw_root=Path(directory), claims=[], calls=calls, account=lambda _: None)
-                    result, model_receipt = _native_reference(store, stack, "m", lambda: new,
-                        kind="prepared_model", raw_root=Path(directory), claims=[], calls=calls, account=lambda _: None)
+                    with self.assertRaisesRegex(ValueError, "prepared geometry dependency missing"):
+                        _native_reference(store, stack, "m", lambda: self.fail("unexpected rebuild"),
+                            kind="prepared_model", raw_root=Path(directory), claims=[], calls=calls, account=lambda _: None)
                 self.assertTrue(geometry_receipt["reused"])
-                self.assertFalse(model_receipt["reused"])
-                self.assertIs(result, new)
-                self.assertEqual(calls, ["g", "m", "m"])
+                self.assertEqual(calls, ["g", "m"])
 
     def test_discovery_author_compiles_pilot_without_selecting_a_time(self):
         from msplatform.applications.native_tracing import compile_simion_model
@@ -282,6 +293,18 @@ class NativeExecutionTests(unittest.TestCase):
             with self.assertRaisesRegex(TypeError, "NativeTraceRequest"):
                 run_native_trace(author, context=None, artifact_root=store)
             self.assertFalse(store.exists())
+
+    def test_field_policy_rejects_implicit_solve_before_creating_store(self):
+        from msplatform.compute.api import calculate
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for backend, policy, reason in (("comsol", "reuse_only", "solved basis"),
+                                            ("native", "fallback", "field policy")):
+                author = read_trace_author(EXAMPLES / f"oa_split_tof_{backend}_small_v1.json")
+                with self.subTest(backend=backend), self.assertRaisesRegex(ValueError, reason):
+                    calculate(NativeTraceRequest(author.to_dict()), context=SimpleNamespace(workspace=root),
+                              artifact_root=root / "store", field_policy=policy)
+                self.assertFalse((root / "store").exists())
 
     def test_trace_stage_identity_binds_actual_admission_and_terminal_owners(self):
         from msplatform.applications.native_tracing import _native_owner_sources, _stage_implementation

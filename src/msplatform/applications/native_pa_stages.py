@@ -8,7 +8,7 @@ from typing import Any, Mapping, Sequence
 from msplatform.io.manifest_records import file_record
 from msplatform.adapters.simion import pa_family_records as _records
 from msplatform.adapters.simion import coarse_raw_pa as _coarse_raw
-from msplatform.adapters.simion.pa_identity import PAFamilyCacheError
+from msplatform.adapters.simion.pa_identity import PAFamilyCacheError, require_regional_field_match
 from msplatform.applications import pa_family_store as _store
 from msplatform.applications import mr_geometry_admission
 
@@ -238,7 +238,7 @@ def run_store_corridor_action(*, store, kind: str, request_path: Path, workspace
 
 def _resume_regional_fast_adjust_family(held, context, *, store, stopped_source, identity,
                                         names, roles, regions, baseline_manifest, vectors, axes,
-                                        admit, stage, policy, assembler, scalar, binary, code,
+                                        admit, stage, policy, verifier, scalar, binary, code,
                                         required_generation):
     """Verify one explicit stopped regional inventory without rebuilding it."""
     from datetime import datetime
@@ -277,9 +277,7 @@ def _resume_regional_fast_adjust_family(held, context, *, store, stopped_source,
     if (not isinstance(old_identity, Mapping) or not isinstance(old_identity.get('builder_identity'), Mapping)
             or stopped_source['original_builder_identity'] != old_identity['builder_identity']):
         raise PAFamilyCacheError('Stopped regional family lacks its original builder identity')
-    expected_identity = dict(identity, builder_identity=old_identity['builder_identity'])
-    if expected_identity != old_identity:
-        raise PAFamilyCacheError('Stopped regional physical inputs or native identity differ')
+    require_regional_field_match(old_identity, identity, verifier_sha256=verifier['sha256'])
     old_code = {}
     for record in origin.get('inputs', {}).values():
         if not isinstance(record, Mapping) or not isinstance(record.get('path'), str):
@@ -318,7 +316,7 @@ def _resume_regional_fast_adjust_family(held, context, *, store, stopped_source,
                 or store.asset_id_at_path(selected.generation_directory.parent.relative_to(store.root)) != snapshot.get('owner')
                 or manifest['files'] != snapshot['files']
                 or manifest['verification']['inventory_sha256'] != stopped_source['inventory_sha256']
-                or manifest['verification']['verifier_sha256'] != current_code[Path(assembler).name]
+                or manifest['verification']['verifier_sha256'] != verifier['sha256']
                 or (required_generation is not None and manifest['generation_sha256'] != required_generation)):
             raise PAFamilyCacheError('Published regional family differs from its explicit stopped source')
         source_record, = (row for row in manifest['files'] if row['name'] == 'basis_sources.json')
@@ -353,14 +351,14 @@ def _resume_regional_fast_adjust_family(held, context, *, store, stopped_source,
             control = session.declare_file(session.input_dir / 'verify_regional_family.lua', 'required_evidence')
             control.write_text('return ' + lua_value(dict(levels=specs, scalar_adapter=str(scalar),
                 response_count=len(vectors), inventory_sha256=stopped_source['inventory_sha256'])), encoding='ascii')
-            immutable = [binary, *code, *old_code.values(), *records.values(), file_record(control, 'required_evidence'),
+            immutable = [binary, *code, verifier, *old_code.values(), *records.values(), file_record(control, 'required_evidence'),
                          *(row[name] for _, rows in sources for row in rows
                            for name in ('scalar_pa', 'surface', 'geometry_authority') if row[name] is not None)]
             immutable = list({record['path']: record for record in immutable}.values())
             with protect_native_source_claims(store, (source['claim_id'],)):
                 session.native_work_directory()
                 session.run_process('verify_regional_family', executable=context.tools['simion'], role='SIMION',
-                    stage='prepare', arguments=['--nogui', '--noprompt', 'lua', str(assembler), '--regional-reopen',
+                    stage='prepare', arguments=['--nogui', '--noprompt', 'lua', verifier['path'], '--regional-reopen',
                     str(control)], limits=limits, immutable_input_records=immutable, run_in_native_work=True)
         owner['required_source_assets'].add(source['asset_id'])
         selected = _store.probe_store_pa_family_cache(store, old_identity, names)
@@ -378,7 +376,7 @@ def _resume_regional_fast_adjust_family(held, context, *, store, stopped_source,
             run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__regional-verify-' + uuid4().hex[:8],
             payload=dict(identity=old_identity, inventory_sha256=stopped_source['inventory_sha256'],
                          previous=previous, current_builder_identity=current_code),
-            committed_new_bytes=budget, commitment_inputs=[policy, *code, *old_code.values()],
+            committed_new_bytes=budget, commitment_inputs=[policy, *code, verifier, *old_code.values()],
             source_references=[dict(manifest_record=record) for record in manifests],
             retention=stage['artifact_retention'], expected_operation_ids=('verify_regional_family',),
             operation_dependencies={}, action=action, action_record=code[2],
@@ -447,6 +445,7 @@ def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_
 
     admit(baseline_manifest, regions)
     assembler = native_resource_path('assemble_native_fast_adjust_family.lua')
+    verifier = file_record(native_resource_path('verify_regional_fast_adjust_family.lua'), 'required_evidence')
     scalar = native_resource_path('scalar_field_adapter.lua')
     binary = file_record(context.tools['simion'], 'solver_native_binary')
     code = [file_record(path, 'required_evidence')
@@ -484,8 +483,8 @@ def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_
         asset, directory, generation = held.enter_context(_store.hold_store_pa_family_generation(
             store, key, digest, verify_payload=False))
         if reuse_family is not None:
-            from msplatform.adapters.simion.pa_identity import require_regional_field_match
-            require_regional_field_match(generation['identity'], identity)
+            require_regional_field_match(generation['identity'], identity,
+                verifier_sha256=generation['verification'].get('verifier_sha256'))
             if sorted(generation['filenames']) != sorted(names):
                 raise PAFamilyCacheError('Regional PA member set differs')
         records = _store.pa_family_file_records(directory, generation['files'], roles)
@@ -502,7 +501,7 @@ def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_
             held, context, store=store, stopped_source=stopped_source, identity=identity,
             names=names, roles=roles, regions=regions, baseline_manifest=baseline_manifest,
             vectors=vectors, axes=axes, admit=admit, stage=stage, policy=policy,
-            assembler=assembler, scalar=scalar, binary=binary, code=code,
+            verifier=verifier, scalar=scalar, binary=binary, code=code,
             required_generation=required_generation)
         return consume(key, digest)
     probe = _store.probe_store_pa_family_cache(store, identity, names)
@@ -560,14 +559,14 @@ def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_
                          *(row[k] for _, rr in sources for row in rr for k in ('scalar_pa', 'surface') if row[k])]
             immutable = list({record['path']: record for record in immutable}.values())
 
-            def native(operation, mode, extra=(), **options):
+            def native(operation, program, mode, extra=(), **options):
                 control = session.declare_file(session.input_dir / (operation + '.lua'), 'required_evidence')
                 control.write_text('return ' + lua_value(dict(levels=specs, scalar_adapter=str(scalar),
                       response_count=len(vectors), **options)), encoding='ascii')
                 with protect_native_source_claims(store, (claim,)):
                     try:
                         session.run_process(operation, executable=context.tools['simion'], role='SIMION', stage='prepare',
-                            arguments=['--nogui', '--noprompt', 'lua', str(assembler), mode, str(control)], limits=limit,
+                            arguments=['--nogui', '--noprompt', 'lua', str(program), mode, str(control)], limits=limit,
                             immutable_input_records=[*immutable, *extra, file_record(control, 'required_evidence')],
                             run_in_native_work=True)
                     except BaseException as error:
@@ -580,7 +579,7 @@ def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_
                             error.add_note('Regional PA stopped snapshot refused: ' + str(refused))
                         raise
 
-            native('build_regional_family', '--regional-build')
+            native('build_regional_family', assembler, '--regional-build')
             for row in regions:
                 record = row['surface']
                 if record is not None:
@@ -597,11 +596,11 @@ def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_
                     directory=directory, identity=identity, filenames=names, session=session,
                     inventory_sha256=pending.inventory_sha256, build_operation_id='build_regional_family',
                     roles=roles) as records:
-                native('verify_regional_family', '--regional-reopen', records.values(),
+                native('verify_regional_family', verifier['path'], '--regional-reopen', [verifier, *records.values()],
                        inventory_sha256=pending.inventory_sha256)
             result = _store.seal_held_regional_pa_family(store, asset_id=asset, claim_id=claim,
                 directory=directory, seal=seal, identity=identity, filenames=names, session=session,
-                inventory_sha256=pending.inventory_sha256, verifier=assembler)
+                inventory_sha256=pending.inventory_sha256, verifier=verifier['path'])
             owner['required_source_assets'].add(asset)
             done['digest'] = result.generation_sha256
             output = session.declare_file(session.result_dir / 'regional_fast_adjust.json', 'required_evidence')
@@ -614,7 +613,7 @@ def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_
                 result = run_managed_stage(context, artifact_store=store,
                     descriptor=dict(project='platform', mode='regional_fast_adjust', software=['SIMION']),
                     run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__regional-pa-' + uuid4().hex[:8],
-                    payload=dict(identity=identity), committed_new_bytes=budget, commitment_inputs=[policy, *code],
+                    payload=dict(identity=identity), committed_new_bytes=budget, commitment_inputs=[policy, *code, verifier],
                     source_references=[dict(manifest_record=record) for record in manifests],
                     retention=stage['artifact_retention'], expected_operation_ids=('build_regional_family', 'verify_regional_family'),
                     operation_dependencies={'verify_regional_family': ['build_regional_family']},

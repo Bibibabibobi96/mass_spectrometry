@@ -1961,6 +1961,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(runner.call_count, 2)
 
     def test_explicit_sampled_response_reuse_verifies_both_focuses_without_native_work(self):
+        import os
         import sys
 
         import numpy as np
@@ -1983,7 +1984,10 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         policy = self.root / "stages.json"
         policy.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages={})))
         from dataclasses import replace
-        ctx = replace(ctx, stage_policy_path=policy, python_executable=Path(sys.executable))
+        host_state = (os.environ.get("MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH")
+                      if os.environ.get("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN") else None)
+        ctx = replace(ctx, stage_policy_path=policy, python_executable=Path(sys.executable),
+                      host_state_path=Path(host_state) if host_state else ctx.host_state_path)
         model = read_current_physical_model(self.request["physical_model"]["path"]).document
         composition = json.loads(self.paths["composition_plan"].read_text())
         mount = next(row["transform"] for row in composition["composition"]["instances"]

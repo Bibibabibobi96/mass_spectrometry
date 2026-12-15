@@ -68,6 +68,20 @@ def published_model(root, mutation):
 
 
 class FieldSourceGuardTests(unittest.TestCase):
+    def test_guarded_field_relocation_only_ignores_declared_file_location(self):
+        from msplatform.applications.field_admission import same_guarded_field_inputs
+
+        record = dict(path='old/geometry.json', bytes=30, exists=True, sha256='A'*64)
+        original = dict(geometry=record, pitch_mm=0.1)
+        moved = dict(original, geometry=dict(record, path='new/geometry.json'))
+        def matches(current):
+            return same_guarded_field_inputs(original, current, relocated_records=('geometry',))
+        self.assertTrue(matches(moved))
+        self.assertFalse(matches(dict(moved, pitch_mm=0.2)))
+        self.assertFalse(matches(dict(moved, geometry=dict(record, sha256='B'*64))))
+        with self.assertRaises(ValueError):
+            matches(dict(moved, geometry={'path': record['path']}))
+
     def test_complete_published_model_rejects_missing_alias_unknown_clock_and_tamper(self):
         with tempfile.TemporaryDirectory() as directory:
             for mutation in ('valid','missing','alias','unknown','clock_identity','tamper'):
@@ -152,6 +166,10 @@ class FieldSourceGuardTests(unittest.TestCase):
             plans['branch_plan'] = plans['fine_500_plan']
             members['branch'] = 'model/branch.gem'
             order = field_solve_order(chain, root='volume')
+            forest = dict(chain, independent=level, nested=dict(child, parent_label='independent'))
+            self.assertEqual(field_solve_order(forest)[:4], ['volume', 'independent', 'child', 'nested'])
+            with self.assertRaisesRegex(ValueError, 'independent root'):
+                field_solve_order(forest, root='volume')
             self.assertEqual(order.index('branch'), order.index('fine_500') + 1)
             self.assertEqual(field_solve_order({'volume': level}, root='volume'), ['volume'])
             with self.assertRaisesRegex(ValueError, 'cycle'):

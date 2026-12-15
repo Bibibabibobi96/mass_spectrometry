@@ -147,7 +147,7 @@ class ScalarWorkflowTests(unittest.TestCase):
         def trace(field, particles, **kwargs):
             calls.append(("trace",particles.rows,kwargs))
             return artifact("trajectory")
-        def cache(name,key,kind,produce):
+        def cache(name,key,kind,produce,reference=None):
             captured.append((name,key))
             return produce(), {"asset_id":name,"task_key":key,"reused":False}
         def run(species):

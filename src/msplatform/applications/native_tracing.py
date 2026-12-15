@@ -11,7 +11,7 @@ from msplatform.applications.capability_planning import compile_admitted_simion_
 
 import base64
 import copy
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 import json
 from pathlib import Path
 from typing import Any
@@ -47,9 +47,14 @@ def _native_adapter_sources(vendor: str) -> str:
     adapter = package / "adapters" / vendor
     if not adapter.is_dir():
         raise FileNotFoundError(f'native adapter source directory is missing: {adapter}')
+    # These are verification-only resources. A new review can revoke a
+    # previous producer without changing any of the generated field bytes.
+    verification = {adapter / "resources" / name for name in (
+        "verify_regional_fast_adjust_family.lua", "regional_generation_compatibility.json"
+    )} if vendor == "simion" else set()
     return canonical_json_sha256({path.relative_to(package).as_posix(): file_sha256(path)
         for path in sorted(adapter.rglob('*'))
-        if path.is_file() and path.suffix in {
+        if path not in verification and path.is_file() and path.suffix in {
             '.py', '.m', '.lua', '.gem', '.json', '.ps1', '.iob', '.pa0', '.fly2'}})
 
 
@@ -195,7 +200,7 @@ def _run_simion_assembly_pulse_stages(inputs, instrument, particles, *, context,
                 key = canonical_json_sha256(dict(stage='assembly_explicit_' + name, role=role,
                     manifest_sha256=reference['manifest']['sha256']))
                 output[role], receipts[role + '_' + name] = stage_cache(role + '_' + name, key, kind,
-                    lambda: open_artifact(reference, expected_kind=kind))
+                    lambda: open_artifact(reference, expected_kind=kind), reference)
                 receipts[role + '_' + name]['execution_kind'] = 'explicit_reference_validation'
                 if output[role].reference != reference:
                     raise ValueError('reused Assembly artifact differs from the declared manifest')
@@ -206,12 +211,12 @@ def _run_simion_assembly_pulse_stages(inputs, instrument, particles, *, context,
         if role in fields:
             continue
         geometry_key = canonical_json_sha256(dict(stage='simion_assembly_raw_pa', compiled=spec,
-                                                   implementation=implementation))
+                                                   implementation=_stage_implementation(implementation, "geometry")))
         geometry[role], receipts[role + '_geometry'] = stage_cache(role + '_geometry', geometry_key,
             'geometry_artifact', lambda: invoke(lambda: simion.build_geometry(spec, context=context)))
         key = canonical_json_sha256(dict(stage='simion_assembly_workpoints', role=role, geometry=geometry_key,
             parent=keys.get('background'), drive=inputs['drive']['groups'],
-            numerics=inputs['numerics']['fields'], implementation=implementation))
+            numerics=inputs['numerics']['fields'], implementation=_stage_implementation(implementation, 'field')))
         if role == 'background':
             produce = lambda: invoke(lambda: simion.solve_assembly_background(geometry[role], request=request, context=context))
         else:
@@ -929,9 +934,18 @@ def _native_owner_evidence(store, artifact):
     return {'kind': 'protected_external_native_source', 'manifest': manifest}
 
 
-def _native_reference(store, stack, key, produce, *, kind, raw_root, claims, calls, account, detector_required=True):
+def _native_reference(store, stack, key, produce, *, kind, raw_root, claims, calls, account, detector_required=True,
+                      required_manifest_sha256=None):
     """Verify a tiny cached reference against its real owner before reuse."""
-    cached = stack.enter_context(store.claim_key(key))
+    strict = kind != "trajectory_result"
+    with store.production_lock(key) if strict else nullcontext():
+        return _resolve_native_reference(store, stack, key, produce, kind, raw_root, claims, calls,
+                                         account, detector_required, required_manifest_sha256, strict)
+
+
+def _resolve_native_reference(store, stack, key, produce, kind, raw_root, claims, calls,
+                              account, detector_required, required_manifest_sha256, strict):
+    cached = stack.enter_context(store.claim_key(key, strict=strict))
     from msplatform.applications.simion_source_admission import guard_simion_native_source
     if cached is not None:
         asset_id, path = cached
@@ -942,12 +956,19 @@ def _native_reference(store, stack, key, produce, *, kind, raw_root, claims, cal
             if not _complete_trajectory(artifact, detector_required=detector_required):
                 artifact = None
         except (ValueError, OSError, KeyError):
+            if strict:
+                raise
             artifact = None
         if artifact is not None:
+            if (required_manifest_sha256 is not None and
+                    artifact.reference['manifest']['sha256'].upper() != required_manifest_sha256):
+                raise ValueError('Pinned native manifest differs from the verified producer')
             token, _ = stack.enter_context(store.claim_token(asset_id))
             claims.append(token)
             return artifact, {"asset_id": asset_id, "task_key": key, "reused": True,
                               "producer_owner": _native_owner_evidence(store, artifact)}
+    if produce is None or required_manifest_sha256 is not None:
+        raise ValueError('Pinned native producer is missing or ineligible; rebuilding is disabled')
     calls.append(key)
     from msplatform.execution.owner import managed_native_store
     with managed_native_store(store, task_key=key, lifetime=stack, account=account):
@@ -975,8 +996,13 @@ def _author_sha256(work):
 
 def run_native_trace(request: native_trace_request.NativeTraceRequest, *, context, artifact_root,
                       high_water_bytes=None, low_water_bytes=None, safety_bytes=0,
-                      reserve_bytes=0, source_revision=None, cancelled=None, tracing_execution=None) -> dict:
-    """Execute frozen native inputs through their existing owners and Store."""
+                      reserve_bytes=0, source_revision=None, cancelled=None, tracing_execution=None, field_policy="auto") -> dict:
+    """Execute frozen native inputs through their existing owners and Store.
+
+    field_policy governs native field production, not particle propagation.
+    auto admits a producer on a clean miss, reuse_only refuses a miss, and
+    rebuild isolates a fresh generation without replacing a published one.
+    """
     if not isinstance(request, native_trace_request.NativeTraceRequest):
         raise TypeError('native execution requires a NativeTraceRequest')
     if context is None:
@@ -984,6 +1010,17 @@ def run_native_trace(request: native_trace_request.NativeTraceRequest, *, contex
     if cancelled is not None:
         raise ValueError("native callback cancellation is not implemented; managed owner cancellation applies")
     inputs = request.to_dict()
+    if field_policy not in ("auto", "reuse_only", "rebuild"):
+        raise ValueError("Invalid native field policy")
+    if field_policy != "auto":
+        source = inputs["field_source"]
+        if inputs["gas_environment"]["status"] == "sds":
+            raise ValueError("SDS does not support a field policy override")
+        if field_policy == "rebuild" and ("reference" in source or "assembly_workpoints" in source):
+            raise ValueError("Rebuild conflicts with explicit field sources")
+        if field_policy == "reuse_only" and source["kind"] == "comsol_native" and "reference" not in source:
+            raise ValueError("COMSOL reuse_only requires a solved basis; a prepared model would solve again")
+
     if tracing_execution is not None:
         primary = set(tracing_execution) if isinstance(tracing_execution, dict) else set()
         pulse_controls = primary & {"assembly_pulse_pilot", "assembly_pulse_selection"}
@@ -1066,9 +1103,10 @@ def run_native_trace(request: native_trace_request.NativeTraceRequest, *, contex
                 if tracing_execution is not None:
                     _write(work / "tracing_execution.json", tracing_execution)
                 _write(work / "resolved.json", inputs)
-                _write(work / "preflight.json", report)
+                _write(work / "preflight.json", dict(report, field_policy=field_policy))
                 account(work)
                 _execute(store, inputs, context, run_id, work, reservation, source_revision, account,
+                         **({"field_policy": field_policy} if field_policy != "auto" else {}),
                          **({"tracing_execution": tracing_execution} if tracing_execution is not None else {}))
         except BaseException as error:
             status = store.run_status(run_id)["execution_status"]
@@ -1155,7 +1193,7 @@ def _execute_sds(store, inputs, context, run_id, work, reservation, source_revis
                           provenance_assets=[input_id, *(row["asset_id"] for row in receipts.values() if row["asset_id"])])
 
 
-def _execute(store, inputs, context, run_id, work, reservation, source_revision, account, *, tracing_execution=None):
+def _execute(store, inputs, context, run_id, work, reservation, source_revision, account, *, tracing_execution=None, field_policy="auto"):
     if inputs["gas_environment"]["status"] == "sds":
         return _execute_sds(store, inputs, context, run_id, work, reservation, source_revision, account)
     from msplatform.applications import simion_operations as simion
@@ -1211,6 +1249,8 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
         implementation = {"trace_application_sha256": file_sha256(__file__),
                           "comsol": backend_identity,
                           "simion": simion_identity}
+    if field_policy == "rebuild":
+        implementation["rebuild_run"] = run_id
     calls, receipts, control_ids = [], {}, []
     with ExitStack() as stack:
         compensation = None
@@ -1272,6 +1312,12 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
                                          reservation_ids=(reservation,), work_directory=work):
                 return action()
 
+        def resolve_stage(key, produce, *, kind, explicit=False, detector_required=True):
+            if field_policy == "reuse_only" and kind != "trajectory_result" and not explicit:
+                produce = None
+            return _native_reference(store, stack, key, produce, kind=kind, raw_root=context.workspace / "artifacts",
+                                     claims=control_ids, calls=calls, account=account, detector_required=detector_required)
+
         field_implementation = _stage_implementation(implementation, "field")
         if not comsol and not assembly_pulse and 'reference' in inputs['field_source']:
             from msplatform.applications.simion_source_admission import guard_simion_native_source
@@ -1291,15 +1337,15 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
         elif not comsol and not assembly_pulse:
             geometry_key = canonical_json_sha256({"stage": "geometry", "compiled": compiled.__dict__,
                 "implementation": _stage_implementation(implementation, "geometry")})
-            geometry, receipts["geometry"] = _native_reference(store, stack, geometry_key,
-                lambda: invoke(lambda: simion.build_geometry(compiled, context=context)), kind="geometry_artifact", raw_root=context.workspace / "artifacts", claims=control_ids, calls=calls, account=account)
+            geometry, receipts["geometry"] = resolve_stage(geometry_key,
+                lambda: invoke(lambda: simion.build_geometry(compiled, context=context)), kind="geometry_artifact")
             _write(work / "native_stages.json", receipts)
             account(work)
             model_key = canonical_json_sha256({"stage": "model", "geometry": geometry_key, "drive": inputs["drive"],
                 "clock_resources": {name: inputs["resource_snapshots"][name]["sha256"] for name in ("instrument_clock_authority_v1.json", "instrument_epoch_v1.json")},
                 "physics": inputs["physics"], "implementation": _stage_implementation(implementation, "model")})
-            model, receipts["model"] = _native_reference(store, stack, model_key,
-                lambda: invoke(lambda: simion.prepare_model(geometry, drive=drive, physics=simion_physics, context=context)), kind="prepared_model", raw_root=context.workspace / "artifacts", claims=control_ids, calls=calls, account=account)
+            model, receipts["model"] = resolve_stage(model_key,
+                lambda: invoke(lambda: simion.prepare_model(geometry, drive=drive, physics=simion_physics, context=context)), kind="prepared_model")
             _write(work / "native_stages.json", receipts)
             account(work)
             field_identity = {"stage": "field", "model": model_key, "numerics": inputs["numerics"]["fields"], "implementation": field_implementation}
@@ -1308,9 +1354,9 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
             field_key = canonical_json_sha256(field_identity)
             basis = (None if compensation is None else dict(reference=compensation["declared"]["original_field_reference"],
                      fit=compensation["declared"]["fit"], regularization=compensation["declared"]["fit"]["fit"]["regularization"]))
-            field, receipts["field"] = _native_reference(store, stack, field_key,
+            field, receipts["field"] = resolve_stage(field_key,
                 lambda: invoke(lambda: simion.solve_fields(model, numerics=inputs["numerics"]["fields"], context=context,
-                    **({"compensated_basis": basis} if basis is not None else {}))), kind="field_bundle", raw_root=context.workspace / "artifacts", claims=control_ids, calls=calls, account=account)
+                    **({"compensated_basis": basis} if basis is not None else {}))), kind="field_bundle")
             _write(work / "native_stages.json", receipts)
             account(work)
         if (not comsol and not assembly_pulse and compiled.frontend_geometry.get('role') not in {'simion_ip_mr_complete_geometry', 'simion_neutral_world_collision_geometry', 'simion_rf_ip_geometry', 'simion_independent_oa_geometry'}
@@ -1325,9 +1371,9 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
                 'native_worker': file_sha256(ground_transport.__file__),
                 'converter': file_sha256(native_resource_path('raw_collision_pa.lua')),
                 'native_executable': backend_identity['native_executable']})
-            field, receipts['runtime_field'] = _native_reference(store, stack, runtime_key,
+            field, receipts['runtime_field'] = resolve_stage(runtime_key,
                 lambda: invoke(lambda: analytic_ground.prepare_grounded_runtime_fields(source_field, context=context)),
-                kind='field_bundle', raw_root=context.workspace/'artifacts', claims=control_ids, calls=calls, account=account)
+                kind='field_bundle')
             field_key = runtime_key
             _write(work / 'native_stages.json', receipts)
             account(work)
@@ -1368,19 +1414,23 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
                         from msplatform.applications.scalar_world_tracing import run_scalar_stages as run_stages
                     else:
                         from msplatform.applications.comsol_tracing import run_comsol_stages as run_stages
-                    def stage_cache(name, key, kind, produce):
+                    def stage_cache(name, key, kind, produce, reference=None):
                         cache_id = (key, kind)
                         if cache_id in stage_memo:
                             artifact, receipt = stage_memo[cache_id]
+                            if reference is not None and artifact.reference != reference:
+                                raise ValueError("Current stage differs from the explicit field source")
                             receipt = {**receipt, "reused": True, "reuse_scope": "current_run"}
                             receipts[f"{case_prefix}batch_{ordinal}_{name}"] = receipt
                             _write(work / "native_stages.json", receipts)
                             account(work)
                             return artifact, receipt
-                        result = _native_reference(store, stack, key, produce, kind=kind,
-                            raw_root=context.workspace / "artifacts", claims=control_ids, calls=calls, account=account,
+                        result = resolve_stage(key, produce, kind=kind,
+                            explicit=reference is not None,
                             detector_required=not (assembly_pulse and (name == "pulse_pilot_reference"
                                 or name == "trace" and (tracing_execution or {}).get("assembly_pulse_pilot") is not None)))
+                        if reference is not None and result[0].reference != reference:
+                            raise ValueError("Cached stage differs from the explicit field source")
                         stage_memo[cache_id] = result
                         receipts[f"{case_prefix}batch_{ordinal}_{name}"] = result[1]
                         _write(work / "native_stages.json", receipts)

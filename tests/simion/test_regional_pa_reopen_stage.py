@@ -22,6 +22,7 @@ class StoppedRegionalStageTests(unittest.TestCase):
         self.payload = self.root / 'asset' / 'payload'
         self.payload.mkdir(parents=True)
         self.assembler = native_resource_path('assemble_native_fast_adjust_family.lua')
+        self.verifier = file_record(native_resource_path('verify_regional_fast_adjust_family.lua'), 'required_evidence')
         self.scalar = native_resource_path('scalar_field_adapter.lua')
         self.code = [file_record(path, 'required_evidence') for path in (
             self.assembler, self.scalar, Path(native_pa_stages.__file__), Path(pa_family_store.__file__))]
@@ -75,7 +76,7 @@ class StoppedRegionalStageTests(unittest.TestCase):
         source = dict(self.previous, **(changed or {}))
         manifest = dict(generation_sha256='D' * 64, files=self.files,
             verification=dict(inventory_sha256=self.inventory, verifier_sha256=(
-                verifier_sha or self.code_identity[self.assembler.name])))
+                verifier_sha or self.verifier['sha256'])))
         selected = SimpleNamespace(disposition=pa_family_records.CacheDisposition.HIT if published
                                    else pa_family_records.CacheDisposition.MISS, cache_key=self.key,
                                    generation_directory=self.root / 'asset' / 'generation')
@@ -106,6 +107,8 @@ class StoppedRegionalStageTests(unittest.TestCase):
             self.assertTrue(kwargs['run_in_native_work'] and (self.root / 'native-work').is_dir())
             self.operations.append((operation, kwargs['arguments'], kwargs['limits']))
             self.assertIn('--regional-reopen', kwargs['arguments'])
+            self.assertIn(self.verifier['path'], kwargs['arguments'])
+            self.assertIn(self.verifier, kwargs['immutable_input_records'])
             self.assertNotIn('--regional-build', kwargs['arguments'])
 
         calls = [selected] if published else [selected, SimpleNamespace(
@@ -126,7 +129,7 @@ class StoppedRegionalStageTests(unittest.TestCase):
                 roles={name: row['retention_role'] for name, row in self.records.items()}, regions=(self.row,),
                 baseline_manifest=self.baseline, vectors=({'1': 0}, {'1': 1}), axes=('1',),
                 admit=lambda record, rows: (record, tuple(rows)), stage=self.stage, policy={},
-                assembler=self.assembler, scalar=self.scalar, binary=self.binary, code=self.code,
+                verifier=self.verifier, scalar=self.scalar, binary=self.binary, code=self.code,
                 required_generation=None)
 
     def test_only_reopen_and_cold_reuse(self):

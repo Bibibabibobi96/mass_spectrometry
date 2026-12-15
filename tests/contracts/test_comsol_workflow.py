@@ -69,7 +69,7 @@ class ComsolWorkflowTests(unittest.TestCase):
         geometry, expected, context = object(), object(), object()
         called = []
 
-        def cache(name, key, kind, produce):
+        def cache(name, key, kind, produce, reference=None):
             called.append((name, kind))
             return produce(), {'asset_id': name}
 
@@ -107,7 +107,7 @@ class ComsolWorkflowTests(unittest.TestCase):
         trajectory = object()
         by_stage = {'basis_reference': background, 'basis_on_reference': active, 'trace': trajectory}
         called = []
-        def cache(name, key, kind, produce):
+        def cache(name, key, kind, produce, reference=None):
             called.append(name)
             return (produce() if name == 'trace' else by_stage[name]), {'asset_id': name}
         recipe = self.recipe(); recipe['field_source']['reference'] = {'reference': reference, 'snapshot': {}}
@@ -155,7 +155,7 @@ class ComsolWorkflowTests(unittest.TestCase):
         request['field_source']['reference'] = {'reference': reference, 'snapshot': {}}
         phases = []
 
-        def claim(name, key, kind, produce):
+        def claim(name, key, kind, produce, reference=None):
             phases.append(name)
             product = 'background' if name == 'basis_reference' else 'on'
             return SimpleNamespace(reference={'manifest': manifest, 'product_id': product}), {}
