@@ -11,8 +11,8 @@ from msplatform.execution.capacity_policy import capture_capacity_policy
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_historical_run
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
-from msplatform.execution.rf_worker import (
-    _execute_worker, _json, _worker_paths, _limits_from_budget, _limits_from_interface,
+from msplatform.applications.rf_transport import (
+    _RF_WORKER_SUPPORT, _execute_worker, _json, _worker_paths, _limits_from_budget, _limits_from_interface,
 )
 from msplatform.io.manifest_records import file_record, guarded_input_records, require_completed_terminal_publication
 
@@ -47,12 +47,14 @@ def _analyse(script_name, action, mode, options, *, context, artifact_store, run
     paths.append(Path(__file__).resolve())
     package = files("msplatform")
     script = Path(str(package.joinpath("applications/resources", script_name))).resolve(strict=True)
+    dependencies = (_RF_WORKER_SUPPORT,)
     if recorded_interface:
-        for relative in ('adapters/comsol/launcher/rf_interface_task.ps1',
-                         'applications/resources/rf_comsol_numerics.ps1'):
-            source = Path(str(package.joinpath(relative))).resolve(strict=True)
-            commitments.append(file_record(source, "required_evidence"))
-            paths.append(source)
+        dependencies += ('adapters/comsol/launcher/rf_interface_task.ps1',
+                         'applications/resources/rf_comsol_numerics.ps1')
+    for relative in dependencies:
+        source = Path(str(package.joinpath(relative))).resolve(strict=True)
+        commitments.append(file_record(source, "required_evidence"))
+        paths.append(source)
     with ExitStack() as guards:
         parent = options.get("ParentManifestPath")
         if parent is not None and stopped_receipt is not None and not parent.resolve().is_relative_to(artifact_store.root/"assets/native_stage"):

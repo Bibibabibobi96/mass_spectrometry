@@ -211,8 +211,8 @@ class RunSessionInputBindingTests(unittest.TestCase):
                 stack = ExitStack()
                 stack.callback(closed.append, path)
                 session._immutable_guard_stacks[path] = stack
-            session._account_store_growth(None)
-            session._account_store_growth(None)
+            session.account_store_growth(None)
+            session.account_store_growth(None)
             self.assertEqual(remaining[-1], 100 - wire["bytes"] - source["bytes"])
             session._active.add("native-writer")
             with self.assertRaisesRegex(ValueError, "unconfirmed"):

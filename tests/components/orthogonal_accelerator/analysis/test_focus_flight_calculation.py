@@ -158,7 +158,7 @@ class FocusFlightCalculationTests(unittest.TestCase):
             add_input=source_inputs.__setitem__, canonical_path=Path,
             native_work_directory=lambda: native_work,
             declare_file=lambda path, role: outputs.setdefault(str(path), role) and path,
-            _account_store_growth=lambda primary: accounted.append(primary))
+            account_store_growth=lambda primary: accounted.append(primary))
 
         def inert_fly(active_session, *, arguments, source_records, **_):
             self.assertIs(active_session, session)

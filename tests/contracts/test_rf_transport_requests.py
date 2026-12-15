@@ -74,7 +74,7 @@ class RFTransportRequestTests(unittest.TestCase):
                             self.assertEqual(arguments["SolverNumericsProfileId"], "selected")
                         self.assertEqual(arguments["LayoutTemplateReferencePath"], layout)
                     else:
-                        from msplatform.execution.rf_worker import _project_options
+                        from msplatform.applications.rf_transport import _project_options
                         if isinstance(request, RFMassFilterRequest):
                             self.assertIs(arguments["SourceIonPath"], request.source_ion)
                             self.assertIs(arguments["SolverNumericsContractPath"], request.solver_numerics_contract)
@@ -90,7 +90,7 @@ class RFTransportRequestTests(unittest.TestCase):
                         self.assertNotIn("-"+retired, arguments)
 
     def test_finite_and_mass_request_vectors_keep_paths_switches_and_omissions(self):
-        from msplatform.execution.rf_worker import _project_options
+        from msplatform.applications.rf_transport import _project_options
 
         run = "20261202_120000__sim__python__typed-rf"
         profile = Path("试验 目录") / "runtime profile.json"
@@ -119,7 +119,7 @@ class RFTransportRequestTests(unittest.TestCase):
 
     def test_interface_typed_parameters_are_projected_only_for_powershell(self):
         from dataclasses import replace
-        from msplatform.execution.rf_worker import _project_options
+        from msplatform.applications.rf_transport import _project_options
 
         request = replace(self.interface("simion"), particle_table=Path("a path")/"particle table.parquet",
             exploration=True, trajectory_quality=1, rf_steps_per_period=8,

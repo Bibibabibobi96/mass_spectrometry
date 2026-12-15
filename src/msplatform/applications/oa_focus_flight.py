@@ -121,7 +121,7 @@ def _copy_focus_flight_runtime(session, records, *, limits):
             raise ValueError('Focus flight private copy differs from the sealed runtime input')
         # Bind the admitted source, not the vendor's potentially writable copy.
         session.add_input(f'focus_runtime_source_pa{index}', record)
-        session._account_store_growth(None)
+        session.account_store_growth(None)
     return directory / Path(records[0]['path']).name
 
 

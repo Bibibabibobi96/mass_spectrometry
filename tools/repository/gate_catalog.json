@@ -2016,7 +2016,7 @@
               {"exact": "src/msplatform/applications/rf_transport_analysis.py", "reason": "rf_transport_analysis_worker_changed"},
               {"exact": "src/msplatform/applications/resources/run_finite_3d_transport.ps1", "reason": "rf_transport_analysis_worker_changed"},
               {"exact": "src/msplatform/io/rf_transport_source.py", "reason": "rf_transport_records_changed"},
-              {"exact": "src/msplatform/execution/rf_worker.py", "reason": "rf_worker_private_work_changed"},
+              {"exact": "src/msplatform/applications/rf_transport.py", "reason": "rf_worker_private_work_changed"},
               {"regex": "^src/msplatform/io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet)\\.py$", "reason": "rf_typed_tables_changed"}
             ],
             "modules": [

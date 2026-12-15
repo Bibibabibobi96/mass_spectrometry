@@ -221,7 +221,7 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
         self.assertEqual(solver, "interface-comsol")
         self.assertIs(native_arguments["SolverNumericsContractPath"], numerics)
         self.assertEqual(native_arguments["SolverNumericsProfileId"], "baseline")
-        from msplatform.execution.rf_worker import _project_options
+        from msplatform.applications.rf_transport import _project_options
         arguments = _project_options(native_arguments)
         for forbidden in ("-Mode", "-RfStepsPerPeriod", "-MeshAutoLevel", "-MeshHmaxMm", "-MaximumTimeUs"):
             self.assertNotIn(forbidden, arguments)

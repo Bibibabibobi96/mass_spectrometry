@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.execution import rf_worker
+from msplatform.applications import rf_transport as rf_worker
 from msplatform.io.manifest_records import file_record
 from msplatform.storage import ArtifactStore
 
@@ -46,7 +46,7 @@ class WorkerPrivateWorkTests(unittest.TestCase):
                 observed = {"uncertain": False}
                 session.native_work_directory = store.new_work
                 session.mark_native_work_writer_uncertain = lambda pending: observed.update(uncertain=pending)
-                session._account_store_growth = lambda _error: None
+                session.account_store_growth = lambda _error: None
 
                 def run_process(command, *, cwd, stdout, stderr, environment_overrides):
                     self.assertTrue(observed["uncertain"])

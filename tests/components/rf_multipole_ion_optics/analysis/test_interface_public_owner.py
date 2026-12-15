@@ -367,7 +367,7 @@ foreach($case in @('gui_failed','gui_succeeded','metadata_missing')){
 """.replace('ENTRY', literal(CLI)).replace('ROOT', literal(directory))
             self.run_ps(command)
     def test_direct_interface_owner_reads_explicit_limits_and_refuses_missing_or_invalid_files(self):
-        from msplatform.execution.rf_worker import _limits_from_interface
+        from msplatform.applications.rf_transport import _limits_from_interface
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/"limits.json"
             with self.assertRaisesRegex(ValueError,"explicit LimitsPath"):

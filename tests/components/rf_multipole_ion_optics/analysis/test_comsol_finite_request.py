@@ -129,7 +129,7 @@ class ComsolNamedRequestTests(unittest.TestCase):
         _, resolved = self.resolve(); snapshot = self.root/'resolved.json'
         snapshot.write_text(json.dumps(resolved), encoding='utf-8')
         from msplatform.applications.rf_transport import _finite_arguments
-        from msplatform.execution.rf_worker import _project_options
+        from msplatform.applications.rf_transport import _project_options
         typed = _finite_arguments(dict(ResolvedRuntimeProfilePath=snapshot), 'comsol', json.loads(snapshot.read_bytes()))
         self.assertEqual(_project_options(typed), [
             "-ResolvedRuntimeProfilePath", str(snapshot),

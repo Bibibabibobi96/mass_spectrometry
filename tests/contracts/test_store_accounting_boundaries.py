@@ -74,10 +74,10 @@ class StoreAccountingBoundaryTests(unittest.TestCase):
             raise accounting
         session = SimpleNamespace(_store_managed=True, _native_work_path=None,
                                   _store_stage_directory=Path.cwd(), _store_account=fail)
-        RunSession._account_store_growth(session, original)
+        RunSession.account_store_growth(session, original)
         self.assertIn('accounting failure', original.__notes__[0])
         with self.assertRaises(OSError) as caught:
-            RunSession._account_store_growth(session, None)
+            RunSession.account_store_growth(session, None)
         self.assertIs(caught.exception, accounting)
 
     def test_run_session_capacity_is_store_only_and_has_no_deferred_writer(self):

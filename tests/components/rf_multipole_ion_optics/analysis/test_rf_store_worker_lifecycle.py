@@ -73,7 +73,8 @@ class RfAnalysisRefusalBudgetTests(unittest.TestCase):
                         self.assertIsNone(stage["action"].keywords.get("refusal_budget"))
 
     def test_stopped_refusal_can_seal_but_unknown_writer_or_payload_cannot(self):
-        from msplatform.execution import owner, rf_worker
+        from msplatform.applications import rf_transport as rf_worker
+        from msplatform.execution import owner
         from msplatform.execution.capacity_policy import load_capacity_policy
         from msplatform.execution.context import ExecutionContext
         from msplatform.io.manifest_records import verify_record
@@ -203,7 +204,7 @@ class RfMassFilterConfigurationTests(unittest.TestCase):
 
     def _exercise_configuration(self, solver, *, finite=False, reextract=None, interface=False, comsol_interface=None):
         from types import SimpleNamespace
-        from msplatform.execution import rf_worker
+        from msplatform.applications import rf_transport as rf_worker
         from msplatform.execution.retention import build_run_manifest
         from msplatform.io.manifest_records import verify_record
 
@@ -223,7 +224,7 @@ class RfMassFilterConfigurationTests(unittest.TestCase):
         if analysis:
             role = "multipole_finite_comsol_analysis_config"
         run_id = "20261206_072500__test__python__mass-config"
-        resources = Path(rf_worker.__file__).parent / "resources"
+        resources = Path(rf_worker.__file__).resolve().parents[1] / "execution" / "resources"
         support = resources / "rf_store_worker.ps1"
         writer = resources / "run_artifact_support.ps1"
         template = r"""
@@ -418,7 +419,7 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                     context=SimpleNamespace(powershell_executable=shutil.which("pwsh"),
                         python_executable=sys.executable, workspace=root, execution_root=root, host_state_path=root/"host"),
                     declare_file=lambda path, role: path, canonical_path=Path,
-                    native_work_directory=lambda: work, _account_store_growth=lambda failure: None,
+                    native_work_directory=lambda: work, account_store_growth=lambda failure: None,
                     mark_native_work_writer_uncertain=changes.append)
                 def add_input(name, record):
                     original["inputs"][name] = record["path"]
@@ -489,7 +490,7 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
 class RfWorkerStopOrderTests(unittest.TestCase):
     def test_owner_configuration_stays_unchanged_until_verified_consistent_stop(self):
         from types import SimpleNamespace
-        from msplatform.execution import rf_worker
+        from msplatform.applications import rf_transport as rf_worker
         from msplatform.io.manifest_records import verify_record
 
         script_source = """\
@@ -560,7 +561,7 @@ sys.exit(0 if scenario == "success" else 19)
                     context=SimpleNamespace(powershell_executable=sys.executable, python_executable=sys.executable,
                         workspace=run, execution_root=run, host_state_path=run/"host"),
                     declare_file=lambda path, role: path, canonical_path=Path, add_input=lambda name, record: None,
-                    native_work_directory=lambda: work, _account_store_growth=lambda failure: None,
+                    native_work_directory=lambda: work, account_store_growth=lambda failure: None,
                     mark_native_work_writer_uncertain=uncertainty.append)
 
                 def add_input(name, record):

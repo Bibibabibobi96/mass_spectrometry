@@ -526,7 +526,7 @@ class RunSession:
                             raise
                         primary.add_note(f"Process receipt preservation failed: {secondary!r}")
             finally:
-                self._account_store_growth(primary if primary is not None else sys.exception())
+                self.account_store_growth(primary if primary is not None else sys.exception())
 
 
     def run_process_group(self, specifications: Sequence[Mapping[str, Any]], *, dispatch_plan: Mapping[str, Any],
@@ -632,9 +632,9 @@ class RunSession:
                             raise
                         primary.add_note(f'Batch receipt preservation failed: {secondary!r}')
             finally:
-                self._account_store_growth(primary if primary is not None else sys.exception())
+                self.account_store_growth(primary if primary is not None else sys.exception())
 
-    def _account_store_growth(self, primary: BaseException | None) -> None:
+    def account_store_growth(self, primary: BaseException | None) -> None:
         """Charge observed private-stage bytes at a process boundary."""
         if not getattr(self, '_store_managed', False):
             return

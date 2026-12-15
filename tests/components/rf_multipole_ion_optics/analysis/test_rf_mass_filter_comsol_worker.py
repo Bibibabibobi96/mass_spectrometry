@@ -101,7 +101,7 @@ try{Invoke-RfMassFilterComsolScan -PackageRoot ROOT -HostContext @{workspace=ROO
             action = call['action'].keywords
             self.assertEqual(call['payload']['native_execution_limits'], policy['limits'])
             self.assertEqual(action['script'],WORKER)
-            from msplatform.execution.rf_worker import _project_options
+            from msplatform.applications.rf_transport import _project_options
             options = action['arguments']
             self.assertIs(options['PythonExe'], context.python_executable)
             self.assertEqual(_project_options(options)[-2:], ['-PythonExe', str(context.python_executable)])
