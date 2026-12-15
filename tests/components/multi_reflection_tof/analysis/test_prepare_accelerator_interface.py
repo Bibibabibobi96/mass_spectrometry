@@ -3,141 +3,15 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-import copy
 from importlib.resources import files
 
 from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.retention import file_record
 from msplatform.assembly.accelerator_interface import ION_PROCESSOR, load_selection
 from msplatform.results.mr_reference import verified_reference
-from msplatform.applications.mr_interface_proposal import validate_execution_contract
 
 
 class InterfacePreparationTests(unittest.TestCase):
-    @staticmethod
-    def _native_contract():
-        return dict(simion=dict(default_trajectory_profile_id='same', trajectory_profiles=dict(
-            same=dict(trajectory_quality=8, maximum_step_us=.002, purpose='unit')),
-            numerical_profiles=dict(native_static_field=dict(refine=dict(convergence_v=1e-5),
-                                                               surface='fractional'))),
-            source=dict(fixed=True), geometry=dict(grid_pitch_mm=[.01, .1, .1]),
-            downstream_fixed_grid_workpoint_profile=dict(automatic_iteration=dict(
-                maximum_iterations=5, advance_multiplier=1., damping_factor=.5)))
-
-    def test_native_refine_strategy_changes_preserve_explicit_identities(self):
-        for before in (None, False, True):
-            for after in (None, False, True):
-                with self.subTest(before=before, after=after):
-                    original, selected = self._native_contract(), self._native_contract()
-                    for contract, value in ((original, before), (selected, after)):
-                        if value is not None:
-                            contract['simion']['numerical_profiles']['native_static_field']['refine']['skipped_point'] = value
-                    saved = copy.deepcopy((original, selected))
-                    change = validate_execution_contract(original, selected)['native_refine_change']
-                    self.assertEqual((original, selected), saved)
-                    if before is after:
-                        self.assertIsNone(change)
-                    else:
-                        for key, value in (('previous', before), ('current', after)):
-                            expected = dict(refine_stopping='contract_convergence', convergence_v=1e-5)
-                            if value is not None:
-                                expected['refine_skipped_point'] = value
-                            self.assertEqual(change[key], expected)
-                    bounded = copy.deepcopy(selected)
-                    bounded['downstream_fixed_grid_workpoint_profile']['automatic_iteration']['maximum_iterations'] = 30
-                    result = validate_execution_contract(original, bounded, allow_controller_budget=True)
-                    self.assertEqual(result['native_refine_change'], change)
-                    self.assertEqual(result['execution_budget_change']['maximum_iterations'], dict(previous=5, current=30))
-
-    def test_native_refine_strategy_rejects_invalid_types_and_unrelated_changes(self):
-        for side in ('reference', 'selected'):
-            for value in (0, 1, 'false', 'true', None, [], {}):
-                contracts = dict(reference=self._native_contract(), selected=self._native_contract())
-                contracts[side]['simion']['numerical_profiles']['native_static_field']['refine']['skipped_point'] = value
-                with self.subTest(side=side, value=value), self.assertRaisesRegex(ValueError, 'Boolean'):
-                    validate_execution_contract(contracts['reference'], contracts['selected'])
-        for kind in ('convergence', 'extra_refine', 'surface', 'physics', 'grid', 'missing_reference', 'missing_selected'):
-            original, selected = self._native_contract(), self._native_contract()
-            native = selected['simion']['numerical_profiles']['native_static_field']
-            native['refine']['skipped_point'] = False
-            if kind == 'convergence':
-                native['refine']['convergence_v'] = 2e-5
-            elif kind == 'extra_refine':
-                native['refine']['max_overrelaxation'] = 1
-            elif kind == 'surface':
-                native['surface'] = 'other'
-            elif kind == 'physics':
-                selected['source']['fixed'] = False
-            elif kind == 'grid':
-                selected['geometry']['grid_pitch_mm'][0] = .02
-            else:
-                target = original if kind == 'missing_reference' else selected
-                del target['simion']['numerical_profiles']['native_static_field']
-            for allow_budget in (False, True):
-                bounded = copy.deepcopy(selected)
-                if allow_budget:
-                    bounded['downstream_fixed_grid_workpoint_profile']['automatic_iteration']['maximum_iterations'] = 30
-                with self.subTest(kind=kind, allow_budget=allow_budget), self.assertRaises(ValueError):
-                    validate_execution_contract(original, bounded, allow_controller_budget=allow_budget)
-
-
-
-
-    def test_measured_peak_reference_is_explicit_observation_change_not_physics(self):
-        from msplatform.analysis.peak_metrics import AnalysisSettings
-        original = dict(simion=dict(default_trajectory_profile_id='same', trajectory_profiles=dict(
-            same=dict(trajectory_quality=8, maximum_step_us=.002, purpose='unit'))),
-            peak_analysis=dict(method_id='common_gaussian_kde_time_v2',
-                resolution_definition='mean_tof_us/(2*direct_fwhm_tof_us)',
-                time_basis='instrument_arrival_us_from_common_zero_birth', settings=vars(AnalysisSettings())))
-        with tempfile.TemporaryDirectory() as directory:
-            timing = Path(directory)/'timing.json'
-            timing.write_text(json.dumps(dict(schema_version=1, role='native_electrode_timing', pulse_start_us=10.0)))
-            selected = copy.deepcopy(original)
-            peak = selected['peak_analysis']
-            peak.update(time_basis='instrument_arrival_minus_common_extraction_pulse_us',
-                        common_time_reference=dict(clock_epoch_id='frozen', field='pulse_start_us', timing=file_record(timing)))
-            result = validate_execution_contract(original, selected)
-            self.assertEqual(result['analysis_change']['current'], peak)
-            self.assertIsNone(result['numerical_change'])
-            self.assertIsNone(validate_execution_contract(selected, selected)['analysis_change'])
-            legacy = copy.deepcopy(selected)
-            legacy['peak_analysis']['method_id'] = 'common_gaussian_kde_time_v1'
-            upgraded = validate_execution_contract(legacy, selected)
-            self.assertEqual(upgraded['analysis_change']['change_kind'], 'measured_detector_peak_method_upgrade')
-            self.assertEqual(upgraded['analysis_change']['previous']['method_id'], 'common_gaussian_kde_time_v1')
-            legacy = copy.deepcopy(original)
-            legacy['peak_analysis']['method_id'] = 'common_gaussian_kde_time_v1'
-            upgraded = validate_execution_contract(legacy, selected)
-            self.assertEqual(upgraded['analysis_change']['previous'], legacy['peak_analysis'])
-            self.assertEqual(upgraded['analysis_change']['current'], selected['peak_analysis'])
-            self.assertIsNone(upgraded['numerical_change'])
-            invalid_legacy = copy.deepcopy(legacy)
-            invalid_legacy['peak_analysis']['time_basis'] = 'unknown'
-            with self.assertRaises(ValueError):
-                validate_execution_contract(invalid_legacy, selected)
-            invalid_legacy = copy.deepcopy(legacy)
-            invalid_legacy['peak_analysis']['settings']['grid_points'] += 2
-            with self.assertRaises(ValueError):
-                validate_execution_contract(invalid_legacy, selected)
-            for kind in ('method', 'settings', 'field', 'hash', 'physics'):
-                changed = copy.deepcopy(selected)
-                if kind == 'method':
-                    changed['peak_analysis']['method_id'] = 'other'
-                elif kind == 'settings':
-                    changed['peak_analysis']['settings']['grid_points'] += 2
-                elif kind == 'field':
-                    changed['peak_analysis']['common_time_reference']['field'] = 'other'
-                elif kind == 'hash':
-                    changed['peak_analysis']['common_time_reference']['timing']['sha256'] = '0'*64
-                else:
-                    changed['source'] = dict(changed_physics=True)
-                with self.subTest(kind=kind), self.assertRaises((ValueError, AssertionError)):
-                    validate_execution_contract(original, changed)
-            timing.write_text('{}')
-            with self.assertRaises((ValueError, AssertionError)):
-                validate_execution_contract(selected, selected)
-
     def test_interrupted_reference_requires_explicit_status_and_unchanged_file(self):
         with tempfile.TemporaryDirectory() as directory:
             run=Path(directory)

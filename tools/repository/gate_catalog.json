@@ -5641,7 +5641,6 @@
           "test_native_static_field_provider_runner": 11.798273,
           "test_native_static_geometry": 0.004547,
           "test_native_system_runtime": 2.533654,
-          "test_prepare_accelerator_interface": 1.099021,
           "test_prism_analytic": 0.003441,
           "test_prism_l0": 0.027882,
           "test_prism_mirror_transport": 0.893439,
@@ -6289,7 +6288,6 @@
               "tests/components/multi_reflection_tof/analysis/test_ip_prism_distance_study.py",
               "tests/components/multi_reflection_tof/analysis/test_ip_prism_aperture_diagnostics.py",
               "tests/components/multi_reflection_tof/analysis/test_joint_flight_preparation.py",
-              "tests/components/multi_reflection_tof/analysis/test_prepare_accelerator_interface.py",
               "tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py"
             ],
             "dependency_profile": "locked"

@@ -527,7 +527,9 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         original = json.loads(contract_path.read_text())
         original["simion"].update(default_trajectory_profile_id="fixture",
             trajectory_profiles=dict(fixture=dict(trajectory_quality=3, maximum_step_us=.002, purpose="fixture")))
-        original["peak_analysis"] = dict(method_id="common_gaussian_kde_time_v2",
+        original["simion"]["numerical_profiles"] = dict(native_static_field=dict(refine=dict(
+            convergence_v=1e-5, skipped_point=False)))
+        original["peak_analysis"] = dict(method_id="common_gaussian_kde_time_v1",
             resolution_definition="mean_tof_us/(2*direct_fwhm_tof_us)",
             time_basis="instrument_arrival_us_from_common_zero_birth", settings=vars(AnalysisSettings()))
         contract_path.write_text(json.dumps(original))
@@ -541,15 +543,22 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         timing = self.root / "native_timing.json"
         timing.write_text(json.dumps(dict(schema_version=1, role="native_electrode_timing", pulse_start_us=7500)))
         replacement = copy.deepcopy(original)
-        replacement["peak_analysis"].update(time_basis="instrument_arrival_minus_common_extraction_pulse_us",
+        replacement["peak_analysis"].update(method_id="common_gaussian_kde_time_v2",
+            time_basis="instrument_arrival_minus_common_extraction_pulse_us",
             common_time_reference=dict(clock_epoch_id=source["clock_epoch_id"], timing=file_record(timing), field="pulse_start_us"))
         authored = self.root / "analysis_contract.json"
-        for mode in ("physics", "recording", "settings", "timing_identity"):
+        for mode in ("physics", "recording", "step", "refine", "refine_equal_integer", "settings", "timing_identity"):
             changed = copy.deepcopy(replacement)
             if mode == "physics":
                 changed["coordinate_system"]["frame_id"] = "wrong"
             elif mode == "recording":
                 changed["simion"]["trajectory_recording"]["interval_us"] *= 2
+            elif mode == "step":
+                changed["simion"]["trajectory_profiles"]["fixture"]["maximum_step_us"] *= 2
+            elif mode == "refine":
+                changed["simion"]["numerical_profiles"]["native_static_field"]["refine"]["skipped_point"] = True
+            elif mode == "refine_equal_integer":
+                changed["simion"]["numerical_profiles"]["native_static_field"]["refine"]["skipped_point"] = 0
             elif mode == "settings":
                 changed["peak_analysis"]["settings"]["grid_points"] += 2
             else:
@@ -558,21 +567,61 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
             with self.subTest(mode=mode), self.assertRaises((ValueError, AssertionError)):
                 analyze_recorded_joint_flight(self.preparation, self.log, self.output, analysis_contract=authored)
             self.assertFalse(self.output.exists())
+        for key, section, bad_value, message in (
+            ("skipped_point", "numerical_profiles", 0, "skipped_point must be Boolean"),
+            ("maximum_step_us", "trajectory_profiles", True, "must be a numeric integration bound"),
+            ("time_basis", "peak_analysis", "unknown", "must retain the declared method, time basis and settings"),
+        ):
+            old, requested = copy.deepcopy((original, replacement))
+            if section == "peak_analysis":
+                old[section][key] = bad_value
+            else:
+                for value in (old, requested):
+                    profiles = value["simion"][section]
+                    authority = profiles["native_static_field"]["refine"] if key == "skipped_point" else profiles["fixture"]
+                    authority[key] = bad_value
+            contract_path.write_text(json.dumps(old))
+            self.prepared["trajectory_contract"] = file_record(contract_path)
+            self.preparation.write_text(json.dumps(self.prepared))
+            authored.write_text(json.dumps(requested))
+            with self.subTest(invalid_authority=key), self.assertRaisesRegex(ValueError, message):
+                analyze_recorded_joint_flight(self.preparation, self.log, self.output, analysis_contract=authored)
+            self.assertFalse(self.output.exists())
+        contract_path.write_bytes(before[contract_path])
+        self.prepared["trajectory_contract"] = file_record(contract_path)
+        self.preparation.write_bytes(before[self.preparation])
         authored.write_text(json.dumps(replacement))
+        # Initialize Windows dependency platform/font discovery before auditing analysis.
+        import platform
+        from matplotlib import font_manager
+        platform.machine()
+        font_manager.findfont("DejaVu Sans")
         # Offline analysis uses explicit producer/input records, with no process.
         with patch("subprocess.run", side_effect=AssertionError("Offline analysis must not spawn processes")):
             result = analyze_recorded_joint_flight(self.preparation, self.log, self.output, analysis_contract=authored)
         self.assertEqual(result["counts"]["mother_source"], 3)
+        self.assertEqual(result["analysis_contract_provenance"]["change"]["change_kind"],
+                         "measured_detector_peak_method_upgrade")
         self.assertEqual(result["analysis_contract_provenance"]["contract"], file_record(authored))
         self.assertEqual(result["analysis_contract_provenance"]["original_trajectory_contract"], self.prepared["trajectory_contract"])
         self.assertEqual(result["detector_peak"]["common_time_reference"]["resolved_pulse_start_us"], 7500)
         self.assertTrue(all(p.read_bytes() == content for p, content in before.items()))
-        # Relative timing records belong to the author's contract directory,
-        # independently of the process working directory.
+        # A current method can also shift its time reference without being upgraded.
+        # Relative timing records belong to the author's contract directory.
+        original["peak_analysis"]["method_id"] = "common_gaussian_kde_time_v2"
+        contract_path.write_text(json.dumps(original))
+        self.prepared["trajectory_contract"] = file_record(contract_path)
+        self.preparation.write_text(json.dumps(self.prepared))
+        before.update({p: p.read_bytes() for p in (self.preparation, contract_path)})
         replacement["peak_analysis"]["common_time_reference"]["timing"]["path"] = timing.name
         authored.write_text(json.dumps(replacement))
-        relative = analyze_recorded_joint_flight(self.preparation, self.log,
-            self.root / "relative_timing_analysis", analysis_contract=authored)
+        relative_output = self.root / "relative_timing_analysis"
+        self.assertEqual(main(["--preparation", str(self.preparation), "--log", str(self.log),
+                               "--output", str(relative_output), "--analysis-contract", str(authored),
+                               "--historical-log-read-only"]), 0)
+        relative = json.loads((relative_output / "diagnostics_receipt.json").read_text())
+        self.assertEqual(relative["analysis_contract_provenance"]["change"]["change_kind"],
+                         "measured_detector_common_pulse_reference")
         self.assertEqual(relative["counts"], result["counts"])
         self.assertEqual(relative["detector_peak"]["common_time_reference"]["resolved_pulse_start_us"], 7500)
         self.assertTrue(all(p.read_bytes() == content for p, content in before.items()))
