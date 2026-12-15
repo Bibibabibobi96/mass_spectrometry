@@ -2409,8 +2409,8 @@ exit ([int]$env:CI_FIXTURE_EXIT)
                 self.assertIn("run: python -m pip install --disable-pip-version-check --no-deps .\n", step)
                 self.assertNotIn("        if:", step, "stdlib planning also requires the checkout package")
                 self.assertNotIn("PYTHONPATH", step)
-                self.assertEqual(sum("-r requirements-lock.txt" in item for item in steps), 1)
-        self.assertIn("if: steps.scope.outputs.dependency_profile == 'locked'", jobs[0])
+                lock, = [item for item in steps if "-r requirements-lock.txt" in item]
+                self.assertIn("if: steps.scope.outputs.dependency_profile == 'locked'", lock)
 
     def test_ci_temp_setup_gives_python_canonical_fixture_paths(self) -> None:
         workflow = LIGHTWEIGHT_WORKFLOW.read_text(encoding="utf-8")

@@ -17,9 +17,6 @@ from msplatform.inputs import rf_mass_filter_l1 as inputs
 from msplatform.compute.rf_mass_filter_l1 import calculate_ideal_rf_mass_filter, calculate_ideal_rf_mass_filter_analysis
 from msplatform.execution.owner import recover_store_stage
 from tests.components.rf_multipole_ion_optics.analysis import test_mass_filter_l1 as l1_fixture
-from tests.components.rf_multipole_ion_optics.analysis.test_rf_store_worker_lifecycle import (
-    publish_empty_recovery_fixture,
-)
 
 
 def _scan(context, *, baseline_path, resolved_path, mode_path, source_path, run_id, artifact_store):
@@ -247,24 +244,6 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
                 self.assertEqual((recovered['stage']['state'], recovered['stage_recovered']), ('failed', True))
                 repeated = recover()
                 self.assertEqual((repeated['stage']['state'], repeated['stage_recovered']), ('failed', False))
-
-
-
-    def test_ready_resume_revalidates_store_payload_without_republication(self):
-        with tempfile.TemporaryDirectory(prefix='rf-l1-resume-') as directory:
-            root = Path(directory)
-            store = ArtifactStore(root / 'store')
-            context = ExecutionContext(workspace=root / 'workspace', python_executable=Path(sys.executable),
-                powershell_executable=Path(shutil.which('pwsh')), tools={},
-                host_state_path=root / 'host.sqlite3', policy_path=resource_path('host_resource_policy.json'))
-            run_id = '20261127_160003__test__python__rf-resume'
-            asset, data = publish_empty_recovery_fixture(context, store, run_id, 'mass_filter_reference')
-            result = recover_store_stage(None, artifact_store=store, stage_asset_id=asset, project='rf_multipole_ion_optics', modes={'mass_filter_reference'})
-            self.assertEqual((result['stage']['state'], result['stage_recovered']), ('ready', False))
-            data.write_bytes(b'changed')
-            with self.assertRaises(ValueError):
-                recover_store_stage(None, artifact_store=store, stage_asset_id=asset, project='rf_multipole_ion_optics', modes={'mass_filter_reference'})
-
     def test_historical_parent_handles_remain_held(self):
         from msplatform.execution.manifest_publication import build_run_manifest
         with tempfile.TemporaryDirectory(prefix='rf-l1-history-') as directory:

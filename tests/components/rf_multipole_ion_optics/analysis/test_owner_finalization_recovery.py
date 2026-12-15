@@ -34,11 +34,15 @@ class OwnerFinalizationRecoveryTests(RfStoreWorkerFixture):
         repeated = subprocess.run(command, cwd=self.root, env=environment, capture_output=True,
             text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
         self.assertEqual(repeated.returncode, 0, repeated.stdout + repeated.stderr)
+        for accepted in (first, repeated):
+            result = json.loads(accepted.stdout)
+            self.assertEqual((result["stage"]["state"], result["stage_recovered"]), ("ready", False))
         self.assertEqual(data.read_bytes(), before)
         data.write_bytes(b"tampered")
         rejected = subprocess.run(command, cwd=self.root, env=environment, capture_output=True,
             text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
-        self.assertNotEqual(rejected.returncode, 0)
+        self.assertEqual(rejected.returncode, 2, rejected.stdout + rejected.stderr)
+        self.assertIn("published asset is incomplete or modified", rejected.stderr)
 
 
 if __name__ == "__main__":
