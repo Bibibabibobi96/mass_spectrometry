@@ -1839,7 +1839,7 @@ foreach ($entry in $invalid) {
                 self.assertEqual(len(modules), len(set(modules)))
                 self.assertTrue(all(row['dependency_profile'] == route['dependency_profile'] for row in rows))
 
-    def test_native_plan_mapping_keeps_missing_unknown_and_renamed_source_conservative(self):
+    def test_native_plan_mapping_keeps_missing_unknown_type_changed_and_renamed_source_conservative(self):
         source = 'src/msplatform/adapters/simion/native_plans.py'
         route = next(row for row in self.routes if row['stage'] == 'instrument_assembly')
         dependency = next(row for row in route['test_selection']['dependencies']
@@ -1868,6 +1868,7 @@ $route=(Get-Content {quote(ROUTE_TABLE)} -Raw|ConvertFrom-Json -Depth 64).routes
 $root={quote(root)};$source={quote(source)}
 $parameters=@{{Route=$route;KnownTestRoots=@('tests/assembly/','tests/execution/');RepoRoot=$root}}
 $result=@{{known=@((Get-GateChangedTests @parameters -ChangedPaths @($source)).Modules)}}
+$result.type_changed=$null-eq(Get-GateChangedTests @parameters -ChangedPaths @($source) -ChangedStatus @{{$source='T'}})
 $result.unknown=$null-eq(Get-GateChangedTests @parameters -ChangedPaths @('src/msplatform/workflows/future.py'))
 Remove-Item -LiteralPath (Join-Path $root $source)
 $result.deleted=$null-eq(Get-GateChangedTests @parameters -ChangedPaths @($source))
@@ -1880,9 +1881,8 @@ $result|ConvertTo-Json -Compress
             self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
             result = json.loads(process.stdout)
             self.assertEqual(set(result['known']), expected)
-            # Outside test roots an unknown/deleted authority returns no narrow
-            # selection; the normal planner then retains the complete owner.
-            for name in ('unknown', 'deleted', 'renamed'):
+            # No narrow mapping for unknown paths or removed/type-changed authorities.
+            for name in ('unknown', 'deleted', 'type_changed', 'renamed'):
                 self.assertTrue(result[name])
             self.assertEqual(set(result['full']), paths)
 
@@ -2596,9 +2596,13 @@ exit ([int]$env:CI_FIXTURE_EXIT)
                     for parameter in parameters
                     for module in row["command"].get("parameters", {}).get(parameter, [])]
 
+        fixture_root = "tests/contracts/test_support/"
+        tracing = fixture_root + "tracing_recovery_store_fixture.py"
+        unknown = fixture_root + "unknown_fixture.py"
+        self.prepare_path_plans([fixture_root + name for name in ("__init__.py", "source_copy.py")] + [tracing, unknown])
         for filename in ("__init__.py", "source_copy.py"):
             with self.subTest(fixture=filename):
-                request, _ = self.plan("-ChangedPath", "tests/contracts/test_support/" + filename)
+                request, _ = self.plan("-ChangedPath", fixture_root + filename)
                 for owner, modules in expected.items():
                     if filename == "source_copy.py" and owner == "instrument_assembly":
                         modules = ["tests.execution.test_dependencies"]
@@ -2611,7 +2615,12 @@ exit ([int]$env:CI_FIXTURE_EXIT)
                 self.assertEqual(ip["command"]["arguments"][2:],
                                  ["discover", "-s", "tests/components/ion_processor", "-p", "test_*.py"])
 
-        request, _ = self.plan("-ChangedPath", "tests/contracts/test_support/unknown_fixture.py")
+        request, _ = self.plan("-ChangedPath", tracing)
+        tests = [contract_test_path(value) for row in request["stages"]
+                 for value in _explicit_test_module_arguments(row["command"])]
+        self.assertCountEqual(tests, ["tests/contracts/test_tracing_recovery_protection.py",
+                                     "tests/execution/test_tracing_ready_guard.py"])
+        request, _ = self.plan("-ChangedPath", unknown)
         for owner in expected:
             full, _ = self.plan("-Scope", "Owner", "-Owner", owner)
             modules = selected_modules(request, owner)

@@ -1205,6 +1205,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "tests/contracts/test_support/tracing_recovery_store_fixture.py", "reason": "tracing_recovery_store_fixture_changed"}],
+            "modules": ["tests/contracts/test_tracing_recovery_protection.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/results/historical_flight.py", "reason": "historical_only_flight_request_decoding_changed"}],
             "modules": ["tests/contracts/test_historical_flight.py", "tests/contracts/test_recorded_birth_v12.py"],
             "dependency_profile": "locked"
@@ -4818,6 +4823,11 @@
               "tests/contracts/test_simion_field_action.py",
               "tests/contracts/test_reflectron_compensation_analysis.py"
             ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "tests/contracts/test_support/tracing_recovery_store_fixture.py", "reason": "tracing_recovery_store_fixture_changed"}],
+            "modules": ["tests/execution/test_tracing_ready_guard.py"],
             "dependency_profile": "locked"
           },
           {

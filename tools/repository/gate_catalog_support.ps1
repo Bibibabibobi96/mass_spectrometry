@@ -502,9 +502,9 @@ function Get-GateChangedTests {
     $directConsumers = -not $FullScope -and $PythonExe -and $Route.stage -ceq 'machine_contracts'
     $dependencies = ($selection.PSObject.Properties['dependencies'])?.Value
     if (-not $FullScope -and ($directConsumers -or $dependencies)) {
-        # Deleted authorities need the full-owner fallback, not stale mappings.
+        # Removed or type-changed authorities cannot certify a narrow mapping.
         $existing = @($ChangedPaths | Where-Object {
-            Test-Path -LiteralPath (Join-Path $RepoRoot $_) -PathType Leaf
+            $ChangedStatus[$_] -notin @('D','T') -and (Test-Path -LiteralPath (Join-Path $RepoRoot $_) -PathType Leaf)
         })
         foreach ($dependency in $dependencies) {
             $matched = (Get-ChangedRouteReason -Route $dependency -Paths $existing -CollectPaths).Paths
