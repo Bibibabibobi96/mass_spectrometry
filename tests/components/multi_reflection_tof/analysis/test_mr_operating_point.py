@@ -373,7 +373,8 @@ class OperatingPointTests(unittest.TestCase):
 
             def drift(_store, work, previous, *, run_id, request_run_id):
                 calls.append(('drift', request_run_id))
-                (work / 'drift_period.json').write_text(json.dumps({'response_run': 'synthetic-response'}),
+                (work / 'drift_period.json').write_text(json.dumps({'response_run': 'synthetic-response',
+                                                                   'reference_particle_id': 1}),
                                                         encoding='utf-8')
                 return publish_workpoint(store, work, design, Step.DRIFT_PERIOD, previous, run_id=run_id,
                                          required_assets=(assets[2],), request_run_id=request_run_id)
@@ -448,14 +449,15 @@ class OperatingPointTests(unittest.TestCase):
                                      approved_native=True, source_revision=revision)
 
                 def prism_point(step, previous):
-                    calls.append((step.value, contract_c))
+                    contract = json.loads((store.inspect_run(previous.run_id) / 'summary.json').read_bytes())['request_run_id']
+                    calls.append((step.value, contract))
                     run, work = store.begin_run(scope='mrtof', operation='operating-point')
                     with store.run_writer(run):
                         store.mark_running(run)
                         row = dict(trajectory={}, qualification='measured_only', targets={}, tolerances=None)
                         (work / f'{step.value}.json').write_text(json.dumps(row), encoding='utf-8')
                         return publish_workpoint(store, work, design, step, previous, run_id=run,
-                                                 required_assets=(assets[2],), request_run_id=contract_c)
+                                                 required_assets=(assets[2],), request_run_id=contract)
 
                 calls.clear()
                 before = store.list_runs(scope='mrtof')
@@ -557,6 +559,57 @@ class OperatingPointTests(unittest.TestCase):
                     self.assertEqual(fit.call_args.kwargs['first_prism'].run_id, first['run_id'])
                 self.assertEqual({name: (publication / name).read_bytes() for name in frozen_names}, frozen)
                 self.assertEqual(len(store.list_runs(scope='mrtof', operation='operating-request')), 4)
+
+                # One fresh author, no stage window. Keep actual Store publications and cold reads.
+                from types import SimpleNamespace
+
+                def stripe_inputs(held, owner, run):
+                    parent = held.enter_context(hold_published_workpoint(owner, run))
+                    return SimpleNamespace(parent=parent, model={}, numerics={}, seed=(-200., 250.))
+
+                stripe_trial = dict(trajectory={}, trajectory_asset_id=assets[2], field_assets=[],
+                    stripe_biases_v=[-200., 250.], observation=dict(Stripe_slow_turn_y_minus_L_mm=.05,
+                    Stripe_target_phase_y_minus_origin_mm=-.05,
+                    first_slow_turn_signature=dict(status='observed', phase_key={'direction_z': -1})))
+                detector = dict(trajectory={}, trajectory_asset_id=assets[2], incident_plane_tof_slope_us_per_mm=.06)
+                full = replace(author('full'), detector_fit=dict(te1_coordinate=0., half_span_mm=.1,
+                                                                 incident_plane_offset_mm=.5))
+                calls.clear()
+                with (
+                    patch.object(operating, 'hold_first_prism_trajectory', return_value=(object(), assets[2])),
+                    patch.object(operating, '_check_prism_result_policy'),
+                    patch.object(operating, '_check_fitted_transport'),
+                    patch.object(fields, 'trace_prism_transport',
+                                 side_effect=lambda _context, *, drift, **_: prism_point(Step.FIRST_PRISM, drift)),
+                    patch.object(fields, 'fit_prism_transport',
+                                 side_effect=lambda _context, *, first_prism, **_: prism_point(Step.SECOND_PRISM, first_prism)),
+                    patch.object(operating, '_hold_stripe_inputs', side_effect=stripe_inputs),
+                    patch.object(operating, '_select_stripe_trial', return_value=stripe_trial) as select,
+                    patch.object(operating, '_check_stripe_trial', return_value=(stripe_trial, object())),
+                    patch.object(operating, 'measure_detector_focus', return_value=detector) as measure,
+                    patch.object(operating, '_read_prism_particle_data'),
+                    patch.object(operating, '_read_detector_trial', side_effect=lambda *a, **k: (dict(detector), object())),
+                ):
+                    end = submit(full)
+                    contract = calls[0][1]
+                    chain = []
+                    current = end['run_id']
+                    while current:
+                        summary = json.loads((store.inspect_run(current) / 'summary.json').read_bytes())
+                        self.assertEqual(summary['request_run_id'], contract)
+                        chain.append(Step(summary['step']))
+                        current = summary['previous_run_id']
+                    self.assertEqual(chain[::-1], [step for step in Step if step is not Step.DETECTOR_FOCUS])
+                    cold = ArtifactStore(root / 'store')
+                    before = cold.list_runs()
+                    calls.clear()
+                    for same in (full, MrOperatingPointRequest(resume=contract)):
+                        self.assertEqual(calculate(same, context=context, artifact_store=cold,
+                            approved_native=True, source_revision=revision), end)
+                    self.assertEqual(cold.list_runs(), before)
+                    self.assertEqual(calls, [])
+                    select.assert_called_once()
+                    measure.assert_called_once()
 
                 with hold_published_workpoint(store, b_by_step['mirror']) as parent:
                     fork, work = store.begin_run(scope='mrtof', operation='operating-point')
