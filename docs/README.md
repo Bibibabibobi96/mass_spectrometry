@@ -5,15 +5,16 @@
 
 ## 全仓规则与操作
 
-新的参考链按职责从[文档索引](index.md)进入：配方/tracing、ArtifactStore 与架构迁移验收分别维护。
-
 | 问题 | 唯一正文 |
 |---|---|
+| 安装后如何运行参考追踪、查看粒子结果 | [粒子追踪](TRACING.md) |
+| 如何复用已封存产物、判断失败后能否恢复 | [ArtifactStore](ARTIFACT_STORE.md) |
+| D 轮哪些能力已验证、哪些仍待验收 | [架构迁移记录](development/architecture-migration.md) |
 | 项目、变体、实例和组装怎样划分，文件放哪里 | [仓库架构与知识权威](REPOSITORY_ARCHITECTURE.md) |
 | 端口、位姿、组件接口、源、时钟、驱动与组装语义 | [连接与组装架构](COMPONENT_CONNECTION_ARCHITECTURE.md) |
 | 运行、缓存、产物保留、历史与资料归档 | [生命周期](LIFECYCLE.md) |
 | 环境、启动、软件验证与科学证据、Git及完成标准 | [操作指南](OPERATIONS.md) |
-| 编码、合同、配置分层、进程、性能与测试 | [开发标准阅读导航](DEVELOPMENT_STANDARDS.md#阅读导航) |
+| 怎样修改代码、判断职责和选择验证范围 | [开发标准](DEVELOPMENT_STANDARDS.md#阅读导航)、[独立性验收](REPOSITORY_ARCHITECTURE.md#可安装科学核心与迁移边界)、[门禁成本](DEVELOPMENT_STANDARDS.md#软件验证的职责与触发成本) |
 | 科学图形的追溯、标注与展示 | [绘图标准](PLOTTING_STANDARDS.md) |
 | 平台使命和跨项目建设顺序 | [愿景](VISION.md)、[路线图](ROADMAP.md) |
 | Agent执行行为与权限 | [AGENTS](../AGENTS.md)，不替代上述项目知识 |

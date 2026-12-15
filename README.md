@@ -9,15 +9,10 @@ Mass Spectrometer Design and Simulation Platform
 
 ## 开始任务
 
-1. Agent先读[执行规则](AGENTS.md)，再从下表选择项目或[组装入口](docs/ASSEMBLY.md)。
-2. 项目任务读目标README和`docs/PROJECT.md`；组装任务读`docs/INTEGRATION.md`，确认能力、资格、限制和开放动作。
-   公共工具任务从[公共机制](docs/REPOSITORY_OPERATIONS.md)进入最近的实现说明，不创建占位PROJECT。
-3. 按[文档任务目录](docs/README.md)选择本次需要的理论、操作或规范；修改或审查代码先读
-   [开发标准阅读导航](docs/DEVELOPMENT_STANDARDS.md#阅读导航)。
-4. 创建文件、运行或归档前查[生命周期](docs/LIFECYCLE.md)，执行与提交前查[操作指南](docs/OPERATIONS.md)。
-
-项目入口和状态页提供最少阅读路径，不要求通读全部理论、软件手册或历史。
-涉及已有结果的物理解释时，仍须读取相关模型的假设与适用域。
+1. Agent 先读[执行规则](AGENTS.md)。项目任务从下表进入 README 和 `docs/PROJECT.md`，
+   组装任务查[集成状态](docs/INTEGRATION.md)，公共工具查[公共机制](docs/REPOSITORY_OPERATIONS.md)。
+2. 解释结果先确认模型假设与适用域；修改或审查代码先读[开发标准](docs/DEVELOPMENT_STANDARDS.md#阅读导航)。
+3. 创建文件、运行或归档前查[生命周期](docs/LIFECYCLE.md)，执行与提交前查[操作指南](docs/OPERATIONS.md)。
 
 ## 项目导航
 
@@ -37,27 +32,20 @@ Mass Spectrometer Design and Simulation Platform
 
 ## 按问题查阅
 
-安装后的参考运行见[粒子 tracing](docs/TRACING.md)。正离子、负离子及电子的公共参考物种合同、
-原生后端的支持范围和当前验收证据见[架构迁移记录](docs/development/architecture-migration.md)。
-两项普通研究使用同一个 `calculate_many` 与 `msplatform run-batch`，详见
-[电场响应](research/reference_field_response/README.md)和[注入速度与飞行时长](research/reference_injection_velocity/README.md)。
-
-新整机模拟使用[联合连续模拟](docs/ASSEMBLY.md#联合连续模拟)：粒子从原始出生事件连续传播，
-不在组件边界重新释放。独立粒子批及失败恢复不构成另一种模拟方式。
-
 | 要解决的问题 | 入口 |
 |---|---|
-| 选择部件、配置实例、组装和联合研究 | [组装入口](docs/ASSEMBLY.md)、[当前集成状态](docs/INTEGRATION.md) |
+| 安装后运行单项计算，读取或复用结果 | [粒子追踪](docs/TRACING.md)、[产物库](docs/ARTIFACT_STORE.md) |
+| 用 `calculate_many` 或 `msplatform run-batch` 做研究 | [电场响应](research/reference_field_response/README.md)、[注入速度与飞行时长](research/reference_injection_velocity/README.md) |
+| 配置实例、跨部件连续追踪 | [组装入口](docs/ASSEMBLY.md)、[联合连续模拟](docs/ASSEMBLY.md#联合连续模拟) |
+| 核对物种、原生后端与 D 轮验收证据 | [架构迁移记录](docs/development/architecture-migration.md) |
 | 文件放哪里、项目怎样划分、谁拥有知识 | [仓库架构](docs/REPOSITORY_ARCHITECTURE.md) |
 | 查理论、验证方法、软件操作、规范或参考资料 | [文档任务目录](docs/README.md) |
-| 查公共API、运行机制和机器合同 | [公共机制导航](docs/REPOSITORY_OPERATIONS.md) |
 | 查长期目标和建设顺序 | [愿景](docs/VISION.md)、[路线图](docs/ROADMAP.md) |
 | 追溯已完成全仓审计 | [审计索引](docs/AUDITS.md)；项目历史从所属README进入 |
 
 ## 工具链与执行入口
 
-版本、启动方式、连接生命周期及验证层级只在[操作指南](docs/OPERATIONS.md#工具链与执行入口)维护。
-本页保留此路由，便于从既有入口进入唯一权威。
+版本、启动方式、连接生命周期及验证层级见[操作指南](docs/OPERATIONS.md#工具链与执行入口)。
 
 ## 维护文档
 
