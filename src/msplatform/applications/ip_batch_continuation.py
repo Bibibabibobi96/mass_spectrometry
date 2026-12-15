@@ -41,16 +41,17 @@ def validate_continuation_science(run: Path, predecessor: Path) -> tuple[dict, d
         raise ValueError("IP predecessor must be an explicit terminal functional run")
     verify_record("predecessor run config", manifest["run_config"], base_dir=predecessor)
     records = list(manifest.get("inputs", {}).values()) + list(manifest.get("outputs", []))
-    def bound(relative: str) -> Path:
+    def bound(relative: str) -> tuple[Path, dict]:
         path = (predecessor / relative).resolve()
         matches = [record for record in records if record_path(record, base_dir=predecessor) == path]
         if len(matches) != 1:
             raise ValueError("IP predecessor must uniquely bind " + relative)
         verify_record("IP predecessor " + relative, matches[0], base_dir=predecessor)
-        return path
+        return path, matches[0]
     bound(ip_continuation.IP_FLIGHT_COMPLETION)
     ip_continuation.require_resumable_ip_flight(predecessor)
-    prior = _read(bound("inputs/resolved_model.json"))
+    model_path, _ = bound("inputs/resolved_model.json")
+    prior = _read(model_path)
     current = _read(run / "inputs/resolved_model.json")
     require_independent_ip_release(prior)
     require_independent_ip_release(current)
@@ -60,8 +61,8 @@ def validate_continuation_science(run: Path, predecessor: Path) -> tuple[dict, d
     if frozen_release_states(predecessor, prior) != frozen_release_states(run, current):
         raise ValueError("IP predecessor frozen particle states differ")
     for name in ("processor.gem", "runtime.lua", "collision_hs1.lua", "gas_field.lua", "collision_hs1_gas.lua", "native_drive.lua", "simion_rf_drive.lua", "voltage_waveforms.lua", "extraction_force_audit.lua", "processor.fly2", "source_states.lua"):
-        previous = bound("simion/" + name)
-        if file_sha256(previous) != file_sha256(run / "simion" / name):
+        _, previous = bound("simion/" + name)
+        if str(previous["sha256"]).upper() != file_sha256(run / "simion" / name):
             raise ValueError("IP predecessor native input differs: " + name)
     profile_path = predecessor.resolve() / ip_frozen_runtime.RUNTIME_PROFILE_PATH
     if profile_path.resolve() != profile_path:

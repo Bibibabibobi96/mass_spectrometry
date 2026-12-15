@@ -467,6 +467,9 @@ if(@($result.pending).Count-ne1-or$result.pending[0].scheduler_batch.index-ne2-o
             target = parent / "simion" / name
             original = target.read_bytes()
             try:
+                target.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+                with self.subTest(tampered=name), self.assertRaisesRegex(AssertionError, "manifest IP predecessor .* SHA-256 changed"):
+                    continuation.validate_continuation_science(fixture.run, parent)
                 target.unlink()
                 with self.subTest(missing=name), self.assertRaisesRegex(AssertionError, "manifest IP predecessor .* is missing"):
                     continuation.validate_continuation_science(fixture.run, parent)
