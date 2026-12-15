@@ -203,23 +203,6 @@ def _runtime_profile(project: Path) -> tuple[Path, dict[str, Any]]:
     return path, profile
 
 
-def _guard_terminal_manifest(stack: ExitStack, manifest: Path) -> dict[str, Any]:
-    record = file_record(manifest.resolve(strict=True), "required_evidence")
-    stack.enter_context(
-        guarded_file_identity(manifest, expected_bytes=record["bytes"], expected_sha256=record["sha256"])
-    )
-    require_completed_terminal_publication(manifest)
-    document = _read(manifest)
-    if (
-        document.get("project") != "ion_processor"
-        or document.get("mode") != MODE
-        or document.get("run_id") != manifest.parent.name
-        or document.get("status") not in {"success", "failed"}
-    ):
-        raise ValueError("IP source must be an explicit terminal native functional run")
-    return record
-
-
 def _field_store_owner(store: Any, manifest: Path):
     """Resolve only the explicitly recorded Store owner, without reading payload."""
     manifest = manifest.resolve()
@@ -255,10 +238,25 @@ def _guard_native_field_metadata(stack: ExitStack, store: Any, manifest: Path):
                 or str(known["sha256"]).upper() != str(record["sha256"]).upper()):
             raise ValueError("IP native field record differs from its sealed Store identity")
         return path
-    record = file_record(manifest, "required_evidence")
-    sealed_member(record)
-    _guard_terminal_manifest(stack, manifest)
+    known = sealed.get(manifest.relative_to(asset).as_posix()) or {}
+    record = dict(path=str(manifest), exists=True, bytes=known.get("bytes"),
+                  sha256=str(known.get("sha256", "")).upper(), retention_role="required_evidence")
+    try:
+        validate_file_record(record, "IP native field Store manifest")
+        stack.enter_context(
+            guarded_file_identity(manifest, expected_bytes=record["bytes"], expected_sha256=record["sha256"])
+        )
+    except ValueError as exc:
+        raise ValueError("IP native field record differs from its sealed Store identity") from exc
+    require_completed_terminal_publication(manifest)
     document = _read(manifest)
+    if (
+        document.get("project") != "ion_processor"
+        or document.get("mode") != MODE
+        or document.get("run_id") != manifest.parent.name
+        or document.get("status") not in {"success", "failed"}
+    ):
+        raise ValueError("IP source must be an explicit terminal native functional run")
     available = [document["run_config"], *document["inputs"].values(), *document["outputs"]]
     for relative in ("run_config.json", "inputs/resolved_model.json", "inputs/numerics.json",
                      "simion/processor.gem", "logs/refine.log"):
