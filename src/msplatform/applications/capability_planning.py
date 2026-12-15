@@ -21,16 +21,14 @@ def compile_admitted_simion_geometry(instrument, *, numerics, split_facts=None):
 
         if representation == 'neutral_world_collision':
             generic_geometry.validate_neutral_world_numerics(numerics)
-            render = generic_geometry._compile_generic_from_members
         else:
             generic_geometry.validate_neutral_multi_domain_numerics(numerics)
-            render = generic_geometry._compile_multi_from_members
         # Member traversal revalidates the complete canonical layout, component sources,
         # local-to-world poses and provider connection obligations before projection.
         snapshot = dict(composition_plan=plan, components_resolved=instrument.components_resolved,
                         components_source=instrument.components_source)
         members = assembly_geometry_members(snapshot)
-        return render(snapshot, numerics=numerics, members=members)
+        return generic_geometry.compile_neutral_geometry(snapshot, numerics=numerics, members=members)
     selected = plan['scope']['instance_ids']
     families = {plan['components'][name]['component_id'] for name in selected}
     if (len(selected) == len(families) and families in (

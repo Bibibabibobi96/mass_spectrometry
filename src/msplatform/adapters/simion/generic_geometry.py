@@ -21,6 +21,49 @@ def validate_neutral_world_numerics(numerics: Mapping[str, Any]) -> None:
         raise ValueError('generic collision electrode scan currently supports native_zero_neumann only')
 
 
+def compile_neutral_geometry(snapshot, *, numerics, members):
+    """Translate admitted world or multi-domain geometry using its canonical members."""
+    representation = numerics.get('representation') if isinstance(numerics, Mapping) else None
+    if representation == 'neutral_world_collision':
+        return _compile_generic_from_members(snapshot, numerics=numerics, members=members)
+    if representation == 'neutral_multi_domain_collision':
+        return _compile_multi_from_members(snapshot, numerics=numerics, members=members)
+    raise ValueError('unsupported neutral collision representation')
+
+
+def seal_neutral_geometry(compiled, *, members_for_snapshot):
+    """Bind the current provider-owned members to a reproducible native projection."""
+    from dataclasses import replace
+
+    geometry = compiled.frontend_geometry
+    role = geometry['role']
+    world = role == 'simion_neutral_world_collision_geometry'
+    if not world and role != 'simion_neutral_multi_domain_collision_geometry':
+        raise ValueError('producer sealing requires neutral collision geometry')
+    if 'producer_validated_members' in geometry:
+        raise ValueError('caller-supplied neutral producer projection is forbidden')
+    rebuild_error = ('neutral geometry differs from its canonical source before build' if world
+                     else 'multi-domain geometry differs from canonical source')
+    projection_error = ('neutral producer members differ from its validated compiled geometry' if world
+                        else rebuild_error)
+    numerics = _neutral_numerics(geometry) if world else _multi_numerics(geometry)
+    validate = validate_neutral_world_numerics if world else validate_neutral_multi_domain_numerics
+    validate(numerics)
+    snapshot = geometry['source_snapshot']
+    source = copy.deepcopy(snapshot)
+    initial = members_for_snapshot(source)
+    rebuilt = compile_neutral_geometry(source, numerics=numerics, members=initial)
+    if world and rebuilt != compiled:
+        raise ValueError(rebuild_error)
+    members = list(members_for_snapshot(copy.deepcopy(snapshot)))
+    if rebuilt != compiled:
+        raise ValueError(rebuild_error)
+    if compile_neutral_geometry(copy.deepcopy(snapshot), numerics=numerics, members=copy.deepcopy(members)) != compiled:
+        raise ValueError(projection_error)
+    return replace(compiled, frontend_geometry=dict(copy.deepcopy(geometry),
+        producer_validated_members=dict(schema_version=1, members=members)))
+
+
 def _compile_generic_from_members(snapshot, *, numerics, members):
     """Rebuild an explicit projection; caller must establish member authority."""
     required = {'representation', 'domain', 'pitch_mm', 'boundary', 'metal_witnesses', 'void_witnesses'}

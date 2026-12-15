@@ -64,43 +64,9 @@ def _verify_neutral_geometry_for_native_use(model, frontend_geometry) -> None:
 
 def _seal_neutral_geometry_for_publication(compiled: CompiledSimionGeometry) -> CompiledSimionGeometry:
     """Revalidate the current member authority before binding the producer projection."""
-    from dataclasses import replace
     from msplatform.adapters.simion import generic_geometry
     from msplatform.assembly.factory import assembly_geometry_members
-
-    geometry = compiled.frontend_geometry
-    role = geometry['role']
-    world = role == 'simion_neutral_world_collision_geometry'
-    if not world and role != 'simion_neutral_multi_domain_collision_geometry':
-        raise ValueError('producer sealing requires neutral collision geometry')
-    if 'producer_validated_members' in geometry:
-        raise ValueError('caller-supplied neutral producer projection is forbidden')
-    if world:
-        rebuild_error = 'neutral geometry differs from its canonical source before build'
-        projection_error = 'neutral producer members differ from its validated compiled geometry'
-        numerics = generic_geometry._neutral_numerics(geometry)
-        generic_geometry.validate_neutral_world_numerics(numerics)
-        render = generic_geometry._compile_generic_from_members
-    else:
-        rebuild_error = projection_error = 'multi-domain geometry differs from canonical source'
-        numerics = generic_geometry._multi_numerics(geometry)
-        generic_geometry.validate_neutral_multi_domain_numerics(numerics)
-        render = generic_geometry._compile_multi_from_members
-
-    snapshot = geometry['source_snapshot']
-    source = copy.deepcopy(snapshot)
-    initial_members = assembly_geometry_members(source)
-    rebuilt = render(source, numerics=numerics, members=initial_members)
-    # Preserve when each representation refuses an invalid first rebuild.
-    if world and rebuilt != compiled:
-        raise ValueError(rebuild_error)
-    members = list(assembly_geometry_members(copy.deepcopy(snapshot)))
-    if rebuilt != compiled:
-        raise ValueError(rebuild_error)
-    if render(copy.deepcopy(snapshot), numerics=numerics, members=copy.deepcopy(members)) != compiled:
-        raise ValueError(projection_error)
-    return replace(compiled, frontend_geometry=dict(copy.deepcopy(geometry),
-        producer_validated_members=dict(schema_version=1, members=members)))
+    return generic_geometry.seal_neutral_geometry(compiled, members_for_snapshot=assembly_geometry_members)
 
 
 def multi_domain_source_paths(compiled):
