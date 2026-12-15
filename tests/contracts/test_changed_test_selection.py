@@ -99,18 +99,31 @@ class ChangedTestSelectionTests(unittest.TestCase):
     def test_ip_and_single_reflection_owners_report_failure_and_per_test_duration(self) -> None:
         with tempfile.TemporaryDirectory(prefix="project_gate_fixture_") as directory:
             root = Path(directory) / "checkout"
-            self.copy_checkout(root)
+            common = root / "tools/repository"
+            resources = root / "src/msplatform/execution/resources"
+            for folder in (common, resources, root / "tests/components"):
+                folder.mkdir(parents=True)
+            copy_common_script(common, "gate_unittest.py")
+            for path in ("tests/__init__.py", "tests/components/__init__.py",
+                         "src/msplatform/execution/resources/workspace_paths.ps1"):
+                shutil.copyfile(REPO_ROOT / path, root / path)
+            # Exercise wrapper dispatch and exit propagation, not live host admission.
+            (resources / "host_execution_lease.ps1").write_text(
+                "param($HostContext)\nfunction Enter-HostExecutionLease { param($Role,$Stage) return @{} }\n"
+                "function Exit-HostExecutionLease { param($Lease) }\n", encoding="utf-8")
             single = "single_reflection_oa_tof_mass_analyzer"
             environment = os.environ.copy()
             environment.pop("PYTHONPATH", None)
-            catalog = json.loads((root / "tools/repository/gate_catalog.json").read_text(encoding="utf-8"))
+            environment["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"] = str(root / "unused-host.sqlite3")
+            environment.pop("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN", None)
+            catalog = json.loads((REPO_ROOT / "tools/repository/gate_catalog.json").read_text(encoding="utf-8"))
             for project, stage in (("ion_processor", "ion_processor_static"),
                                    (single, "orthogonal_accelerator__single_reflection_tof_static")):
                 command = next(route["command"] for route in catalog["routes"] if route["stage"] == stage)
                 if project == single:
                     self.assertEqual(command["runner"], "powershell")
                     owner_script = root / command["script"]
-                    self.assertTrue(owner_script.is_file(), owner_script)
+                    shutil.copyfile(REPO_ROOT / command["script"], owner_script)
                     arguments = ["pwsh", "-NoProfile", "-File", str(owner_script),
                                  "-PythonExe", sys.executable, "-SelectedTestModules",
                                  f"tests.components.{project}.test_probe", "-PreflightValidated"]
@@ -118,8 +131,8 @@ class ChangedTestSelectionTests(unittest.TestCase):
                     self.assertEqual(command["runner"], "python")
                     arguments = [sys.executable, *command["arguments"]]
                 tests = root / "tests/components" / project
-                shutil.rmtree(tests)
-                tests.mkdir(parents=True)
+                tests.mkdir()
+                (tests / "__init__.py").write_text("", encoding="utf-8")
                 for fails in (False, True):
                     with self.subTest(project=project, fails=fails):
                         (tests / "test_probe.py").write_text(
