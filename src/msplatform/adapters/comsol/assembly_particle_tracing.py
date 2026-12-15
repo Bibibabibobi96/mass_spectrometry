@@ -432,6 +432,51 @@ def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
             'manifest_extra_fields': {'products': products}}
 
 
+def prepare_assembly_pulse_basis(context: Any, *, model: Mapping[str, Any] | OpenedArtifact,
+                                 on_request: Mapping[str, Any], check_source,
+                                 artifact_store=None) -> tuple[OpenedArtifact, OpenedArtifact]:
+    """Prepare and independently reopen two declared workpoints in one COMSOL model."""
+    from datetime import datetime
+    from functools import partial
+    from uuid import uuid4
+    from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
+    from msplatform.execution.completion import no_particle_batch_completion_api
+    from msplatform.execution.owner import run_managed_stage
+    from msplatform.execution.stage_policy import read_stage_policy
+    from msplatform.io.manifest_records import file_record
+    from msplatform.results.artifacts import open_artifact
+
+    stage, authority = read_stage_policy(context, 'solve_assembly_pulse_basis', required_roles=('solver_native_binary',))
+    with (_native_store_scope(
+            context, artifact_store, sources=((model, 'prepared_model'),)) as (store, (source,), writer),
+          writer(stage['limits']['transient_run_directory_bytes'])):
+        check_source(source)
+        if (source.metadata.get('backend') != 'comsol' or source.metadata.get('scope') != 'assembly_electrostatic_unsolved'
+                or source.metadata.get('native_reopen_verified') is not True):
+            raise ValueError('verified unsolved Assembly electrostatic model required')
+        projection = json.loads(source.data_path('projection').read_text(encoding='utf-8-sig'))
+        old = json.loads(source.data_path('request').read_text(encoding='utf-8-sig'))
+        off, on = validate_request(projection, old), validate_request(projection, on_request)
+        if off != old or any(off[key] != on[key] for key in ('relative_permittivity', 'exterior', 'mesh', 'study')):
+            raise ValueError('two basis workpoints may differ only in group voltages')
+        _require_tools(context)
+        maximum_mesh_elements = _basis_mesh_limit(stage)
+        manifest = dict(source.reference['manifest'], path=str(source.manifest_location))
+        result = run_managed_stage(context,
+            descriptor={'project': 'instrument_assembly', 'mode': 'pulse_basis', 'software': ['COMSOL', 'MATLAB']},
+            run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__comsol__pulse-basis-' + uuid4().hex[:12],
+            payload={'action': 'solve_assembly_pulse_basis', 'on_request': on, 'maximum_mesh_elements': maximum_mesh_elements, 'stage_policy': stage},
+            committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[authority],
+            retention=stage['artifact_retention'], source_references=[{'manifest_record': manifest}],
+            expected_operation_ids=('solve_pulse_basis', 'reopen_pulse_basis'),
+            operation_dependencies={'reopen_pulse_basis': ['solve_pulse_basis']},
+            action=partial(_execute_basis, source=source, off=off, on=on, projection=projection, maximum_mesh_elements=maximum_mesh_elements, limits=stage['limits']),
+            action_record=file_record(Path(__file__), 'required_evidence'), use_short_execution_path=True,
+            completion_api=no_particle_batch_completion_api, artifact_store=store)
+    return tuple(open_artifact({'manifest': result['manifest'], 'product_id': name}, expected_kind='field_solution')
+                 for name in ('background', 'on'))
+
+
 def direct_assembly_mesh_policy(context):
     """Use the same explicit COMSOL mesh ceiling as the existing basis owner."""
     from msplatform.execution.stage_policy import read_stage_policy

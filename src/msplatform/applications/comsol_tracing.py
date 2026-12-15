@@ -385,35 +385,9 @@ def prepare_basis_model(model: Mapping[str, Any] | OpenedArtifact, *, on_request
     Requires the existing unsolved Assembly model and an explicit stage policy;
     this path is implemented but has not yet been validated in native COMSOL.
     """
-    stage, authority = read_stage_policy(context, 'solve_assembly_pulse_basis', required_roles=('solver_native_binary',))
-    with (assembly_particle_tracing._native_store_scope(
-            context, artifact_store, sources=((model, 'prepared_model'),)) as (store, (source,), writer),
-          writer(stage['limits']['transient_run_directory_bytes'])):
-        require_supported_artifact(source)
-        if (source.metadata.get('backend') != 'comsol' or source.metadata.get('scope') != 'assembly_electrostatic_unsolved'
-                or source.metadata.get('native_reopen_verified') is not True):
-            raise ValueError('verified unsolved Assembly electrostatic model required')
-        projection = json.loads(source.data_path('projection').read_text(encoding='utf-8-sig'))
-        old = json.loads(source.data_path('request').read_text(encoding='utf-8-sig'))
-        off, on = validate_request(projection, old), validate_request(projection, on_request)
-        if off != old or any(off[key] != on[key] for key in ('relative_permittivity', 'exterior', 'mesh', 'study')):
-            raise ValueError('two basis workpoints may differ only in group voltages')
-        assembly_particle_tracing._require_tools(context)
-        maximum_mesh_elements = assembly_particle_tracing._basis_mesh_limit(stage)
-        manifest = dict(source.reference['manifest'], path=str(source.manifest_location))
-        result = run_managed_stage(context,
-            descriptor={'project': 'instrument_assembly', 'mode': 'pulse_basis', 'software': ['COMSOL', 'MATLAB']},
-            run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__comsol__pulse-basis-' + uuid4().hex[:12],
-            payload={'action': 'solve_assembly_pulse_basis', 'on_request': on, 'maximum_mesh_elements': maximum_mesh_elements, 'stage_policy': stage},
-            committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[authority],
-            retention=stage['artifact_retention'], source_references=[{'manifest_record': manifest}],
-            expected_operation_ids=('solve_pulse_basis', 'reopen_pulse_basis'),
-            operation_dependencies={'reopen_pulse_basis': ['solve_pulse_basis']},
-            action=partial(assembly_particle_tracing._execute_basis, source=source, off=off, on=on, projection=projection, maximum_mesh_elements=maximum_mesh_elements, limits=stage['limits']),
-            action_record=file_record(Path(assembly_particle_tracing.__file__), 'required_evidence'), use_short_execution_path=True,
-            completion_api=no_particle_batch_completion_api, artifact_store=store)
-    return tuple(open_artifact({'manifest': result['manifest'], 'product_id': name}, expected_kind='field_solution')
-                 for name in ('background', 'on'))
+    return assembly_particle_tracing.prepare_assembly_pulse_basis(
+        context, model=model, on_request=on_request,
+        check_source=require_supported_artifact, artifact_store=artifact_store)
 
 
 def trace_assembly_pulse(projection: Mapping, background: Mapping[str, Any], on: Mapping[str, Any], *,
