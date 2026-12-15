@@ -222,6 +222,18 @@ def _record_identity(record):
     return dict(bytes=value["bytes"], sha256=value["sha256"].upper())
 
 
+def plan_tracing_dependencies(collision_sds_records: Mapping) -> dict:
+    """Project the official SDS inputs and native tracing operation sequence."""
+    from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
+
+    if set(collision_sds_records) != set(SDS_FILES):
+        raise ValueError("tracing requires the exact official five-file SDS closure")
+    return dict(
+        **_graph(["build_tracing_model", "verify_tracing_model", "fly"]),
+        sds_source_identities={name: _record_identity(collision_sds_records[name]) for name in SDS_FILES},
+    )
+
+
 
 def require_field_numerics(model: Mapping, numerics: Mapping) -> dict:
     """Refine controls cannot silently redefine an already published raw domain."""

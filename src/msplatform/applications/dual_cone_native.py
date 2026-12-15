@@ -767,8 +767,6 @@ def plan_saved_fly_inputs(
     """Validate the same explicit Fly inputs before a future field publication."""
     from msplatform.particle_release.release import validate_release_spec
     from msplatform.results.gas_field import read_gas_field
-    from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
-
     model = require_model_projection(model)
     from msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation import validate_gas_field_data
     opened_gas = read_gas_field(gas_field_reference)
@@ -807,24 +805,18 @@ def plan_saved_fly_inputs(
         pose = device_placement(model["geometry"]["resolved"], model["geometry"]["numerics"], placement)
         source_world, registration = source_placement(source_spec, pose, source_to_device=source_to_device)
         placement = pose.to_contract()
-    if set(collision_sds_records) != set(SDS_FILES):
-        raise ValueError("tracing requires the exact official five-file SDS closure")
-    for record in collision_sds_records.values():
-        model_projection._record_identity(record)
+    tracing_dependencies = model_projection.plan_tracing_dependencies(collision_sds_records)
     for name in ("maximum_time_us", "maximum_step_us", "sample_interval_us"):
         if _finite(numerics["trajectory"][name], name) <= 0:
             raise ValueError("tracing trajectory limits must be positive")
     return dict(
-        **model_projection._graph(["build_tracing_model", "verify_tracing_model", "fly"]),
+        **tracing_dependencies,
         **({"placement": placement, "source_world": source_world.to_contract(),
             "source_registration": registration.to_contract()} if placement is not None else {}),
         **({"source_to_device": registration.to_contract()} if source_to_device is not None else {}),
         gas_field_reference=gas.reference,
         source_count=count,
         collision=collision,
-        sds_source_identities={name: {"bytes": collision_sds_records[name]["bytes"],
-                                      "sha256": collision_sds_records[name]["sha256"].upper()}
-                               for name in SDS_FILES},
         refine_calls=0,
         geometry_build_calls=0,
         field_recomputed=False,
