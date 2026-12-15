@@ -1518,7 +1518,6 @@ def validate_response_candidate(binding: dict[str, Any], request: dict[str, Any]
 
 
 def _load_materialized_response(descriptor: dict[str, Any]) -> dict[str, Any]:
-    from msplatform.adapters.simion.pa_identity import canonical_operating_pa_identity
     source = Path(descriptor["response_binding"])
     original = _read(source)
     if "materialization_manifest" in original:
@@ -1529,48 +1528,13 @@ def _load_materialized_response(descriptor: dict[str, Any]) -> dict[str, Any]:
     plan_record = _record(manifest, plan_path)
     verify_record("composition_plan", plan_record, base_dir=manifest.parent)
     plan = _read(plan_path)
-    sealed_identity = canonical_operating_pa_identity(plan.get("operating_pa_identity"))
-    commands = plan.get("commands")
-    if not isinstance(commands, list) or not commands:
-        raise ValueError("sealed composition commands must be a nonempty list")
-    generator_paths = []
-    for command in commands:
-        argv = command.get("argv") if isinstance(command, dict) else None
-        if (not isinstance(argv, list) or len(argv) < 3
-                or any(not isinstance(value, str) for value in argv)
-                or not argv[0].strip()):
-            raise ValueError("sealed composition command argv is invalid")
-        generator_paths.append(argv[0])
-    if any(path != generator_paths[0] for path in generator_paths):
-        raise ValueError("sealed composition generator locations differ")
-    # The verified plan binds the original generator location and SHA. Reading
-    # a completed product does not require opening old or current build tools.
-    expected = _transport._compile_composition_plan(
-        binding, source, Path(plan["output_directory"]), composer_path=generator_paths[0],
-        implementation_sha256=sealed_identity["synthesis"]["implementation_sha256"],
-        _checking_sealed_outputs=True,
-    )
-    for key in ("schema_version", "role", "response_binding", "source_identity",
-                "authority", "response_weight_l1_norm", "qualification"):
-        if plan.get(key) != expected[key]:
-            raise ValueError(f"sealed composition plan source or identity differs: {key}")
-    if sealed_identity != expected["operating_pa_identity"]:
-        raise ValueError("sealed composition scientific operating identity differs")
-    if len(plan.get("commands", [])) != len(expected["commands"]):
-        raise ValueError("sealed composition level count differs")
+    sealed_identity, outputs = _transport.validate_sealed_composition_plan(
+        binding, source, plan, manifest.parent)
     result = copy.deepcopy(binding)
     levels = [result, *result.get("refinement_windows", [])]
-    for level, actual, wanted in zip(levels, plan["commands"], expected["commands"], strict=True):
-        output = Path(plan["output_directory"]) / wanted["output_name"]
-        if not output.resolve().is_relative_to(manifest.parent.resolve()):
-            raise ValueError("composition output must belong to its successful run")
-        if any(actual.get(key) != wanted[key] for key in ("name", "output_name", "expected_bytes", "support")):
-            raise ValueError("sealed composition output metadata differs")
-        argv = list(wanted["argv"]); argv[2] = str(output.resolve())
-        if actual.get("argv") != argv:
-            raise ValueError("sealed composer command differs")
+    for level, actual, output in zip(levels, plan["commands"], outputs, strict=True):
         record = _record(manifest, output)
-        if record["bytes"] != wanted["expected_bytes"]:
+        if record["bytes"] != actual["expected_bytes"]:
             raise ValueError("composition output byte size differs from its scalar grid")
         level["sources"]["scalar_pa"] = str(output.resolve())
         level["records"]["scalar_pa"] = record

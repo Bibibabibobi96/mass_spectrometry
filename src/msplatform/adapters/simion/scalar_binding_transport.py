@@ -65,6 +65,51 @@ def compile_composition_plan(binding: dict[str, Any], source: Path, output_direc
     )
 
 
+def validate_sealed_composition_plan(binding: dict[str, Any], source: Path, plan: dict[str, Any],
+                                     run_directory: Path) -> tuple[dict[str, Any], list[Path]]:
+    """Validate a sealed composer's original identity and all published output commands."""
+    from msplatform.adapters.simion.pa_identity import canonical_operating_pa_identity
+
+    identity = canonical_operating_pa_identity(plan.get("operating_pa_identity"))
+    commands = plan.get("commands")
+    if not isinstance(commands, list) or not commands:
+        raise ValueError("sealed composition commands must be a nonempty list")
+    generator_paths = []
+    for command in commands:
+        argv = command.get("argv") if isinstance(command, dict) else None
+        if (not isinstance(argv, list) or len(argv) < 3
+                or any(not isinstance(value, str) for value in argv) or not argv[0].strip()):
+            raise ValueError("sealed composition command argv is invalid")
+        generator_paths.append(argv[0])
+    if any(path != generator_paths[0] for path in generator_paths):
+        raise ValueError("sealed composition generator locations differ")
+    expected = _compile_composition_plan(
+        binding, source, Path(plan["output_directory"]), composer_path=generator_paths[0],
+        implementation_sha256=identity["synthesis"]["implementation_sha256"],
+        _checking_sealed_outputs=True,
+    )
+    for key in ("schema_version", "role", "response_binding", "source_identity",
+                "authority", "response_weight_l1_norm", "qualification"):
+        if plan.get(key) != expected[key]:
+            raise ValueError(f"sealed composition plan source or identity differs: {key}")
+    if identity != expected["operating_pa_identity"]:
+        raise ValueError("sealed composition scientific operating identity differs")
+    if len(commands) != len(expected["commands"]):
+        raise ValueError("sealed composition level count differs")
+    outputs = []
+    for actual, wanted in zip(commands, expected["commands"], strict=True):
+        output = Path(plan["output_directory"]) / wanted["output_name"]
+        if not output.resolve().is_relative_to(run_directory.resolve()):
+            raise ValueError("composition output must belong to its successful run")
+        if any(actual.get(key) != wanted[key] for key in ("name", "output_name", "expected_bytes", "support")):
+            raise ValueError("sealed composition output metadata differs")
+        argv = list(wanted["argv"]); argv[2] = str(output.resolve())
+        if actual.get("argv") != argv:
+            raise ValueError("sealed composer command differs")
+        outputs.append(output)
+    return identity, outputs
+
+
 def _compile_composition_plan(binding: dict[str, Any], source: Path, output_directory: Path,
                               *, composer_path: str, implementation_sha256: str,
                               _checking_sealed_outputs: bool = False) -> dict[str, Any]:
