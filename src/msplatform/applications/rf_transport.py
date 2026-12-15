@@ -135,7 +135,7 @@ def _stage_policy(context: ExecutionContext, action: str) -> tuple[dict[str, Any
 def _retention(workflow: str, arguments: Mapping[str, _NativeOption], *,
                runtime: dict | None = None, stage_policy: tuple[dict, dict] | None = None
                ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    commitment = [file_record(Path(__file__).resolve(), "required_evidence")]
+    commitment = []
     if runtime is not None:
         solver = workflow.rsplit("-", 1)[1]
         class_id = arguments.get("RetentionClass") or runtime.get("retention_class")
@@ -245,7 +245,9 @@ def _run_native(workflow: str, arguments: Mapping[str, _NativeOption], *, contex
         stage_policy = _stage_policy(context, {"interface-simion": "rf_interface_simion",
             "mass-filter-simion": "rf_mass_filter_simion", "mass-filter-comsol": "rf_mass_filter_comsol"}[workflow])
         limits = stage_policy[0]["limits"]
+    action_record = file_record(Path(__file__).resolve(), "required_evidence")
     retention, commitments = _retention(workflow, arguments, runtime=runtime, stage_policy=stage_policy)
+    commitments.insert(0, action_record)
     paths = _worker_paths(arguments)
     if runtime is not None:
         matched_source = _matched_source_records(arguments, runtime)
@@ -324,7 +326,7 @@ def _run_native(workflow: str, arguments: Mapping[str, _NativeOption], *, contex
         retention=retention, expected_operation_ids=(), operation_dependencies={},
         action=partial(_execute_worker, script=script, arguments=arguments, run_id=run_id, input_paths=paths,
             use_job=workflow == 'mass-filter-comsol', configuration_role=selected.get('configuration_role')),
-        action_record=file_record(Path(_execute_worker.__code__.co_filename).resolve(), "required_evidence"),
+        action_record=action_record,
         expected_relative_paths=("inputs/store_worker_request.json", "results/store_worker_completion.json"),
         use_short_execution_path=True, completion_api=no_particle_batch_completion_api)
 
