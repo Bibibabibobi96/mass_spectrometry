@@ -27,7 +27,7 @@ def compile_materializable_fields(request: dict) -> dict:
     from msplatform.adapters.simion.refine_numerics import resolve_native_refine_numerics, native_refine_options
     from msplatform.io.manifest_records import record_path
     from msplatform.execution.retention import file_record
-    from msplatform.assembly.models.mr_static_field import _native_active_box
+    from msplatform.contracts.native_grid import validate_native_active_box
 
     allowed = {
         "schema_version", "role", "run_id", "replacement_assembly_path",
@@ -124,7 +124,7 @@ def compile_materializable_fields(request: dict) -> dict:
     fine = assembly_grid_plan(local_grid["box_mm"], local_grid["pitch_mm"], "x_mirror_five_faces", numerics["convergence_v"])
     if fine["box_mm"][0] != 0:
         raise ValueError("IP fine domain requires the exact x symmetry plane")
-    _native_active_box(local_grid["active_box_mm"], {
+    validate_native_active_box(local_grid["active_box_mm"], {
         "origin_mm": fine["box_mm"][:3], "pitch_mm": fine["pitch_mm"],
         "dimensions": fine["dimensions"], "symmetry": "x",
     })

@@ -19,7 +19,7 @@ from msplatform.adapters.simion.refine_numerics import field_solve_order, native
 from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
 from msplatform.applications.mr_exact_k import load_managed_exact_k_operating_point
 from msplatform.applications.oa_mr_geometry import resolve_accelerator_iob_origin
-from msplatform.assembly.models.mr_static_field import _native_active_box
+from msplatform.contracts.native_grid import validate_native_active_box
 from msplatform.assembly.models.oa_mr import resolve_oa_mr_direct_pose
 from msplatform.components.multi_reflection_tof.native_field_science import (
     check_mirror_parent_bounds, plan_five_region_mirror_grid,
@@ -211,7 +211,7 @@ def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str |
                 consumer_box_mm=stored["box_mm"], consumer_dimensions=stored["dimensions"],
                 expected_consumer_pa_bytes=ordinary_pa_file_bytes(stored["dimensions"], stored["pitch_mm"]))
         if label != "parent":
-            level["active_box_mm"] = _native_active_box(item["active_box_mm"], dict(
+            level["active_box_mm"] = validate_native_active_box(item["active_box_mm"], dict(
                 origin_mm=stored["box_mm"][:3], pitch_mm=stored["pitch_mm"],
                 dimensions=stored["dimensions"], symmetry="x"))
         pa_bytes = ordinary_pa_file_bytes(level["dimensions"], level["pitch_mm"])

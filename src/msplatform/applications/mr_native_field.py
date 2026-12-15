@@ -36,7 +36,7 @@ from msplatform.adapters.simion.native_system_geometry import build_static_c0_ge
 from msplatform.applications.mr_field_authority import derive_reference_field_authority
 from msplatform.applications.mr_geometry_admission import resolve_mr_geometry as resolve_geometry
 from msplatform.inputs.mr_physical_model import read_current_physical_model
-from msplatform.contracts.native_grid import _grid_shape, validate_generation_grid_pitch
+from msplatform.contracts.native_grid import _grid_shape, validate_generation_grid_pitch, validate_native_active_box
 
 ROLE = "mrtof_native_static_field_provider_request"
 
@@ -140,7 +140,7 @@ def _compile_ip_fine_extension(request: dict[str, Any]) -> dict[str, Any]:
     fine.update(box_mm=fine_grid["origin_mm"] + [fine_grid["origin_mm"][a]
         + (fine_grid["dimensions"][a]-1)*fine_grid["pitch_mm"][a] for a in range(3)],
         dimensions=fine_grid["dimensions"], active_box_mm=active)
-    _assembly._native_active_box(active, fine_grid)
+    validate_native_active_box(active, fine_grid)
     fine["gem"], fine["geometry_report"] = _static_field_gem(plan["resolved_geometry"], plan["candidate_authority"],
         fine, boundary_mode="x_mirror_five_faces")
     pa_bytes = ordinary_pa_file_bytes(fine["dimensions"], fine["pitch_mm"])
@@ -478,7 +478,7 @@ def _compile_refinement_plan(request, source, authority, geometry, geometry_path
             }
         stored = levels[label].get("consumer_grid", grid)
         if label != "parent":
-            _assembly._native_active_box(
+            validate_native_active_box(
                 active,
                 {
                     "origin_mm": stored["box_mm"][:3],

@@ -8,6 +8,7 @@ import math
 import re
 from pathlib import Path
 from typing import Any, Callable, Mapping
+from msplatform.contracts.native_grid import validate_active_box_mm, validate_native_active_box
 from msplatform.io.manifest_records import record_path, verify_record
 from msplatform.results.static_field_lineage import (
     _within_record_lookup, _read, _sealed_record, _record,
@@ -287,7 +288,7 @@ def _load_native_scalar_levels(binding: dict[str, Any]) -> tuple[dict, list[dict
                 or Path(plan["parent_manifest"]).resolve() != Path(spec["parent_manifest"]).resolve()
                 or plan.get("boundary_mode") != "x_mirror_five_faces"):
             raise ValueError("native window physical authority or five-face parent differs")
-        local.update(name=name, active_box_mm=_scalar_policy._native_active_box(spec["active_box_mm"], local["grid"]))
+        local.update(name=name, active_box_mm=validate_native_active_box(spec["active_box_mm"], local["grid"]))
         local["native_solver_numerics"]["boundary_mode"] = plan["boundary_mode"]
         windows.append(local)
         names.add(name)
@@ -1120,7 +1121,7 @@ def _load_scalar_refinement_windows(binding: dict[str, Any], authority: dict, ge
                 scalar_grid_format=binding.get("scalar_grid_format"))
             if local["authority"] != authority or local["geometry"] != geometry:
                 raise ValueError(f"refinement window {name} voltage authority or geometry differs from base")
-            active_box = _scalar_policy._validate_active_box_mm(window["active_box_mm"], local["grid"])
+            active_box = validate_active_box_mm(window["active_box_mm"], local["grid"])
             resolved.append(dict(name=name, export_manifest=window["export_manifest"],
                                  active_box_mm=active_box, sources=local["sources"], records=local["records"],
                                  grid=local["grid"], ideal_sheet_projection=_scalar_policy.ideal_sheet_projection(
