@@ -413,7 +413,9 @@ class ChangedGateContractTests(unittest.TestCase):
     def test_distribution_probe_changes_run_dual_install_without_unrelated_owners(self):
         paths = ('tests/contracts/fixtures/installed_static_field_probe.py',
                  'tests/test_support/standalone_lua.py')
-        self.prepare_path_plans(paths)
+        full_inputs = tuple('tests/contracts/test_support/' + name for name in (
+            'ip_mr_inert_prefix.lua', 'ip_mr_sampled_field_fixture.py', 'rf_ip_inert_field.py'))
+        self.prepare_path_plans((*paths, *full_inputs))
         request, _ = self.plan('-ChangedPath', paths[0])
         selected = [row for row in request['stages'] if row['selected']]
         install, = [row for row in selected if row['name'] == 'installed_distribution']
@@ -427,6 +429,12 @@ class ChangedGateContractTests(unittest.TestCase):
                              for row in selected))
         unrelated, _ = self.plan('-ChangedPath', paths[1])
         self.assertNotIn('installed_distribution', {row['name'] for row in unrelated['stages']})
+        for path in full_inputs:
+            with self.subTest(path=path):
+                request, _ = self.plan('-ChangedPath', path)
+                fixture_install, = [row for row in request['stages'] if row['name'] == 'installed_distribution']
+                self.assertEqual(fixture_install['command'], install['command'])
+                self.assertEqual(fixture_install['reason'], 'distribution_acceptance_driver_changed')
 
     def test_public_recorded_birth_selects_current_sources_and_installed_boundaries(self):
         # The sibling selector matrix checks the other three source paths independently.

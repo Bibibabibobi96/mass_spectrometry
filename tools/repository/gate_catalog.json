@@ -660,7 +660,7 @@
       "dependency_profile": "locked",
       "matches": [
         {"regex": "^(?:pyproject\\.toml|MANIFEST\\.in|setup\\.(?:py|cfg)|requirements(?:-cad-step)?-lock\\.txt|\\.gitattributes|\\.github/workflows/(?:release|publish)[^/]*\\.ya?ml)$", "reason": "distribution_definition_changed"},
-        {"regex": "^tests/contracts/(?:test_installed_scientific_core|fixtures/(?:installed_[a-z0-9_]+_probe|rf_ip_installed_probe)|test_support/(?:installed_rf_continuation_probe|carrier_rf_pulse_scalar_owner_fixture|registered_component|rf_ip_inert_leaf|terminal_evidence_fixture))\\.py$", "reason": "distribution_acceptance_driver_changed"},
+        {"regex": "^tests/contracts/(?:(?:test_installed_scientific_core|fixtures/(?:installed_[a-z0-9_]+_probe|rf_ip_installed_probe)|test_support/(?:installed_rf_continuation_probe|carrier_rf_pulse_scalar_owner_fixture|registered_component|rf_ip_inert_leaf|terminal_evidence_fixture|ip_mr_sampled_field_fixture|rf_ip_inert_field))\\.py|test_support/ip_mr_inert_prefix\\.lua)$", "reason": "distribution_acceptance_driver_changed"},
         {"exact": "src/msplatform/adapters/simion/downstream_fields_worker.py", "reason": "installed_downstream_worker_changed"},
         {"regex": "^src/msplatform/(?:.+/)?(?:__init__|__main__|cli|capabilities|registry|registration|resources)\\.py$|^src/msplatform/compute/api\\.py$", "reason": "published_entry_changed"}
       ],
