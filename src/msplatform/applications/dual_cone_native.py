@@ -166,7 +166,8 @@ def _reconcile_dual_cone_terminal_evidence(metrics, stdout, final_state, *, nati
         terminal = phases["terminate"]
         for key, column in (("raw_tof_us", "time_us"), *columns.items()):
             value = terminal[key]
-            if value is None or float(format(value, ".9g")) != float(row[column]):
+            # Native time round-trips at 17 digits; state coordinates use the 9-digit wire.
+            if value is None or (value if key == "raw_tof_us" else float(format(value, ".9g"))) != float(row[column]):
                 raise ValueError(f"particle {particle_id}: terminal wire/final state differs: {key}")
         reconciliation = reconcile_terminal_evidence(
             terminal, phases.get("other_actions_before"), phases.get("other_actions_after")

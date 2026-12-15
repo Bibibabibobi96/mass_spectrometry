@@ -332,18 +332,26 @@ class TracingBoundaryTests(unittest.TestCase):
                 self.assertEqual(calls[0][1]["environment"], {"DUAL_CONE_SIMION_RUN_CONFIG_LUA": str(root / "run.lua")})
 
     def test_declared_terminal_evidence_reconciles_sparse_final_states_fail_closed(self):
+        import math
         from msplatform.applications.dual_cone_native import analyze_transport_flight
         from tests.simion.test_analyze_terminal_plane import HEADER
 
-        for scenario in ("valid", "missing", "mismatch", "nonfinite", "duplicate"):
+        for scenario in ("valid", "fractional", "time_ulp", "fractional_x_drift",
+                         "missing", "mismatch", "nonfinite", "duplicate"):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 iob = root / "owned.iob"
                 iob.write_text("INERT_WORKBENCH_NOT_NATIVE")
                 final = root / "final.csv"
+                fractional = scenario in {"fractional", "time_ulp", "fractional_x_drift"}
+                elapsed = 11.23456789022345 if fractional else 11.
+                x = 25.512345678901234 if fractional else 25.5
+                wire_time = math.nextafter(elapsed, math.inf) if scenario == "time_ulp" else elapsed
+                wire_x = x + .01 if scenario == "fractional_x_drift" else x
                 final.write_text(HEADER
                     + "7,10,25.5,25.5,121.75,0,0,1,1\n"
-                    + "101,11,25.5,25.5,121.75,0,0,1,3\n")
+                    + f"101,{wire_time:.17g},{wire_x:.9g},25.5,121.75,0,0,1,3\n")
+                frozen = final.read_bytes()
                 session = SimpleNamespace(
                     context=SimpleNamespace(tools={"simion": root / "simion.exe"}), artifact_run_dir=root,
                     expected_operation_ids=("fly",), operations=[], log_dir=root,
@@ -353,6 +361,11 @@ class TracingBoundaryTests(unittest.TestCase):
                 def run(operation, **kwargs):
                     session.operations.append(dict(operation_id=operation, observation=dict(exit_confirmed=True, returncode=0)))
                     lines = [] if scenario == "missing" else terminal_log([7, 101], "current-dual", increment_time=True)
+                    if fractional:
+                        prefix, payload = lines[-1].split(": ", 1)
+                        record = dict(json.loads(payload), raw_tof_us=elapsed, pipeline_clock_us=3. + elapsed,
+                                      instrument_time_us=3. + elapsed, x_mm=x)
+                        lines[-1] = prefix + ": " + json.dumps(record)
                     if scenario == "mismatch":
                         lines[-1] = lines[-1].replace('"x_mm": 25.5', '"x_mm": 9.0')
                     if scenario == "nonfinite":
@@ -367,12 +380,10 @@ class TracingBoundaryTests(unittest.TestCase):
                 arguments = dict(workbench=iob, fly2=root / "source.fly2", run_config=root / "run.lua",
                     numerics=request()["numerics"], source_count=2, source_particle_ids=[7, 101], limits={},
                     final_state=final, immutable_input_records=[file_record(iob, "required_evidence")], native_run="current-dual")
-                if scenario == "valid":
+                if scenario in {"valid", "fractional"}:
                     from unittest.mock import patch
-                    frozen = final.read_bytes()
                     with patch("tempfile.TemporaryDirectory", side_effect=AssertionError("secondary temporary CSV")):
                         metrics, transmitted = analyze_transport_flight(session, **arguments)
-                    self.assertEqual(final.read_bytes(), frozen)
                     self.assertEqual(metrics["terminal_code_counts"], {"1": 1, "3": 1})
                     self.assertEqual([row["ion_number"] for row in transmitted], ["7"])
                     evidence = metrics["terminal_evidence"]
@@ -381,8 +392,11 @@ class TracingBoundaryTests(unittest.TestCase):
                     self.assertTrue(all(row["reconciliation"]["physical_cause"] == "unknown"
                                         for row in evidence["particle_evidence"]))
                 else:
-                    with self.assertRaises(ValueError):
+                    message = {"time_ulp": "raw_tof_us", "fractional_x_drift": "x_mm"}.get(scenario)
+                    failure = self.assertRaisesRegex(ValueError, message) if message else self.assertRaises(ValueError)
+                    with failure:
                         analyze_transport_flight(session, **arguments)
+                self.assertEqual(final.read_bytes(), frozen)
 
     def test_trace_refuses_an_external_published_workbench_before_launch(self):
         from msplatform.applications.dual_cone_native import analyze_transport_flight
