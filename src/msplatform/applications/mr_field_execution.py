@@ -534,9 +534,13 @@ def hold_prism_transport_sources(store, drift):
             design, producer_focus = hold_focused_mirror_sources(held, store, records, run=data['oa_focus_run'])
             focus_manifest = producer_focus
         else:
-            design, producer_focus, focus_manifest, request, _ = hold_reused_focused_mirror_sources(
+            from msplatform.applications.field_admission import same_guarded_field_inputs
+            design, producer_focus, focus_manifest, consumer, _ = hold_reused_focused_mirror_sources(
                 held, store, record, manifest, summary, records, run=data['oa_focus_run'], proof=reuse)
-            asset = reuse['focused_input_asset']
+            if not same_guarded_field_inputs(declared, load_json_object(Path(consumer['path'])),
+                                             relocated_records=('composition_plan',)):
+                request = consumer
+                asset = reuse['focused_input_asset']
         if design != saved.design or not same_stage_record(producer_focus, records['oa_focus_manifest']):
             raise ValueError('MR transport focus differs from its sampled mirror')
         focus = load_json_object(Path(focus_manifest['path']).parent / 'oa_focus.json')
@@ -1057,7 +1061,7 @@ def _detector_te1_trial_voltages(held, store, drift, model, drift_result, coordi
 
 def trace_prism_transport(context, *, artifact_store, drift, field_manifests, field_request, oa_electrodes,
                           source_record, drive, clock_records, propagation, numerics, plane_tolerance_mm,
-                          max_plane_records=None,
+                          max_plane_records=None, reuse_fields=None,
                           focused_input_asset=None, approved_native=False, trial_prism_biases_v=None,
                           stripe_workpoint=None, trial_stripe_biases_v=None, detector_workpoint=None,
                           detector_particle_ids=None, detector_te1=0., detector_incident_offset_mm=None, recorded_trial_reference=None,
@@ -1122,6 +1126,19 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         raise ValueError('MR prism transport needs room to record the mirror return')
     field_phases = ('off', 'on') if 'pulse' in drive else ('steady',)
     field_modes = set(field_phases)
+    if reuse_fields is not None:
+        if (not isinstance(reuse_fields, Mapping)
+                or set(reuse_fields) != {'first_prism', 'stripe_focus', 'collision_sha256'}
+                or not isinstance(reuse_fields['collision_sha256'], str)
+                or not re.fullmatch('[0-9A-F]{64}', reuse_fields['collision_sha256'])
+                or field_manifests or detector_te1 != 0.
+                or (trial_prism_biases_v is not None and steady_prism_bank is None)):
+            raise ValueError('Pinned transport requires explicit phase fields and the original collision carrier')
+        selected = reuse_fields['stripe_focus' if stripe_trial or detector_trial else 'first_prism']
+        if not isinstance(selected, Mapping) or set(selected) != field_modes:
+            raise ValueError('Pinned transport requires every requested field phase')
+        from msplatform.applications.field_admission import registered_field_paths
+        field_manifests = registered_field_paths(artifact_store, selected)
     if set(field_manifests) - field_modes or (set(field_manifests) != field_modes and focused_input_asset is None):
         raise ValueError('MR prism transport needs sealed fields or the focused assembly input to produce them')
     if type(plane_tolerance_mm) not in (int, float) or not math.isfinite(plane_tolerance_mm) or plane_tolerance_mm <= 0:
@@ -1456,6 +1473,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         required = {'required_assets': required_assets} if required_assets else {}
         with standalone_native_store(artifact_store, task_key='mr-prism-transport', budget=budget, **required) as owned:
             collision_product, collision_reference = hold_world_collision_carrier(context, artifact_store, held,
+                **({'required_manifest_sha256': reuse_fields['collision_sha256']} if reuse_fields is not None else {}),
                 inputs=collision_inputs, stage=stage, policy=policy, budget=budget)
             result = run_managed_stage(context,
                 descriptor=dict(project='multi_reflection_tof', mode='mr_prism_transport', software=['SIMION']),
@@ -2637,6 +2655,9 @@ def _continue_operating_point(request, *, artifact_store, context, source_revisi
         with ExitStack() as held:
             authored = (held.enter_context(transport_from_first_prism(store, first, context))
                         if request.transport is None and first is not None else options(request.transport, "transport"))
+            if 'reuse_fields' in authored and (not isinstance(authored['reuse_fields'], Mapping)
+                    or not isinstance((request.prism_fit or {}).get('reuse_family'), Mapping)):
+                raise ValueError('Pinned transport requires the original regional PA generation')
             sources = held.enter_context(hold_prism_transport_sources(store, start))
             yield dict(authored, field_manifests={}, focused_input_asset=sources["focused_input_asset"],
                        source_record=sources["source_record"], field_request=dict(

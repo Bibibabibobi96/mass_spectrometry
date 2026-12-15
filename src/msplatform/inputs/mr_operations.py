@@ -17,6 +17,10 @@ class MrOperatingPointRequest:
     For an explicit fit to a stopped regional response, mirror_field may specify
     reuse_response_run (the exact native run ID), with the current controls and
     x/z sampling grids. This does not reuse the producer's OA particles.
+      For a steady, reuse-only flight supply transport.reuse_fields with
+      first_prism and stripe_focus phase-to-manifest records and collision_sha256.
+      Pin prism_fit.reuse_family by cache_key and generation_sha256. TE1 uses
+      the recorded Stripe fields at coordinate zero. A miss cannot build fields.
     Request a larger trial budget or a qualification criterion explicitly.
     start_from requires the preceding published stage; stop_after sets the last stage.
     Neither changes the author or its scientific settings.
