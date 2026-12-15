@@ -68,8 +68,11 @@ def project_published_trajectory(*, manifest_path: Path, artifact_root: Path, ou
             raise ValueError("projection requires a current dual-cone SIMION trajectory")
 
         receipt = load_json_object(product.data_path("preparation_receipt"))
-        if (receipt.get("schema_version"), receipt.get("role"), receipt.get("trajectory_authority")) != (
-                2, "sds_input_preparation_receipt", "simion"):
+        if (type(receipt.get("schema_version")) is not int
+                or (receipt["schema_version"], receipt.get("role"), receipt.get("project_id"), receipt.get("mode"),
+                    receipt.get("trajectory_authority"), receipt.get("collision_model")) != (
+                    1, "dual_cone_simion_preparation_receipt", "dual_cone_tandem_quadrupole", "gas_assisted_transport",
+                    "simion", "simion_official_collision_sds")):
             raise ValueError("projection requires the current frozen dual-cone preparation")
         closure_records = [manifest, product.data_record("preparation_receipt")]
         indexes = {}

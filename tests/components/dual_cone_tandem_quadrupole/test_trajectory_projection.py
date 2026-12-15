@@ -42,7 +42,7 @@ class TrajectoryProjectionTests(unittest.TestCase):
             store = ArtifactStore(root / "store")
             package = files("msplatform.components.dual_cone_tandem_quadrupole").joinpath("config")
 
-            def seal(label, *, model="dual_cone_sds_gas_assisted_transport"):
+            def seal(label, *, model="dual_cone_sds_gas_assisted_transport", pure_control=False, version=1):
                 run_id = "20261202_120002__test__python__" + label
                 with store.inplace_asset("native_stage", label, run_id=run_id) as (_, asset, _, finished):
                     run = asset / "runs" / run_id
@@ -59,10 +59,15 @@ class TrajectoryProjectionTests(unittest.TestCase):
                     pose_path = inputs / "placement.json"
                     pose_path.write_text(json.dumps(pose.to_contract()), encoding="utf-8")
                     receipt = run / "transport" / "preparation_receipt.json"
-                    receipt.write_text(json.dumps(dict(schema_version=2, role="sds_input_preparation_receipt",
-                        trajectory_authority="simion", inputs={
-                            key: {**record, "frozen_path": record["path"]} for key, record in frozen.items()})),
-                        encoding="utf-8")
+                    preparation = dict(schema_version=version, role="dual_cone_simion_preparation_receipt",
+                        project_id="dual_cone_tandem_quadrupole", mode="gas_assisted_transport",
+                        trajectory_authority="simion", collision_model="simion_official_collision_sds",
+                        inputs={key: {**record, "frozen_path": record["path"]} for key, record in frozen.items()})
+                    if pure_control:
+                        preparation.update(schema_version=2, role="sds_input_preparation_receipt",
+                                           physical_model="prescribed_uniform_rear_sds")
+                        del preparation["mode"]
+                    receipt.write_text(json.dumps(preparation), encoding="utf-8")
                     species = validate_species(dict(species_id="ion", species_kind="ion",
                         mass_kg=500*CONSTANTS["atomic_mass_constant_kg"], charge_state=1,
                         charge_c=CONSTANTS["elementary_charge_c"]))
@@ -114,6 +119,10 @@ class TrajectoryProjectionTests(unittest.TestCase):
             wrong, _ = seal("not-dual-cone", model="not_a_dual_cone")
             with self.assertRaisesRegex(ValueError, "current dual-cone SIMION trajectory"):
                 project_dual_cone_trajectory(manifest_path=wrong, artifact_root=store.root, output=rejected)
+            for label, options in (("pure-control-as-trajectory", {"pure_control": True}), ("bool-version", {"version": True})):
+                wrong_preparation, _ = seal(label, **options)
+                with self.assertRaisesRegex(ValueError, "requires the current frozen dual-cone preparation"):
+                    project_dual_cone_trajectory(manifest_path=wrong_preparation, artifact_root=store.root, output=rejected)
             with self.assertRaisesRegex(ValueError, "without historical inputs"):
                 project_dual_cone_trajectory(manifest_path=manifest, artifact_root=store.root, output=rejected,
                     trajectory=root / "legacy.csv")

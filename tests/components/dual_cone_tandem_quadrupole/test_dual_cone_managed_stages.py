@@ -644,6 +644,11 @@ class ManagedIndependentStagesTests(unittest.TestCase):
                 self.assertEqual(trajectory.metadata["frame_id"], tracing_placement["to_frame_id"])
                 self.assertEqual(json.loads(trajectory.data_path("placement").read_text()), tracing_placement)
                 self.assertEqual(json.loads(trajectory.data_path("source_to_device").read_text()), source_registration)
+                from msplatform.cli import main
+                image = root / "saved-field-trajectory.png"
+                self.assertEqual(main(["dual-cone-trajectory-projection", "--source-manifest",
+                    str(trajectory.manifest_location), "--artifact-root", str(store.root), "--output", str(image)]), 0)
+                self.assertTrue(image.is_file())
             for name in (
                 "family_raw",
                 "family_surface",
