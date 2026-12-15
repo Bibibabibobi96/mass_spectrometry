@@ -1867,3 +1867,62 @@ def decide_iteration(
         "proposed_voltages_v": proposed.tolist(),
         "next_action": "run_real_center_flight_on_reused_fixed_response_fields",
     }
+
+
+def candidate_qualification(request: dict[str, Any]) -> dict[str, Any]:
+    """Apply the existing Candidate outcome precedence to actual final receipts."""
+    from msplatform.components.multi_reflection_tof.collection_gate import accepted_receipt
+
+    resolution = request["measured_resolution"]
+    resolution_ok = resolution is not None and resolution >= request["minimum_resolution"]
+    collection_ok = request["collection"] is not None and accepted_receipt(request["collection"])
+    center_ok = bool(request["center"])
+    if request["reclosure_exhausted"]:
+        outcome = "warning_center_workpoint_reclosure_exhausted__continue_parameter_scan"
+    elif not center_ok:
+        outcome = "warning_center_workpoint_shifted__reclose_required"
+    elif not collection_ok:
+        outcome = "warning_collection_below_preferred__continue_parameter_scan"
+    elif not request["focus_converged"]:
+        outcome = "warning_focus_not_converged__continue_parameter_scan"
+    elif not resolution_ok:
+        outcome = "warning_resolution_below_target__continue_parameter_scan"
+    else:
+        outcome = "within_tolerance"
+    return dict(workflow_outcome=outcome, resolution_satisfied=resolution_ok,
+                collection_satisfied=collection_ok, center_workpoint_satisfied=center_ok,
+                qualification="paired_n100_candidate_within_tolerance" if outcome == "within_tolerance"
+                else "paired_n100_candidate_warning__continue_parameter_scan")
+
+
+def candidate_policy(request: dict[str, Any]) -> dict[str, Any]:
+    """Dispatch one complete in-memory Candidate feedback packet, without I/O."""
+    from msplatform.analysis import oa_mr_timing as _timing
+
+    action = request["action"]
+    if action == "campaign_comparison":
+        from msplatform.analysis.mr_condition_comparison import project_detector_comparison, compare_condition_grid
+        rows, identities = [], []
+        for condition in request["conditions"]:
+            rows.append({**condition["row"], "baseline": project_detector_comparison(condition["baseline"]),
+                         "focused": project_detector_comparison(condition["focused"])})
+            identities.append(condition["focused"]["peak_contract_identity"] if condition["focused"] is not None else None)
+        return dict(compare_condition_grid(rows, identities), schema_version=2,
+                    role="mrtof_native_candidate_campaign_comparison")
+    if action == "focus_configuration":
+        return _timing.candidate_focus_configuration(request["radius_mm"], request["minimum_resolution"])
+    if action == "center_feedback":
+        from msplatform.components.multi_reflection_tof.workpoint_controller_state import center_residual_gate
+        result = center_residual_gate(request["status"], request["names"], request["residuals"], request["tolerances"])
+        if request.get("focus") is not None:
+            result["focus"] = _timing.candidate_focus_decision(**request["focus"], center=result["passed"])
+        return result
+    if action in ("focus_feedback", "diagnostic_feedback"):
+        result = {"focus": _timing.candidate_focus_decision(**request["focus"])}
+        if action == "diagnostic_feedback":
+            result["z0"] = _timing.classify_z0_focus(request["z0"], request["detector_fwhm"],
+                result["focus"]["tolerance_us_per_mm"], request["focus"]["minimum_resolution"])
+            if request.get("qualification") is not None:
+                result["qualification"] = candidate_qualification(request["qualification"])
+        return result
+    raise ModelContractError(f"Unknown Candidate policy action: {action}")
