@@ -17,7 +17,7 @@ from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.lua_serialization import lua_value
 
 
-from msplatform.adapters.simion.rf_fields import (_mirror_oa, _field_contract, _domain_labels, plan_rf_fields, rf_spatial_identity, static_world_voltage_vector, static_world_operating_identity, STATIC_WORLD_OPERATING_REPRESENTATION)
+from msplatform.adapters.simion.rf_fields import (plan_rf_fields, rf_spatial_identity, static_world_voltage_vector, static_world_operating_identity, STATIC_WORLD_OPERATING_REPRESENTATION)
 from msplatform.applications.field_admission import require_rf_reuse, require_static_world_reuse
 from msplatform.adapters.simion import field_binding, field_worker, rf_fields as rf_plan
 from msplatform.adapters.simion.field_worker import run_rf_field_lua
@@ -34,7 +34,8 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
             allow_asynchronous_io=allow_asynchronous_io, reuse_fields_reference=reuse_fields_reference,
             surface_validator_record=surface_validator_record)
     geometry = model_geometry(source.model).frontend_geometry
-    mirror = _mirror_oa(geometry)
+    graph = plan_rf_fields(source.model, numerics=numerics, reuse_fields_reference=reuse_fields_reference)
+    mirror = graph['mirror_empty_surface']
     if mirror:
         from msplatform.adapters.simion import native_surface_state
         from msplatform.io.manifest_records import verify_record
@@ -46,7 +47,6 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
         raise ValueError("unexpected static surface validator record")
     from msplatform.adapters.simion.assembly_fields import _copy_records
     _require_materializer(materialize_geometry, materializer_record)
-    graph = plan_rf_fields(source.model, numerics=numerics, reuse_fields_reference=reuse_fields_reference)
     if (tuple(graph['expected_operation_ids']) != session.expected_operation_ids
             or dict(session.operation_dependencies) != graph['operation_dependencies']):
         raise ValueError('RF field graph differs from its admitted owner operations')
@@ -126,7 +126,7 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
         _copy_records(session, copies, callback=materialize_geometry, operation_id='materialize_geometry')
         for name in graph['numerical_domains']:
             raw = session.run_dir/'simion/fields'/name/(name+'.pa#')
-            labels = _domain_labels(geometry, name)
+            labels = graph['response_ids'][name]
             paths = [raw.with_suffix(suffix) for suffix in ['.pa#','.pa0', *([] if mirror else ['.pa-surf']), *('.pa'+str(eid) for eid in labels)]]
             if any(path.exists() for path in paths if path.suffix not in {'.pa#','.pa-surf'}):
                 raise FileExistsError('RF Refine refuses a preexisting response')
@@ -181,7 +181,7 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
         guards.append(file_record(wire, 'required_evidence'))
         audits.append(dict(domain_id=name, carrier_path=asset['carrier_record']['path'],
             family_paths=[row['path'] for row in asset['family_records']],
-            response_ids=_domain_labels(geometry, name),
+            response_ids=graph['response_ids'][name],
             grid=dict(grid['dimensions'], **{'d'+axis+'_mm':grid['cell_mm_xyz'][axis] for axis in 'xyz'}),
             physical_samples=(geometry['physical_samples'] if geometry.get('role') == 'simion_neutral_world_collision_geometry' else geometry['raw_physical_samples'][name]), surface_witnesses=str(wire),
             **({'surface_mode':'empty', 'mirror_x':True} if mirror else {})))
@@ -199,7 +199,7 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
     if producer is not None:
         records['field_native_receipts'] = producer.data_record('field_native_receipts')
     metadata = dict(backend='simion', field_status='available', source_status='not_requested',
-        field_representation=_field_contract(geometry)[0], spatial_identity=identity, native_assets=native_assets,
+        field_representation=graph['field_representation'], spatial_identity=identity, native_assets=native_assets,
         model_identity_sha256=document['model_identity_sha256'], clock=document['drive']['clock'],
         fields_reused=producer is not None, refine_calls=0 if producer else len(assets),
         sampled_particles=0, fly_calls=0, gui_calls=0, scientific_qualification='not_granted',
@@ -364,7 +364,7 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
             from msplatform.io.manifest_records import verify_record
             verify_record('frozen original surface witness',
                           dict(original_witness, path=str(session.canonical_path(witness))))
-        labels = _domain_labels(geometry, 'world')
+        labels = graph['response_ids']['world']
         paths = [raw.with_suffix(suffix) for suffix in ['.pa#', '.pa0', *(['.pa-surf'] if surface_mode=='present' else []), *('.pa'+str(eid) for eid in labels)]]
         if any(path.exists() for path in paths if path.suffix not in {'.pa#', '.pa-surf'}):
             raise FileExistsError('static Refine refuses preexisting response files')

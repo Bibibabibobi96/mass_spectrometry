@@ -13,7 +13,7 @@ from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion import field_binding as _native
-from msplatform.adapters.simion.rf_fields import (_field_contract, STATIC_WORLD_OPERATING_REPRESENTATION)
+from msplatform.adapters.simion.rf_fields import STATIC_WORLD_OPERATING_REPRESENTATION
 
 @dataclass(frozen=True)
 class FieldModelSource:
@@ -244,7 +244,7 @@ def require_rf_reuse(reference, *, identity, geometry):
     def validate(artifact):
         meta = artifact.metadata
         if (meta.get('backend') != 'simion' or meta.get('field_status') != 'available'
-                or meta.get('field_representation') != _field_contract(geometry)[0] or meta.get('spatial_identity') != identity):
+                or meta.get('spatial_identity') != identity):
             raise ValueError('RF reuse differs from the actual fractional spatial operator')
         return _native.rf_family_assets(meta, geometry, artifact.data_record)
     assets = validate(source)

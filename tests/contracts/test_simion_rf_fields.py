@@ -141,6 +141,9 @@ class RfFieldTests(unittest.TestCase):
             before=copy.deepcopy(values)
             plan=field_execution.plan_fields_execution(model,numerics=values)
             self.assertEqual(values,before)
+            self.assertEqual(plan['field_representation'], 'producer_owned_rf_fractional_family')
+            self.assertFalse(plan['mirror_empty_surface'])
+            self.assertEqual(plan['response_ids'], {'first': list(range(1, 9)), 'second': list(range(1, 9))})
             self.assertEqual(plan['expected_operation_ids'],['materialize_geometry','refine_first','refine_second','audit_fields'])
             self.assertEqual(plan['operation_dependencies']['audit_fields'],['refine_first','refine_second'])
             reused=field_execution.plan_fields_execution(model,numerics=values,reuse_fields_reference={})
@@ -285,11 +288,14 @@ class RfFieldTests(unittest.TestCase):
             original=open_artifact(reference,expected_kind='field_bundle')
             geometry=model_api.model_geometry(source.model).frontend_geometry
             identity=product['metadata']['spatial_identity']
-            for mutation,reason in [('missing','exact same-producer'),('chain','original producer'),('receipt','successful actual Refine')]:
+            for mutation,reason in [('missing','exact same-producer'),('chain','original producer'),
+                                    ('representation','actual fractional spatial operator'),
+                                    ('receipt','successful actual Refine')]:
                 damaged=copy.copy(original)
                 metadata=copy.deepcopy(original.metadata)
                 if mutation=='missing':metadata['native_assets']['first']['family'].pop()
                 elif mutation=='chain':metadata['family_producer_reference']=reference
+                elif mutation=='representation':metadata['field_representation']='another_backend_format'
                 else:
                     receipt=first.input_dir/'bad_receipts.json'
                     receipt.write_text(json.dumps([dict(operation_id='refine_'+name,observation=dict(exit_confirmed=True,returncode=0,process_id=0,process_started_at_utc_ticks=1)) for name in geometry['numerical_domains']]))

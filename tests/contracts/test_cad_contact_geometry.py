@@ -223,7 +223,7 @@ class ContactGeometryTests(unittest.TestCase):
         from types import SimpleNamespace
         geometry=dict(role='simion_neutral_world_collision_geometry',contact_obligations=[{'first':{},'second':{}}])
         with patch.object(rf_field_execution_plan,'model_geometry',return_value=SimpleNamespace(frontend_geometry=geometry)), \
-             patch.object(rf_field_execution_plan,'_field_contract'), \
+             patch.object(rf_field_execution_plan,'_field_contract', return_value=('field', 'identity')), \
              patch.object(rf_field_execution_plan,'require_prepared_model',return_value={'physics':rf_field_execution_plan.RF_PHYSICS}):
             for reuse in (None,{'manifest':'existing'}):
                 with self.subTest(reuse=reuse),self.assertRaisesRegex(ValueError,'independent electrode field family'):

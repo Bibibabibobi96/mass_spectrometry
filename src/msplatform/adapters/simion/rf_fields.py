@@ -56,7 +56,7 @@ def _domain_labels(geometry, name):
 def plan_rf_fields(model, *, numerics: Mapping, reuse_fields_reference=None) -> dict:
     """Select real domain Refine operations, retaining the explicit vendor default."""
     geometry = model_geometry(model).frontend_geometry
-    _field_contract(geometry)
+    representation, _ = _field_contract(geometry)
     if require_prepared_model(model)['physics'] != (RF_IP_PHYSICS if geometry.get('role') == 'simion_rf_ip_geometry' else RF_PHYSICS):
         raise ValueError('independent field families require the existing linear external electrostatic physics')
     names = ['world'] if geometry.get('role') == 'simion_neutral_world_collision_geometry' else list(geometry['numerical_domains']) if geometry.get('role') == 'simion_rf_ip_geometry' else list(geometry['composition_plan']['scope']['instance_ids'])
@@ -78,7 +78,7 @@ def plan_rf_fields(model, *, numerics: Mapping, reuse_fields_reference=None) -> 
     if geometry.get('role') == 'simion_neutral_world_collision_geometry':
         if geometry.get('contact_obligations'):
             raise ValueError('independent electrode field family cannot represent contacting conductor groups')
-        static_world_voltage_vector(model)
+        voltage_vector = static_world_voltage_vector(model)
         ids = (['audit_fields'] if reuse_fields_reference is not None else
                ['materialize_geometry', 'refine_world', 'audit_family', 'export_operating', 'audit_fields'])
         dependencies = ({'audit_fields': []} if reuse_fields_reference is not None else
@@ -87,13 +87,17 @@ def plan_rf_fields(model, *, numerics: Mapping, reuse_fields_reference=None) -> 
                          'audit_fields': ['export_operating']})
         return dict(expected_operation_ids=ids, operation_dependencies=dependencies,
                     numerical_domains=names, numerics=dict(numerics),
-                    reuse_requested=reuse_fields_reference is not None)
+                    reuse_requested=reuse_fields_reference is not None,
+                    field_representation=representation, mirror_empty_surface=False,
+                    response_ids={'world': [row['electrode_id'] for row in voltage_vector]})
     ids = [] if reuse_fields_reference is not None else ['materialize_geometry', *('refine_'+name for name in names)]
     dependencies = {name: ['materialize_geometry'] for name in ids[1:]}
     dependencies['audit_fields'] = ids[1:]
     ids.append('audit_fields')
     return dict(expected_operation_ids=ids, operation_dependencies=dependencies,
-                numerical_domains=names, numerics=dict(numerics), reuse_requested=reuse_fields_reference is not None)
+                numerical_domains=names, numerics=dict(numerics), reuse_requested=reuse_fields_reference is not None,
+                field_representation=representation, mirror_empty_surface=_mirror_oa(geometry),
+                response_ids={name: _domain_labels(geometry, name) for name in names})
 
 
 def rf_spatial_identity(model: CompiledPreparedModel, native_assets: Mapping, *, numerics, tool_identity, auditor_identity) -> dict:

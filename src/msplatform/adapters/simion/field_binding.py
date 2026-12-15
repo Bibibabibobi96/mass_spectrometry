@@ -223,7 +223,10 @@ def downstream_assets(metadata: Mapping, member_record: Callable[[str], dict]) -
 
 
 def rf_family_assets(metadata: Mapping, geometry: Mapping, member_record: Callable[[str], dict]) -> dict:
-    from msplatform.adapters.simion.rf_fields import _mirror_oa, _domain_labels
+    from msplatform.adapters.simion.rf_fields import _field_contract, _mirror_oa, _domain_labels
+
+    if metadata.get('field_representation') != _field_contract(geometry)[0]:
+        raise ValueError('RF reuse differs from the actual fractional spatial operator')
 
     bindings = metadata.get('native_assets')
     if not isinstance(bindings, Mapping) or set(bindings) != set(field_domains(geometry)):
