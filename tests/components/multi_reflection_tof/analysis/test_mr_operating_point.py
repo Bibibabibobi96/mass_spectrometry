@@ -329,6 +329,7 @@ class OperatingPointTests(unittest.TestCase):
         from msplatform.execution.context import ExecutionContext
         from msplatform.io.file_identity import file_sha256
         from msplatform.storage import ArtifactStore
+        from msplatform.applications import mr_operating_point as operating
 
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -441,6 +442,111 @@ class OperatingPointTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'software revision differs'):
                     calculate(MrOperatingPointRequest(resume=b_by_step['mirror']), artifact_store=store,
                               context=context, approved_native=True, source_revision='b' * 40)
+                # Real public author, Store and lineage; only the scientific payload writers are inert.
+                def submit(request):
+                    return calculate(request, artifact_store=store, context=context,
+                                     approved_native=True, source_revision=revision)
+
+                def prism_point(step, previous):
+                    calls.append((step.value, contract_c))
+                    run, work = store.begin_run(scope='mrtof', operation='operating-point')
+                    with store.run_writer(run):
+                        store.mark_running(run)
+                        row = dict(trajectory={}, qualification='measured_only', targets={}, tolerances=None)
+                        (work / f'{step.value}.json').write_text(json.dumps(row), encoding='utf-8')
+                        return publish_workpoint(store, work, design, step, previous, run_id=run,
+                                                 required_assets=(assets[2],), request_run_id=contract_c)
+
+                calls.clear()
+                before = store.list_runs(scope='mrtof')
+                for bad in ('not_a_step', Step.DETECTOR_MEASUREMENT.value):
+                    with self.subTest(stop_after=bad), self.assertRaises(ValueError):
+                        submit(replace(author('C'), stop_after=bad))
+                with self.assertRaisesRegex(ValueError, 'not reachable'):
+                    submit(replace(author('C'), stop_after=Step.DETECTOR_MEASUREMENT.value,
+                                   transport={'unused_fixture': root / 'must-not-be-probed'}))
+                with self.assertRaisesRegex(ValueError, 'cannot precede start_from'):
+                    submit(replace(author('C'), start_from=Step.SECOND_PRISM.value, stop_after=Step.OA_FOCUS.value))
+                with self.assertRaisesRegex(ValueError, 'select it with resume'):
+                    submit(replace(author('C'), start_from=Step.SECOND_PRISM.value))
+                self.assertEqual(calls, [])
+                self.assertEqual(store.list_runs(scope='mrtof'), before)
+                scoped = replace(author('C'), start_from=Step.OA_FOCUS.value, stop_after=Step.OA_FOCUS.value)
+                oa = submit(scoped)
+                self.assertEqual(oa['step'], Step.OA_FOCUS.value)
+                _, contract_c = calls.pop()
+                self.assertEqual(calls, [])
+                publication = store.inspect_run(contract_c)
+                frozen_names = ('operating_request.json', 'stage_policy.json', 'run_manifest.json')
+                frozen = {name: (publication / name).read_bytes() for name in frozen_names}
+                self.assertTrue({'start_from', 'stop_after'}.isdisjoint(
+                    json.loads(frozen['operating_request.json'])['identity']['request']))
+                self.assertEqual(submit(scoped), oa)
+                self.assertEqual(calls, [])
+
+                drift_only = submit(MrOperatingPointRequest(resume=contract_c, stop_after=Step.DRIFT_PERIOD.value))
+                self.assertEqual([name for name, _ in calls], ['mirror-C', 'drift'])
+                calls.clear()
+                with self.assertRaisesRegex(ValueError, 'needs a sealed first_prism workpoint in this request'):
+                    submit(MrOperatingPointRequest(resume=contract_c, start_from=Step.SECOND_PRISM.value))
+                self.assertEqual(calls, [])
+                with (
+                    patch.object(operating, 'hold_first_prism_trajectory', return_value=(object(), assets[2])),
+                    patch.object(operating, '_check_prism_result_policy'),
+                    patch.object(operating, '_check_fitted_transport'),
+                    patch.object(fields, 'trace_prism_transport',
+                                 side_effect=lambda _context, *, drift, **_: prism_point(Step.FIRST_PRISM, drift)),
+                    patch.object(fields, 'fit_prism_transport') as fit,
+                ):
+                    first = submit(MrOperatingPointRequest(resume=drift_only['run_id'],
+                        start_from=Step.FIRST_PRISM.value, stop_after=Step.FIRST_PRISM.value))
+                    self.assertEqual(calls, [(Step.FIRST_PRISM.value, contract_c)])
+                    calls.clear()
+                    p2_only = MrOperatingPointRequest(resume=first['run_id'],
+                        start_from=Step.SECOND_PRISM.value, stop_after=Step.SECOND_PRISM.value)
+                    with self.assertRaisesRegex(ValueError, 'does not match the resume workpoint'):
+                        submit(replace(p2_only, resume=drift_only['run_id']))
+                    for bad in (Step.DRIFT_PERIOD, Step.FIRST_PRISM):
+                        with self.subTest(stop_after=bad), self.assertRaisesRegex(ValueError, 'not reachable'):
+                            submit(replace(p2_only, start_from=None, stop_after=bad.value))
+                    with self.assertRaisesRegex(ValueError, 'different design'):
+                        submit(replace(p2_only, assembly_asset_id=assets[2], conditions_asset_id=assets[1]))
+                    fit.assert_not_called()
+                    self.assertEqual(calls, [])
+                    fit.side_effect = RuntimeError('inert P2 failed before publication')
+                    with self.assertRaisesRegex(RuntimeError, 'inert P2 failed') as failed:
+                        submit(p2_only)
+                    self.assertIn('MR resume run_id: ' + first['run_id'], failed.exception.__notes__)
+                    self.assertEqual(calls, [])
+                    fit.side_effect = lambda _context, *, first_prism, **_: prism_point(Step.SECOND_PRISM, first_prism)
+                    second = submit(p2_only)
+                    self.assertEqual((second['step'], second['previous_run_id']),
+                                     (Step.SECOND_PRISM.value, first['run_id']))
+                    self.assertEqual(calls, [(Step.SECOND_PRISM.value, contract_c)])
+                    calls.clear()
+                    self.assertEqual(submit(p2_only), second)
+                    self.assertEqual(submit(replace(p2_only, resume=contract_c)), second)
+                    self.assertEqual(submit(replace(author('C'), start_from=p2_only.start_from,
+                                                    stop_after=p2_only.stop_after)), second)
+                    self.assertEqual(submit(scoped), oa)  # the same author now has later workpoints
+                    self.assertEqual(calls, [])
+                    with (patch.object(operating, 'fit_stripe_workpoint',
+                                       side_effect=RuntimeError('fixture next stage only')) as stripe,
+                          self.assertRaisesRegex(RuntimeError, 'fixture next stage only')):
+                        submit(author('C'))  # unbounded default continues the same true contract
+                    stripe.assert_called_once()
+                    self.assertEqual(stripe.call_args.args[1].run_id, second['run_id'])
+                    with self.assertRaisesRegex(ValueError, 'select it with resume'):
+                        submit(replace(author('C'), prism_fit={'maximum_trials': 2}, start_from=Step.SECOND_PRISM.value))
+                    fit.side_effect = RuntimeError('authorized successor dispatch')
+                    with self.assertRaisesRegex(RuntimeError, 'authorized successor dispatch'):
+                        submit(replace(p2_only, prism_fit={'maximum_trials': 2}))
+                    successor = fit.call_args.kwargs['continuation_run_id']
+                    self.assertNotEqual(successor, contract_c)
+                    self.assertEqual(fit.call_args.kwargs['first_prism'].run_id, first['run_id'])
+                self.assertEqual({name: (publication / name).read_bytes() for name in frozen_names}, frozen)
+                self.assertEqual(len(store.list_runs(scope='mrtof', operation='operating-request')), 4)
+
                 with hold_published_workpoint(store, b_by_step['mirror']) as parent:
                     fork, work = store.begin_run(scope='mrtof', operation='operating-point')
                     with store.run_writer(fork):
@@ -450,9 +556,10 @@ class OperatingPointTests(unittest.TestCase):
                         publish_workpoint(store, work, design, Step.DRIFT_PERIOD, parent, run_id=fork,
                                           required_assets=(assets[2],), request_run_id=contract_b)
                 calls.clear()
-                with self.assertRaisesRegex(ValueError, 'conflicting published workpoint'):
-                    calculate(author('B'), artifact_store=store, context=context,
-                              approved_native=True, source_revision=revision)
+                for stop_after in (None, Step.MIRROR.value):
+                    with self.subTest(stop_after=stop_after), self.assertRaisesRegex(
+                            ValueError, 'conflicting published workpoint'):
+                        submit(replace(author('B'), stop_after=stop_after))
                 self.assertEqual(calls, [])
 
     def test_alignment_consumes_calculated_focus_even_after_geometry_changes(self):
@@ -1555,7 +1662,7 @@ class OperatingPointTests(unittest.TestCase):
             def open_point(_store, run):
                 return nullcontext(points[run])
             with (patch.object(mr, "hold_published_workpoint", side_effect=open_point),
-                  patch.object(fields, "_last_contract_workpoint", side_effect=lambda *a: stripe.run_id),
+                  patch.object(fields, "_last_contract_workpoint", return_value=stripe.run_id),
                   patch.object(fields, "_continue_operating_point", side_effect=records)):
                 with self.assertRaisesRegex(ValueError, "changed consumed source revision"):
                     calculate(replace(measured, resume=stripe.previous_run_id), context=context, artifact_store=cold,
@@ -1653,10 +1760,14 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertEqual(measured["detector_slope_us_per_mm"], -.2)
                 self.assertNotIn("maximum_abs_slope_us_per_mm", measured)
                 self.assertFalse((result / "detector_focus.json").exists())
+                with self.assertRaisesRegex(ValueError, 'not reachable'):
+                    calculate(MrOperatingPointRequest(resume=run, stop_after=Step.STRIPE_FOCUS.value),
+                              context=context, artifact_store=cold, approved_native=True)
                 observation["detector_slope_us_per_mm"] = -.1
-                with self.assertRaisesRegex(ValueError, "differs from its native selected trial"):
-                    calculate(MrOperatingPointRequest(resume=run), context=context,
-                              artifact_store=cold, approved_native=True)
+                for stale in (MrOperatingPointRequest(resume=run),
+                              MrOperatingPointRequest(resume=request_id, stop_after=Step.DETECTOR_MEASUREMENT.value)):
+                    with self.assertRaisesRegex(ValueError, "differs from its native selected trial"):
+                        calculate(stale, context=context, artifact_store=cold, approved_native=True)
                 fly.assert_not_called()
 
     def test_stripe_publication_retains_one_selected_trial_and_rechecks_it_on_cold_open(self):

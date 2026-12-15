@@ -2473,17 +2473,27 @@ def transport_from_first_prism(store, first, context):
                    plane_tolerance_mm=payload['plane_tolerance_mm'])
 
 
-def _last_contract_workpoint(store, request_run_id, anchor, explicit_resume, detector_step):
+def _last_contract_workpoint(store, request_run_id, anchor, explicit_resume, detector_step, *,
+                             start_from=None, stop_after=None):
     """Follow the unique contiguous chain of published workpoints for this author."""
-    from msplatform.applications.mr_operating_point import Step, hold_published_workpoint
+    from msplatform.applications.mr_operating_point import (
+        Step, hold_published_workpoint, operating_point_predecessor, operating_point_steps,
+        require_operating_point_stop,
+    )
 
     previous = anchor
-    steps = [*list(Step)[:list(Step).index(Step.DETECTOR_FOCUS)], detector_step]
+    start = stopped = None
+    predecessor = operating_point_predecessor(start_from, detector_step, stop_after) if start_from is not None else None
+    predecessor_run = None
+    steps = operating_point_steps(detector_step)
     if anchor is not None:
         with hold_published_workpoint(store, anchor) as point:
             if point.step not in steps:
                 raise ValueError("change the detector policy from the saved Stripe workpoint, not a detector result")
-            steps = steps[steps.index(point.step) + 1:]
+            start = point.step
+            if start is predecessor:
+                predecessor_run = anchor
+            steps = steps[steps.index(start) + 1:]
     children = {}
     for row in store.list_runs(scope='mrtof'):
         if (row['execution_status'] != 'succeeded' or
@@ -2505,10 +2515,27 @@ def _last_contract_workpoint(store, request_run_id, anchor, explicit_resume, det
         found, previous = child
         if found != step:
             raise ValueError('MR operating request skips a required workpoint')
-        matched = matched or explicit_resume == previous
+        if explicit_resume == previous:
+            matched = True
+            start = found
+        if found is stop_after:
+            stopped = previous
+        if found is predecessor:
+            predecessor_run = previous
     if children or not matched:
         raise ValueError('MR workpoint does not belong to one continuous request lineage')
-    return previous
+    require_operating_point_stop(stop_after, detector_step, after=start)
+    selected = stopped if stopped is not None else previous
+    if start_from is not None:
+        if (explicit_resume is not None and start is not predecessor) or (predecessor is None and anchor is not None):
+            raise ValueError('MR start_from does not match the resume workpoint')
+        if predecessor is not None and predecessor_run is None:
+            raise ValueError(f'MR start_from needs a sealed {predecessor.value} workpoint in this request')
+        if predecessor_run not in (None, anchor, explicit_resume, selected):
+            with hold_published_workpoint(store, predecessor_run) as point:
+                if point.step is not predecessor:
+                    raise ValueError('MR start_from predecessor differs from the sealed workpoint')
+    return selected
 
 
 def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_store, context,
@@ -2517,16 +2544,23 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
     from dataclasses import fields, replace
     from msplatform.applications.mr_operating_point import (
         Step, detector_request_step, hold_operating_point_request, hold_published_workpoint,
+        require_operating_point_stop,
     )
     from msplatform.io.file_identity import file_sha256
 
     if approved_native is not True:
         raise ValueError("MR native operating point requires explicit execution approval")
+    start_from = Step(request.start_from) if request.start_from is not None else None
+    stop_after = Step(request.stop_after) if request.stop_after is not None else None
     bare_resume = request.resume is not None and all(
-        getattr(request, field.name) is None for field in fields(request) if field.name != 'resume')
+        getattr(request, field.name) is None for field in fields(request)
+        if field.name not in {'resume', 'start_from', 'stop_after'})
     if bare_resume and Path(artifact_store.run_status(request.resume)['run_path']).parent.name != 'operating-request':
         with hold_published_workpoint(artifact_store, request.resume) as saved:
             if saved.step in (Step.DETECTOR_FOCUS, Step.DETECTOR_MEASUREMENT):
+                if start_from is not None:
+                    raise ValueError('MR start_from does not match the resume workpoint')
+                require_operating_point_stop(stop_after, saved.step, after=saved.step)
                 return saved
     selector = {'resume_run_id': request.resume} if bare_resume else {'request': request}
     with hold_operating_point_request(artifact_store, context=context, source_revision=source_revision,
@@ -2547,16 +2581,19 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
                           _environment_json=json.dumps(environment) if environment is not None else None)
         explicit = None if request.resume == contract_id else request.resume
         latest = _last_contract_workpoint(artifact_store, contract_id, original.resume, explicit,
-                                          detector_request_step(original.detector_fit))
+                                          detector_request_step(original.detector_fit),
+                                          start_from=start_from, stop_after=stop_after)
         try:
             return _continue_operating_point(original, artifact_store=artifact_store, context=context,
-                source_revision=revision, request_run_id=contract_id, stamp=stamp, resume=latest)
+                source_revision=revision, request_run_id=contract_id, stamp=stamp, resume=latest,
+                stop_after=stop_after)
         except (Exception, KeyboardInterrupt) as failure:
             failure.add_note(f'MR operating request run_id: {contract_id}')
             raise
 
 
-def _continue_operating_point(request, *, artifact_store, context, source_revision, request_run_id, stamp, resume):
+def _continue_operating_point(request, *, artifact_store, context, source_revision, request_run_id, stamp, resume,
+                              stop_after=None):
     """Consume the frozen scientific and engineering inputs for remaining stages."""
     from msplatform.applications.mr_operating_point import (
         Design, Step, _require_detector_focus, detector_request_step, fit_stripe_workpoint, hold_published_workpoint,
@@ -2738,4 +2775,4 @@ def _continue_operating_point(request, *, artifact_store, context, source_revisi
     design = (Design(request.assembly_asset_id, request.conditions_asset_id)
               if request.assembly_asset_id is not None else None)
     return solve_operating_point(NativeCalculations(), hold, design=design, resume=resume,
-                                 publish_ingress=publish_oa_ingress, detector_step=detector_step)
+                                 publish_ingress=publish_oa_ingress, detector_step=detector_step, stop_after=stop_after)

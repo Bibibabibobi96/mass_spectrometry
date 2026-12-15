@@ -15,6 +15,8 @@ class MrOperatingPointRequest:
 
     Mirror, P2, Stripe and TE1 each default to one trial and no acceptance criterion.
     Request a larger trial budget or a qualification criterion explicitly.
+    start_from requires the preceding published stage; stop_after sets the last stage.
+    Neither changes the author or its scientific settings.
     Detector observation without qualification uses detector_fit with
     te1_coordinate, half_span_mm and an explicit incident_plane_offset_mm
     within the verified vacuum gap, but no slope limit.
@@ -32,6 +34,8 @@ class MrOperatingPointRequest:
     detector_fit: Mapping | None = None
     stripe_maximum_corrections: int | None = None
     stripe_acceptance_tolerances: Mapping | None = None
+    stop_after: str | None = None
+    start_from: str | None = None
 
     def __post_init__(self):
         if (self.assembly_asset_id is None) != (self.conditions_asset_id is None):

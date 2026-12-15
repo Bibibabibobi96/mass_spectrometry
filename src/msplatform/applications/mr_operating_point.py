@@ -124,6 +124,30 @@ class Step(str, Enum):
     DETECTOR_MEASUREMENT = "detector_measurement"
 
 
+def operating_point_steps(detector_step: Step) -> tuple[Step, ...]:
+    steps = tuple(Step)
+    return (*steps[:steps.index(Step.DETECTOR_FOCUS)], detector_step)
+
+
+def require_operating_point_stop(stop_after: Step | None, detector_step: Step, *, after: Step | None = None) -> None:
+    if stop_after is None:
+        return
+    steps = operating_point_steps(detector_step)
+    if stop_after not in steps or (after is not None and (after not in steps or
+                                                         steps.index(stop_after) <= steps.index(after))):
+        raise ValueError('MR stop_after is not reachable after the selected workpoint with this detector policy')
+
+
+def operating_point_predecessor(start_from: Step, detector_step: Step, stop_after: Step | None) -> Step | None:
+    steps = operating_point_steps(detector_step)
+    if start_from not in steps:
+        raise ValueError('MR start_from is not reachable with this detector policy')
+    index = steps.index(start_from)
+    if stop_after is not None and stop_after not in steps[index:]:
+        raise ValueError('MR stop_after cannot precede start_from or select a different detector policy')
+    return steps[index - 1] if index else None
+
+
 @dataclass(frozen=True)
 class Design:
     assembly_asset_id: str  # Sealed geometry and authored Assembly before the OA focus adjustment.
@@ -189,7 +213,9 @@ def _read_operating_request(store, run_id):
     if (set(document) != {'schema_version', 'role', 'run_id', 'identity', 'identity_sha256', 'stamp'}
             or type(document['schema_version']) is not int or document['schema_version'] != 1
             or document['role'] != 'mr_operating_request'
-            or document['run_id'] != run_id or canonical_json_sha256(document['identity']) != document['identity_sha256']
+            or document['run_id'] != run_id
+            or not {'start_from', 'stop_after'}.isdisjoint(document['identity']['request'])
+            or canonical_json_sha256(document['identity']) != document['identity_sha256']
             or run_id != document['identity_sha256'][:32].lower()
             or file_sha256(root / 'stage_policy.json') != document['identity']['stage_policy_sha256']):
         raise ValueError('MR operating request or its frozen stage policy differs')
@@ -256,7 +282,20 @@ def hold_operating_point_request(store, *, request=None, resume_run_id=None, con
                     previous_contract = _read_operating_request(store, previous_id)['identity']
             else:
                 design = Design(request.assembly_asset_id, request.conditions_asset_id)
-            wire = {field.name: getattr(request, field.name) for field in fields(request)}
+            predecessor = None
+            if request.start_from is not None or request.stop_after is not None:
+                fit = request.detector_fit
+                if fit is None and previous_contract is not None:
+                    fit = previous_contract['request']['detector_fit']
+                detector_step = detector_request_step(fit)
+                stop_after = Step(request.stop_after) if request.stop_after is not None else None
+                require_operating_point_stop(stop_after, detector_step, after=point.step if anchor is not None else None)
+                if request.start_from is not None:
+                    predecessor = operating_point_predecessor(Step(request.start_from), detector_step, stop_after)
+                    if anchor is not None and point.step is not predecessor:
+                        raise ValueError('MR start_from does not match the resume workpoint')
+            wire = {field.name: getattr(request, field.name) for field in fields(request)
+                    if field.name not in {'start_from', 'stop_after'}}
             oa = dict(wire['oa']) if wire['oa'] is not None else None
             native_oa = oa is not None and oa.get('request') is not None
             if native_oa:
@@ -384,6 +423,8 @@ def hold_operating_point_request(store, *, request=None, resume_run_id=None, con
             try:
                 store.run_status(run_id)
             except KeyError:
+                if predecessor is not None and anchor is None:
+                    raise ValueError(f'MR start_from needs a sealed {predecessor.value} workpoint; select it with resume') from None
                 try:
                     _, work = store.begin_run(run_id=run_id, scope='mrtof', operation='operating-request')
                 except FileExistsError as error:
@@ -1879,6 +1920,7 @@ def solve_operating_point(
     resume: str | None = None,
     publish_ingress: Callable[[Design], str] | None = None,
     detector_step: Step = Step.DETECTOR_FOCUS,
+    stop_after: Step | None = None,
 ) -> Workpoint:
     """Continue one MR voltage search from a published ingress or later workpoint.
 
@@ -1886,6 +1928,7 @@ def solve_operating_point(
     publication, identities, immutable contents and the scientific output role.
     A failed calculation never returns a workpoint and cannot advance the chain.
     """
+    require_operating_point_stop(stop_after, detector_step)
     steps = (
         (Step.MIRROR, calculations.solve_mirror),
         (Step.DRIFT_PERIOD, calculations.select_drift_period),
@@ -1904,6 +1947,9 @@ def solve_operating_point(
                 raise ValueError("saved MR workpoint has an unknown calculation step")
             if prior.step in (Step.DETECTOR_FOCUS, Step.DETECTOR_MEASUREMENT) and prior.step is not detector_step:
                 raise ValueError("change the detector policy from the saved Stripe workpoint, not a detector result")
+            if prior.step is stop_after:
+                return prior
+            require_operating_point_stop(stop_after, detector_step, after=prior.step)
             position = (0 if prior.step is Step.OA_FOCUS else
                         next(i for i, (step, _) in enumerate(steps) if step is prior.step) + 1)
         else:
@@ -1917,6 +1963,8 @@ def solve_operating_point(
             prior = held.enter_context(hold_workpoint(run_id))
             if prior != Workpoint(run_id, design, Step.OA_FOCUS, None):
                 raise ValueError("MR ingress did not publish the root workpoint required by the mirror")
+            if stop_after is Step.OA_FOCUS:
+                return prior
             position = 0
 
         for step, run in steps[position:]:
@@ -1933,6 +1981,8 @@ def solve_operating_point(
                     failure.add_note(f"MR resume run_id: {prior.run_id}")
                 raise
             prior = point
+            if step is stop_after:
+                break
 
         assert prior is not None  # The fresh sequence is nonempty.
         return prior
