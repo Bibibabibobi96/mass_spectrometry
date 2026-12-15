@@ -925,20 +925,17 @@ def solve_two_prism_voltage_fit(*, seed, initial_voltages_v, history_order, targ
     def measure_from(anchor, candidate):
         candidate = np.array(candidate, dtype=float)
         while True:
-            if tuple(candidate) in spent_pairs:
-                consumed = True
-            else:
+            if tuple(candidate) not in spent_pairs:
                 try:
                     return candidate, measure(candidate)
                 except spent_trial:
-                    consumed = True
-            if consumed:
-                if anchor is None:
-                    raise ValueError('Spent MR prism initial flight has no measured or historical bounded anchor')
-                next_candidate = (np.array(anchor, dtype=float) + candidate) / 2
-                if np.array_equal(next_candidate, candidate) or np.array_equal(next_candidate, anchor):
-                    raise NoDistinctPrismProposal('MR prism continuation has no distinct bounded voltage proposal')
-                candidate = next_candidate
+                    pass
+            if anchor is None:
+                raise ValueError('Spent MR prism initial flight has no measured or historical bounded anchor')
+            next_candidate = (np.array(anchor, dtype=float) + candidate) / 2
+            if np.array_equal(next_candidate, candidate) or np.array_equal(next_candidate, anchor):
+                raise NoDistinctPrismProposal('MR prism continuation has no distinct bounded voltage proposal')
+            candidate = next_candidate
 
 
     center = np.array(seed if initial_voltages_v is None else initial_voltages_v, dtype=float)
