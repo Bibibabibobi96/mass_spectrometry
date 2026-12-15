@@ -384,7 +384,7 @@ def _resume_regional_fast_adjust_family(held, context, *, store, stopped_source,
 def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_identity,
                                      boundary_policy, phase, axis_ids, voltages, baseline,
                                      load_endpoints, stage, policy, required_generation=None,
-                                     stopped_source=None):
+                                     stopped_source=None, reuse_family=None):
     """Build or claim candidate-independent regional fields using the shared owner."""
     from datetime import datetime
     from uuid import uuid4
@@ -460,6 +460,35 @@ def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_
         if row['surface'] is not None:
             roles[label + '.pa-surf'] = 'solver_native_binary'
     names = tuple(roles)
+    if reuse_family is not None:
+        # A pinned published generation carries its own immutable build evidence.
+        # Never route a failed pin through the build cache or endpoint producer.
+        if (stopped_source is not None or not isinstance(reuse_family, Mapping)
+                or set(reuse_family) != {'cache_key', 'generation_sha256'}
+                or any(not isinstance(v, str) or not re.fullmatch('[0-9A-F]{64}', v)
+                       for v in reuse_family.values())):
+            raise PAFamilyCacheError('Regional PA reuse requires one exact sealed generation')
+        key, digest = reuse_family['cache_key'], reuse_family['generation_sha256']
+        if required_generation is not None and required_generation != digest:
+            raise PAFamilyCacheError('Regional PA replay needs its original generation')
+
+    def consume(key, digest):
+        asset, directory, generation = held.enter_context(_store.hold_store_pa_family_generation(
+            store, key, digest, verify_payload=False))
+        if reuse_family is not None:
+            from msplatform.adapters.simion.pa_identity import require_regional_field_match
+            require_regional_field_match(generation['identity'], identity)
+            if sorted(generation['filenames']) != sorted(names):
+                raise PAFamilyCacheError('Regional PA member set differs')
+        records = _store.pa_family_file_records(directory, generation['files'], roles)
+        return dict(asset_id=asset, cache_key=key, generation_sha256=digest, regions=tuple(dict(
+            label=row['label'], scalar_pa=records[row['label'] + '.pa0'],
+            surface=records.get(row['label'] + '.pa-surf'), boundary=row['scalar_pa'],
+            members=tuple(records[row['label'] + f'.pa{i}'] for i in range(1, len(vectors) + 1)))
+            for row in regions))
+
+    if reuse_family is not None:
+        return consume(key, digest)
     if stopped_source is not None:
         key, digest = _resume_regional_fast_adjust_family(
             held, context, store=store, stopped_source=stopped_source, identity=identity,
@@ -467,14 +496,7 @@ def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_
             vectors=vectors, axes=axes, admit=admit, stage=stage, policy=policy,
             assembler=assembler, scalar=scalar, binary=binary, code=code,
             required_generation=required_generation)
-        asset, directory, generation = held.enter_context(_store.hold_store_pa_family_generation(
-            store, key, digest, verify_payload=False))
-        records = _store.pa_family_file_records(directory, generation['files'], roles)
-        return dict(asset_id=asset, cache_key=key, generation_sha256=digest, regions=tuple(dict(
-            label=row['label'], scalar_pa=records[row['label'] + '.pa0'],
-            surface=records.get(row['label'] + '.pa-surf'), boundary=row['scalar_pa'],
-            members=tuple(records[row['label'] + f'.pa{i}'] for i in range(1, len(vectors) + 1)))
-            for row in regions))
+        return consume(key, digest)
     probe = _store.probe_store_pa_family_cache(store, identity, names)
     key = probe.cache_key
     def ready_digest(selected):
@@ -599,11 +621,4 @@ def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_
             digest = ready_digest(_store.probe_store_pa_family_cache(store, identity, names))
         else:
             digest = done['digest']
-    asset, directory, generation = held.enter_context(_store.hold_store_pa_family_generation(
-        store, key, digest, verify_payload=False))
-    records = _store.pa_family_file_records(directory, generation['files'], roles)
-    return dict(asset_id=asset, cache_key=key, generation_sha256=digest, regions=tuple(dict(
-        label=row['label'], scalar_pa=records[row['label'] + '.pa0'],
-        surface=records.get(row['label'] + '.pa-surf'), boundary=row['scalar_pa'],
-        members=tuple(records[row['label'] + f'.pa{i}'] for i in range(1, len(vectors) + 1)))
-        for row in regions))
+    return consume(key, digest)

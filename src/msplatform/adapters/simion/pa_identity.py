@@ -76,6 +76,27 @@ ROLE = "simion_standalone_operating_pa_group"
 LINEAR_BASIS_ALGORITHM_ID = "standalone_linear_response_composition"
 LINEAR_BASIS_ALGORITHM_FORMAT_VERSION = 2
 SHA256 = re.compile(r"^[0-9A-F]{64}$")
+
+
+def require_regional_field_match(sealed: Mapping, requested: Mapping) -> None:
+    """Compare a verified, pinned PA generation to the inputs of its new consumer."""
+    def effective(identity):
+        data = _canonical_identity(identity)
+        builders = data.get('builder_identity')
+        # Only the offline producer and publisher are provenance. The scalar
+        # reader still runs during Fly; unknown code cannot be silently ignored.
+        if (not isinstance(builders, Mapping) or set(builders) != {
+                'assemble_native_fast_adjust_family.lua', 'native_pa_stages.py',
+                'pa_family_store.py', 'scalar_field_adapter.lua'}
+                or any(not isinstance(v, str) or not SHA256.fullmatch(v) for v in builders.values())):
+            raise PAFamilyCacheError('Regional PA needs complete builder provenance')
+        return canonical_json_sha256(dict(data, builder_identity={
+            'scalar_field_adapter.lua': builders['scalar_field_adapter.lua']}))
+
+    if effective(sealed) != effective(requested):
+        raise PAFamilyCacheError('Regional PA differs from the requested field or runtime')
+
+
 _IDENTITY_FIELDS = {"schema_version", "role", "members", "synthesis"}
 _MEMBER_FIELDS = {"output_name", "base_pa", "responses", "target_voltage_vector_v"}
 _CONTENT_FIELDS = {"bytes", "sha256"}

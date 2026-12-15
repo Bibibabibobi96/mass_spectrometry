@@ -343,6 +343,31 @@ class StorePAFamilyCacheTests(unittest.TestCase):
                 self.assertEqual(region['boundary'], baseline)
                 self.assertEqual(len(region['members']), 2)
                 self.assertTrue(all(r['retention_role'] == 'solver_native_binary' for r in region['members']))
+                pin = {k: result[k] for k in ('cache_key', 'generation_sha256')}
+
+                def pinned(selection, boundary='bounded'):
+                    return hold_regional_fast_adjust_family(held, SimpleNamespace(tools={'simion': self.source/'field.pa'}),
+                        artifact_store=self.store, geometry_identity={'source': 'inert'}, boundary_policy=boundary,
+                        phase='steady', axis_ids=['a'], voltages=[{'a': 1.}, {'a': 2.}],
+                        baseline=({'sha256': 'F'*64}, regions), load_endpoints=lambda: self.fail('unexpected solve'),
+                        stage={}, policy={}, reuse_family=selection)
+
+                with patch.object(store_owner, 'probe_store_pa_family_cache', side_effect=AssertionError('rebuild')):
+                    self.assertEqual(pinned(pin), result)
+                    with self.assertRaisesRegex(ValueError, 'requested field'):
+                        pinned(pin, 'changed')
+                    with self.assertRaises(ValueError):
+                        pinned(dict(pin, generation_sha256='0'*64))
+                    with self.assertRaises(ValueError):
+                        pinned({})
+                from msplatform.adapters.simion.pa_identity import require_regional_field_match
+                sealed = made[0].manifest['identity']
+                builders = dict(sealed['builder_identity'])
+                builders['pa_family_store.py'] = 'F'*64
+                require_regional_field_match(sealed, dict(sealed, builder_identity=builders))
+                builders['scalar_field_adapter.lua'] = 'F'*64
+                with self.assertRaisesRegex(ValueError, 'runtime'):
+                    require_regional_field_match(sealed, dict(sealed, builder_identity=builders))
 
         # Between the first MISS and the native stage acquiring the builder,
         # another owner can publish the exact same current generation.
