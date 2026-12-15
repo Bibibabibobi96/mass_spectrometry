@@ -61,7 +61,8 @@ Resume verifies the selected model and writer evidence before standalone admissi
 
 The normal owner freezes selected MATLAB/launcher/execution sources and input bytes, records the actual
 native exit/release facts, and validates the exported field before publishing a `gas_field` product.
-This product contains CSV, metadata and original scientific contracts; offline reading does not require
+The COMSOL adapter reads the temporary CSV after the writer stops. The published product contains HDF5,
+metadata and original scientific contracts; offline reading does not require
 or hash the MPH. The model is a separately identified manifest output. Native execution and qualification
 remain unverified until a new governed run supplies evidence.
 

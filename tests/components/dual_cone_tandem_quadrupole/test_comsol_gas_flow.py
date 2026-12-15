@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 from msplatform.adapters.comsol import gas_flow
 from msplatform.applications import comsol_gas_flow as gas_application
+from msplatform.contracts.gas_field import read_gas_field_data, read_gas_grid
 from msplatform.io.manifest_records import file_record
 from tests.contracts.test_support.comsol_model import InertComsolSession
 from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import (
@@ -145,11 +146,13 @@ class GasFlowTests(unittest.TestCase):
             original = {path: path.read_bytes() for path in (session.run_dir / "comsol").iterdir() if path.is_file()}
             observed = dict(inputs={name: row for name, row in product["data"].items()
                                    if name not in {"field_grid", "field_metadata"}}, model=model,
-                field_csv=session.native_work_directory() / request["artifact_names"]["field_csv"],
+                grid=read_gas_grid(*(Path(product["data"][name]["path"]) for name in
+                    ("field_grid", "field_metadata", "science", "numerics", "geometry"))),
                 field_metadata=Path(product["data"]["field_metadata"]["path"]),
                 report=session.run_dir / "comsol/comsol_run_report.txt")
-            with patch.object(gas_flow, "_execute", return_value=observed), \
-                 patch.object(gas_application, "read_gas_field_data", side_effect=[ValueError("scientific refusal"), ValueError("scientific refusal")]):
+            with patch.object(gas_flow, "run_gas_exchange", return_value=observed), \
+                 patch.object(gas_application, "validate_gas_field_data",
+                              side_effect=[ValueError("scientific refusal"), ValueError("scientific refusal")]):
                 with self.assertRaisesRegex(ValueError, "scientific refusal") as rejected:
                     gas_application._execute(session, request=request, limits={}, parent=None)
                 self.assertEqual(rejected.exception.failure_output_paths, [model])
@@ -173,7 +176,7 @@ class GasFlowTests(unittest.TestCase):
                 raise RuntimeError("stopped before native")
             session.run_process = stop_before_native
             with self.assertRaisesRegex(RuntimeError, "stopped before native"):
-                gas_flow._execute(session, request=request, limits={"explicit": True}, parent=None)
+                gas_flow.run_gas_exchange(session, request=request, limits={"explicit": True}, parent=None)
             self.assertEqual((session.input_dir / "environment.json").read_bytes(), original)
             import copy
             import base64
@@ -183,7 +186,7 @@ class GasFlowTests(unittest.TestCase):
             second.mkdir()
             other_session = _gas_session(second)
             with self.assertRaisesRegex(ValueError, "captured author differs"):
-                gas_flow._execute(other_session, request=forged, limits={"explicit": True}, parent=None)
+                gas_flow.run_gas_exchange(other_session, request=forged, limits={"explicit": True}, parent=None)
             self.assertEqual(other_session.calls, [])
 
 
@@ -455,11 +458,13 @@ print('COLD_GAS_READER=PASS')
                           if name not in {"field_grid", "field_metadata"}}
                 wire = root / fixture["csv_path"].name
                 fixture["csv_path"].replace(wire)
-                observed = dict(inputs=inputs, model=model, field_csv=wire,
-                                field_metadata=product.data_path("field_metadata"), report=report)
+                metadata = product.data_path("field_metadata")
+                grid_data = read_gas_field_data(wire, metadata, *(Path(inputs[name]["path"]) for name in
+                    ("science", "numerics", "geometry")))
+                observed = dict(inputs=inputs, model=model, grid=grid_data, field_metadata=metadata, report=report)
                 fake_session = SimpleNamespace(declare_file=lambda path, role: path)
                 request = dict(model_id="inert", claim_scope="inert-software")
-                with patch.object(gas_flow, "_execute", return_value=observed):
+                with patch.object(gas_flow, "run_gas_exchange", return_value=observed):
                     published = gas_application._execute(fake_session, request=request, limits={}, parent=None)
                 frozen.update(published["manifest_extra_fields"])
                 frozen["outputs"] = [file_record(Path(name), "required_evidence") for name in published["output_paths"]]
@@ -614,7 +619,6 @@ class GasFlowOwnerTests(unittest.TestCase):
         from msplatform.execution.processes import ProcessExecutionError
         from msplatform.execution.run_session import RunSession
         from msplatform.storage import ArtifactStore
-        from msplatform.contracts.gas_field import read_gas_field_data, read_gas_grid
 
         request = gas_flow_request.resolve_gas_flow_request(*input_paths())
         for outcome in ("success", "failed", "unknown", "bad_digest"):

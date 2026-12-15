@@ -12,7 +12,7 @@ from msplatform.adapters.comsol import gas_flow as native
 from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
 from msplatform.components.dual_cone_tandem_quadrupole import gas_flow_request
 from msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation import validate_gas_field_data
-from msplatform.contracts.gas_field import read_gas_field_data, read_gas_grid, write_gas_grid
+from msplatform.contracts.gas_field import read_gas_grid, write_gas_grid
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.owner import run_managed_stage
@@ -24,14 +24,13 @@ from msplatform.results.gas_field import read_gas_field
 
 
 def _execute(session, *, request, limits, parent):
-    """Validate native exchange and publish one canonical gas grid."""
-    observed = native._execute(session, request=request, limits=limits, parent=parent)
+    """Validate the typed science output and publish one canonical gas grid."""
+    observed = native.run_gas_exchange(session, request=request, limits=limits, parent=parent)
     inputs = observed["inputs"]
-    model, csv_path = observed["model"], observed["field_csv"]
+    model, native_grid = observed["model"], observed["grid"]
     metadata_path, report = observed["field_metadata"], observed["report"]
     try:
         sources = [Path(inputs[name]["path"]) for name in ("science", "numerics", "geometry")]
-        native_grid = read_gas_field_data(csv_path, metadata_path, *sources)
         validation = validate_gas_field_data(native_grid)
         grid_path = session.declare_file(metadata_path.with_name("gas_field_rz.h5"), "required_evidence")
         write_gas_grid(grid_path, native_grid)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from msplatform.contracts.stage_wire import stage_wire_version
+from msplatform.contracts.gas_field import read_gas_field_data
 import json
 import base64
 import hashlib
@@ -21,7 +22,8 @@ PROJECT = "dual_cone_tandem_quadrupole"
 RESOURCES = ("build_and_solve_axisymmetric_gas_flow.m", "run_axisymmetric_gas_flow.m", "comsolstartup.m")
 
 
-def _execute(session, *, request, limits, parent):
+def run_gas_exchange(session, *, request, limits, parent):
+    """Run the guarded COMSOL exchange and read its stopped writer into a typed grid."""
     launcher, sources = freeze_native_sources(session, RESOURCES)
     inputs = {}
     for name, original in request["inputs"].items():
@@ -129,7 +131,9 @@ def _execute(session, *, request, limits, parent):
             encoding="utf-8-sig"
         ):
             raise ValueError("Gas-flow task or launcher did not complete")
-        return dict(inputs=inputs, model=model, field_csv=csv_path,
+        sources = [Path(inputs[name]["path"]) for name in ("science", "numerics", "geometry")]
+        grid = read_gas_field_data(csv_path, metadata_path, *sources)
+        return dict(inputs=inputs, model=model, grid=grid,
                     field_metadata=metadata_path, report=report)
     except BaseException as failure:
         try:
