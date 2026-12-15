@@ -1844,23 +1844,15 @@ class NativeConditionStoreTests(unittest.TestCase):
         self.assertEqual(Path(handoff["workpoint_manifest"]["path"]), failed_manifest)
         self.assertEqual(handoff["workpoint_manifest"]["sha256"].lower(), hashlib.sha256(failed_manifest.read_bytes()).hexdigest())
 
-    def test_oa_mr_broker_executes_in_parent_store_scope(self) -> None:
-        result, operations = self.invoke_prism_chain(
-            "20261128_010008__test__python__store-workpoint-broker", exercise_broker=True)
-        self.assertEqual(result["status"], "success")
-        self.assertIn("workpoint_action", [name for _, name in operations])
-        self.assertEqual(len(self.broker_calls), 1)
-        self.assertTrue(self.broker_calls[0]["parent_store"])
-        self.assertEqual(self.broker_calls[0]["request_path"].name, "fixture_oa_request.json")
-
     def test_safe_exit_uses_parent_oa_mr_broker_and_returned_manifest(self) -> None:
         result, operations = self.invoke_prism_chain(
-            "20261128_010017__test__python__store-safe-exit", exercise_safe_exit=True)
+            "20261128_010017__test__python__store-safe-exit", exercise_safe_exit=True, exercise_broker=True)
         self.assertEqual(result["status"], "success")
         self.assertEqual(operations[0][1], "condition_prepare")
-        self.assertEqual(len(self.broker_calls), 1)
-        self.assertTrue(self.broker_calls[0]["parent_store"])
-        self.assertEqual(self.broker_calls[0]["request_path"].name, "fixture_safe_exit_arguments.json")
+        self.assertIn("workpoint_action", [name for _, name in operations])
+        self.assertEqual([call["request_path"].name for call in self.broker_calls],
+                         ["fixture_safe_exit_arguments.json", "fixture_oa_request.json"])
+        self.assertTrue(all(call["parent_store"] for call in self.broker_calls))
         self.assertEqual(self.broker_results["safe_exit"]["run_id"],
             "20261128_010017__sim__simion__mrtof-condition-safe-exit")
 
