@@ -332,9 +332,8 @@ def finalize(run: Path, *, private_work: Path, managed_session=None) -> dict[str
                 raise ValueError("COMSOL corridor bootstrap failed")
             for index, window in enumerate(windows, start=1):
                 local = run / window["receipt_directory"] / "inputs"
-                if not _technical._window_completed(local, window, plan, authority, geometry, read=load_json_object):
-                    raise ValueError("corridor window receipt differs from the frozen authority: " + window["name"])
-                levels.append((local, window["export_grid"], f"window-{index:03d}", load_json_object(local / "result.json")))
+                report = _technical.read_completed_window(local, window, plan, authority, geometry, read=load_json_object)
+                levels.append((local, window["export_grid"], f"window-{index:03d}", report))
             pending = []
             frame_id = geometry["frame_id"]
             for local, grid, label, report in levels:

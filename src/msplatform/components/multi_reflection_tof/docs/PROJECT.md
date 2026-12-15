@@ -126,6 +126,8 @@ private publication/recovery mechanism. See [current STEP export](CAD.md#current
 The MR condition, COMSOL-corridor and three native corridor entrypoints now obtain their HostContext from the canonical four-root workspace resolver. Distinct payload roots therefore retain distinct artifact destinations without deriving distinct host ledgers; an explicit `MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH` remains authoritative. Real PowerShell regressions cover two payload roots, the environment override and native startup ordering without creating a host ledger or starting a solver. Native Refine/Fly, COMSOL Compute and CAD/GUI acceptance remain unexecuted for this closure.
 
 Current MR corridor and field-lineage records no longer use total Candidate/Formal eligibility fields.
+COMSOL corridor finalization uses the same checked window receipt to stage its scalar grid. A failed window
+still prevents publication of every grid in that run.
 Terminal execution, binding validity, retirement preconditions and downstream references remain independent checks;
 old manifests are not rewritten.
 
