@@ -112,8 +112,12 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
             (lua / name).write_text("-- inert plain-Lua dispatch fixture\n", encoding="utf-8")
 
     def run_gate(self, project, *arguments, fail="", automatic_lua=False, lua_directory=None, lua_temporary=None):
+        python, cwd = sys.executable, self.root
         if project in RUFF_PROJECTS[:2]:
             arguments = ("-Component", project, *arguments)
+            # Exercise caller-relative Python before the launcher changes to the repository.
+            python_path = Path(python)
+            python, cwd = f"./{python_path.name}", python_path.parent
         if project == OA and not automatic_lua:
             arguments = (*arguments, "-LuaExe", str(self.root/"lua_probe.ps1"))
         env = os.environ.copy()
@@ -122,7 +126,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
             env.pop("SIMION_LUA_EXE", None)
         return subprocess.run(
             [PWSH, "-NoProfile", "-File", str(self.root / "tools/repository" / self.gate_scripts[project]),
-             "-PythonExe", sys.executable, *arguments], cwd=self.root,
+             "-PythonExe", python, *arguments], cwd=cwd,
             env=dict(env, GATE_CALLS=str(self.log), GATE_FAIL=fail,
                      ProgramFiles=str(self.root / "no_vendor"),
                      PYTHONPATH=os.pathsep.join((str(self.root / "src"), str(self.root))),
@@ -157,12 +161,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                 self.assertEqual(self.calls(), [])
                 old_name = "ei_verify.ps1" if project == RUFF_PROJECTS[0] else "wehnelt_verify.ps1"
                 for directory in ("src/msplatform/workflows/resources", "tools/repository"):
-                    old = REPO / directory / old_name
-                    self.assertFalse(old.exists())
-                    absent = subprocess.run([PWSH, "-NoProfile", "-File", str(old)],
-                                            cwd=self.root, capture_output=True, text=True, timeout=30)
-                    self.assertNotEqual(absent.returncode, 0)
-                self.assertEqual(self.calls(), [])
+                    self.assertFalse((REPO / directory / old_name).exists())
                 retired = self.root / "projects" / project
                 retired.mkdir(parents=True)
                 rejected = self.run_gate(project)
