@@ -42,8 +42,8 @@ class StaticWorldModelTests(unittest.TestCase):
         def compile_(drive=None,physics=RF_PHYSICS,compiled=None):return compile_admitted_prepared_model(compiled or self.compiled,self.assembly.components_resolved,drive=drive or self.drive,physics=physics).document
         shifted=copy.deepcopy(self.drive);shifted['clock']['phase_reference_instrument_time_us']=12.5
         self.assertEqual(compile_(shifted)['drive']['clock']['phase_reference_instrument_time_us'],12.5)
-        from msplatform.adapters.simion.prepared_model import _validate_timing
-        with self.assertRaises(ValueError):_validate_timing(shifted,requires_pulse=False)
+        from msplatform.adapters.simion.prepared_model import validate_model_timing
+        with self.assertRaises(ValueError):validate_model_timing(shifted,requires_pulse=False)
         for value in (float('nan'),float('inf')):
             invalid=copy.deepcopy(self.drive);invalid['clock']['phase_reference_instrument_time_us']=value
             with self.subTest(phase=value),self.assertRaises(ValueError):compile_(invalid)

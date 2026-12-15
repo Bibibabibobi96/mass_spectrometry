@@ -67,11 +67,15 @@ class OaMrModelTests(unittest.TestCase):
         return compile_admitted_prepared_model(geometry, geometry.components_resolved, drive=self.drive if drive is None else drive, physics=RF_PHYSICS)
 
     def test_retired_technical_compiler_refuses_joint_model(self):
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+        from msplatform.adapters.simion.prepared_model import compile_admitted_drive, compile_prepared_model
 
         with self.assertRaisesRegex(ValueError, "requires application admission"):
             compile_prepared_model(self.compiled, self.compiled.components_resolved,
                                    drive=self.drive, physics=RF_PHYSICS)
+        with self.assertRaisesRegex(ValueError, 'admitted component identities'):
+            compile_admitted_drive(self.compiled, self.compiled.components_resolved,
+                                   drive=self.drive, physics=RF_PHYSICS,
+                                   native_instances={'oa': self.oa}, mr_voltages={})
 
     def test_saved_model_recompiles_with_identical_rows_and_identity(self):
         saved=require_prepared_model(self.compiled_model())

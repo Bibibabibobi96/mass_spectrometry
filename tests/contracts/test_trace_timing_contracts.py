@@ -4,7 +4,7 @@ import copy
 import unittest
 from msplatform.contracts.clock import seconds_to_microseconds, validate_drive_clock
 from msplatform.contracts.pulse import validate_pulse_timing
-from msplatform.adapters.simion.prepared_model import _validate_timing
+from msplatform.adapters.simion.prepared_model import validate_model_timing
 
 
 class TraceTimingContractsTests(unittest.TestCase):
@@ -20,7 +20,7 @@ class TraceTimingContractsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'^phase reference must be finite$'):
                     validate_drive_clock(self.clock(value))
                 with self.assertRaisesRegex(ValueError,'^phase reference must be finite$'):
-                    _validate_timing(dict(clock=self.clock(value)),requires_pulse=False)
+                    validate_model_timing(dict(clock=self.clock(value)),requires_pulse=False)
         for value in (True,float('nan'),'0'):
             with self.subTest(default_clock=value),self.assertRaisesRegex(ValueError,'^clock time must be a finite number$'):
                 seconds_to_microseconds(value)
@@ -36,11 +36,11 @@ class TraceTimingContractsTests(unittest.TestCase):
         drive=dict(clock=self.clock(7.25),pulse={'mode':'held_on'})
         before=copy.deepcopy(drive)
         validate_drive_clock(drive['clock'])
-        _validate_timing(drive,static_only=True)
+        validate_model_timing(drive,static_only=True)
         with self.assertRaisesRegex(ValueError,'supports phase reference instrument time 0 only'):
-            _validate_timing(drive)
+            validate_model_timing(drive)
         self.assertEqual(drive,before)
-        _validate_timing(dict(clock=self.clock()),requires_pulse=False)
+        validate_model_timing(dict(clock=self.clock()),requires_pulse=False)
 
     def test_actual_model_and_public_pulse_keep_exact_shape_and_number_rules(self):
         valid=[{'mode':'held_off'},{'mode':'held_on'},
@@ -50,7 +50,7 @@ class TraceTimingContractsTests(unittest.TestCase):
             with self.subTest(valid=pulse):
                 before=copy.deepcopy(pulse)
                 validate_pulse_timing(UserDict(pulse))
-                _validate_timing(dict(clock=self.clock(),pulse=UserDict(pulse)))
+                validate_model_timing(dict(clock=self.clock(),pulse=UserDict(pulse)))
                 self.assertEqual(pulse,before)
         invalid=[(None,'model pulse mode is unsupported'),
                  ({'mode':'other'},'model pulse mode is unsupported'),
@@ -65,7 +65,7 @@ class TraceTimingContractsTests(unittest.TestCase):
         invalid += [({'mode':'timed','time_us':start,'width_us':width},'pulse width/end must be positive and finite')
                     for start,width in ((1e308,1e308),(1e20,1e-10))]
         for pulse,message in invalid:
-            for validate in (validate_pulse_timing,lambda p:_validate_timing(dict(clock=self.clock(),pulse=p))):
+            for validate in (validate_pulse_timing,lambda p:validate_model_timing(dict(clock=self.clock(),pulse=p))):
                 with self.subTest(pulse=pulse,reader=validate),self.assertRaisesRegex(ValueError,'^'+message+'$'):
                     validate(pulse)
 

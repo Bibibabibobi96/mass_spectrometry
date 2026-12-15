@@ -77,11 +77,15 @@ class NeutralPreparedAdmissionTests(unittest.TestCase):
                                      'published neutral model requires its producer admission')
 
                     def use_published(candidate, *, canonical=layout):
-                        return prepared_model._compile_static_world_published_model(
+                        return prepared_model.compile_prepared_model(
                             candidate, args['components_resolved'], drive=args['drive'], physics=args['physics'],
                             canonical_neutral_layout=canonical)
 
                     calls_before_published = member_projection.call_count
+                    with self.assertRaisesRegex(ValueError, 'cannot use raw geometry admission'):
+                        prepared_model.compile_prepared_model(sealed, args['components_resolved'],
+                            drive=args['drive'], physics=args['physics'], canonical_neutral_layout=layout,
+                            canonical_plan=layout, admitted_neutral_members=members)
                     published = use_published(sealed).document
                     sealed_id = published.pop('model_identity_sha256')
                     self.assertEqual(sealed_id, canonical_json_sha256(published).lower())
@@ -89,7 +93,7 @@ class NeutralPreparedAdmissionTests(unittest.TestCase):
                     proof = published['geometry']['frontend_geometry'].pop('producer_validated_members')
                     self.assertEqual(proof, sealed.frontend_geometry['producer_validated_members'])
                     self.assertEqual(published, admitted)
-                    with self.assertRaisesRegex(ValueError, 'admitted canonical plan'):
+                    with self.assertRaisesRegex(ValueError, 'published neutral model requires its producer admission'):
                         use_published(sealed, canonical=None)
                     bad_proof = copy.deepcopy(sealed)
                     bad_proof.frontend_geometry['producer_validated_members']['members'].pop()

@@ -121,12 +121,12 @@ class RfPreparedModelTests(unittest.TestCase):
         compiled, components, drive = rf_inputs()
         from msplatform.applications import prepared_model_admission
 
-        original = prepared_model_admission._authorities
-        with patch.object(prepared_model_admission, '_authorities', wraps=original) as admission:
+        original = prepared_model_admission.validate_independent_geometry
+        with patch.object(prepared_model_admission, 'validate_independent_geometry', wraps=original) as admission:
             projected = project_admitted_resolved_drive(compiled, components, clock=drive['clock'])
             self.assertEqual(admission.call_count, 1)
             self.assertEqual(projected, drive)
-        with patch.object(prepared_model_admission, '_authorities', wraps=original) as admission:
+        with patch.object(prepared_model_admission, 'validate_independent_geometry', wraps=original) as admission:
             expected = compile_admitted_prepared_model(compiled, components, drive=drive, physics=model_api.RF_PHYSICS)
             self.assertEqual(admission.call_count, 1)
         self.assertEqual(expected.document['drive'], drive)
@@ -298,7 +298,7 @@ class RfPreparedModelTests(unittest.TestCase):
                     request_drive=copy.deepcopy(drive)
                     if explicit:
                         request_drive['groups']=copy.deepcopy(expected_drive['groups'])
-                    with patch.object(prepared_model_admission, '_authorities', wraps=model_api._authorities) as admission:
+                    with patch.object(prepared_model_admission, 'validate_independent_geometry', wraps=model_api.validate_independent_geometry) as admission:
                         with self.assertRaisesRegex(RuntimeError,'INERT_OWNER_BOUNDARY'):
                             simion.prepare_model(source.reference,drive=request_drive,physics=model_api.RF_PHYSICS,context=context)
                         self.assertEqual(admission.call_count,1)

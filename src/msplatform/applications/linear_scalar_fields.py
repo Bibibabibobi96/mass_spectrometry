@@ -7,7 +7,8 @@ import math
 from collections.abc import Mapping
 from msplatform.applications.comsol_tracing import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-from msplatform.adapters.simion.prepared_model import _validate_timing, resolve_ip_schedule_authorities
+from msplatform.adapters.simion.prepared_model import validate_model_timing
+from msplatform.contracts.ip_schedule import resolve_ip_schedule_authorities
 from msplatform.applications.scalar_samples import attach_refinement_windows, scalar_basis_schema_version, verify_scalar_sample
 from msplatform.results.scalar_sample_lineage import read_json_object, read_metadata_product
 from msplatform.io.manifest_records import (
@@ -85,7 +86,7 @@ def compile_linear_terms(projection, drive, samples):
     )
     if pulse != ("pulse" in drive):
         raise ValueError("pulse timing must match group drives")
-    _validate_timing(drive, requires_pulse=pulse)
+    validate_model_timing(drive, requires_pulse=pulse)
     keys = [
         (row["instance_id"], row["electrode_group_id"])
         for row in projection["electrode_groups"]

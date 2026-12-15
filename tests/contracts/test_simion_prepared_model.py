@@ -81,13 +81,13 @@ print(document["model_identity_sha256"])
     def test_neutral_drive_contracts_keep_adapter_phase_limit_separate(self):
         from msplatform.contracts.clock import validate_drive_clock
         from msplatform.contracts.pulse import validate_pulse_timing
-        from msplatform.adapters.simion.prepared_model import _validate_timing
+        from msplatform.adapters.simion.prepared_model import validate_model_timing
         clock=dict(clock_epoch_id='explicit_epoch',authority_sha256='A'*64,
                    phase_reference_instrument_time_us=7.)
         validate_drive_clock(clock)
         with self.assertRaisesRegex(ValueError,'phase reference'):
-            _validate_timing(dict(clock=clock),requires_pulse=False)
-        _validate_timing(dict(clock=clock),requires_pulse=False,static_only=True)
+            validate_model_timing(dict(clock=clock),requires_pulse=False)
+        validate_model_timing(dict(clock=clock),requires_pulse=False,static_only=True)
         for pulse in (dict(mode='held_off'),dict(mode='held_on'),
                       dict(mode='timed',time_us=-2.,width_us=1.)):
             validate_pulse_timing(pulse)
@@ -269,10 +269,11 @@ print(document["model_identity_sha256"])
         with tempfile.TemporaryDirectory() as directory:
             assembly, _, compiled, drive = model_inputs(Path(directory))
             rf_group = next(key for key, row in drive['groups']['multipole'].items() if row['kind'] == 'rf')
-            for case in ('missing', 'extra', 'alias', 'clock', 'phase_anchor', 'ground', 'waveform', 'bool', 'off', 'phase'):
+            for case in ('missing', 'extra', 'mixed_keys', 'alias', 'clock', 'phase_anchor', 'ground', 'waveform', 'bool', 'off', 'phase'):
                 invalid = copy.deepcopy(drive)
                 if case == 'missing': invalid['groups']['multipole'].pop(rf_group)
                 elif case == 'extra': invalid['groups']['tof']['unknown'] = dict(kind='static', voltage_v=0.)
+                elif case == 'mixed_keys': invalid.update({'unexpected': 0, 3: 0})
                 elif case == 'alias': invalid['groups']['multipole']['1'] = invalid['groups']['multipole'].pop(rf_group)
                 elif case == 'clock': invalid['clock']['authority_sha256'] = 'bad'
                 elif case == 'phase_anchor': invalid['clock']['phase_reference_instrument_time_us'] = 1.

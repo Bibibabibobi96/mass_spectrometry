@@ -40,7 +40,7 @@ def _finite(value: Any, label: str) -> float:
     return float(value)
 
 
-def _authorities(compiled: CompiledSimionGeometry, components: Mapping[str, dict], *, canonical_plan) -> tuple:
+def validate_independent_geometry(compiled: CompiledSimionGeometry, components: Mapping[str, dict], *, canonical_plan) -> tuple:
     if not isinstance(compiled, CompiledSimionGeometry):
         raise TypeError('prepared model requires compiled SIMION geometry')
     geometry = compiled.frontend_geometry
@@ -79,7 +79,7 @@ def _authorities(compiled: CompiledSimionGeometry, components: Mapping[str, dict
     raise ValueError('legacy composite prepared-model production is retired; use independent components')
 
 
-def _validate_timing(drive: Mapping[str, Any], *, requires_pulse: bool = True, static_only: bool = False) -> None:
+def validate_model_timing(drive: Mapping[str, Any], *, requires_pulse: bool = True, static_only: bool = False) -> None:
     validate_drive_clock(drive['clock'])
     # This native model implements omega*t+phase only at the existing zero anchor.
     if drive['clock']['phase_reference_instrument_time_us'] != 0. and not static_only:
@@ -157,7 +157,7 @@ def _finish_static_world_model(compiled, components, *, drive, physics, admit_sc
         for instance, schedule in authorities.items()
     }
     if has_pulse != ('pulse' in drive): raise ValueError('pulse timing must match world drive groups')
-    _validate_timing(drive, requires_pulse=has_pulse, static_only=not dynamic)
+    validate_model_timing(drive, requires_pulse=has_pulse, static_only=not dynamic)
     multi = geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry'
     mappings = [(f'domain_{i:02d}', geometry['domains'][name]['electrode_mapping'])
                 for i,name in enumerate(geometry['domain_order'],1)] if multi else [('world',geometry['electrode_mapping'])]
@@ -254,12 +254,18 @@ def _assemble_split_model(compiled, components, *, drive, physics, domains, rf):
 
 def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved: Mapping[str, dict], *,
                            drive: Mapping[str, Any], physics: Mapping[str, Any],
-                           canonical_plan=None, admitted_neutral_members=None, admit_schedule=None) -> CompiledPreparedModel:
+                           canonical_plan=None, admitted_neutral_members=None, admit_schedule=None,
+                           canonical_neutral_layout=None) -> CompiledPreparedModel:
     """Return a complete physical-drive snapshot, not a solved/published artifact."""
     if compiled.frontend_geometry.get("role") == "simion_split_oa_tof_geometry":
         raise ValueError("split prepared model requires application drive admission")
     if compiled.frontend_geometry.get('role') in {'simion_neutral_world_collision_geometry',
                                                  'simion_neutral_multi_domain_collision_geometry'}:
+        if canonical_neutral_layout is not None:
+            if canonical_plan is not None or admitted_neutral_members is not None:
+                raise ValueError('published neutral model cannot use raw geometry admission')
+            return _compile_static_world_published_model(compiled, components_resolved, drive=drive,
+                physics=physics, canonical_neutral_layout=canonical_neutral_layout, admit_schedule=admit_schedule)
         return _compile_static_raw_model(compiled, components_resolved, drive=drive, physics=physics,
             canonical_plan=canonical_plan, admitted_neutral_members=admitted_neutral_members, admit_schedule=admit_schedule)
     if compiled.frontend_geometry.get('role') in {'simion_ip_mr_complete_geometry', 'simion_oa_mr_complete_geometry'}:
@@ -282,6 +288,82 @@ def _assemble_independent_model(compiled, components_resolved, *, drive, physics
         native_frame_id=compiled.frontend_geometry['composition_plan']['assembly_frame_id'],
         geometry=asdict(compiled), components_resolved=copy.deepcopy(dict(components_resolved)),
         drive=copy.deepcopy(dict(drive)), physics=copy.deepcopy(dict(physics)), native_drive_rows=rows)
+    return _seal_prepared_model(document)
+
+
+def compile_admitted_drive(compiled, components_resolved, *, drive, physics,
+                           split_domains=None, split_rf=None, native_instances=None, mr_voltages=None):
+    """Encode an application-admitted drive into the SIMION model contract."""
+    if not isinstance(compiled, CompiledSimionGeometry):
+        raise TypeError('prepared model requires compiled SIMION geometry')
+    geometry = compiled.frontend_geometry
+    role = geometry.get('role')
+    if role in {'simion_independent_rf_geometry', 'simion_independent_oa_geometry'}:
+        if split_domains is not None or split_rf is not None or native_instances is not None or mr_voltages is not None:
+            raise ValueError('independent model received another native layout')
+        return _assemble_independent_model(compiled, components_resolved, drive=drive, physics=physics)
+    if role == 'simion_split_oa_tof_geometry':
+        if split_domains is None or split_rf is None or native_instances is not None or mr_voltages is not None:
+            raise ValueError('split model needs its admitted native domains')
+        return _assemble_split_model(compiled, components_resolved, drive=drive, physics=physics,
+                                     domains=split_domains, rf=split_rf)
+    if role not in {'simion_rf_ip_geometry', 'simion_oa_mr_complete_geometry',
+                    'simion_ip_mr_complete_geometry'} or not isinstance(native_instances, Mapping):
+        raise ValueError('model needs an admitted joint native drive')
+    if split_domains is not None or split_rf is not None:
+        raise ValueError('joint model received split native domains')
+    maps = geometry['electrode_bindings']
+    native_rows = []
+    rf, ip, mr, oa = (native_instances.get(name) for name in ('rf', 'ip', 'mr', 'oa'))
+    if role == 'simion_rf_ip_geometry':
+        if set(native_instances) != {'rf', 'ip'} or mr_voltages is not None:
+            raise ValueError('RF–IP model requires its admitted component identities')
+        native_rows.extend(dict(instance_id=rf, electrode_group_id=group,
+            native_targets=[dict(domain='parent', electrode_id=maps[rf][group])], **value)
+            for group, value in drive['groups'][rf].items())
+        native_rows.extend(dict(instance_id=ip, electrode_group_id=row['name'], kind='ip_schedule',
+            schedule_index=row['electrode_id'], native_targets=[dict(domain='parent', electrode_id=maps[ip][row['name']])])
+            for row in components_resolved[ip]['projection']['electrodes'])
+    elif role == 'simion_oa_mr_complete_geometry':
+        if set(native_instances) != {'oa', 'mr'} or not isinstance(mr_voltages, Mapping):
+            raise ValueError('OA–MR model requires its admitted component identities and voltages')
+        groups = [row['electrode_group_id'] for row in geometry['composition_plan']['components'][oa]['component_electrodes']]
+        native_rows.extend(dict(instance_id=oa, electrode_group_id=group,
+            native_targets=[dict(domain=oa, electrode_id=maps[oa][group])], **copy.deepcopy(drive['oa_groups'][group]))
+            for group in groups)
+        native_rows.extend(dict(instance_id=mr, electrode_group_id=group,
+            native_targets=[dict(domain=mr+('_detector' if group == 'detector' else '_analyzer'),
+                                 electrode_id=maps[mr][group])], kind='static', voltage_v=value)
+            for group, value in mr_voltages.items())
+    else:
+        if set(native_instances) != ({'ip', 'mr', 'rf'} if rf else {'ip', 'mr'}) or not isinstance(mr_voltages, Mapping):
+            raise ValueError('IP–MR model requires its admitted component identities and voltages')
+        if rf:
+            native_rows.extend(dict(instance_id=rf, electrode_group_id=group,
+                native_targets=[dict(domain=rf, electrode_id=maps[rf][group])], **value)
+                for group, value in drive['groups'][rf].items())
+        native_rows.extend(dict(instance_id=ip, electrode_group_id=row['name'], kind='ip_schedule',
+            schedule_index=row['electrode_id'], native_targets=[dict(domain=ip, electrode_id=maps[ip][row['name']])])
+            for row in components_resolved[ip]['projection']['electrodes'])
+        roles = geometry['electrode_group_roles'][mr]
+        native_rows.extend(dict(instance_id=mr, electrode_group_id=group,
+            native_targets=[dict(domain=mr+('_detector' if roles[group] == 'detector' else '_analyzer'),
+                                 electrode_id=maps[mr][group])], kind='static', voltage_v=value)
+            for group, value in mr_voltages.items())
+    targets = [(row['native_targets'][0]['domain'], row['native_targets'][0]['electrode_id']) for row in native_rows]
+    duplicate = len(targets) != len(set(targets))
+    if role == 'simion_rf_ip_geometry' and duplicate:
+        raise ValueError('RF–IP model native labels are ambiguous')
+    if role == 'simion_oa_mr_complete_geometry' and duplicate:
+        raise ValueError('OA–MR native targets alias within an asset')
+    if role == 'simion_ip_mr_complete_geometry' and (duplicate or any(type(eid) is not int or eid <= 0 for _, eid in targets)):
+        raise ValueError('IP–MR native targets must be positive and distinct within each asset')
+    document = dict(schema_version=1, role='compiled_prepared_simion_model',
+        field_status='not_solved', source_status='not_requested',
+        native_frame_id=geometry['composition_plan']['assembly_frame_id'],
+        geometry=asdict(compiled), components_resolved=copy.deepcopy(dict(components_resolved)),
+        drive=copy.deepcopy(dict(drive)), physics=copy.deepcopy(dict(physics)),
+        native_drive_rows=copy.deepcopy(native_rows))
     return _seal_prepared_model(document)
 
 

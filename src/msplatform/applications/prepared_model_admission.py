@@ -7,13 +7,19 @@ from typing import Any, Mapping
 
 from msplatform.adapters.simion.model_types import CompiledPreparedModel, CompiledSimionGeometry
 from msplatform.adapters.simion.prepared_model import (
-    PHYSICS, RF_IP_PHYSICS, RF_PHYSICS, _assemble_independent_model, _assemble_split_model,
-    _authorities, _exact, _finite, _seal_prepared_model,
-    _validate_timing, _compile_static_world_published_model, compile_prepared_model,
+    PHYSICS, RF_IP_PHYSICS, RF_PHYSICS, compile_admitted_drive,
+    validate_independent_geometry,
+    validate_model_timing, compile_prepared_model,
     model_geometry, require_prepared_model,
 )
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.io.file_identity import canonical_json_sha256
+from msplatform.io.strict_json import require_number
+
+
+def _exact(value, fields, label):
+    if not isinstance(value, Mapping) or set(value) != fields:
+        raise ValueError(f'{label} fields differ')
 
 
 def _independent_canonical_plan(compiled):
@@ -84,7 +90,7 @@ def _admit_world_ip_schedule(schedule, clock, compiled, components, selected, ip
 
 def compile_admitted_published_neutral_model(compiled, components, *, drive, physics, canonical_neutral_layout):
     """Compile the selected published geometry with owning schedule admission."""
-    return _compile_static_world_published_model(compiled, components, drive=drive, physics=physics,
+    return compile_prepared_model(compiled, components, drive=drive, physics=physics,
         canonical_neutral_layout=canonical_neutral_layout, admit_schedule=_admit_world_ip_schedule)
 
 
@@ -103,27 +109,16 @@ def _compile_rf_ip_model(compiled: CompiledSimionGeometry, components: Mapping[s
     if not isinstance(physics, Mapping) or dict(physics) != RF_IP_PHYSICS or geometry.get('boundary') != 'grounded_pa_faces':
         raise ValueError('RF–IP model requires its actual grounded-face BVP')
     _exact(drive, {'groups', 'clock', 'ip_schedule'}, 'RF–IP drive')
-    _validate_timing(drive, requires_pulse=False)
+    validate_model_timing(drive, requires_pulse=False)
     frozen = _validated_ip_schedule(drive['ip_schedule'], drive['clock'], compiled, components, selected, ip)
     expected = _rf_groups(compiled, components, (rf,))
     validate_multipole_groups(drive['groups'], expected)
     electrodes = components[ip]['projection']['electrodes']
     if len(electrodes) != 15 or set(maps[ip]) != {row['name'] for row in electrodes}:
         raise ValueError('IP scientific groups differ from selected metal')
-    rows = [dict(instance_id=rf, electrode_group_id=group,
-                 native_targets=[dict(domain='parent', electrode_id=maps[rf][group])], **value)
-            for group, value in drive['groups'][rf].items()]
-    rows += [dict(instance_id=ip, electrode_group_id=row['name'], kind='ip_schedule',
-                  schedule_index=row['electrode_id'], native_targets=[dict(domain='parent', electrode_id=maps[ip][row['name']])])
-             for row in electrodes]
-    if len({row['native_targets'][0]['electrode_id'] for row in rows}) != len(rows):
-        raise ValueError('RF–IP model native labels are ambiguous')
     full_drive = dict(groups=copy.deepcopy(drive['groups']), clock=copy.deepcopy(drive['clock']), ip_schedule=frozen)
-    document = dict(schema_version=1, role='compiled_prepared_simion_model', field_status='not_solved',
-                    source_status='not_requested', native_frame_id=plan['assembly_frame_id'],
-                    geometry=asdict(compiled), components_resolved=copy.deepcopy(dict(components)),
-                    drive=full_drive, physics=copy.deepcopy(dict(physics)), native_drive_rows=rows)
-    return _seal_prepared_model(document)
+    return compile_admitted_drive(compiled, components, drive=full_drive, physics=physics,
+                                  native_instances=dict(rf=rf, ip=ip))
 
 
 def _validated_mr_voltages(authority: Mapping[str, Any], resolved: dict, mapping: Mapping) -> dict:
@@ -180,25 +175,10 @@ def _compile_oa_mr_model(compiled: CompiledSimionGeometry, components: Mapping[s
     _exact(drive, {'clock', 'oa_groups', 'pulse', 'mr_authority'}, 'OA–MR drive')
     mappings = geo['electrode_bindings']
     oa_drive = dict(groups={oa: drive['oa_groups']}, clock=drive['clock'], pulse=drive['pulse'])
-    _validate_timing(oa_drive, requires_pulse=validate_oa_drive(oa_drive, {oa: mappings[oa]}))
+    validate_model_timing(oa_drive, requires_pulse=validate_oa_drive(oa_drive, {oa: mappings[oa]}))
     values = _validated_mr_voltages(drive['mr_authority'], components[mr], mappings[mr])
-    oa_group_ids = [row['electrode_group_id'] for row in plan['components'][oa]['component_electrodes']]
-    native_rows = [dict(instance_id=oa, electrode_group_id=group,
-                        native_targets=[dict(domain=oa, electrode_id=mappings[oa][group])],
-                        **copy.deepcopy(drive['oa_groups'][group]))
-                   for group in oa_group_ids]
-    native_rows.extend(dict(instance_id=mr, electrode_group_id=group,
-                            native_targets=[dict(domain=mr+('_detector' if group == 'detector' else '_analyzer'),
-                                                 electrode_id=mappings[mr][group])], kind='static', voltage_v=value)
-                       for group, value in values.items())
-    targets = [(row['native_targets'][0]['domain'], row['native_targets'][0]['electrode_id']) for row in native_rows]
-    if len(set(targets)) != len(targets):
-        raise ValueError('OA–MR native targets alias within an asset')
-    document = dict(schema_version=1, role='compiled_prepared_simion_model', field_status='not_solved',
-                    source_status='not_requested', native_frame_id=plan['assembly_frame_id'],
-                    geometry=asdict(compiled), components_resolved=copy.deepcopy(dict(components)),
-                    drive=copy.deepcopy(dict(drive)), physics=copy.deepcopy(dict(physics)), native_drive_rows=native_rows)
-    return _seal_prepared_model(document)
+    return compile_admitted_drive(compiled, components, drive=drive, physics=physics,
+                                  native_instances=dict(oa=oa, mr=mr), mr_voltages=values)
 
 
 def _compile_ip_mr_model(compiled: CompiledSimionGeometry, components: Mapping[str, dict], *,
@@ -224,7 +204,7 @@ def _compile_ip_mr_model(compiled: CompiledSimionGeometry, components: Mapping[s
     if geo['asset_poses'] != {name: poses[owner] for name, owner in expected_assets.items()}:
         raise ValueError('IP–MR physical asset poses differ from Assembly')
     _exact(drive,{'clock','ip_schedule','mr_authority'} | ({'groups'} if rf else set()),'IP–MR drive')
-    _validate_timing(drive,requires_pulse=False)
+    validate_model_timing(drive,requires_pulse=False)
     frozen=_validated_ip_schedule(drive['ip_schedule'],drive['clock'],compiled,components,selected,ip)
     mappings=geo['electrode_bindings']
     if set(mappings)!=set(selected): raise ValueError('IP–MR scientific component maps differ')
@@ -240,25 +220,12 @@ def _compile_ip_mr_model(compiled: CompiledSimionGeometry, components: Mapping[s
     roles=geo['electrode_group_roles'][mr]
     expected_roles={row['electrode_group_id']:row['role'] for row in plan['components'][mr]['component_electrodes']}
     if roles!=expected_roles or set(roles)!=set(values): raise ValueError('MR scientific group roles differ')
-    rows=[]
-    if rf:
-        rows.extend(dict(instance_id=rf,electrode_group_id=group,
-                         native_targets=[dict(domain=rf,electrode_id=mappings[rf][group])],**value)
-                    for group,value in drive['groups'][rf].items())
-    rows.extend(dict(instance_id=ip,electrode_group_id=row['name'],kind='ip_schedule',schedule_index=row['electrode_id'],
-               native_targets=[dict(domain=ip,electrode_id=mappings[ip][row['name']])]) for row in electrodes)
-    rows.extend(dict(instance_id=mr,electrode_group_id=name,kind='static',voltage_v=value,
-                     native_targets=[dict(domain=mr+('_detector' if roles[name]=='detector' else '_analyzer'),
-                                          electrode_id=mappings[mr][name])]) for name,value in values.items())
-    targets=[(row['native_targets'][0]['domain'],row['native_targets'][0]['electrode_id']) for row in rows]
-    if any(type(eid) is not int or eid<=0 for _,eid in targets) or len(targets)!=len(set(targets)):
-        raise ValueError('IP–MR native targets must be positive and distinct within each asset')
     full_drive=dict(clock=copy.deepcopy(drive['clock']),ip_schedule=frozen,mr_authority=copy.deepcopy(drive['mr_authority']))
     if rf: full_drive['groups']=copy.deepcopy(drive['groups'])
-    document=dict(schema_version=1,role='compiled_prepared_simion_model',field_status='not_solved',source_status='not_requested',
-        native_frame_id=plan['assembly_frame_id'],geometry=asdict(compiled),components_resolved=copy.deepcopy(dict(components)),
-        drive=full_drive,physics=copy.deepcopy(dict(physics)),native_drive_rows=rows)
-    return _seal_prepared_model(document)
+    instances = dict(ip=ip, mr=mr)
+    if rf: instances['rf'] = rf
+    return compile_admitted_drive(compiled, components, drive=full_drive, physics=physics,
+                                  native_instances=instances, mr_voltages=values)
 
 
 def _rf_groups(compiled, components_resolved, selected):
@@ -279,13 +246,13 @@ def _rf_groups(compiled, components_resolved, selected):
 def _compile_independent_rf_model(compiled, components, *, drive, physics):
     from msplatform.components.rf_multipole.drive import validate_multipole_groups
 
-    selected = _authorities(compiled, components, canonical_plan=_independent_canonical_plan(compiled))
+    selected = validate_independent_geometry(compiled, components, canonical_plan=_independent_canonical_plan(compiled))
     if not isinstance(physics, Mapping) or dict(physics) != RF_PHYSICS:
         raise ValueError('independent component physics/boundary policy is unsupported')
     _exact(drive, {'groups', 'clock'}, 'independent RF model drive')
-    _validate_timing(drive, requires_pulse=False)
+    validate_model_timing(drive, requires_pulse=False)
     validate_multipole_groups(drive['groups'], _rf_groups(compiled, components, selected))
-    return _assemble_independent_model(compiled, components, drive=drive, physics=physics)
+    return compile_admitted_drive(compiled, components, drive=drive, physics=physics)
 
 
 def _admit_split_model(compiled, components, *, drive, physics, split_facts):
@@ -319,7 +286,7 @@ def _admit_split_model(compiled, components, *, drive, physics, split_facts):
     rf = tuple(name for name in geometry["composition_plan"]["scope"]["instance_ids"] if name not in {oa, tof})
     _exact(drive["groups"], {oa, tof, *rf}, "split scientific instances")
     oa_drive = {"groups": {oa: drive["groups"][oa]}, "pulse": drive["pulse"], "clock": drive["clock"]}
-    _validate_timing(oa_drive, requires_pulse=validate_oa_drive(oa_drive, {oa: geometry["electrode_bindings"][oa]}))
+    validate_model_timing(oa_drive, requires_pulse=validate_oa_drive(oa_drive, {oa: geometry["electrode_bindings"][oa]}))
     if any((row["kind"] == "pulse" and row["off_voltage_v"] != 0.) or
            (row["kind"] == "static" and row["voltage_v"] != 0.) for row in drive["groups"][oa].values()):
         raise ValueError("selected OA policy requires all-zero OFF voltage")
@@ -328,12 +295,14 @@ def _admit_split_model(compiled, components, *, drive, physics, split_facts):
         _exact(row, {"kind", "voltage_v"}, f"{tof}.{group} drive")
         if row["kind"] != "static":
             raise ValueError("split downstream groups require static drives")
-        voltage = _finite(row["voltage_v"], f"{tof}.{group} voltage")
+        if type(row["voltage_v"]) not in (int, float):
+            raise ValueError(f"{tof}.{group} voltage must be finite")
+        voltage = require_number(row["voltage_v"], f"{tof}.{group} voltage", error_type=ValueError)
         if group == "common_ground" and voltage != 0.:
             raise ValueError("split TOF common ground must remain zero")
     for instance in rf:
         validate_multipole_groups({instance: drive["groups"][instance]}, {instance: facts["rf_drives"][instance]})
-    return _assemble_split_model(compiled, components, drive=drive, physics=physics, domains=domains, rf=rf)
+    return compile_admitted_drive(compiled, components, drive=drive, physics=physics, split_domains=domains, split_rf=rf)
 
 
 def compile_admitted_prepared_model(compiled, components_resolved, *, drive, physics, split_facts=None):
@@ -348,12 +317,12 @@ def compile_admitted_prepared_model(compiled, components_resolved, *, drive, phy
     if role == 'simion_independent_oa_geometry':
         from msplatform.components.orthogonal_accelerator.drive import validate_oa_drive
 
-        _authorities(compiled, components_resolved, canonical_plan=_independent_canonical_plan(compiled))
+        validate_independent_geometry(compiled, components_resolved, canonical_plan=_independent_canonical_plan(compiled))
         if not isinstance(physics, Mapping) or dict(physics) != RF_PHYSICS:
             raise ValueError('independent component physics/boundary policy is unsupported')
         pulsed = validate_oa_drive(drive, compiled.frontend_geometry['electrode_bindings'])
-        _validate_timing(drive, requires_pulse=pulsed)
-        return _assemble_independent_model(compiled, components_resolved, drive=drive, physics=physics)
+        validate_model_timing(drive, requires_pulse=pulsed)
+        return compile_admitted_drive(compiled, components_resolved, drive=drive, physics=physics)
     if role == 'simion_oa_mr_complete_geometry':
         return _compile_oa_mr_model(compiled, components_resolved, drive=drive, physics=physics)
     if role == 'simion_ip_mr_complete_geometry':
@@ -374,7 +343,7 @@ def compile_admitted_prepared_model(compiled, components_resolved, *, drive, phy
 
 def project_admitted_resolved_drive(compiled, components_resolved, *, clock, pulse=None):
     """Project independent RF defaults only from the same admitted geometry."""
-    selected = _authorities(compiled, components_resolved, canonical_plan=_independent_canonical_plan(compiled))
+    selected = validate_independent_geometry(compiled, components_resolved, canonical_plan=_independent_canonical_plan(compiled))
     if compiled.frontend_geometry.get('role') == 'simion_independent_oa_geometry':
         raise ValueError('independent OA requires explicit caller-authored group drives; no voltage defaults exist')
     groups = _rf_groups(compiled, components_resolved, selected)
