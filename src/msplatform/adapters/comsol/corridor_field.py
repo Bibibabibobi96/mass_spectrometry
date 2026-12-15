@@ -4,9 +4,9 @@ from pathlib import Path
 from typing import Any, Callable
 from msplatform.adapters.comsol.resources import native_resource_text
 
-def _sealed_export_plan(manifest: Path, grid: dict[str, Any], model: Path,
+def read_sealed_export_grid(manifest: Path, grid: dict[str, Any], model: Path,
                         dataset: dict[str, Any], *, record: Callable, read: Callable) -> tuple[Path, dict[str, Any]]:
-    """Bind one sealed export's exact grid and stored model/solution, without PA I/O."""
+    """Read only the sealed COMSOL grid facts, without reopening the MPH."""
     records = [r for r in read(manifest)["inputs"].values()
                if Path(r["path"]).name in {"plan.json", "diagnostic_plan.json"}]
     if len(records) != 1:
@@ -20,7 +20,11 @@ def _sealed_export_plan(manifest: Path, grid: dict[str, Any], model: Path,
         raise ValueError("source scalar binding and sealed export plan grids differ")
     if any(plan[k] != dataset[k] for k in ("dataset_tag", "solution_tag")):
         raise ValueError("source scalar export and stored solution dataset differ")
-    return path, plan
+    fields = ("origin_mm", "maximum_mm", "pitch_mm", "dimensions", "point_count", "block_points", "dataset_tag", "solution_tag")
+    export = {key: plan[key] for key in fields}
+    if "active_mesh_tag" in plan:
+        export["active_mesh_tag"] = plan["active_mesh_tag"]
+    return path, export
 
 
 def read_completed_window(local: Path, window: dict[str, Any], plan: dict[str, Any],

@@ -46,7 +46,8 @@ def compile_request(request: dict[str, Any]) -> dict[str, Any]:
     if dataset["dataset_type"] != "Solution":
         raise ValueError("source dataset must consume a stored solution")
     export_manifest = Path(binding["export_manifest"])
-    export_plan_path, export_plan = _technical._sealed_export_plan(export_manifest, binding["grid"], model, dataset, record=_record, read=load_json_object)
+    export_plan_path, grid = _technical.read_sealed_export_grid(
+        export_manifest, binding["grid"], model, dataset, record=_record, read=load_json_object)
     study_mesh_path = None
     if "active_mesh_tag" in source_result:
         active_mesh_tag = source_result["active_mesh_tag"]
@@ -63,7 +64,7 @@ def compile_request(request: dict[str, Any]) -> dict[str, Any]:
         active_mesh_tag = meshes[0]["value"][1]
     if not isinstance(active_mesh_tag, str) or not active_mesh_tag:
         raise ValueError("source active mesh tag must be explicit")
-    if "active_mesh_tag" in export_plan and export_plan["active_mesh_tag"] != active_mesh_tag:
+    if grid.pop("active_mesh_tag", active_mesh_tag) != active_mesh_tag:
         raise ValueError("source scalar export and solved active mesh differ")
     source_authority = load_json_object(manifest.parent / "inputs" / "frozen_input.json")
     source_geometry = load_json_object(manifest.parent / "inputs" / "resolved_geometry.json")
@@ -76,15 +77,13 @@ def compile_request(request: dict[str, Any]) -> dict[str, Any]:
     for key in ("solve_memory_bytes", "solve_seconds", "artifact_budget_bytes"):
         if not math.isfinite(float(request[key])) or request[key] <= 0:
             raise ValueError(f"positive resource observation budget required: {key}")
-    grid = {k: export_plan[k] for k in ("origin_mm", "maximum_mm", "pitch_mm", "dimensions", "point_count", "block_points")}
-    grid.update(dataset_tag=dataset["dataset_tag"], solution_tag=dataset["solution_tag"])
     windows = []
     for index, window in enumerate(binding.get("refinement_windows", []), start=1):
         local_manifest = Path(window["export_manifest"])
-        path, local_plan = _technical._sealed_export_plan(local_manifest, window["grid"], model, dataset, record=_record, read=load_json_object)
-        if local_plan.get("active_mesh_tag", active_mesh_tag) != active_mesh_tag:
+        path, local_grid = _technical.read_sealed_export_grid(
+            local_manifest, window["grid"], model, dataset, record=_record, read=load_json_object)
+        if local_grid.pop("active_mesh_tag", active_mesh_tag) != active_mesh_tag:
             raise ValueError("source refinement window and solved active mesh differ")
-        local_grid = {k: local_plan[k] for k in grid}
         windows.append(dict(name=window["name"], active_box_mm=window["active_box_mm"],
                             export_manifest=str(local_manifest), source_export_plan=str(path),
                             export_grid=local_grid, receipt_directory=f"windows/window-{index:03d}"))
@@ -149,11 +148,12 @@ def resolve_completed_provider(request: dict[str, Any], manifest: Path) -> str |
             raise ValueError("completed provider refinement window name/order/box differs")
         local_manifest = Path(window["export_manifest"])
         _record(manifest, local_manifest)
-        _, local_plan = _technical._sealed_export_plan(local_manifest, window["grid"],
-                                            Path(expected["source_mph"]), expected["source_dataset"], record=_record, read=load_json_object)
+        _, local_grid = _technical.read_sealed_export_grid(local_manifest, window["grid"],
+            Path(expected["source_mph"]), expected["source_dataset"], record=_record, read=load_json_object)
+        local_mesh = local_grid.pop("active_mesh_tag", None)
         if (frozen["export_grid"] != wanted["export_grid"]
-                or any(local_plan[k] != v for k, v in wanted["export_grid"].items())
-                or local_plan["active_mesh_tag"] != expected["active_mesh_tag"]
+                or local_grid != wanted["export_grid"]
+                or local_mesh != expected["active_mesh_tag"]
                 or window["grid"].get("active_mesh_tag") != expected["active_mesh_tag"]):
             raise ValueError("completed provider refinement window grid/mesh differs")
     fixed = {k:v for k,v in binding["authority"].items() if k != "analyzer_electrode_voltages_v"}
