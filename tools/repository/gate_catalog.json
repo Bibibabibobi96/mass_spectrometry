@@ -1280,6 +1280,25 @@
           {
             "matches": [
               {
+                "regex": "^src/msplatform/(?:adapters/simion/(?:split_compiler|frontend_field_design|field_validation)|applications/(?:reflectron_response|split_scalar_fields))\\.py$",
+                "reason": "split_tof_field_or_geometry_owner_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_split_native_example.py",
+              "tests/contracts/test_split_frontend_field_design.py",
+              "tests/contracts/test_reflectron_response_binding.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|adapters/simion)/detector_census|(?:analysis|inputs|results)/oa_grid_phase|inputs/oa_simion_detector|applications/(?:oa_recorded_census|oa_accelerator_field)|visualization/oa_cross_solver)\\.py$", "reason": "oa_grid_phase_publication_changed"}],
+            "modules": ["tests/contracts/test_oa_grid_phase_analysis.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
                 "regex": "^src/msplatform/(?:(?:applications|compute|analysis)/reflectron_compensation|analysis/reflectron_voltage_fit|(?:applications|adapters/simion)/reflectron_response|results/axis_response_samples)\\.py$",
                 "reason": "current_reflectron_pipeline_changed"
               },
@@ -6535,7 +6554,6 @@
           "exact": "src/msplatform/adapters/simion/resources/build_detector_variant.lua",
           "reason": "oa_native_detector_geometry_resource_changed"
         },
-        {"regex": "^src/msplatform/(?:adapters/simion/(?:split_compiler|frontend_field_design|field_validation)|applications/(?:reflectron_response|split_scalar_fields))\\.py$", "reason": "split_tof_field_or_geometry_owner_changed"},
         {"exact": "src/msplatform/adapters/simion/oa_component_pa.py", "reason": "oa_tof_simion_component_pa_plan_changed"},
         {"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"},
         {
@@ -6839,20 +6857,6 @@
           },
           {
             "matches": [
-              {
-                "regex": "^src/msplatform/(?:adapters/simion/(?:split_compiler|frontend_field_design|field_validation)|applications/(?:reflectron_response|split_scalar_fields))\\.py$",
-                "reason": "split_tof_field_or_geometry_owner_changed"
-              }
-            ],
-            "modules": [
-              "tests/contracts/test_split_native_example.py",
-              "tests/contracts/test_split_frontend_field_design.py",
-              "tests/contracts/test_reflectron_response_binding.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
               {"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"},
               {"exact": "tests/contracts/test_support/source_copy.py", "reason": "shared_lifecycle_test_fixture_changed"},
               {"exact": "tests/contracts/test_support/__init__.py", "reason": "shared_lifecycle_test_fixture_changed"}
@@ -6912,7 +6916,6 @@
             "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_ideal_acceptance_workflow.py"],
             "dependency_profile": "locked"
           },
-          {"matches": [{"exact": "src/msplatform/visualization/oa_cross_solver.py", "reason": "oa_grid_phase_plot_changed"}], "modules": ["tests/contracts/test_oa_grid_phase_analysis.py"], "dependency_profile": "locked"},
           {
             "matches": [{"regex": "^src/msplatform/(?:(?:applications/oa_cross_solver_reanalysis|visualization/oa_cross_solver)|(?:inputs|results)/oa_export_comparison)\\.py$", "reason": "oa_recorded_field_comparison_changed"}],
             "modules": [
@@ -7019,8 +7022,7 @@
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_solver_diagnostics.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_radial_compaction_records.py",
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_two_zone_transport.py",
-              "tests/contracts/test_oa_grid_phase_analysis.py"
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_two_zone_transport.py"
             ],
             "dependency_profile": "locked"
           },

@@ -509,23 +509,38 @@ class ChangedGateContractTests(unittest.TestCase):
                     self.assertTrue(wheel["command"]["arguments"][-1].endswith(".verify_single_wheel_smoke_outside_worktree"))
 
     def test_installed_detector_census_selects_actual_consumers(self):
+        plot = "src/msplatform/visualization/oa_cross_solver.py"
         paths = ("src/msplatform/adapters/simion/detector_census.py",
-                          "src/msplatform/analysis/detector_census.py",
-                          "src/msplatform/inputs/oa_simion_detector.py",
-                          "src/msplatform/applications/oa_recorded_census.py")
+                 "src/msplatform/analysis/detector_census.py",
+                 "src/msplatform/inputs/oa_simion_detector.py",
+                 "src/msplatform/applications/oa_recorded_census.py", plot)
+        grid = "tests/contracts/test_oa_grid_phase_analysis.py"
+        oa = "tests.components.single_reflection_oa_tof_mass_analyzer.analysis."
         self.prepare_path_plans(paths)
         for source_id in paths:
             with self.subTest(source_id=source_id):
                 request, _ = self.plan("-ChangedPath", source_id)
-                modules = {value for row in request["stages"]
-                   if row["name"].startswith("orthogonal_accelerator__single_reflection_tof_static")
-                   for value in row["command"].get("parameters", {}).get("SelectedTestModules", [])}
-                self.assertEqual(modules, {
-                    'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_solver_diagnostics',
-                    'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_radial_compaction_records',
-                    'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oa_two_zone_transport',
-                    'tests.contracts.test_oa_grid_phase_analysis',
-                })
+                expected = ("test_field_comparison_contracts", "test_formal_diagnostics_store") if source_id == plot else (
+                    "test_solver_diagnostics", "test_radial_compaction_records", "test_oa_two_zone_transport")
+                self.assertCountEqual([value for row in request["stages"]
+                    if row["name"].startswith("orthogonal_accelerator__single_reflection_tof_static")
+                    for value in row["command"].get("parameters", {}).get("SelectedTestModules", [])],
+                    [oa + name for name in expected])
+                self.assertEqual([row["name"] for row in request["stages"]
+                    for value in _explicit_test_module_arguments(row["command"])
+                    if contract_test_path(value) == grid], ["machine_contracts"])
+
+    def test_split_field_selection_keeps_machine_contracts_and_assembly_consumer(self):
+        request, _ = self.plan("-ChangedPath", "src/msplatform/adapters/simion/split_compiler.py")
+        stages = request["stages"]
+        self.assertFalse(any(row["name"].startswith("orthogonal_accelerator__single_reflection_tof_static")
+                             for row in stages))
+        modules = [(row["name"], contract_test_path(value)) for row in stages
+                   for value in _explicit_test_module_arguments(row["command"])]
+        for name in ("test_split_native_example", "test_split_frontend_field_design", "test_reflectron_response_binding"):
+            self.assertEqual([stage for stage, path in modules if path == f"tests/contracts/{name}.py"], ["machine_contracts"])
+        self.assertEqual(len([stage for stage, path in modules if stage.startswith("instrument_assembly")
+            and path == "tests/assembly/single_reflection/test_single_reflection_geometry.py"]), 1)
 
     def test_installed_particle_comparison_selects_both_real_analyzers(self):
         request, _ = self.plan(
