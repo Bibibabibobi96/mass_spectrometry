@@ -385,10 +385,9 @@ def prepare_basis_model(model: Mapping[str, Any] | OpenedArtifact, *, on_request
     Requires the existing unsolved Assembly model and an explicit stage policy;
     this path is implemented but has not yet been validated in native COMSOL.
     """
-    source = open_artifact(model, expected_kind='prepared_model')
     stage, authority = read_stage_policy(context, 'solve_assembly_pulse_basis', required_roles=('solver_native_binary',))
     with (assembly_particle_tracing._native_store_scope(
-            context, artifact_store, sources=((source, 'prepared_model'),)) as (store, _, writer),
+            context, artifact_store, sources=((model, 'prepared_model'),)) as (store, (source,), writer),
           writer(stage['limits']['transient_run_directory_bytes'])):
         require_supported_artifact(source)
         if (source.metadata.get('backend') != 'comsol' or source.metadata.get('scope') != 'assembly_electrostatic_unsolved'

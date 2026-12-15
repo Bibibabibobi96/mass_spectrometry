@@ -335,10 +335,8 @@ def _basis_mesh_limit(stage: Mapping[str, Any]) -> int:
 
 def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
                    projection: dict, maximum_mesh_elements: int, limits: dict) -> dict:
-    from contextlib import ExitStack
     from msplatform.adapters.comsol.native_execution import (
-        declare_launcher_diagnostics, freeze_native_sources, matlab_text,
-        observe_private_comsol_writer, require_launcher_completion,
+        freeze_native_sources, matlab_text, require_launcher_completion, run_private_comsol_process,
     )
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.manifest_records import file_record, verify_record
@@ -386,27 +384,14 @@ def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
                 '-ComsolLauncherPath', str(session.context.tools['comsol_launcher']), '-MatlabRootPath',
                 str(session.context.tools['matlab_root']), '-TaskScript', str(task), '-ReportPath', str(bootstrap),
                 '-StartupAttempts', '1', '-RunId', session.run_id, '-RunDir', str(runtime), '-CompletionPath', str(completion)]
-        primary = None
         try:
-            with ExitStack() as nested:
-                try:
-                    session.run_process(operation, executable=session.context.powershell_executable, arguments=args,
-                        role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards,
-                        run_in_native_work=True)
-                finally:
-                    nested.enter_context(observe_private_comsol_writer(session, completion))
+            run_private_comsol_process(session, operation, completion=completion, bootstrap=bootstrap,
+                executable=session.context.powershell_executable, arguments=args, role='COMSOL', stage='solver',
+                limits=limits, immutable_input_records=guards)
         except BaseException as error:
-            primary = error
             if mesh_facts.is_file():
                 error.failure_output_paths = [*getattr(error, 'failure_output_paths', ()), mesh_facts]
             raise
-        finally:
-            try:
-                declare_launcher_diagnostics(session, bootstrap=bootstrap)
-            except BaseException as error:
-                if primary is None:
-                    raise
-                primary.add_note('COMSOL diagnostic preservation failed: ' + repr(error))
         for record in guards:
             verify_record('COMSOL basis immutable input', record)
         require_launcher_completion(completion, session.run_id)
@@ -435,7 +420,8 @@ def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
         products[name] = {'schema_version': 2, 'kind': 'field_solution', 'status': 'complete',
             'metadata': {'field_solver': 'comsol', 'scope': 'co_resident_stationary_workpoint', 'field_status': 'solved',
                          'native_reopen_verified': True, 'solution': first[solution_key], 'co_resident_workpoint': name,
-                         'scientific_qualification': 'not_granted'},
+                         'scientific_qualification': 'not_granted',
+                         'stationary_source': {'reference': source.reference, 'kind': 'prepared_model'}},
             'data': {'model': saved[0], 'projection': records['projection'], 'descriptor': records['descriptor'],
                      'reopen_geometry': records['reopen_geometry'], 'geometry_validation': records['geometry_validation'],
                      'request': records[request_key], 'reopen_solution': file_record(workpoint_report, 'required_evidence'),
