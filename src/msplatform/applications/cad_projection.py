@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from msplatform.adapters.cadquery.step import STEP_REPRESENTATIONS, _require_exchange_face, step_export_filename
+from msplatform.adapters.cadquery.step import STEP_REPRESENTATIONS, step_export_filename, validate_step_exchange_faces
 from msplatform.components.cad_geometry import _validate_shape
 from msplatform.assembly.factory import assembly_geometry_members as _assembly_geometry_members
 
@@ -102,8 +102,8 @@ def resolve_step_projection(assembly: Mapping, *, representation: str, options: 
             _validate_shape(member['shape'], surface=is_surface)
         elif assembly.get('cad_target') != 'frozen_engineering':
             raise ValueError('Exact neutral bodies require a frozen engineering source')
-        if is_surface and representation == 'exchange_geometry':
-            _require_exchange_face(member['shape'])
+    if representation == 'exchange_geometry':
+        validate_step_exchange_faces(members)
     names=step_member_names(assembly,members)
     root_name = options.get('name', 'mass_spectrometry')
     if any(root_name == names[(member['instance_id'], member['member_id'])]

@@ -82,9 +82,13 @@ def _validate_saved_context(model, context_path, contract_path, source_path, *, 
 
 
 
-def _report_value(path, key):
-    values=[line[len(key)+1:].strip() for line in path.read_text(encoding='utf-8-sig').splitlines()
-            if line.startswith(key+'=')]
-    if len(values)!=1 or not values[0]:
-        raise ValueError('two-zone report lacks one '+key)
-    return values[0]
+def read_detector_export_report(path):
+    """Read the three values that bind a completed native detector export."""
+    lines = path.read_text(encoding='utf-8-sig').splitlines()
+    values = {}
+    for key in ('RAW_DETECTOR_EVENTS', 'PYTHON_ANALYSIS_REQUEST', 'DETECTED'):
+        matches = [line[len(key)+1:].strip() for line in lines if line.startswith(key+'=')]
+        if len(matches) != 1 or not matches[0]:
+            raise ValueError('two-zone report lacks one '+key)
+        values[key] = matches[0]
+    return Path(values['RAW_DETECTOR_EVENTS']), Path(values['PYTHON_ANALYSIS_REQUEST']), int(values['DETECTED'])

@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-from msplatform.adapters.comsol.assembly_field_export import _check_report
+from msplatform.adapters.comsol.assembly_field_export import read_verified_world_scalar_report
 from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
 from msplatform.assembly.scalar_representation import ideal_sheet_grid_projection, validate_window_halo
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record
@@ -52,15 +52,8 @@ def co_resident_sources(manifest_record, selected_id):
     base = Path(manifest_record['path']).parent
     computed = read_json_object(record_path(a['data']['solve_pulse_basis'], base_dir=base))
     reopened = read_json_object(record_path(a['data']['reopen_pulse_basis'], base_dir=base))
-    from msplatform.adapters.comsol.assembly_particle_tracing import _native_exact_count
-    fields = ('model_path', 'off_solution', 'on_solution', 'mesh_identity', 'mesh_element_count',
-              'maximum_mesh_elements', 'group_keys', 'off_voltages_v', 'on_voltages_v', 'vacuum_domains')
-    if (computed.get('operation') != 'compute' or computed.get('compute_calls') != 2
-            or reopened.get('operation') != 'reopen' or reopened.get('compute_calls') != 0
-            or any(key not in computed or key not in reopened or computed[key] != reopened[key] for key in fields)
-            or not 0 < _native_exact_count(computed['mesh_element_count']) <= _native_exact_count(computed['maximum_mesh_elements'])
-            or Path(computed['model_path']).resolve() != record_path(a['data']['model'], base_dir=base).resolve()):
-        raise ValueError('co-resident computed and cold-reopened native evidence differs')
+    from msplatform.adapters.comsol.assembly_particle_tracing import validate_co_resident_field_evidence
+    validate_co_resident_field_evidence(computed, reopened, model_path=record_path(a['data']['model'], base_dir=base))
     return products[selected_id]
 
 def verify_scalar_sample(reference: Mapping[str, Any] | OpenedArtifact,
@@ -117,9 +110,8 @@ def verify_scalar_sample(reference: Mapping[str, Any] | OpenedArtifact,
     native_owner = original if original is not None else item
     if read_json_object(native_owner.manifest_location)['inputs']['field_solution_model'] != model_record:
         raise ValueError('scalar export native model identity differs')
-    report = read_json_object(item.data_path('report'))
-    _check_report(report, grid=grid,
-        baseline=read_json_object(item.data_path('reopen_geometry')), solution_identity=solution,
+    report = read_verified_world_scalar_report(item.data_path('report'), grid=grid,
+        baseline_path=item.data_path('reopen_geometry'), solution_identity=solution,
         model=record_path(model_record, base_dir=source_path.parent))
     if meta.get('frame_id') != projection['assembly_frame_id'] or grid.get('frame_id') != projection['assembly_frame_id']:
         raise ValueError('scalar frame differs')

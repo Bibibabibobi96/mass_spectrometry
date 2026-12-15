@@ -170,6 +170,18 @@ class ControlledSession:
 
 
 class TwoZoneComsolCalculationTests(unittest.TestCase):
+    def test_completed_detector_report_requires_unique_bound_values(self):
+        from msplatform.adapters.comsol.oa_two_zone_model import read_detector_export_report
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory)/'report.txt'
+            valid = 'RAW_DETECTOR_EVENTS=events.csv\nPYTHON_ANALYSIS_REQUEST=request.json\nDETECTED=3\n'
+            report.write_text(valid,encoding='utf-8')
+            self.assertEqual(read_detector_export_report(report),(Path('events.csv'),Path('request.json'),3))
+            for bad in (valid+'DETECTED=4\n', valid.replace('DETECTED=3\n',''), valid.replace('DETECTED=3','DETECTED=no')):
+                report.write_text(bad,encoding='utf-8')
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    read_detector_export_report(report)
+
     def test_fresh_saved_context_requires_exact_current_identity(self):
         from msplatform.adapters.comsol.oa_two_zone_model import validate_saved_context
         with tempfile.TemporaryDirectory() as directory:

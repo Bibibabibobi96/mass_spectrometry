@@ -777,6 +777,17 @@ def _freeze_support_sources(session: Any, classifier_factory: Callable[..., Any]
         records.extend((original, frozen))
     return records
 
+def read_verified_world_scalar_report(report_path: Path, *, grid: Mapping[str, Any], baseline_path: Path,
+                                      solution_identity: Mapping[str, Any], model: Path) -> dict[str, Any]:
+    """Read and admit a saved COMSOL scalar export against its cold native source."""
+    from msplatform.results.scalar_sample_lineage import read_json_object
+
+    report = read_json_object(report_path)
+    _check_report(report, grid=grid, baseline=read_json_object(baseline_path),
+                  solution_identity=solution_identity, model=model)
+    return report
+
+
 def _check_report(row: Mapping[str, Any], *, grid: Mapping[str, Any], baseline: Mapping[str, Any], solution_identity: Mapping[str, Any], model: Path) -> None:
     if (not isinstance(row, Mapping) or row.get('status') != 'success' or row.get('scope') != 'assembly_world_scalar_samples'
             or row.get('field_qualification') is not False or row.get('compute_calls') != 0

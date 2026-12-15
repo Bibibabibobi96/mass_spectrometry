@@ -18,6 +18,17 @@ from msplatform.results.artifacts import open_artifact
 
 
 class StepExportTests(unittest.TestCase):
+    def test_reference_face_admission_rejects_unsupported_shapes(self):
+        from msplatform.adapters.cadquery.step import validate_step_exchange_faces
+        valid = [
+            {'representation_role':'ideal_surface','shape':{'kind':'box','size_mm':[1, 2, 0]}},
+            {'representation_role':'ideal_surface','shape':{'kind':'annulus','z_min_mm':0,'z_max_mm':0}},
+            {'representation_role':'physical_solid','shape':{'kind':'cylinder'}},
+        ]
+        validate_step_exchange_faces(valid)
+        with self.assertRaisesRegex(ValueError, 'zero-thickness'):
+            validate_step_exchange_faces([{'representation_role':'ideal_surface','shape':{'kind':'cylinder'}}])
+
     def test_adapter_namespace_is_lazy_and_retired_exporter_has_no_alias(self):
         code = '''
 import builtins, importlib.util, sys

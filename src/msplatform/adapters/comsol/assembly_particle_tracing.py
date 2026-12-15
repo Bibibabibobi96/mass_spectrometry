@@ -310,6 +310,18 @@ def _native_exact_count(value: Any) -> int:
     return int(value)
 
 
+def validate_co_resident_field_evidence(computed, reopened, *, model_path) -> None:
+    """Admit a computed two-workpoint field only after matching cold reopen."""
+    fields = ('model_path', 'off_solution', 'on_solution', 'mesh_identity', 'mesh_element_count',
+              'maximum_mesh_elements', 'group_keys', 'off_voltages_v', 'on_voltages_v', 'vacuum_domains')
+    if (computed.get('operation') != 'compute' or computed.get('compute_calls') != 2
+            or reopened.get('operation') != 'reopen' or reopened.get('compute_calls') != 0
+            or any(key not in computed or key not in reopened or computed[key] != reopened[key] for key in fields)
+            or not 0 < _native_exact_count(computed['mesh_element_count']) <= _native_exact_count(computed['maximum_mesh_elements'])
+            or Path(computed['model_path']).resolve() != Path(model_path).resolve()):
+        raise ValueError('co-resident computed and cold-reopened native evidence differs')
+
+
 def _basis_mesh_limit(stage: Mapping[str, Any]) -> int:
     runtime = stage.get('runtime')
     if (not isinstance(runtime, dict) or set(runtime) != {'maximum_mesh_elements'}

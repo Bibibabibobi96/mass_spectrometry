@@ -22,6 +22,13 @@ def _require_exchange_face(spec):
     raise ValueError('unsupported zero-thickness STEP reference shape: ' + kind)
 
 
+def validate_step_exchange_faces(members):
+    """Admit each declared reference face before opening the STEP writer."""
+    for member in members:
+        if member['representation_role'] == 'ideal_surface':
+            _require_exchange_face(member['shape'])
+
+
 def _exchange_face(cq, spec):
     """Project explicit canonical planar geometry, without adding thickness."""
     _require_exchange_face(spec)

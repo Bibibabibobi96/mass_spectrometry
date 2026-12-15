@@ -42,6 +42,20 @@ class WorldScalarTests(unittest.TestCase):
         wrong=dict(self.solution,solution_dofs=5830175.0)
         with self.assertRaisesRegex(ValueError,'solution readback'):subject._check_report(dict(row,solution_readback=wrong),grid=grid,baseline={'vacuum_domains':[1]},solution_identity=self.solution,model=model)
 
+    def test_public_saved_report_reader_preserves_native_admission(self):
+        import json
+        import tempfile
+        grid=subject.validate_grid(self.grid,self.projection,self.solution);grid['coordinate_sanity_mm']=1e-6;model=HERE/'source.mph'
+        row=dict(grid,status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=0,filled_conductor_count=0,coordinate_mapping='world_identity',coordinate_witness={'status':'verified','index':1,'requested_mm':[-1,-1,-1],'actual_mm':[-1,-1,-1],'geometry_length_unit':'mm'},model_path=str(model),vacuum_domains=1,fem_valid=20,invalid_count=7,solution_readback=self.solution)
+        with tempfile.TemporaryDirectory() as directory:
+            report, baseline = Path(directory)/'report.json', Path(directory)/'baseline.json'
+            baseline.write_text(json.dumps({'vacuum_domains':[1]}),encoding='utf-8')
+            report.write_text(json.dumps(row),encoding='utf-8')
+            self.assertEqual(subject.read_verified_world_scalar_report(report,grid=grid,baseline_path=baseline,solution_identity=self.solution,model=model),row)
+            report.write_text(json.dumps(dict(row,compute_calls=1)),encoding='utf-8')
+            with self.assertRaises(ValueError):
+                subject.read_verified_world_scalar_report(report,grid=grid,baseline_path=baseline,solution_identity=self.solution,model=model)
+
     def test_large_scientific_notation_counts_are_integral_and_accounted(self):
         import json
         grid=subject.validate_grid(self.grid,self.projection,self.solution);grid.update(point_count=5312307,coordinate_sanity_mm=1e-6)

@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from msplatform.adapters.comsol.native_execution import require_launcher_completion
 from msplatform.adapters.comsol.oa_two_zone_model import (
-    launch_native_model, validate_saved_context, _report_value)
+    launch_native_model, read_detector_export_report, validate_saved_context)
 from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
 from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
 from msplatform.execution.completion import no_particle_batch_completion_api, require_stopped_comsol_writer
@@ -122,8 +122,8 @@ def _publish_detector_wire(session, report, wire, nominal_mass, *, completed_exp
     expected = (wire/'comsol_detector_events_OaTwoZoneN100.csv',
                 wire/'comsol_detector_events_OaTwoZoneN100.analysis_request.json')
     if completed_export:
-        paths = tuple(Path(_report_value(report, key)) for key in
-                      ('RAW_DETECTOR_EVENTS', 'PYTHON_ANALYSIS_REQUEST'))
+        events_path, request_path, detected = read_detector_export_report(report)
+        paths = (events_path, request_path)
     else:
         # Only the current fixed-cohort wire names are recoverable from a
         # stopped partial export that never reached the report stage.
@@ -138,7 +138,7 @@ def _publish_detector_wire(session, report, wire, nominal_mass, *, completed_exp
     write_detector_handoff(*paths, events, request)
     cohort, authority = read_detector_handoff(events, request)
     if (authority['label'] != 'OaTwoZoneN100' or authority['nominal_mass_Da'] != nominal_mass
-            or completed_export and int(cohort['Hit'].sum()) != int(_report_value(report, 'DETECTED'))):
+            or completed_export and int(cohort['Hit'].sum()) != detected):
         raise ValueError('fresh detector handoff differs from its original solve identity')
     public_events = session.declare_file(session.result_dir/events.name, 'required_evidence')
     public_request = session.declare_file(session.result_dir/request.name, 'required_evidence')
