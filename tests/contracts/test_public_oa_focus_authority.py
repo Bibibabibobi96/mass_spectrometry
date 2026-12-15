@@ -105,7 +105,7 @@ class PublicOaFocusAuthorityTests(unittest.TestCase):
         import json
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.adapters.simion.model_execution import _clock_reference
+        from msplatform.adapters.simion.model_execution import validate_model_clock
         from msplatform.applications import native_tracing as tracing, simion_tracing_plan
         from msplatform.applications.capability_planning import validate_native_trace_plan
         from msplatform.io.manifest_records import file_record
@@ -162,7 +162,7 @@ class PublicOaFocusAuthorityTests(unittest.TestCase):
                 path.write_bytes(base64.b64decode(native_input["resource_snapshots"][name]["bytes_base64"]))
                 clocks[key] = file_record(path)
             clock_reference = dict(contract=clocks["clock_authority"], authority=clocks["instrument_epoch"], data_root=str(frozen))
-            self.assertEqual(_clock_reference(model.document, clock_reference).name, "instrument_epoch_v1.json")
+            self.assertEqual(validate_model_clock(model.document, clock_reference).name, "instrument_epoch_v1.json")
             particles, = realize_particle_release(native_input["resolved_release"])
             propagation, observations = tracing._flight_request(native_input, tracing._assembly(native_input),
                                                                particles, focus_authority=authority)

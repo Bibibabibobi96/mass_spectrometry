@@ -369,11 +369,11 @@ def _prepare_structural_seed(session, solver, label):
 
 
 def _prepare_clock(session, model, reference):
-    from msplatform.adapters.simion.model_execution import _clock_reference
+    from msplatform.adapters.simion.model_execution import validate_model_clock
     from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import verify_record
 
-    relative = _clock_reference(dict(drive=dict(clock=model["clock"])), reference)
+    relative = validate_model_clock(dict(drive=dict(clock=model["clock"])), reference)
     root = session.input_dir / "clock"
     root.mkdir()
     result = {}
@@ -591,9 +591,9 @@ def prepare_model(
     geometry = json.loads(source.data_path("compiled_geometry").read_text(encoding="utf-8-sig"))
     placement = source.metadata.get("placement") if placement is None else placement
     plan = plan_model_stage(geometry, electric_field=electric_field, clock=clock, physics=physics, placement=placement)
-    from msplatform.adapters.simion.model_execution import _clock_reference
+    from msplatform.adapters.simion.model_execution import validate_model_clock
 
-    _clock_reference(dict(drive=dict(clock=plan["projection"]["clock"])), clock_authority_reference)
+    validate_model_clock(dict(drive=dict(clock=plan["projection"]["clock"])), clock_authority_reference)
     result = _run(
         context,
         "dual_cone_model",

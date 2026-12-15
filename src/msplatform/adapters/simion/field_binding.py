@@ -15,7 +15,7 @@ from msplatform.io.manifest_records import validate_file_record, verify_record
 from msplatform.adapters.simion.native_surface_state import validate_native_surface_state
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
-from msplatform.adapters.simion.model_execution import _clock_reference
+from msplatform.adapters.simion.model_execution import validate_model_clock
 
 def field_domains(geometry):
     if geometry.get('role') != 'simion_neutral_world_collision_geometry':
@@ -155,7 +155,7 @@ def prepared_clock_binding(document: Mapping, contract: dict, authority: dict) -
     """Decode and validate the model's original clock pair."""
     clock = dict(contract=contract, authority=authority)
     clock['data_root'] = str(Path(clock['contract']['path']).parent)
-    _clock_reference(document, clock)
+    validate_model_clock(document, clock)
     return clock
 
 

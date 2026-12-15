@@ -2711,7 +2711,9 @@
               }
             ],
             "modules": [
-              "tests/contracts/test_canonical_clock_authority.py"
+              "tests/contracts/test_canonical_clock_authority.py",
+              "tests/contracts/test_simion_model_execution.py",
+              "tests/contracts/test_simion_trajectory_analysis.py"
             ],
             "dependency_profile": "locked"
           },

@@ -380,7 +380,7 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                 patch('msplatform.applications.assembly_fields.compile_simion_pulse_assembly', return_value=({}, {})),
                 patch('msplatform.execution.stage_policy.read_stage_policy',
                       return_value=({'limits': {'transient_run_directory_bytes': 4096}}, {})),
-                patch('msplatform.adapters.simion.model_execution._clock_reference'),
+                patch('msplatform.adapters.simion.model_execution.validate_model_clock'),
                 patch.object(simion_operations, 'drive_with_frozen_clock', return_value={}),
                 patch.object(simion_operations, 'validate_assembly_workpoint_sources', side_effect=inspect_held),
                 patch.object(simion_operations.artifact_reader, 'open_artifact', guard_open),

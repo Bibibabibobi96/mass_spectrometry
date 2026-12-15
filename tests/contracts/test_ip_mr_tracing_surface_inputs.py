@@ -38,7 +38,7 @@ class TracingSurfaceInputsTests(unittest.TestCase):
             admission = dict(model=model, priority={'roles': roles}, immutable_input_records=[])
 
             compiled = SimpleNamespace(frontend_geometry={})
-            with patch.object(tracing_field_binding, '_clock_reference', return_value={}),\
+            with patch.object(tracing_field_binding, 'validate_model_clock', return_value={}),\
                  patch.object(tracing_field_binding, 'model_geometry', return_value=compiled):
                 result = tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source(), model=model,
                     document={'native_frame_id': 'world'}, ip_mr_field_admission=lambda _: admission)

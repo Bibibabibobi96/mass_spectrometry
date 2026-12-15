@@ -550,7 +550,7 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
     from msplatform.adapters.simion.model_types import CompiledPreparedModel
     from msplatform.adapters.simion.field_identity import working_point_member_id
     from msplatform.applications.simion_model_execution import _protected_source
-    from msplatform.adapters.simion.model_execution import _clock_reference
+    from msplatform.adapters.simion.model_execution import validate_model_clock
 
     if 'immutable_input_records' not in inspect.signature(session.run_process).parameters:
         raise ValueError('tracing requires the installed immutable-input observed-process boundary')
@@ -622,7 +622,7 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
                 raise ValueError('native FieldBundle relocation is not qualified by this adapter')
     original_clock = dict(contract=source.data_record('clock_authority', recheck=True),authority=source.data_record('instrument_epoch', recheck=True))
     original_clock['data_root'] = str(Path(original_clock['contract']['path']).parent)
-    relative_epoch = _clock_reference(document,original_clock)
+    relative_epoch = validate_model_clock(document,original_clock)
     borrowed = [record for rows in frontend.values() for record in rows.values()]
     borrowed.extend(record for asset in downstream.values() for record in (asset['family_records'] or [asset['carrier_record']]))
     field_workbench = source.data_record('workbench', recheck=True)
@@ -1629,7 +1629,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
     from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import file_record
     from msplatform.applications.simion_model_execution import _protected_source
-    from msplatform.adapters.simion.model_execution import _clock_reference
+    from msplatform.adapters.simion.model_execution import validate_model_clock
     from msplatform.applications.tracing_recovery import tracing_runtime_sources
     records = {}
 
@@ -1777,7 +1777,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         borrowed = [*borrowed, *neutral_code_guards]
     clocks = dict(clock_authority=small('clock_authority',session.input_dir/'clock/clock_authority.json',source_path=original_clock['contract']['path']),
         instrument_epoch=small('instrument_epoch',session.input_dir/'clock'/relative_epoch,source_path=original_clock['authority']['path']))
-    _clock_reference(document,dict(contract=clocks['clock_authority'],authority=clocks['instrument_epoch'],data_root=str(session.input_dir/'clock')))
+    validate_model_clock(document,dict(contract=clocks['clock_authority'],authority=clocks['instrument_epoch'],data_root=str(session.input_dir/'clock')))
     if observations.get('oa_focus_authority') is not None:
         from msplatform.io.manifest_records import verify_record
         executable = Path(session.context.tools['simion']).resolve(strict=True)

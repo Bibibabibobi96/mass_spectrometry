@@ -17,7 +17,7 @@ from msplatform.applications.field_admission import require_downstream_reuse
 from msplatform.adapters.simion.field_identity import working_point_member_id
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
-from msplatform.adapters.simion.model_execution import _clock_reference
+from msplatform.adapters.simion.model_execution import validate_model_clock
 from msplatform.adapters.simion.native_plans import plan_solve_fields
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
@@ -171,5 +171,5 @@ def admit_simion_field_reference(inputs: Mapping[str, Any], *, reference: Mappin
         raise ValueError('field workbench zero-particle control differs')
     clocks = dict(contract=selected.data_record('clock_authority'), authority=selected.data_record('instrument_epoch'),
                   data_root=str(selected.data_path('clock_authority').parent))
-    _clock_reference(expected, clocks)
+    validate_model_clock(expected, clocks)
     return selected

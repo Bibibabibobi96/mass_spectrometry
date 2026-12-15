@@ -101,6 +101,13 @@ def same_stage_record(left, right, base=None):
     return (a['path'], a['bytes'], a['sha256'].upper()) == (b['path'], b['bytes'], b['sha256'].upper())
 
 
+def _require_record_identity(name: str, path: Path, record: dict, size: int, sha256: str) -> None:
+    if size != record.get("bytes"):
+        raise AssertionError(f"manifest {name} byte count changed: {path}")
+    if sha256 != str(record.get("sha256", "")).upper():
+        raise AssertionError(f"manifest {name} SHA-256 changed: {path}")
+
+
 def verify_record(
     name: str, record: dict, *, base_dir: Path | None = None,
     retention_classifier: Any = None,
@@ -112,10 +119,17 @@ def verify_record(
     if path.stat().st_size != record.get("bytes"):
         raise AssertionError(f"manifest {name} byte count changed: {path}")
     actual = file_record(path, record.get("retention_role"), retention_classifier=retention_classifier, _identity_cache=_identity_cache)
-    if actual["bytes"] != record.get("bytes"):
-        raise AssertionError(f"manifest {name} byte count changed: {path}")
-    if actual["sha256"] != str(record.get("sha256", "")).upper():
-        raise AssertionError(f"manifest {name} SHA-256 changed: {path}")
+    _require_record_identity(name, path, record, actual["bytes"], actual["sha256"])
+
+
+def read_verified_bytes(name: str, record: dict, *, base_dir: Path | None = None) -> bytes:
+    """Read one explicitly selected small file and verify the bytes returned."""
+    path = record_path(record, base_dir=base_dir)
+    if not path.is_file():
+        raise AssertionError(f"manifest {name} is missing: {path}")
+    payload = path.read_bytes()
+    _require_record_identity(name, path, record, len(payload), hashlib.sha256(payload).hexdigest().upper())
+    return payload
 
 
 def freeze_file(source: Path, destination: Path, *, retention_classifier: Any = None,

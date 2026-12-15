@@ -15,7 +15,7 @@ from tests.contracts.test_simion_prepared_model import model_inputs, oa_model_in
 from msplatform.adapters.simion.prepared_model import PHYSICS
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.simion_model_execution import execute_model, _protected_source
-from msplatform.adapters.simion.model_execution import _clock_reference
+from msplatform.adapters.simion.model_execution import validate_model_clock
 from msplatform.adapters.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.adapters.simion.lua_serialization import lua_value
@@ -208,13 +208,17 @@ class ModelExecutionTests(unittest.TestCase):
     def test_actual_clock_records_reject_tamper_identity_swap_and_nonportable_pointer(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for case in ('valid', 'contract_tamper', 'epoch_tamper', 'wrong_identity', 'swapped_path', 'absolute'):
+            for case in ('valid', 'separate_contract', 'contract_tamper', 'epoch_tamper', 'wrong_identity', 'swapped_path', 'absolute'):
                 parent = root/case
                 parent.mkdir()
                 model, _, _, _ = model_plan(parent)
                 reference = _clock_authority_reference(parent)
                 document = model.document
-                if case == 'contract_tamper':
+                if case == 'separate_contract':
+                    other_contract = parent/'clock-contract.json'
+                    other_contract.write_bytes(Path(reference['contract']['path']).read_bytes())
+                    reference['contract'] = file_record(other_contract, 'required_evidence')
+                elif case == 'contract_tamper':
                     Path(reference['contract']['path']).write_bytes(b'{}')
                 elif case == 'epoch_tamper':
                     epoch = Path(reference['authority']['path'])
@@ -231,14 +235,14 @@ class ModelExecutionTests(unittest.TestCase):
                     Path(reference['contract']['path']).write_text(json.dumps(contract), encoding='utf-8')
                     reference['contract'] = file_record(Path(reference['contract']['path']), 'required_evidence')
                 with self.subTest(case=case):
-                    if case == 'valid':
-                        self.assertEqual(_clock_reference(document, reference), Path('inputs/instrument_epoch.json'))
+                    if case in ('valid', 'separate_contract'):
+                        self.assertEqual(validate_model_clock(document, reference), Path('inputs/instrument_epoch.json'))
                     elif case == 'epoch_tamper':
                         with self.assertRaisesRegex(AssertionError, 'model clock authority SHA-256 changed'):
-                            _clock_reference(document, reference)
+                            validate_model_clock(document, reference)
                     else:
                         with self.assertRaises((AssertionError, ValueError)):
-                            _clock_reference(document, reference)
+                            validate_model_clock(document, reference)
 
     def test_clock_reference_accepts_dual_cone_clock_and_rejects_nonzero_joint_epoch(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -246,9 +250,9 @@ class ModelExecutionTests(unittest.TestCase):
             model, _, _, _ = model_plan(root)
             reference = _clock_authority_reference(root)
             document = {"drive": {"clock": model.document["drive"]["clock"]}}
-            self.assertEqual(_clock_reference(document, reference), Path("inputs/instrument_epoch.json"))
+            self.assertEqual(validate_model_clock(document, reference), Path("inputs/instrument_epoch.json"))
             joint = {**document, "geometry": {"frontend_geometry": {"role": "simion_rf_ip_geometry"}}}
-            self.assertEqual(_clock_reference(joint, reference), Path("inputs/instrument_epoch.json"))
+            self.assertEqual(validate_model_clock(joint, reference), Path("inputs/instrument_epoch.json"))
             epoch = Path(reference["authority"]["path"])
             epoch.write_text(json.dumps({"instrument_time_us": 1.0}), encoding="utf-8")
             reference["authority"] = file_record(epoch, "required_evidence")
@@ -259,7 +263,49 @@ class ModelExecutionTests(unittest.TestCase):
             reference["contract"] = file_record(contract_path, "required_evidence")
             joint["drive"]["clock"]["authority_sha256"] = reference["authority"]["sha256"]
             with self.assertRaisesRegex(ValueError, "zero instrument epoch"):
-                _clock_reference(joint, reference)
+                validate_model_clock(joint, reference)
+
+    def test_clock_contract_is_parsed_from_the_verified_bytes(self):
+        from msplatform.io.manifest_records import read_verified_bytes
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model, _, _, _ = model_plan(root)
+            reference = _clock_authority_reference(root)
+            contract_path = Path(reference['contract']['path'])
+            original = contract_path.read_bytes()
+
+            def replace_contract_after_read(name, record):
+                payload = read_verified_bytes(name, record)
+                if name.endswith('contract'):
+                    contract_path.write_bytes(b'{}')
+                return payload
+
+            with patch('msplatform.io.clock_authority.read_verified_bytes', side_effect=replace_contract_after_read):
+                self.assertEqual(validate_model_clock(model.document, reference), Path('inputs/instrument_epoch.json'))
+            self.assertNotEqual(contract_path.read_bytes(), original)
+
+    def test_epoch_condition_uses_the_verified_authority_bytes(self):
+        from msplatform.io.manifest_records import read_verified_bytes
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model, _, _, _ = model_plan(root)
+            reference = _clock_authority_reference(root)
+            document = model.document
+            document['geometry']['frontend_geometry']['role'] = 'simion_rf_ip_geometry'
+            authority = Path(reference['authority']['path'])
+            original = authority.read_bytes()
+
+            def replace_authority_after_read(name, record):
+                payload = read_verified_bytes(name, record)
+                if name.endswith('authority'):
+                    authority.write_text(json.dumps({'instrument_time_us': 1.0}), encoding='utf-8')
+                return payload
+
+            with patch('msplatform.io.clock_authority.read_verified_bytes', side_effect=replace_authority_after_read):
+                self.assertEqual(validate_model_clock(document, reference), Path('inputs/instrument_epoch.json'))
+            self.assertNotEqual(authority.read_bytes(), original)
 
     def test_action_binds_published_geometry_and_rejects_noop_transport(self):
         with tempfile.TemporaryDirectory() as directory:

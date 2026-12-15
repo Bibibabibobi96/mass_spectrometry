@@ -893,7 +893,7 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
     from msplatform.adapters.simion import native_completion
     from msplatform.adapters.simion.tracing_units import partition_tracing_units
     from msplatform.applications.tracing_recovery import inspect_tracing_recovery
-    from msplatform.adapters.simion.model_execution import _clock_reference
+    from msplatform.adapters.simion.model_execution import validate_model_clock
     from msplatform.applications.simion_tracing_plan import plan_assembly_pulse_trace
     from msplatform.applications.assembly_fields import _request_assembly, compile_simion_pulse_assembly
     from msplatform.applications.simion_tracing_execution import (
@@ -945,7 +945,7 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
         source_manifests = [value.reference['manifest'] for value in admitted[:6]]
         carriers = admitted[6]
         selected_pilot = admitted[7] if selected_pilot is not None else None
-        _clock_reference({'drive': drive}, clock_files)
+        validate_model_clock({'drive': drive}, clock_files)
         workpoints = validate_assembly_workpoint_sources(inputs, compiled, geometries, fields)
         expected_members = set(roles) | {role + '_surface' for role in roles
             if 'native_surface_record' in workpoints[role]['points']['off']}

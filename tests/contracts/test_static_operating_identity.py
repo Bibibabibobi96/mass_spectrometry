@@ -292,7 +292,7 @@ class StaticOperatingGuardRegressionTests(unittest.TestCase):
                  patch.object(field_app, 'model_geometry', return_value=SimpleNamespace(frontend_geometry=dict(role='simion_neutral_world_collision_geometry',dimensions=[3,3,3],pitch_mm=1))), \
                  patch.object(field_app, 'static_world_voltage_vector', return_value=[]), \
                  patch.object(field_app, 'native_resource_path', return_value=sample), \
-                 patch.object(field_app, '_clock_reference', return_value='epoch.json'), \
+                 patch.object(field_app, 'validate_model_clock', return_value='epoch.json'), \
                  patch.object(field_app, 'static_world_operating_identity', return_value={}), \
                  patch.object(field_execution, '_copy_records', side_effect=mutate_before_witness_copy):
                 validator=file_record(Path(native_surface_state.__file__))

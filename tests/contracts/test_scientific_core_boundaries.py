@@ -73,7 +73,7 @@ SIMION_FIELD_APPLICATION_EDGES = {
     "adapters.simion.assembly_fields": {"__file__", "FIELD_RESOURCES", "_copy_records", "plan_fields_execution"},
     "adapters.simion.downstream_fields_worker": {"DOWNSTREAM_RESOURCES", "run_downstream"},
     "adapters.simion.field_worker": {"__file__", "_run_rebias_operations", "run_field_workbench_operations", "run_member"},
-    "adapters.simion.model_execution": {"_clock_reference"},
+    "adapters.simion.model_execution": {"validate_model_clock"},
 }
 SIMION_DOWNSTREAM_WORKER_EDGES = {
     "execution.context": {"ExecutionContext"},
@@ -83,7 +83,7 @@ SIMION_DOWNSTREAM_WORKER_EDGES = {
 SIMION_RF_APPLICATION_EDGES = {
     "adapters.simion.assembly_fields": {"_copy_records"},
     "adapters.simion.field_worker": {"__file__", "run_rf_field_lua"},
-    "adapters.simion.model_execution": {"_clock_reference", "_require_materializer"},
+    "adapters.simion.model_execution": {"validate_model_clock", "_require_materializer"},
     "adapters.simion.native_surface_state": {"__file__"},
     "adapters.simion.rf_fields": {"__file__", "_domain_labels", "_field_contract", "_field_domains", "_mirror_oa",
                                   "_static_surface_mode", "plan_rf_fields", "rf_spatial_identity",

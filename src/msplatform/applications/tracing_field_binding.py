@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.prepared_model import model_geometry
-from msplatform.adapters.simion.model_execution import _clock_reference
+from msplatform.adapters.simion.model_execution import validate_model_clock
 from msplatform.applications.field_admission import require_rf_reuse
 
 
@@ -32,7 +32,7 @@ def bind_rf_tracing_fields(session,*,source,model,document):
         _protect_field_source(session,artifact,required_paths=[row['path'] for row in borrowed])
     clocks=dict(contract=source.data_record('clock_authority', recheck=True),authority=source.data_record('instrument_epoch', recheck=True))
     clocks['data_root']=str(Path(clocks['contract']['path']).parent)
-    relative=_clock_reference(document,clocks)
+    relative=validate_model_clock(document,clocks)
     return dict(source=source,model=model,document=document,compiled=compiled,
         geometry=geometry,design=None,stored_bank=None,frontend=assets,downstream={},field_workbench=None,
         borrowed=borrowed,original_clock=clocks,relative_epoch=relative)
@@ -52,7 +52,7 @@ def bind_neutral_tracing_fields(session: Any, *, source: Any, model: CompiledPre
         session.add_input('neutral_sampled_field_input_'+str(index), record)
     clocks = dict(contract=source.data_record('clock_authority', recheck=True), authority=source.data_record('instrument_epoch', recheck=True))
     clocks['data_root'] = str(Path(clocks['contract']['path']).parent)
-    relative = _clock_reference(document, clocks)
+    relative = validate_model_clock(document, clocks)
     compiled = model_geometry(model)
     geometry = dict(compiled.frontend_geometry, native_frame_id=document['native_frame_id'])
     return dict(source=source, model=model, document=document,
@@ -82,7 +82,7 @@ def bind_ip_mr_tracing_fields(session: Any, *, source: Any, model: CompiledPrepa
         assets[name] = dict(carrier_record=pa, family_records=family, witness_record=witness)
     clocks = dict(contract=source.data_record('clock_authority', recheck=True), authority=source.data_record('instrument_epoch', recheck=True))
     clocks['data_root'] = str(Path(clocks['contract']['path']).parent)
-    relative = _clock_reference(document,clocks)
+    relative = validate_model_clock(document,clocks)
     compiled = model_geometry(model)
     geometry = dict(compiled.frontend_geometry, native_frame_id=document['native_frame_id'])
     return dict(source=source,model=model,document=document,compiled=compiled,

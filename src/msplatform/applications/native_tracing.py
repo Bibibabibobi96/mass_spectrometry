@@ -760,9 +760,9 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
                                 "dual-solver comparison requires matching exterior and interior field domains",
                                 "actual native fields and particle tracing remain separately qualified"])}
     from msplatform.adapters.simion.assembly_fields import plan_fields_execution
-    from msplatform.adapters.simion.model_execution import _validate_model_clock_epoch
+    from msplatform.adapters.simion.model_execution import validate_model_clock_epoch
     model = compile_simion_model(inputs)
-    _validate_model_clock_epoch(model.document, lambda: json.loads(base64.b64decode(
+    validate_model_clock_epoch(model.document, lambda: json.loads(base64.b64decode(
         inputs["resource_snapshots"]["instrument_epoch_v1.json"]["bytes_base64"])).get("instrument_time_us"))
     from msplatform.applications.simion_tracing_plan import (
         _plan_tracing_execution, compile_focus_observation_planes,

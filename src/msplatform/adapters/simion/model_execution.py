@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from msplatform.contracts.clock import ClockIdentity, require_same_clock, require_zero_schedule_epoch
-from msplatform.io.clock_authority import validate_clock_authority
+from msplatform.io.clock_authority import validate_clock_reference
 from msplatform.io.manifest_records import verify_record
 from msplatform.execution.resources import resource_path
 from msplatform.adapters.simion.native_io import apply_native_io_mode
@@ -21,37 +21,23 @@ MODEL_RESOURCES = ('build_model_iob.lua', 'iob_core.lua', 'model_drive.lua', 'rf
                    'pulse_timing_hook.lua', 'voltage_waveforms.lua')
 
 
-def _validate_model_clock_epoch(document: dict, read_epoch: Callable[[], object]) -> None:
+def validate_model_clock_epoch(document: dict, read_epoch: Callable[[], object]) -> None:
     """Use the same native schedule rule for frozen snapshots and real clock files."""
     if 'geometry' in document and document['geometry']['frontend_geometry'].get('role') in {
             'simion_rf_ip_geometry', 'simion_ip_mr_complete_geometry'}:
         require_zero_schedule_epoch(read_epoch(), authority='RF–IP model')
 
 
-def _clock_reference(document: dict, reference: Mapping[str, Any]) -> Path:
+def validate_model_clock(document: dict, reference: Mapping[str, Any]) -> Path:
     """Validate actual byte authorities through the unique canonical validator."""
-    if not isinstance(reference, Mapping) or set(reference) != {'contract', 'authority', 'data_root'}:
-        raise ValueError('model clock authority requires contract/authority records and explicit data_root')
-    root = Path(reference['data_root'])
-    if not root.is_absolute() or any(not Path(reference[key]['path']).is_absolute() for key in ('contract', 'authority')):
-        raise ValueError('model clock authority paths must be explicit absolute paths')
-    for key in ('contract', 'authority'):
-        verify_record('model clock '+key, dict(reference[key]))
-    receipt = validate_clock_authority(Path(reference['contract']['path']), root)
-    contract = json.loads(Path(reference['contract']['path']).read_text(encoding='utf-8-sig'))
-    pointer = Path(contract['authority']['path'])
-    if pointer.is_absolute():
-        raise ValueError('owned model clock profile requires a relative authority path; original contract is not rewritten')
-    authority = (root/pointer).resolve()
-    if authority != Path(reference['authority']['path']).resolve() or not authority.is_relative_to(root.resolve()):
-        raise ValueError('model epoch record differs from the actual contract authority path')
-    _validate_model_clock_epoch(document, lambda: json.loads(authority.read_text(encoding='utf-8-sig')).get('instrument_time_us'))
+    relative, authority, receipt = validate_clock_reference(reference, label='model clock')
+    validate_model_clock_epoch(document, lambda: json.loads(authority.decode('utf-8-sig')).get('instrument_time_us'))
     expected = document['drive']['clock']
     require_same_clock(ClockIdentity(expected['clock_epoch_id'], expected['authority_sha256']),
         ClockIdentity(receipt['clock_epoch_id'], receipt['authority_sha256']))
     if str(reference['authority']['sha256']).upper() != receipt['authority_sha256'].upper():
         raise ValueError('model epoch record differs from the validated clock bytes')
-    return authority.relative_to(root.resolve())
+    return relative
 
 
 def _require_materializer(materialize_geometry: Callable | None, materializer_record: Mapping[str, Any] | None) -> None:

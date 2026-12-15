@@ -12,7 +12,7 @@ from msplatform.io.manifest_records import file_record
 
 from msplatform.adapters.simion.surface_wire import write_private_surface_wire
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
-from msplatform.adapters.simion.model_execution import _clock_reference, _require_materializer
+from msplatform.adapters.simion.model_execution import validate_model_clock, _require_materializer
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.lua_serialization import lua_value
 
@@ -90,10 +90,10 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
     small('compiled_model', session.input_dir/'compiled_model.json', value=document)
     small('source_model_manifest', session.input_dir/'source_model_manifest.json', source_path=source.artifact.reference['manifest']['path'])
     small('field_numerics', session.input_dir/'field_numerics.json', value=numerics)
-    clock_relative = _clock_reference(document, source.clock_authority_reference)
+    clock_relative = validate_model_clock(document, source.clock_authority_reference)
     small('clock_authority', session.input_dir/'clock/clock_authority.json', source_path=source.clock_authority_reference['contract']['path'])
     small('instrument_epoch', session.input_dir/'clock'/clock_relative, source_path=source.clock_authority_reference['authority']['path'])
-    _clock_reference(document, dict(contract=records['clock_authority'], authority=records['instrument_epoch'], data_root=str(session.input_dir/'clock')))
+    validate_model_clock(document, dict(contract=records['clock_authority'], authority=records['instrument_epoch'], data_root=str(session.input_dir/'clock')))
     executable = session.context.tools['simion']
     tool = dict(release='SIMION 2020', executable_bytes=executable.stat().st_size, executable_sha256=file_sha256(executable))
     audit_sources = ['rf_field_auditor', 'rf_field_refiner'] + (['surface_validator_source'] if mirror else [])
@@ -292,12 +292,12 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
     small('source_model_manifest', session.input_dir/'source_model_manifest.json',
           source_path=source.artifact.reference['manifest']['path'])
     small('field_numerics', session.input_dir/'field_numerics.json', value=numerics)
-    clock_relative = _clock_reference(document, source.clock_authority_reference)
+    clock_relative = validate_model_clock(document, source.clock_authority_reference)
     small('clock_authority', session.input_dir/'clock/clock_authority.json',
           source_path=source.clock_authority_reference['contract']['path'])
     small('instrument_epoch', session.input_dir/'clock'/clock_relative,
           source_path=source.clock_authority_reference['authority']['path'])
-    _clock_reference(document, dict(contract=records['clock_authority'], authority=records['instrument_epoch'],
+    validate_model_clock(document, dict(contract=records['clock_authority'], authority=records['instrument_epoch'],
                                     data_root=str(session.input_dir/'clock')))
     executable = session.context.tools['simion']
     tool = dict(release='SIMION 2020', executable_bytes=executable.stat().st_size,

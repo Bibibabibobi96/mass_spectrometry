@@ -982,6 +982,8 @@ foreach($scope in @('Owner','Repository')){
     def test_machine_contract_route_table_preserves_actual_consumers(self):
         core = 'src/msplatform/'
         cases = {
+            ('test_canonical_clock_authority', 'test_simion_model_execution', 'test_simion_trajectory_analysis'): (
+                core + 'io/clock_authority.py',),
             ('test_installed_scientific_core',): (
                 'tests/components/ion_processor/fixtures/ip_exporters_old_witness.json',
                 'tests/components/rf_multipole_ion_optics/fixtures/rf_convergence_old_witness.json',

@@ -17,7 +17,7 @@ from msplatform.io.manifest_records import freeze_file
 from msplatform.adapters.simion.prepared_model import require_prepared_model
 from msplatform.adapters.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.model_execution import (
-    _clock_reference, _require_materializer, native_model_assets,
+    validate_model_clock, _require_materializer, native_model_assets,
     model_preparation_sources, model_operation_arguments, require_model_operation_outputs,
     model_output_label, model_materialization_label, model_seed_placeholder_count,
 )
@@ -153,7 +153,7 @@ def execute_model(session: RunSession, *, model, geometry_reference: Mapping[str
     if session.expected_operation_ids != ('materialize_geometry', 'build_model', 'verify_model'):
         raise ValueError('model plan differs from the admitted owner operations')
     document = require_prepared_model(model)
-    _clock_reference(document, clock_authority_reference)
+    validate_model_clock(document, clock_authority_reference)
     geometry = open_artifact(geometry_reference, expected_kind='geometry_artifact')
     metadata = geometry.metadata
     if (metadata.get('backend') != 'simion' or metadata.get('geometry_materialized') is not True
@@ -192,7 +192,7 @@ def _execute_model_preparation(session: RunSession, *, model, assets: Mapping[st
                         ('materialize_geometry', 'build_model', 'verify_model', 'view_model')}:
         raise ValueError('model preparation requires exactly its three operations or the explicit four-operation view')
     document = require_prepared_model(model)
-    clock_relative = _clock_reference(document, clock_authority_reference)
+    clock_relative = validate_model_clock(document, clock_authority_reference)
     manifest_record = dict(source_manifest_record)
     source_members = {}
     for domain, row in assets.items():
@@ -280,7 +280,7 @@ def _execute_model_preparation(session: RunSession, *, model, assets: Mapping[st
         if (actual['bytes'], str(actual['sha256']).upper()) != (selected['bytes'], str(selected['sha256']).upper()):
             raise ValueError('model clock source changed before freezing: '+key)
         records[label] = bind(label, destination)
-    _clock_reference(document, dict(contract=records['clock_authority'], authority=records['instrument_epoch'],
+    validate_model_clock(document, dict(contract=records['clock_authority'], authority=records['instrument_epoch'],
         data_root=str(clock_root)))
     freeze_file(Path(manifest_record['path']), provenance)
     records['source_manifest'] = bind('geometry_source_manifest', provenance)

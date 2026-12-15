@@ -15,7 +15,7 @@ import inspect
 import json
 from msplatform.adapters.simion import field_audit, field_binding, field_identity, field_validation, field_worker
 from msplatform.adapters.simion.field_worker import run_member, _run_rebias_operations, run_field_workbench_operations
-from msplatform.adapters.simion.model_execution import _clock_reference
+from msplatform.adapters.simion.model_execution import validate_model_clock
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.resources import resource_path
@@ -174,12 +174,12 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
                                             source_path=source.artifact.reference['manifest']['path'])
     small('field_materializer_source', session.input_dir/'field_materializer_source.py', source_path=source_file)
     clock_root = session.input_dir/'clock'
-    clock_relative = _clock_reference(document, source.clock_authority_reference)
+    clock_relative = validate_model_clock(document, source.clock_authority_reference)
     records['clock_authority'] = small('clock_authority', clock_root/'clock_authority.json',
         source_path=source.clock_authority_reference['contract']['path'])
     records['instrument_epoch'] = small('instrument_epoch', clock_root/clock_relative,
         source_path=source.clock_authority_reference['authority']['path'])
-    _clock_reference(document, dict(contract=records['clock_authority'], authority=records['instrument_epoch'], data_root=str(clock_root)))
+    validate_model_clock(document, dict(contract=records['clock_authority'], authority=records['instrument_epoch'], data_root=str(clock_root)))
     records['field_design'] = small('field_design', session.input_dir/'field_design.json', value=graph['field_plan']['field_design'])
     records['field_numerics'] = small('field_numerics', session.input_dir/'field_numerics.json', value=numerics)
     resources = {name:frozen/name for name in simion_fields.FIELD_RESOURCES}
