@@ -1,8 +1,7 @@
 """Explicit solved-field action planning; the existing RunSession remains sole owner."""
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Callable, Mapping
+from typing import Mapping
 
 from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
@@ -86,26 +85,3 @@ def plan_fields_execution(model, *, numerics: dict, reuse_fields_reference=None,
 FIELD_RESOURCES = (*DOWNSTREAM_RESOURCES, 'build_dirichlet_patch_operating_pa.lua',
     'export_detached_standalone_pa.lua', 'audit_frontend_working_fields.lua', 'build_field_iob.lua', 'iob_core.lua',
     'compose_standalone_pa.lua')
-
-
-def _copy_records(session, copies: list[dict], *, callback: Callable, operation_id: str) -> list[dict]:
-    """Consume the unique admitted payload worker's actual guarded-copy records."""
-    for row in copies:
-        session.declare_file(row['destination'], 'solver_native_binary')
-    actual = callback(copies, session=session, operation_id=operation_id)
-    operations = [row for row in session.operations if row['operation_id'] == operation_id]
-    if (len(operations) != 1 or operations[0]['observation'].get('exit_confirmed') is not True
-            or operations[0]['observation'].get('returncode') != 0 or not isinstance(actual, (list,tuple))
-            or len(actual) != len(copies)):
-        raise ValueError('field materializer did not complete its actual declared payload operation')
-    records = []
-    for copy, record in zip(copies, actual, strict=True):
-        path, source = session.canonical_path(copy['destination']), copy['source_record']
-        if (Path(record['path']).resolve() != path or not path.is_file() or path.is_symlink()
-                or path.stat().st_size != source['bytes'] or record.get('exists') is not True
-                or record['bytes'] != source['bytes'] or str(record['sha256']).upper() != str(source['sha256']).upper()
-                or path.samefile(source['path'])):
-            raise ValueError('field copy receipt differs from its independent declared source/destination')
-        records.append(dict(path=str(path), exists=True, bytes=record['bytes'], sha256=str(record['sha256']).upper(),
-                            retention_role='solver_native_binary'))
-    return records

@@ -246,7 +246,6 @@ class StaticOperatingGuardRegressionTests(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
         from msplatform.io.manifest_records import file_record
-        from msplatform.adapters.simion import assembly_fields as field_execution
         from msplatform.adapters.simion import native_surface_state
 
         with tempfile.TemporaryDirectory() as directory:
@@ -285,8 +284,7 @@ class StaticOperatingGuardRegressionTests(unittest.TestCase):
                      'operation_dependencies': Session.operation_dependencies}
             def mutate_before_witness_copy(*args, **kwargs):
                 witness.write_bytes(b'mutated!')  # same length; exercises the recorded SHA
-            with patch.object(field_app, '_require_materializer'), \
-                 patch.object(field_app, 'plan_rf_fields', return_value=graph), \
+            with patch.object(field_app, 'plan_rf_fields', return_value=graph), \
                  patch.object(field_app, '_protect_field_source', new=lambda *_args, **_kwargs: None), \
                  patch.object(field_app, 'require_prepared_model', return_value={}), \
                  patch.object(field_app, 'model_geometry', return_value=SimpleNamespace(frontend_geometry=dict(role='simion_neutral_world_collision_geometry',dimensions=[3,3,3],pitch_mm=1))), \
@@ -294,17 +292,17 @@ class StaticOperatingGuardRegressionTests(unittest.TestCase):
                  patch.object(field_app, 'native_resource_path', return_value=sample), \
                  patch.object(field_app, 'validate_model_clock', return_value='epoch.json'), \
                  patch.object(field_app, 'static_world_operating_identity', return_value={}), \
-                 patch.object(field_execution, '_copy_records', side_effect=mutate_before_witness_copy):
+                 patch.object(field_app, 'materialize_native_inputs', side_effect=mutate_before_witness_copy):
                 validator=file_record(Path(native_surface_state.__file__))
                 with self.assertRaises(AssertionError):
                     field_app._execute_static_world_fields_inner(Session(), source=source, numerics={},
                         limits={'reserved_run_payload_bytes': 1}, materialize_geometry=object(),
-                        materializer_record={}, allow_asynchronous_io=False, reuse_fields_reference=None,
+                        allow_asynchronous_io=False, reuse_fields_reference=None,
                         surface_validator_record=dict(validator,sha256='0'*64))
                 with self.assertRaisesRegex(ValueError, 'guarded file SHA-256 does not match the file record'):
                     field_app._execute_static_world_fields_inner(Session(), source=source, numerics={},
                         limits={'reserved_run_payload_bytes': 1}, materialize_geometry=object(),
-                        materializer_record={}, allow_asynchronous_io=False, reuse_fields_reference=None,
+                        allow_asynchronous_io=False, reuse_fields_reference=None,
                         surface_validator_record=validator)
             self.assertFalse((Session.run_dir / 'results/world_surface.parquet').exists())
 

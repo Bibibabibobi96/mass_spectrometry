@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import copy
+from functools import partial
+import inspect
 import json
 from pathlib import Path
 import re
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
-from msplatform.io.manifest_records import freeze_file
-from msplatform.io.manifest_records import file_record
+from msplatform.io.manifest_records import file_record, freeze_file, verify_record
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
@@ -110,3 +111,41 @@ def materialize_payloads(copies: Sequence[Mapping[str, Any]], *, session: RunSes
             or observed[0]["observation"].get("returncode") != 0):
         raise ValueError("payload copy process exit is not confirmed successful")
     return _outputs(json.loads(receipt_path.read_text(encoding="utf-8-sig")), selected)
+
+
+def require_materializer(materialize_geometry: Callable | None, materializer_record: Mapping[str, Any] | None) -> Path:
+    """Bind the same actual byte-copy callback for both model preparation callers."""
+    if not callable(materialize_geometry) or materializer_record is None:
+        raise ValueError('installed native geometry materializer is required; no small-file or source-path fallback')
+    verify_record('native geometry materializer', dict(materializer_record))
+    function = materialize_geometry.func if isinstance(materialize_geometry, partial) else materialize_geometry
+    source = inspect.getsourcefile(inspect.unwrap(function))
+    if source is None or Path(source).resolve() != Path(materializer_record['path']).resolve():
+        raise ValueError('native geometry materializer source identity differs')
+    return Path(source).resolve()
+
+
+def materialize_native_inputs(session, copies: Sequence[Mapping], *, callback: Callable, operation_id: str,
+                              retention_role: str | None) -> list[dict]:
+    """Consume the unique admitted payload worker's actual guarded-copy records."""
+    if retention_role is not None:
+        for row in copies:
+            session.declare_file(row['destination'], retention_role)
+    actual = callback(copies, session=session, operation_id=operation_id)
+    operations = [row for row in session.operations if row['operation_id'] == operation_id]
+    if (len(operations) != 1 or operations[0]['observation'].get('exit_confirmed') is not True
+            or operations[0]['observation'].get('returncode') != 0 or not isinstance(actual, (list,tuple))
+            or len(actual) != len(copies)):
+        raise ValueError('payload materializer did not complete its original admitted process')
+    records = []
+    for item, record in zip(copies, actual, strict=True):
+        path, source = session.canonical_path(item['destination']), item['source_record']
+        if (Path(record['path']).resolve() != path or not path.is_file() or path.is_symlink()
+                or path.stat().st_size != source['bytes'] or record.get('exists') is not True
+                or record['bytes'] != source['bytes'] or str(record['sha256']).upper() != str(source['sha256']).upper()
+                or path.samefile(source['path'])):
+            raise ValueError('payload copy receipt differs from its independent declared source/destination')
+        records.append(record if retention_role is None else dict(
+            path=str(path), exists=True, bytes=record['bytes'], sha256=str(record['sha256']).upper(),
+            retention_role=retention_role))
+    return records

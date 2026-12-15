@@ -8,10 +8,7 @@ from typing import Any, Callable, Mapping
 from msplatform.adapters.simion import assembly_fields as simion_fields
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.inputs.native_trace_request import NativeTraceRequest
-from msplatform.io.manifest_records import verify_record
-
-from functools import partial
-import inspect
+from msplatform.execution.payload_inputs import require_materializer, materialize_native_inputs
 import json
 from msplatform.adapters.simion import field_audit, field_binding, field_identity, field_validation, field_worker
 from msplatform.adapters.simion.field_worker import run_member, _run_rebias_operations, run_field_workbench_operations
@@ -79,19 +76,17 @@ def execute_fields(session, *, model_reference: Mapping, numerics: dict, limits:
     from contextlib import ExitStack
     from msplatform.applications.simion_source_admission import guard_simion_native_source
     from msplatform.execution.owner import current_managed_native_store
-    if not callable(materialize_geometry) or materializer_record is None:
-        raise ValueError('field execution requires the unique admitted payload materializer')
     reserve = limits.get('reserved_run_payload_bytes')
     if type(reserve) is not int or reserve < 0:
         raise ValueError('field execution requires explicit reserved_run_payload_bytes')
     if allow_asynchronous_io is not None and type(allow_asynchronous_io) is not bool:
         raise TypeError('field asynchronous I/O control must be boolean or None')
-    verify_record('field payload materializer', dict(materializer_record))
+    source_file = require_materializer(materialize_geometry, materializer_record)
     if not isinstance(model_reference, Mapping) or set(model_reference) != {'manifest', 'product_id'}:
         raise ValueError('artifact reference requires manifest record and product_id')
     scope = current_managed_native_store()
     options = dict(model_reference=model_reference, numerics=numerics, limits=limits,
-        materialize_geometry=materialize_geometry, materializer_record=materializer_record,
+        materialize_geometry=materialize_geometry, source_file=source_file,
         allow_asynchronous_io=allow_asynchronous_io, reuse_fields_reference=reuse_fields_reference,
         surface_validator_record=surface_validator_record, compensated_basis=compensated_basis)
     if scope is None:
@@ -115,7 +110,7 @@ def execute_fields(session, *, model_reference: Mapping, numerics: dict, limits:
 
 
 def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits: Mapping,
-                   materialize_geometry: Callable, materializer_record: Mapping,
+                   materialize_geometry: Callable, source_file: Path,
                    allow_asynchronous_io: bool | None = None,
                    reuse_fields_reference: Mapping | None = None,
                    surface_validator_record: Mapping | None = None,
@@ -128,15 +123,11 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
     """
     for role, module in _FIELD_IMPLEMENTATION.items():
         session.add_input(role, file_record(Path(module.__file__).resolve(), 'required_evidence'))
-    callback = materialize_geometry.func if isinstance(materialize_geometry, partial) else materialize_geometry
-    source_file = inspect.getsourcefile(inspect.unwrap(callback))
-    if source_file is None or Path(source_file).resolve() != Path(materializer_record['path']).resolve():
-        raise ValueError('field payload materializer source differs from its bound record')
     source = load_field_model(model_reference)
     if model_geometry(source.model).frontend_geometry.get('role') in {'simion_independent_rf_geometry', 'simion_independent_oa_geometry', 'simion_rf_ip_geometry', 'simion_neutral_world_collision_geometry'}:
         from msplatform.applications.rf_fields import execute_rf_fields
         return execute_rf_fields(session, source=source, numerics=numerics, limits=limits,
-            materialize_geometry=materialize_geometry, materializer_record=materializer_record,
+            materialize_geometry=materialize_geometry,
             allow_asynchronous_io=allow_asynchronous_io, reuse_fields_reference=reuse_fields_reference,
             surface_validator_record=surface_validator_record)
     if surface_validator_record is not None:
@@ -255,7 +246,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
                 response_paths = None
             reused_assets[role] = dict(carrier_path=row['carrier_path'], family_paths=row['family_paths'],
                 response_paths=response_paths)
-    copied = simion_fields._copy_records(session, copies, callback=materialize_geometry, operation_id='materialize_geometry')
+    copied = materialize_native_inputs(session, copies, callback=materialize_geometry, retention_role='solver_native_binary', operation_id='materialize_geometry')
     by_path = {row['path']:row for row in copied}
     frontend_records = {name:by_path[str(session.canonical_path(path))] for name,path in frontend_raw.items()}
     if rebias_plan is not None:
@@ -302,7 +293,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
         reuse_audit_record=records.get('reuse_downstream_audit'), allow_asynchronous_io=allow_asynchronous_io))
     response_copies = [dict(source_record=row['record'], destination=str(session.run_dir/'simion/fields/frontend'/
         row['domain_id']/Path(row['record']['path']).name)) for row in members]
-    owned_responses = simion_fields._copy_records(session, response_copies, callback=materialize_geometry, operation_id='materialize_field_responses')
+    owned_responses = materialize_native_inputs(session, response_copies, callback=materialize_geometry, retention_role='solver_native_binary', operation_id='materialize_field_responses')
     carriers = {row['role']:row['carrier_record'] for row in downstream['assets']}
     frontend_meta, responses = {}, []
     field_design = graph['field_plan']['field_design']

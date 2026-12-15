@@ -4,15 +4,12 @@ Run/source protection and result publication belong to the application owner.
 """
 from __future__ import annotations
 
-from functools import partial
-import inspect
 import json
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from msplatform.contracts.clock import ClockIdentity, require_same_clock, require_zero_schedule_epoch
 from msplatform.io.clock_authority import validate_clock_reference
-from msplatform.io.manifest_records import verify_record
 from msplatform.execution.resources import resource_path
 from msplatform.adapters.simion.native_io import apply_native_io_mode
 from msplatform.adapters.simion.resources import native_resource_path
@@ -38,18 +35,6 @@ def validate_model_clock(document: dict, reference: Mapping[str, Any]) -> Path:
     if str(reference['authority']['sha256']).upper() != receipt['authority_sha256'].upper():
         raise ValueError('model epoch record differs from the validated clock bytes')
     return relative
-
-
-def _require_materializer(materialize_geometry: Callable | None, materializer_record: Mapping[str, Any] | None) -> None:
-    """Bind the same actual byte-copy callback for both model preparation callers."""
-    if not callable(materialize_geometry) or materializer_record is None:
-        raise ValueError('installed native geometry materializer is required; no small-file or source-path fallback')
-    verify_record('native geometry materializer', dict(materializer_record))
-    function = materialize_geometry.func if isinstance(materialize_geometry, partial) else materialize_geometry
-    source = inspect.getsourcefile(inspect.unwrap(function))
-    if source is None or Path(source).resolve() != Path(materializer_record['path']).resolve():
-        raise ValueError('native geometry materializer source identity differs')
-
 
 
 def native_model_assets(document, *, native_assets, data_records, data_path):

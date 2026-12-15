@@ -12,7 +12,8 @@ from msplatform.io.manifest_records import file_record
 
 from msplatform.adapters.simion.surface_wire import write_private_surface_wire
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
-from msplatform.adapters.simion.model_execution import validate_model_clock, _require_materializer
+from msplatform.adapters.simion.model_execution import validate_model_clock
+from msplatform.execution.payload_inputs import materialize_native_inputs
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.lua_serialization import lua_value
 
@@ -25,12 +26,12 @@ from msplatform.applications import field_admission
 from msplatform.results import field_solution_product
 from msplatform.applications.simion_source_admission import _protect_field_source
 
-def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry, materializer_record,
+def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry,
                       allow_asynchronous_io=None, reuse_fields_reference=None, surface_validator_record=None):
     """Refine fresh raw geometry or audit the protected original fractional family."""
     if model_geometry(source.model).frontend_geometry.get('role') == 'simion_neutral_world_collision_geometry':
         return _execute_static_world_fields(session, source=source, numerics=numerics, limits=limits,
-            materialize_geometry=materialize_geometry, materializer_record=materializer_record,
+            materialize_geometry=materialize_geometry,
             allow_asynchronous_io=allow_asynchronous_io, reuse_fields_reference=reuse_fields_reference,
             surface_validator_record=surface_validator_record)
     geometry = model_geometry(source.model).frontend_geometry
@@ -45,8 +46,6 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
         verify_record('mirror OA surface validator', dict(surface_validator_record))
     elif surface_validator_record is not None:
         raise ValueError("unexpected static surface validator record")
-    from msplatform.adapters.simion.assembly_fields import _copy_records
-    _require_materializer(materialize_geometry, materializer_record)
     if (tuple(graph['expected_operation_ids']) != session.expected_operation_ids
             or dict(session.operation_dependencies) != graph['operation_dependencies']):
         raise ValueError('RF field graph differs from its admitted owner operations')
@@ -123,7 +122,7 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
                 small(name+'_surface_state', session.run_dir/'results'/(name+'_surface_state.json'), source_path=row['state_record']['path'])
         for copy in copies:
             Path(copy['destination']).parent.mkdir(parents=True, exist_ok=True)
-        _copy_records(session, copies, callback=materialize_geometry, operation_id='materialize_geometry')
+        materialize_native_inputs(session, copies, retention_role="solver_native_binary", callback=materialize_geometry, operation_id='materialize_geometry')
         for name in graph['numerical_domains']:
             raw = session.run_dir/'simion/fields'/name/(name+'.pa#')
             labels = graph['response_ids'][name]
@@ -224,10 +223,8 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
 
 
 def _execute_static_world_fields_inner(session, *, source, numerics, limits, materialize_geometry,
-                                 materializer_record, allow_asynchronous_io, reuse_fields_reference, surface_validator_record):
+                                 allow_asynchronous_io, reuse_fields_reference, surface_validator_record):
     """Produce or reuse one workpoint-bound standalone PA within the existing owner."""
-    from msplatform.adapters.simion.assembly_fields import _copy_records
-    _require_materializer(materialize_geometry, materializer_record)
     graph = plan_rf_fields(source.model, numerics=numerics, reuse_fields_reference=reuse_fields_reference)
     if (tuple(graph['expected_operation_ids']) != session.expected_operation_ids
             or dict(session.operation_dependencies) != graph['operation_dependencies']):
@@ -346,7 +343,7 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
         copy_rows = [(source_asset['raw_record'], raw)]
         if source_surfaces: copy_rows.append((source_surfaces[0], raw.with_suffix('.pa-surf')))
         copies = [dict(source_record=record, destination=str(path)) for record, path in copy_rows]
-        _copy_records(session, copies, callback=materialize_geometry, operation_id='materialize_geometry')
+        materialize_native_inputs(session, copies, retention_role="solver_native_binary", callback=materialize_geometry, operation_id='materialize_geometry')
         if source_state is not None:
             with guarded_file_identity(source_state['path'], expected_bytes=source_state['bytes'], expected_sha256=source_state['sha256']):
                 frozen_state = small('world_surface_state', session.run_dir/'results/world_surface_state.json', source_path=source_state['path'])

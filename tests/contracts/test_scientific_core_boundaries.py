@@ -70,7 +70,7 @@ ENVIRONMENT_PROBES = {"os.getenv", "os.environ", "os.name", "sys.path", "sys.pla
 
 # Named technical seams remain limited to the members used by their current owners.
 SIMION_FIELD_APPLICATION_EDGES = {
-    "adapters.simion.assembly_fields": {"__file__", "FIELD_RESOURCES", "_copy_records", "plan_fields_execution"},
+    "adapters.simion.assembly_fields": {"__file__", "FIELD_RESOURCES", "plan_fields_execution"},
     "adapters.simion.downstream_fields_worker": {"DOWNSTREAM_RESOURCES", "run_downstream"},
     "adapters.simion.field_worker": {"__file__", "_run_rebias_operations", "run_field_workbench_operations", "run_member"},
     "adapters.simion.model_execution": {"validate_model_clock"},
@@ -81,18 +81,15 @@ SIMION_DOWNSTREAM_WORKER_EDGES = {
     "execution.recorded_file_removal": {"write_json_atomic"},
 }
 SIMION_RF_APPLICATION_EDGES = {
-    "adapters.simion.assembly_fields": {"_copy_records"},
     "adapters.simion.field_worker": {"__file__", "run_rf_field_lua"},
-    "adapters.simion.model_execution": {"validate_model_clock", "_require_materializer"},
+    "adapters.simion.model_execution": {"validate_model_clock"},
     "adapters.simion.native_surface_state": {"__file__"},
-    "adapters.simion.rf_fields": {"__file__", "_domain_labels", "_field_contract", "_field_domains", "_mirror_oa",
-                                  "_static_surface_mode", "plan_rf_fields", "rf_spatial_identity",
+    "adapters.simion.rf_fields": {"__file__", "plan_rf_fields", "rf_spatial_identity",
                                   "static_world_operating_identity", "static_world_voltage_vector",
                                   "STATIC_WORLD_OPERATING_REPRESENTATION"},
 }
 IP_MR_FIELD_APPLICATION_EDGES = {
-    "adapters.simion.ip_mr_field_transport": {"_priority_projection", "execute_ip_mr_collision_preparation", "collision_preparation_source_paths"},
-    "adapters.simion.model_execution": {"_protected_source"},
+    "adapters.simion.ip_mr_field_transport": {"execute_ip_mr_collision_preparation", "collision_preparation_source_paths"},
     "adapters.simion.native_surface_state": {"__file__"},
     "components.catalog": {"_from_provider"},
 }

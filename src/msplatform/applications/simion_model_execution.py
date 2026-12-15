@@ -4,12 +4,12 @@ from __future__ import annotations
 from functools import partial
 import inspect
 import json
-import os
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.run_session import RunSession
+from msplatform.execution.payload_inputs import require_materializer, materialize_native_inputs
 from .simion import open_prepared_model
 from msplatform.applications.field_admission import load_field_model
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
@@ -17,7 +17,7 @@ from msplatform.io.manifest_records import freeze_file
 from msplatform.adapters.simion.prepared_model import require_prepared_model
 from msplatform.adapters.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.model_execution import (
-    validate_model_clock, _require_materializer, native_model_assets,
+    validate_model_clock, native_model_assets,
     model_preparation_sources, model_operation_arguments, require_model_operation_outputs,
     model_output_label, model_materialization_label, model_seed_placeholder_count,
 )
@@ -146,7 +146,7 @@ def execute_model(session: RunSession, *, model, geometry_reference: Mapping[str
     It must use the shared native-payload transport with source guards. This
     method neither supplies a fallback nor treats a no-op callback as success.
     """
-    _require_materializer(materialize_geometry, materializer_record)
+    require_materializer(materialize_geometry, materializer_record)
     from msplatform.execution.owner import current_managed_native_store
     if current_managed_native_store() is None:
         raise ValueError('model execution requires the managed native Store scope')
@@ -314,22 +314,11 @@ def _execute_model_preparation(session: RunSession, *, model, assets: Mapping[st
     for index in range(1, count+1):
         owned(seed_parent/f'iob_seed_placeholder_{index:02d}.pa0', 'solver_native_binary')
     payloads = plan.input_copies[1:]
-    result = materialize_geometry(payloads, session=session, operation_id='materialize_geometry')
-    operations = [row for row in session.operations if row['operation_id']=='materialize_geometry']
-    if (len(operations) != 1 or operations[0]['observation'].get('exit_confirmed') is not True
-            or operations[0]['observation'].get('returncode') != 0):
-        raise ValueError('geometry materializer did not complete its original admitted process')
-    if not isinstance(result, (list, tuple)) or len(result) != len(payloads):
-        raise ValueError('geometry materializer omitted declared payloads')
+    result = materialize_native_inputs(session, payloads, callback=materialize_geometry,
+                                       operation_id='materialize_geometry', retention_role=None)
     native_assets = {domain: {} for domain in assets}
     for index, (copy, actual) in enumerate(zip(payloads, result, strict=True), 1):
         path, original = Path(copy['destination']), copy['source_record']
-        if (not path.is_file() or path.is_symlink() or os.path.samefile(path, original['path'])
-                or actual.get('exists') is not True or path.stat().st_size != original['bytes']
-                or Path(actual['path']).resolve() != session.canonical_path(path)
-                or (actual.get('bytes'), str(actual.get('sha256', '')).upper()) !=
-                   (original['bytes'], str(original['sha256']).upper())):
-            raise ValueError('geometry materializer did not produce an independent identity-preserving file')
         # The admitted transport's receipt owns the guarded source/destination
         # byte verification. Do not reread a multi-GB PA three more times here.
         # These are declared owned outputs; the original closed-payload publisher
@@ -385,7 +374,7 @@ def prepare_view(session: RunSession, *, model_reference: Mapping | OpenedArtifa
     """
     if session.expected_operation_ids != ('materialize_geometry', 'build_model', 'verify_model', 'view_model'):
         raise ValueError('SIMION model view requires exactly materialize/build/verify/view operations')
-    _require_materializer(materialize_geometry, materializer_record)
+    require_materializer(materialize_geometry, materializer_record)
     from msplatform.execution.owner import current_managed_native_store
     from msplatform.applications.simion_source_admission import guard_simion_native_source
     scope = current_managed_native_store()
