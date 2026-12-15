@@ -1075,7 +1075,7 @@ def hold_stopped_regional_pa_verification(store, *, previous, identity, filename
                 yield dict(asset_id=asset_id, directory=directory, claim_id=claim_id, records=records)
                 _validate_held_pa_operation(store, claim_id, session, 'verify_regional_family', require_success=True)
                 log = session.canonical_path(session.log_dir / 'operation_0001.stdout.log').resolve(strict=True)
-                verifier = native_resource_path('assemble_native_fast_adjust_family.lua').resolve(strict=True)
+                verifier = native_resource_path('verify_regional_fast_adjust_family.lua').resolve(strict=True)
                 marker = 'SIMION_REGIONAL_FAST_ADJUST_REOPEN=PASS ' + inventory_sha256
                 if (not log.is_relative_to(session.artifact_run_dir.resolve() / 'logs')
                         or log.read_text(encoding='utf-8-sig').splitlines().count(marker) != 1):
@@ -1124,7 +1124,7 @@ def seal_held_regional_pa_family(store, *, asset_id, claim_id, directory, seal,
     code = Path(verifier).resolve(strict=True)
     marker = 'SIMION_REGIONAL_FAST_ADJUST_REOPEN=PASS ' + inventory_sha256
     if (not log.is_relative_to(session.artifact_run_dir.resolve() / 'logs')
-            or code != native_resource_path('assemble_native_fast_adjust_family.lua').resolve()
+            or code != native_resource_path('verify_regional_fast_adjust_family.lua').resolve()
             or log.read_text(encoding='utf-8-sig').splitlines().count(marker) != 1):
         raise _identity.PAFamilyCacheError('PA family has no exact independent native reopen')
     evidence = dict(schema_version=1, role=_records.VERIFICATION_EVIDENCE_ROLE, status='pass',

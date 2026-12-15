@@ -1,6 +1,7 @@
 """Versioned PA physical/operating identity and exact content receipt validation."""
 from __future__ import annotations
 from copy import deepcopy
+import json
 import math
 from pathlib import Path
 import re
@@ -78,23 +79,32 @@ LINEAR_BASIS_ALGORITHM_FORMAT_VERSION = 2
 SHA256 = re.compile(r"^[0-9A-F]{64}$")
 
 
-def require_regional_field_match(sealed: Mapping, requested: Mapping) -> None:
-    """Compare a verified, pinned PA generation to the inputs of its new consumer."""
-    def effective(identity):
+_REGIONAL_CODE = ('assemble_native_fast_adjust_family.lua', 'native_pa_stages.py',
+                  'pa_family_store.py', 'scalar_field_adapter.lua')
+
+
+def require_regional_field_match(sealed: Mapping, requested: Mapping, *, verifier_sha256: str | None) -> None:
+    """Require the same physical inputs and a proven compatible generation program."""
+    def split(identity):
         data = _canonical_identity(identity)
-        builders = data.get('builder_identity')
-        # Only the offline producer and publisher are provenance. The scalar
-        # reader still runs during Fly; unknown code cannot be silently ignored.
-        if (not isinstance(builders, Mapping) or set(builders) != {
-                'assemble_native_fast_adjust_family.lua', 'native_pa_stages.py',
-                'pa_family_store.py', 'scalar_field_adapter.lua'}
+        builders = data.pop('builder_identity', None)
+        if (not isinstance(builders, Mapping) or set(builders) != set(_REGIONAL_CODE)
                 or any(not isinstance(v, str) or not SHA256.fullmatch(v) for v in builders.values())):
             raise PAFamilyCacheError('Regional PA needs complete builder provenance')
-        return canonical_json_sha256(dict(data, builder_identity={
-            'scalar_field_adapter.lua': builders['scalar_field_adapter.lua']}))
+        return canonical_json_sha256(data), dict(builders)
 
-    if effective(sealed) != effective(requested):
+    original, old = split(sealed)
+    desired, new = split(requested)
+    if original != desired or old.pop('scalar_field_adapter.lua') != new.pop('scalar_field_adapter.lua'):
         raise PAFamilyCacheError('Regional PA differs from the requested field or runtime')
+    if old == new:
+        return
+    # Compare complete producer sets together. Independent per-file exemptions
+    # could authorize a combination that was never audited.
+    proof = json.loads((Path(__file__).parent / 'resources' / 'regional_generation_compatibility.json')
+                       .read_text(encoding='utf-8'))
+    if old != proof['source'] or new != proof['target'] or verifier_sha256 not in proof['verified_by']:
+        raise PAFamilyCacheError('Regional PA generation logic or independent reopen is unverified')
 
 
 _IDENTITY_FIELDS = {"schema_version", "role", "members", "synthesis"}

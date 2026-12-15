@@ -35,7 +35,7 @@ NATIVE_RESOURCES = frozenset({
     "build_two_zone_pa.lua", "two_zone_accelerator.gem",
     "oatof_reflectron_ideal_10_5.gem",
     "export_paired_accelerator_field.lua", "paired_accelerator_pulse.lua", "scientific_event_csv.lua",
-    "assemble_native_fast_adjust_family.lua", "iob_seed_placeholder_01.pa0",
+    "assemble_native_fast_adjust_family.lua", "verify_regional_fast_adjust_family.lua", "iob_seed_placeholder_01.pa0",
     "scientific_event_reconciliation.lua", "simion_transport.lua", "build_simion_runtime_iob.lua", "inspect_builtin_quad_reference.lua",
     "inspect_simion_layout_template.lua", "multipole_layout_placeholder.gem", "quad_include.gem", "quad_monolithic.gem",
     "verify_iob_runtime_contract.lua", "verify_iob_runtime_contract.ps1", "verify_oatof_runtime.lua",

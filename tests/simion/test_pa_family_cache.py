@@ -362,12 +362,25 @@ class StorePAFamilyCacheTests(unittest.TestCase):
                         pinned({})
                 from msplatform.adapters.simion.pa_identity import require_regional_field_match
                 sealed = made[0].manifest['identity']
-                builders = dict(sealed['builder_identity'])
-                builders['pa_family_store.py'] = 'F'*64
-                require_regional_field_match(sealed, dict(sealed, builder_identity=builders))
-                builders['scalar_field_adapter.lua'] = 'F'*64
-                with self.assertRaisesRegex(ValueError, 'runtime'):
-                    require_regional_field_match(sealed, dict(sealed, builder_identity=builders))
+                builders = sealed['builder_identity']
+                script = 'assemble_native_fast_adjust_family.lua'
+                for name in builders:
+                    changed = dict(builders, **{name: 'F'*64})
+                    with self.subTest(name=name), self.assertRaises(ValueError):
+                        require_regional_field_match(sealed, dict(sealed, builder_identity=changed),
+                                                     verifier_sha256=changed[script])
+                legacy = dict(builders, **{
+                    script: 'CAD1261472DD0DF68757F0AE286F790295EA882BACC46F6596160BAE124D4E83',
+                    'native_pa_stages.py': '4C5656959EA2249D39909BB41915A3FC87F6F097DEEA70A026BAF9110F5E0176',
+                    'pa_family_store.py': '43ACF9E47FE4658783D5147B5574C0D1BE60C143AEAC67BDBC47D548E7DE9D3D'})
+                prior = dict(sealed, builder_identity=legacy)
+                verified = 'C76EA4AEF16456D18EE6B7BD529390CF277C98E81163C931728682A91B617268'
+                require_regional_field_match(prior, sealed, verifier_sha256=verified)
+                mixed = dict(legacy, **{script: builders[script]})
+                with self.assertRaisesRegex(ValueError, 'generation'):
+                    require_regional_field_match(dict(prior, builder_identity=mixed), sealed, verifier_sha256=verified)
+                with self.assertRaisesRegex(ValueError, 'reopen'):
+                    require_regional_field_match(prior, sealed, verifier_sha256=legacy[script])
 
         # Between the first MISS and the native stage acquiring the builder,
         # another owner can publish the exact same current generation.
@@ -502,7 +515,7 @@ dofile(program)
         for voltage, expected in (('499.9999685', 0), ('500', 1), ('501', 1)):
             with self.subTest(voltage=voltage):
                 result = subprocess.run([lua, str(runner), str(native_resource_path(
-                    'assemble_native_fast_adjust_family.lua')), str(spec), str(composition), voltage],
+                    'verify_regional_fast_adjust_family.lua')), str(spec), str(composition), voltage],
                     cwd=self.root, capture_output=True, text=True, timeout=15)
                 self.assertEqual(result.returncode, expected, result.stderr)
                 if expected == 0:
