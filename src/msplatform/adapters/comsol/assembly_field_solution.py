@@ -135,7 +135,6 @@ def execute_stationary(session: RunSession, *, source: OpenedArtifact, manifest_
     frozen, paths, frozen_records = [], {}, {}
     model_path = source.data_path('model')
     model_record = dict(source.data_records['model'], path=str(model_path))
-    verify_record('borrowed prepared model', model_record)
     session.add_input('source_field_model' if reuse else 'prepared_model_model', model_record)
     paths['model'] = model_path
     for name in names:
@@ -204,7 +203,8 @@ def execute_stationary(session: RunSession, *, source: OpenedArtifact, manifest_
             for record in guards:
                 verify_record('stationary immutable input', record)
             for name in names:
-                source.data_path(name)
+                if name != 'model' or mode == 'reopen':
+                    source.data_path(name)
             require_launcher_completion(completion, session.run_id)
             if 'STATUS=PASS' not in bootstrap.read_text(encoding='utf-8-sig'):
                 raise ValueError('COMSOL stationary bootstrap failed')

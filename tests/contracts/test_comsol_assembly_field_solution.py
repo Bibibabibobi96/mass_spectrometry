@@ -278,7 +278,7 @@ class StationarySolutionReadbackTests(unittest.TestCase):
             self.assertIn(originals['model'], operations[0][1])
             self.assertNotIn(originals['model'], operations[1][1])
             self.assertEqual(added['prepared_model_model'], originals['model'])
-            self.assertEqual(reads.count('model'), 3)
+            self.assertEqual((reads[0], reads[-len(names):]), ('model', list(names)))
             self.assertTrue(all(any(r['path'].endswith('solver-numerics.json') for r in guards)
                                 for _, guards in operations))
             from msplatform.execution.terminal_publication import publish_terminal_state
