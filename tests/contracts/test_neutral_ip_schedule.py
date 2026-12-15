@@ -85,7 +85,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
 
 
         # Actual neutral Program with real canonical schedule/model and inert Lua PA API.
-        import ast,subprocess,tempfile
+        import subprocess,tempfile
         from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
         from msplatform.adapters.simion.resources import native_resource_path
         names=('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracing.lua','pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua')
@@ -98,7 +98,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         row=dict(particle_id=7,instrument_time_us=0.,particle_birth_time_us=0.,velocity_x_m_s=1.,velocity_y_m_s=2.,velocity_z_m_s=3.)
         plan=dict(flight=dict(tracing_kind='neutral_sampled',has_ip_schedule=True,maximum_step_us=1.,rf_steps_per_period=80,trajectory_quality=17,grouped=0),rows=[row],absolute_deadlines_us_by_particle_id={7:200.},observations=dict(plane_observations=[]),propagation=dict(consumed_plane_events=[],stop=None))
         rendered=render_rf_controls(model,plan,assets={},native_sources=resources,scalar_bindings=admission,slot_domains=[None,'world'])
-        tree=ast.parse((V/'tests/contracts/test_ip_mr_tracing_program.py').read_text(encoding='utf8'));prefix=next(ast.literal_eval(n.value) for n in ast.walk(tree) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='prefix' for t in n.targets)).replace('BG_INDEX','2')
+        prefix=(V/'tests/contracts/test_support/ip_mr_inert_prefix.lua').read_text(encoding='utf8').replace('BG_INDEX','2')
         baseline=doc['drive']['ip_schedule']['baseline'];timing=doc['drive']['ip_schedule']['native_timing'];edges=sorted(set([baseline['schedule'][k] for k in ('capture_end_us','transfer_end_us','lift_end_us','terminal_us')]+[timing['primary_quench_us'],timing['pulse_start_us']]))
         cap=1e6/baseline['electric']['rf_frequency_hz']/80;edge=next(x for x in edges if x>cap);epsilon=cap/4
         suffix=("\nsegment.initialize_run();segment.initialize();ion_time_step=1;segment.tstep_adjust();assert(math.abs(ion_time_step-%.17g)<1e-12);" % cap

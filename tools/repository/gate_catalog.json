@@ -677,6 +677,7 @@
       "stage": "machine_contracts",
       "dependency_profile": "locked",
       "matches": [
+        {"exact": "tests/contracts/test_support/ip_mr_inert_prefix.lua", "reason": "installed_probe_witness_changed"},
         {"exact": "tests/test_support/standalone_lua.py", "reason": "standalone_lua_test_helper_changed"},
         {"exact": "src/msplatform/io/component_particle_state_table.py", "reason": "component_source_state_table_changed"},
         {"exact": "src/msplatform/io/simion_projected_nodes.py", "reason": "simion_assembly_projected_nodes_changed"},
@@ -1065,6 +1066,13 @@
           "tests/contracts/"
         ],
         "dependencies": [
+          {
+            "matches": [{"exact": "tests/contracts/test_support/ip_mr_inert_prefix.lua", "reason": "ip_mr_inert_lua_changed"}],
+            "modules": ["tests/contracts/test_ip_mr_tracing_program.py", "tests/contracts/test_neutral_ip_schedule.py",
+                        "tests/contracts/test_neutral_multi_ip_schedule.py", "tests/contracts/test_neutral_hs1_canonical.py",
+                        "tests/contracts/test_installed_scientific_core.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"exact": "src/msplatform/adapters/simion/resources/scientific_event_csv.lua", "reason": "scientific_event_csv_writer_changed"}],
             "modules": ["tests/contracts/test_project_gate_prevalidation.py"],

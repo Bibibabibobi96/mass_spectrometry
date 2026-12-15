@@ -84,7 +84,7 @@ class MultiIpScheduleTests(unittest.TestCase):
   self.assertEqual(len(renamed_geometry.frontend_geometry['members']),30)
 
   # Generated Program executes both distinct schedules through the shared Lua drive.
-  import ast,os,shutil,subprocess,tempfile
+  import os,shutil,subprocess,tempfile
   from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
   from msplatform.adapters.simion.resources import native_resource_path
   from msplatform.adapters.simion.lua_serialization import lua_value
@@ -96,7 +96,7 @@ class MultiIpScheduleTests(unittest.TestCase):
   row=dict(particle_id=7,instrument_time_us=0.,particle_birth_time_us=0.,velocity_x_m_s=1.,velocity_y_m_s=2.,velocity_z_m_s=3.)
   flight=dict(flight=dict(tracing_kind='neutral_sampled',has_ip_schedule=True,maximum_step_us=1.,rf_steps_per_period=80,trajectory_quality=17,grouped=0),rows=[row],absolute_deadlines_us_by_particle_id={7:8000.},observations=dict(plane_observations=[]),propagation=dict(consumed_plane_events=[],stop=None))
   rendered=render_rf_controls(model,flight,assets={},native_sources=resources,scalar_bindings=binding,slot_domains=[None,'world'])
-  tree=ast.parse((ROOT/'tests/contracts/test_ip_mr_tracing_program.py').read_text(encoding='utf8'));prefix=next(ast.literal_eval(n.value) for n in ast.walk(tree) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='prefix' for t in n.targets)).replace('BG_INDEX','2')
+  prefix=(ROOT/'tests/contracts/test_support/ip_mr_inert_prefix.lua').read_text(encoding='utf8').replace('BG_INDEX','2')
   edges=[document['drive']['ip_schedules'][x]['baseline']['schedule']['capture_end_us'] for x in ('ion_processor','second_ip')];self.assertNotEqual(*edges)
   cap=1e6/document['drive']['ip_schedules']['ion_processor']['baseline']['electric']['rf_frequency_hz']/80;epsilon=cap/4
   suffix="\nsegment.initialize_run();segment.initialize();local values=rf_consumer.evaluate_at(1505);local a,b={},{};for _,r in ipairs(values) do if r.instance_id=='ion_processor' then a[r.electrode_group_id]=r.voltage_v else b[r.electrode_group_id]=r.voltage_v end end;local diff=false;for k,v in pairs(a) do if v~=b[k] then diff=true end end;assert(diff);"

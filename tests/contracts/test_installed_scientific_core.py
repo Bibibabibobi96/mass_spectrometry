@@ -2277,7 +2277,6 @@ entry.load()()
             shutil.copyfile(registered_component, root / 'installed_registered_component.py')
             self.assertEqual((root / 'installed_registered_component.py').read_bytes(), registered_component.read_bytes())
             # Resolve the canonical author fixture once; installed children receive only JSON.
-            import ast
             from tests.contracts import test_neutral_ip_primitives as neutral_ip_fixture
             from msplatform.io.file_identity import file_sha256
             neutral_ip_fixture.CanonicalIpNeutralTests.setUpClass()
@@ -2288,8 +2287,9 @@ entry.load()()
             ip_recipe=ip_case.assembly.composition_plan['composition']
             ip_numerics={k:copy.deepcopy(ip_geometry[k]) for k in ('domain','pitch_mm','boundary','metal_witnesses','void_witnesses')}
             ip_numerics['representation']='neutral_world_collision'
-            ip_tree=ast.parse((source/'tests/contracts/test_ip_mr_tracing_program.py').read_text(encoding='utf8'))
-            ip_prefix=next(ast.literal_eval(n.value) for n in ast.walk(ip_tree) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='prefix' for t in n.targets)).replace('BG_INDEX','2')
+            lua_fixture = source/'tests/contracts/test_support/ip_mr_inert_prefix.lua'
+            self.assertEqual(lua_fixture.read_bytes(), (REPO_ROOT/'tests/contracts/test_support/ip_mr_inert_prefix.lua').read_bytes())
+            ip_prefix=lua_fixture.read_text(encoding='utf8').replace('BG_INDEX','2')
             ip_input=dict(request=ip_requests['component_requests']['ion_processor'],composition=ip_recipe,numerics=ip_numerics,
                 operating_point=json.loads((source/'src/msplatform/components/ion_processor/config/native_operating_point.json').read_text(encoding='utf8')),
                 clock=dict(clock_epoch_id='instrument_clock_epoch_v1',authority_sha256=file_sha256(source/'src/msplatform/examples/instrument_epoch_v1.json')),lua_prefix=ip_prefix)
@@ -2382,6 +2382,7 @@ entry.load()()
                     'tests/contracts/test_support/terminal_evidence_fixture.py',
                     'tests/contracts/test_carrier_rf_pulse_scalar_binding.py',
                     'tests/contracts/test_simion_tracing_execution.py',
+                    'tests/contracts/test_support/ip_mr_inert_prefix.lua',
                     'tests/contracts/test_public_recorded_birth.py',
                     'tests/assembly/single_reflection/test_single_reflection_geometry.py',
                     'tests/contracts/test_support/rf_ip_inert_field.py',

@@ -111,9 +111,8 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
             self.assertIn('single_flight_canonical_particle_id',rendered['program'])
             self.assertIn('joint_saved_segments.initialize',rendered['program'])
             # Execute the generated callbacks with the existing SIMION API double.
-            import ast, os, shutil, subprocess
-            tree=ast.parse((SOURCE/'tests/contracts/test_ip_mr_tracing_program.py').read_text(encoding='utf8'))
-            prefix=next(ast.literal_eval(n.value) for n in ast.walk(tree) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='prefix' for t in n.targets)).replace('BG_INDEX','2')
+            import  os, shutil, subprocess
+            prefix=(SOURCE/'tests/contracts/test_support/ip_mr_inert_prefix.lua').read_text(encoding='utf8').replace('BG_INDEX','2')
             prefix=prefix.replace('function hs.segment.other_actions() end','local collisions=0; function hs.segment.other_actions() collisions=collisions+1 end')
             Path(plan['hs1']['bath_path']).write_text(result['bath_runtime'],encoding='utf8')
             Path(plan['hs1']['outer_path']).write_text(result['outer_runtime'],encoding='utf8')
