@@ -24,6 +24,34 @@ PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi
 
 
 class ControllerStateTests(unittest.TestCase):
+    def test_detector_focus_uses_measured_candidates_and_budget(self):
+        from msplatform.components.multi_reflection_tof.workpoint_math import select_detector_focus
+
+        calls = []
+        def measure(coordinate):
+            calls.append(coordinate)
+            return {"slope": .25 - coordinate}
+
+        options = dict(fit={"te1_coordinate": .5}, slope_key="slope", limit=.01,
+                       maximum_trials=3, measure=measure, trial_count=lambda: len(calls))
+        coordinate, result = select_detector_focus(measurement=False, **options)
+        self.assertEqual(calls, [0., .5, .25])
+        self.assertEqual(coordinate, .25)
+        self.assertEqual(result["slope"], 0.)
+
+        calls.clear()
+        coordinate, result = select_detector_focus(
+            measurement=True, **dict(options, limit=None, maximum_trials=1))
+        self.assertEqual(calls, [.5])
+        self.assertEqual(coordinate, .5)
+        self.assertEqual(result["slope"], -.25)
+
+        calls.clear()
+        with self.assertRaisesRegex(ValueError, "exceeds the declared focus limit") as error:
+            select_detector_focus(measurement=False, **dict(options, maximum_trials=2))
+        self.assertEqual(calls, [0., .5])
+        self.assertTrue(any("TE1 trials 2/2" in note for note in error.exception.__notes__))
+
     def test_prism_fit_uses_observations_without_execution_dependencies(self):
         import numpy as np
         from msplatform.components.multi_reflection_tof.workpoint_controller_state import solve_two_prism_voltage_fit

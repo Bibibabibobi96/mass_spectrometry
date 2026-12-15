@@ -2519,7 +2519,7 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
 def _continue_operating_point(request, *, artifact_store, context, source_revision, request_run_id, stamp, resume,
                               stop_after=None):
     """Consume the frozen scientific and engineering inputs for remaining stages."""
-    from msplatform.components.multi_reflection_tof.workpoint_math import require_detector_focus
+    from msplatform.components.multi_reflection_tof.workpoint_math import require_detector_focus, select_detector_focus
     from msplatform.applications.mr_operating_point import (
         Design, Step, detector_request_step, fit_stripe_workpoint, hold_published_workpoint,
         measure_detector_focus,
@@ -2653,8 +2653,6 @@ def _continue_operating_point(request, *, artifact_store, context, source_revisi
                                            **({"maximum_corrections": corrections} if corrections is not None else {}))
 
         def focus_detector(self, _chosen, start):
-            from msplatform.applications.oa_mr_timing import detector_plane_secant
-
             fit = options(request.detector_fit, "detector fit")
             measurement = detector_step is Step.DETECTOR_MEASUREMENT
             slope_key = "incident_plane_tof_slope_us_per_mm" if measurement else "detector_slope_us_per_mm"
@@ -2685,35 +2683,9 @@ def _continue_operating_point(request, *, artifact_store, context, source_revisi
                         half_span_mm=fit["half_span_mm"], te1_coordinate=coordinate,
                         incident_plane_offset_mm=incident_offset)
 
-                probe = fit.get("te1_coordinate")
-                single_observation = measurement and (maximum_trials == 1 or probe == 0.)
-                coordinate = probe if single_observation else 0.
-                measured = measure(coordinate)
-                baseline = measured[slope_key]
-                if (not single_observation and maximum_trials >= 2
-                        and (measurement or abs(baseline) > limit)):
-                    if type(probe) not in (int, float) or not -1. <= probe <= 1. or probe == 0.:
-                        raise ValueError("detector tuning requires an authored nonzero signed TE1 probe within one fine step")
-                    second = measure(probe)
-                    response = second[slope_key]
-                    if not measurement or abs(response) < abs(baseline):
-                        coordinate, measured = probe, second
-                    if maximum_trials >= 3 and (measurement or abs(response) > limit):
-                        if not measurement or response != baseline:
-                            proposed = detector_plane_secant(0., probe, baseline, response)
-                            if -1. <= proposed <= 1. and proposed not in (0., probe):
-                                third = measure(proposed)
-                                if not measurement or abs(third[slope_key]) < abs(
-                                        measured[slope_key]):
-                                    coordinate, measured = proposed, third
-                            elif not measurement:
-                                raise ValueError("detector TE1 root does not give a new coordinate within one fine step")
-                if limit is not None:
-                    try:
-                        require_detector_focus(measured[slope_key], limit)
-                    except ValueError as failure:
-                        failure.add_note(f"TE1 trials {ordinal}/{maximum_trials}; last coordinate {coordinate}")
-                        raise
+                coordinate, measured = select_detector_focus(
+                    fit=fit, measurement=measurement, slope_key=slope_key, limit=limit,
+                    maximum_trials=maximum_trials, measure=measure, trial_count=lambda: ordinal)
                 return publish_detector_workpoint(
                     store, start, trajectory_reference=measured["trajectory"], te1_coordinate=coordinate,
                     maximum_abs_slope_us_per_mm=limit, request_run_id=request_run_id)

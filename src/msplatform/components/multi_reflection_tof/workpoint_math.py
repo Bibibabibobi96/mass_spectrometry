@@ -559,3 +559,53 @@ def prism_fit_angle_degrees(tangent_ratio):
             or tangent_ratio <= 0):
         raise ValueError("fitted prism trajectory requires a positive signed direction")
     return math.degrees(math.atan(tangent_ratio))
+
+
+def detector_plane_secant(first_coordinate: float, second_coordinate: float,
+                          first_slope: float, second_slope: float) -> float:
+    """Find the continuous detector-plane slope zero from two measured points."""
+    if not all(math.isfinite(value) for value in (first_coordinate, second_coordinate)):
+        raise ModelContractError("TE1 diagnostic coordinates must be finite")
+    if first_coordinate == second_coordinate:
+        raise ModelContractError("TE1 diagnostic coordinates must differ")
+    slope_delta = second_slope - first_slope
+    if slope_delta == 0.0:
+        raise ModelContractError("detector-plane dt/dz slopes must differ")
+    root = first_coordinate - first_slope * (second_coordinate - first_coordinate) / slope_delta
+    if not math.isfinite(root):
+        raise ModelContractError("TE1 detector-plane root coordinate is not finite")
+    return root
+
+
+def select_detector_focus(*, fit, measurement, slope_key, limit, maximum_trials, measure, trial_count):
+    """Choose one measured detector coordinate within the authored budget."""
+    probe = fit.get("te1_coordinate")
+    single_observation = measurement and (maximum_trials == 1 or probe == 0.)
+    coordinate = probe if single_observation else 0.
+    measured = measure(coordinate)
+    baseline = measured[slope_key]
+    if (not single_observation and maximum_trials >= 2
+            and (measurement or abs(baseline) > limit)):
+        if type(probe) not in (int, float) or not -1. <= probe <= 1. or probe == 0.:
+            raise ValueError("detector tuning requires an authored nonzero signed TE1 probe within one fine step")
+        second = measure(probe)
+        response = second[slope_key]
+        if not measurement or abs(response) < abs(baseline):
+            coordinate, measured = probe, second
+        if maximum_trials >= 3 and (measurement or abs(response) > limit):
+            if not measurement or response != baseline:
+                proposed = detector_plane_secant(0., probe, baseline, response)
+                if -1. <= proposed <= 1. and proposed not in (0., probe):
+                    third = measure(proposed)
+                    if not measurement or abs(third[slope_key]) < abs(
+                            measured[slope_key]):
+                        coordinate, measured = proposed, third
+                elif not measurement:
+                    raise ValueError("detector TE1 root does not give a new coordinate within one fine step")
+    if limit is not None:
+        try:
+            require_detector_focus(measured[slope_key], limit)
+        except ValueError as failure:
+            failure.add_note(f"TE1 trials {trial_count()}/{maximum_trials}; last coordinate {coordinate}")
+            raise
+    return coordinate, measured
