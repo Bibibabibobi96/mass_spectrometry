@@ -222,3 +222,45 @@ def execute_cad_export(session, *, snapshot: Mapping, representation: str, proje
         required_output_paths=[str(step), str(report)], retention_preserve_paths=[],
         manifest_extra_fields={"products": {"cad_geometry": dict(schema_version=1,
             kind="cad_geometry", status="complete", metadata=metadata, data=records)}})
+
+
+def publish_step(context, artifact_store, snapshot, options, projection, *, neutral_sources=None):
+    """Bind the admitted projection to one managed export and open the published product."""
+    from datetime import datetime
+    from functools import partial
+    from uuid import uuid4
+
+    from msplatform.contracts.machine_contracts import ContractError
+    from msplatform.execution.completion import no_particle_batch_completion_api
+    from msplatform.execution.owner import run_managed_stage
+    from msplatform.execution.stage_policy import read_stage_policy
+    from msplatform.results import artifacts as artifact_reader
+
+    filename = projection['filename']
+    stage, authority = read_stage_policy(context, "export_cad", required_roles=("solver_native_binary",))
+    if stage.get("runtime"):
+        raise ContractError("The STEP exporter has no additional runtime mode")
+    if artifact_store is None:
+        from msplatform.execution.owner import current_managed_native_store
+        if current_managed_native_store() is None:
+            raise ContractError('CAD export requires an explicit ArtifactStore or protected parent scope')
+    source = file_record(Path(__file__).resolve(), "required_evidence")
+    snapshot_sources = []
+    if "cad_target" not in snapshot:
+        from msplatform.assembly import factory, resolve_assembly
+        snapshot_sources = [file_record(Path(module.__file__), "required_evidence")
+                            for module in (factory, resolve_assembly)]
+    result = run_managed_stage(context,
+        descriptor=dict(project="instrument_assembly", mode="cad_only", software=["CadQuery", "OCCT"]),
+        run_id=datetime.now().strftime("%Y%m%d_%H%M%S") + "__build__cad__assembly-" + uuid4().hex[:12],
+        payload=dict(action="export_cad", assembly=snapshot, options=options, stage_policy=stage),
+        committed_new_bytes=stage["limits"]["transient_run_directory_bytes"], commitment_inputs=[authority, *snapshot_sources],
+        retention=stage["artifact_retention"], expected_operation_ids=("export_step",),
+        operation_dependencies={"export_step": ()},
+        action=partial(execute_cad_export, snapshot=snapshot, representation=options["representation"], projection=projection,
+            options={name: options[name] for name in ("write_pcurves", "precision_mode", "name") if name in options}, limits=stage["limits"],
+            **({'neutral_sources': neutral_sources} if neutral_sources else {})),
+        action_record=source, completion_api=no_particle_batch_completion_api,
+        expected_relative_paths=("results/" + filename, "results/cad_export_report.json"),
+        **({'artifact_store': artifact_store} if artifact_store is not None else {}))
+    return artifact_reader.open_artifact({"manifest": result["manifest"], "product_id": "cad_geometry"}, expected_kind="cad_geometry")

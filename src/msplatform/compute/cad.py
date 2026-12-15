@@ -132,71 +132,21 @@ def _step_export_plan(assembly, *, format, options):
 
 def run_cad_export(request: CadExportRequest, *, context: ExecutionContext,
                    artifact_store=None) -> OpenedArtifact:
-    if not isinstance(request.assembly, FrozenCadAssembly):
-        return _run_cad_export(request, context=context, artifact_store=artifact_store)
-    if artifact_store is None:
-        raise ContractError('Frozen engineering CAD export requires its explicit ArtifactStore')
-    from msplatform.applications.cad_engineering import claim_frozen_cad_assembly
-    with claim_frozen_cad_assembly(artifact_store, request.assembly) as (snapshot, paths):
-        return _run_cad_export(request, context=context, artifact_store=artifact_store,
-                               frozen_snapshot=snapshot, neutral_sources=paths)
+    """Export a single STEP through the same managed action for live and frozen geometry."""
+    from msplatform.applications.cad_execution import publish_step
 
-
-def _run_cad_export(request: CadExportRequest, *, context: ExecutionContext,
-                    artifact_store=None, frozen_snapshot=None, neutral_sources=None) -> OpenedArtifact:
-    """Publish an independent STEP without solver, source, field or GUI actions.
-
-    The selected context Python must have this distribution and cad-step extra
-    installed. Optional options["name"] is the file stem and STEP root display
-    name; omitted it preserves assembly.step. Engineering/retention policy is
-    explicit, as for native geometry.
-    """
-    from datetime import datetime
-    from functools import partial
-    from uuid import uuid4
-    from msplatform.applications.cad_execution import execute_cad_export
-    from msplatform.execution.completion import no_particle_batch_completion_api
-    from msplatform.io.manifest_records import file_record
-    from msplatform.execution.owner import run_managed_stage
-    from msplatform.execution.stage_policy import read_stage_policy
-
-    options = request.options
-    if isinstance(options, Mapping):
-        options = copy.deepcopy(dict(options))
-    if frozen_snapshot is None:
-        snapshot, options, projection = _step_export_plan(request.assembly, format=request.format, options=options)
-    else:
+    options = copy.deepcopy(dict(request.options)) if isinstance(request.options, Mapping) else request.options
+    if isinstance(request.assembly, FrozenCadAssembly):
+        from msplatform.applications.cad_engineering import claim_frozen_cad_assembly
         from msplatform.applications.cad_projection import resolve_step_projection
+
+        if artifact_store is None:
+            raise ContractError('Frozen engineering CAD export requires its explicit ArtifactStore')
         if request.format != 'step' or not isinstance(options, dict):
             raise ContractError('Frozen engineering CAD requires explicit STEP options')
-        projection = resolve_step_projection(frozen_snapshot, representation=options.get('representation'),
-            options={key: value for key, value in options.items() if key != 'representation'})
-        snapshot = frozen_snapshot
-    filename = projection['filename']
-    stage, authority = read_stage_policy(context, "export_cad", required_roles=("solver_native_binary",))
-    if stage.get("runtime"):
-        raise ContractError("The STEP exporter has no additional runtime mode")
-    if artifact_store is None:
-        from msplatform.execution.owner import current_managed_native_store
-        if current_managed_native_store() is None:
-            raise ContractError('CAD export requires an explicit ArtifactStore or protected parent scope')
-    source = file_record(Path(execute_cad_export.__code__.co_filename).resolve(), "required_evidence")
-    snapshot_sources = []
-    if "cad_target" not in snapshot:
-        from msplatform.assembly import factory, resolve_assembly
-        snapshot_sources = [file_record(Path(module.__file__), "required_evidence")
-                            for module in (factory, resolve_assembly)]
-    result = run_managed_stage(context,
-        descriptor=dict(project="instrument_assembly", mode="cad_only", software=["CadQuery", "OCCT"]),
-        run_id=datetime.now().strftime("%Y%m%d_%H%M%S") + "__build__cad__assembly-" + uuid4().hex[:12],
-        payload=dict(action="export_cad", assembly=snapshot, options=copy.deepcopy(dict(options)), stage_policy=stage),
-        committed_new_bytes=stage["limits"]["transient_run_directory_bytes"], commitment_inputs=[authority, *snapshot_sources],
-        retention=stage["artifact_retention"], expected_operation_ids=("export_step",),
-        operation_dependencies={"export_step": ()},
-        action=partial(execute_cad_export, snapshot=snapshot, representation=options["representation"], projection=projection,
-            options={name: options[name] for name in ("write_pcurves", "precision_mode", "name") if name in options}, limits=stage["limits"],
-            **({'neutral_sources': neutral_sources} if neutral_sources else {})),
-        action_record=source, completion_api=no_particle_batch_completion_api,
-        expected_relative_paths=("results/" + filename, "results/cad_export_report.json"),
-        **({'artifact_store': artifact_store} if artifact_store is not None else {}))
-    return artifact_reader.open_artifact({"manifest": result["manifest"], "product_id": "cad_geometry"}, expected_kind="cad_geometry")
+        with claim_frozen_cad_assembly(artifact_store, request.assembly) as (snapshot, paths):
+            projection = resolve_step_projection(snapshot, representation=options.get('representation'),
+                options={key: value for key, value in options.items() if key != 'representation'})
+            return publish_step(context, artifact_store, snapshot, options, projection, neutral_sources=paths)
+    snapshot, options, projection = _step_export_plan(request.assembly, format=request.format, options=options)
+    return publish_step(context, artifact_store, snapshot, options, projection)
