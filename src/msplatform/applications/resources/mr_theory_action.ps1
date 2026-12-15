@@ -100,7 +100,7 @@ try {
       'src\msplatform\execution\artifact_retention.py',
       'src\msplatform\execution\manifest_publication.py',
       'src\msplatform\execution\recorded_file_removal.py',
-      'src\msplatform\execution\file_lock.py',
+      'src\msplatform\io\file_lock.py',
       'src\msplatform\execution\terminal_publication.py',
       'src\msplatform\contracts\artifact_naming.py',
       'src\msplatform\execution\resources\__init__.py',

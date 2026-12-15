@@ -12,7 +12,7 @@ from typing import Any, Callable
 from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.context import python_runtime_version
 from msplatform.io.manifest_records import file_record, _json_bytes
-from msplatform.execution.file_lock import process_file_lock
+from msplatform.io.file_lock import process_file_lock
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.manifest_records import require_completed_terminal_publication
 from msplatform.execution.terminal_publication import TERMINAL_LOCK_NAME, TERMINAL_STATUSES, _can_replace_provisional

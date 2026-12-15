@@ -369,7 +369,7 @@ def validate_ready_pa_publication(store, held: ExitStack, before: Mapping[str, A
 
 @contextmanager
 def _store_builder_slot(store, identity: Mapping[str, Any], filenames: Sequence[str]):
-    from msplatform.execution.file_lock import process_file_lock
+    from msplatform.io.file_lock import process_file_lock
     store_key = _records.pa_family_store_key(identity, filenames)
     key_lock = store.root / 'control' / ('pa-family-builder-' + hashlib.sha256(store_key.encode()).hexdigest() + '.lock')
     with process_file_lock(key_lock, timeout_seconds=30):
@@ -501,7 +501,7 @@ def hold_store_pa_family_builder(store, identity: Mapping[str, Any], filenames: 
     Existing builders require the caller's stopped-source authentication while
     the per-key lock is held. This context does not authorize or launch workers.
     """
-    from msplatform.execution.file_lock import process_file_lock
+    from msplatform.io.file_lock import process_file_lock
 
     names = _records._family_names(filenames)
     store_key = _records.pa_family_store_key(identity, names)

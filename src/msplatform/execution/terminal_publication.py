@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any
-from msplatform.execution.file_lock import process_file_lock
+from msplatform.io.file_lock import process_file_lock
 from msplatform.execution.recorded_file_removal import write_json_atomic
 
 from msplatform.io.file_identity import guarded_file_identity

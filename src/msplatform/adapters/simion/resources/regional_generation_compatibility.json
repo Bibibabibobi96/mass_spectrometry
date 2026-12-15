@@ -2,9 +2,9 @@
   "target": {
     "assemble_native_fast_adjust_family.lua": "0CDE7F441623AF19B2615EEE8CE897B794FB70515F587BCD54ECD9B8DC7B5B7A",
     "native_pa_stages.py": "4D18985F9931EAA597A1CA2D157FBCD3D8C4FA898528B677C1859CAAA023B553",
-    "pa_family_store.py": "AB9237680F3F901660B286F99261987DE7A254B8B491A66A791586E2A6DA31C2"
+    "pa_family_store.py": "0C0EA0109FCB3837564E9D01DC34377B1913B45848126127513C5AF55DF8E8C4"
   },
-  "basis": "825b07212 regional build: unchanged grid checks, electrode slot assignment, response order, surface copying and serialization. Post-split Store reads reject damaged entries before writing and leave the payload writer unchanged. 191fb1af4 verifier compares the original native potential with the combined baseline. The independent coarse/corridor Store wrapper preserves the regional builder and verifier paths.",
+  "basis": "825b07212 regional build: unchanged grid checks, electrode slot assignment, response order, surface copying and serialization. Post-split Store reads reject damaged entries before writing and leave the payload writer unchanged. 191fb1af4 verifier compares the original native potential with the combined baseline. The independent coarse/corridor Store wrapper preserves the regional builder and verifier paths. The Store now imports the identical OS lock from io; generation and verification are unchanged.",
   "sources": [
     {
       "assemble_native_fast_adjust_family.lua": "CAD1261472DD0DF68757F0AE286F790295EA882BACC46F6596160BAE124D4E83",
@@ -19,6 +19,11 @@
     {
       "assemble_native_fast_adjust_family.lua": "0CDE7F441623AF19B2615EEE8CE897B794FB70515F587BCD54ECD9B8DC7B5B7A",
       "native_pa_stages.py": "7065AFB4121DAB8C6D2FE425BDF91C91DF9CAF88BBB2BEADCB395E769CCC17F6",
+      "pa_family_store.py": "AB9237680F3F901660B286F99261987DE7A254B8B491A66A791586E2A6DA31C2"
+    },
+    {
+      "assemble_native_fast_adjust_family.lua": "0CDE7F441623AF19B2615EEE8CE897B794FB70515F587BCD54ECD9B8DC7B5B7A",
+      "native_pa_stages.py": "4D18985F9931EAA597A1CA2D157FBCD3D8C4FA898528B677C1859CAAA023B553",
       "pa_family_store.py": "AB9237680F3F901660B286F99261987DE7A254B8B491A66A791586E2A6DA31C2"
     }
   ],

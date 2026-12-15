@@ -82,7 +82,7 @@ ConvertTo-Json -InputObject @($paths) -Compress
             "src/msplatform/execution/recovery.py",
             "src/msplatform/contracts/__init__.py",
             "src/msplatform/contracts/machine_contracts.py",
-            "src/msplatform/execution/recorded_file_removal.py", "src/msplatform/execution/file_lock.py",
+            "src/msplatform/execution/recorded_file_removal.py", "src/msplatform/io/file_lock.py",
             "src/msplatform/execution/terminal_publication.py", "src/msplatform/contracts/artifact_naming.py",
             "src/msplatform/execution/resources/__init__.py",
             "src/msplatform/execution/resources/artifact_retention.json",

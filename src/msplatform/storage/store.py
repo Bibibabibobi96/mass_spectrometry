@@ -23,7 +23,7 @@ from msplatform.storage.native_control_evidence import (
     reconcile_native_receipt, validate_host_binding, validate_host_worker,
     validate_native_completion, validate_native_group_completion,
 )
-from msplatform.execution.file_lock import process_file_lock
+from msplatform.io.file_lock import process_file_lock
 
 
 # Alias c is the control linked to the asset's original in-place writer.

@@ -618,7 +618,7 @@ class ExecutionRuntimeTests(unittest.TestCase):
                 _host_release({'host_release': {**release, field: value}})
 
     def test_raw_byte_locks_preserve_os_errors(self):
-        from msplatform.execution import file_lock
+        from msplatform.io import file_lock
         handle = Mock()
         for platform, module_name, error_type in (("nt", "msvcrt", OSError), ("posix", "fcntl", BlockingIOError)):
             module = Mock(LK_NBLCK=1, LK_UNLCK=2, LOCK_EX=1, LOCK_NB=2, LOCK_UN=4)
@@ -646,7 +646,7 @@ class ExecutionRuntimeTests(unittest.TestCase):
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell execution required')
 class ObservedExecutionTests(unittest.TestCase):
     def test_shared_terminal_guard_interoperates_with_legacy_reader_and_excludes_publisher(self):
-        from msplatform.execution.file_lock import shared_process_file_lock, process_file_lock
+        from msplatform.io.file_lock import shared_process_file_lock, process_file_lock
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             lock = root / ".run_terminal_publication.lock"

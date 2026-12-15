@@ -718,7 +718,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
     def test_source_guards_preserve_terminal_lock_and_unused_payload_without_hashing(self):
         from contextlib import ExitStack
         from msplatform.applications import mr_workpoint_audit as owner
-        from msplatform.execution.file_lock import process_file_lock
+        from msplatform.io.file_lock import process_file_lock
         from msplatform.execution.terminal_publication import TERMINAL_LOCK_NAME
         from msplatform.io import file_identity
         with tempfile.TemporaryDirectory() as directory:

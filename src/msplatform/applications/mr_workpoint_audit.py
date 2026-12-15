@@ -190,7 +190,7 @@ def audit(definition_path: Path, freeze_dir: Path | None = None) -> dict[str, An
 
 def _hold_trial_sources(stack, manifests: list[Path]) -> int:
     """Preserve the original terminal byte and all present recorded read handles."""
-    from msplatform.execution.file_lock import shared_process_file_lock
+    from msplatform.io.file_lock import shared_process_file_lock
     from msplatform.execution.terminal_publication import TERMINAL_LOCK_NAME
     from msplatform.io.file_identity import held_read_file
     from msplatform.io.manifest_records import require_completed_terminal_publication

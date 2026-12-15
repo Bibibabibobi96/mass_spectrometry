@@ -684,7 +684,7 @@
         {"regex": "^src/msplatform/(?:applications/dual_cone_trajectory_projection|compute/trajectory_analysis)\\.py$", "reason": "dual_cone_registered_plot_changed"},
         {"regex": "^src/msplatform/(?:compute|applications)/oa_design\\.py$", "reason": "oa_public_ion11_source_changed"},
         {"regex": "^src/msplatform/(?:(?:applications|analysis)/oa_mr_timing|applications/mr_screening_admission)\\.py$", "reason": "oa_mr_timing_policy_boundary_changed"},
-        {"regex": "^src/msplatform/execution/(?:native_source_guard|file_lock)\\.py$", "reason": "sealed_store_reader_lock_changed"},
+        {"regex": "^src/msplatform/(?:execution/native_source_guard|io/file_lock)\\.py$", "reason": "sealed_store_reader_lock_changed"},
         {"exact": "src/msplatform/applications/operations.py", "reason": "explicit_model_viewer_selection_changed"},
         {"regex": "^src/msplatform/(?:execution/context|io/executable_files)\\.py$", "reason": "selected_execution_tools_changed"},
         {"regex": "^src/msplatform/applications/oa_focus_controller(?:_worker)?\\.py$", "reason": "oa_focus_controller_owner_changed"},
@@ -1188,7 +1188,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/execution/(?:native_source_guard|file_lock)\\.py$", "reason": "sealed_store_reader_lock_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:execution/native_source_guard|io/file_lock)\\.py$", "reason": "sealed_store_reader_lock_changed"}],
             "modules": [
               "tests/contracts/test_execution_runtime.py",
               "tests/contracts/test_public_gas_flow_store.py",

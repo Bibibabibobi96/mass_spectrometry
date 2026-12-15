@@ -10,7 +10,7 @@ import json
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from msplatform.execution.file_lock import shared_process_file_lock
+from msplatform.io.file_lock import shared_process_file_lock
 from msplatform.execution.terminal_publication import TERMINAL_LOCK_NAME
 from msplatform.io.strict_json import load_json_object
 from msplatform.io.file_identity import guarded_file_identity, held_read_file

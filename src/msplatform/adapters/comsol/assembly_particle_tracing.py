@@ -729,7 +729,7 @@ def recover_basis_model(failed_manifest: Mapping[str, Any], *, context: Any,
     from functools import partial
     from uuid import uuid4
     from msplatform.execution.completion import no_particle_batch_completion_api
-    from msplatform.execution.file_lock import shared_process_file_lock
+    from msplatform.io.file_lock import shared_process_file_lock
     from msplatform.execution.native_source_guard import guard_stopped_store_evidence
     from msplatform.execution.owner import current_managed_native_store, run_managed_stage
     from msplatform.execution.stage_policy import read_stage_policy
