@@ -83,6 +83,7 @@ class FieldSourceGuardTests(unittest.TestCase):
                             load_field_model(reference)
 
     def test_standalone_sample_reuse_requires_solved_inputs_and_independent_sampling(self):
+        from msplatform.adapters.simion.refine_numerics import field_solve_order
         from msplatform.adapters.simion.field_binding import require_same_standalone_sampled_field
         from msplatform.applications.field_admission import require_sampled_field_coverage
 
@@ -135,6 +136,43 @@ class FieldSourceGuardTests(unittest.TestCase):
             self.assertEqual(require(refined, routed, paths=paths, seen_parent=seen), authority)
             self.assertEqual(seen, [parent_pa])
             self.assertFalse(parent_pa.exists())
+            # Exceed the Python recursion limit and branch at an interior node.
+            chain = dict(refined['levels'])
+            plans, members = dict(routed), dict(paths)
+            parents = [parent_pa]
+            previous = 'child'
+            for index in range(1100):
+                name = f'fine_{index}'
+                chain[name] = dict(level, parent_label=previous)
+                parents.append((root / members[previous]).with_suffix('.pa'))
+                plans[name + '_plan'] = dict(child_source, parent_label=previous, parent_pa=str(parents[-1]))
+                members[name] = f'model/{name}.gem'
+                previous = name
+            chain['branch'] = chain['fine_500']
+            plans['branch_plan'] = plans['fine_500_plan']
+            members['branch'] = 'model/branch.gem'
+            order = field_solve_order(chain, root='volume')
+            self.assertEqual(order.index('branch'), order.index('fine_500') + 1)
+            self.assertEqual(field_solve_order({'volume': level}, root='volume'), ['volume'])
+            with self.assertRaisesRegex(ValueError, 'cycle'):
+                field_solve_order(dict(chain, child=dict(child, parent_label=previous)), root='volume')
+            with self.assertRaisesRegex(ValueError, 'Missing'):
+                field_solve_order(dict(chain, child=dict(child, parent_label='unknown')), root='volume')
+            deep = dict(expected, levels=chain, execution_order=order)
+            seen = []
+            self.assertEqual(require(deep, plans, paths=members, seen_parent=seen), authority)
+            self.assertEqual(seen, parents)
+            for key, change, error in (
+                ('branch_plan', dict(parent_pa=str(parent_pa)), 'canonical earlier level'),
+                ('fine_500_plan', dict(convergence_v=1e-3), 'grid or Refine'),
+                ('fine_500_plan', dict(boundary_mode='grounded_enclosure'), 'grid or Refine'),
+            ):
+                with self.subTest(key=key, change=change), self.assertRaisesRegex(ValueError, error):
+                    require(deep, {**plans, key: dict(plans[key], **change)}, paths=members, seen_parent=[])
+            with self.assertRaisesRegex(ValueError, 'distinct relative'):
+                require(refined, routed, paths=dict(paths, child=paths['volume']), seen_parent=[])
+            with self.assertRaisesRegex(ValueError, 'earlier uncropped'):
+                require(dict(refined, execution_order=['child', 'volume']), routed, paths=paths, seen_parent=[])
             for key, path in (('parent_pa', root / 'model/other.pa'),
                               ('parent_manifest', root / 'other/run_manifest.json')):
                 wrong = dict(routed, child_plan=dict(child_source, **{key: str(path)}))

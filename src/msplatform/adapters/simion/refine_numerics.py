@@ -8,6 +8,28 @@ import math
 from typing import Any, Mapping
 
 
+def field_solve_order(levels: Mapping, *, root: str) -> list[str]:
+    """Order a single field tree by depth, keeping declared order within each depth."""
+    if root not in levels or levels[root].get("parent_label") is not None:
+        raise ValueError("Field requires an independent root")
+    children = {label: [] for label in levels}
+    for label, level in levels.items():
+        if label != root:
+            parent = level.get("parent_label")
+            if not isinstance(parent, str) or parent not in levels:
+                raise ValueError(f"Missing field boundary parent for {label}")
+            children[parent].append(label)
+    depth = {root: 0}
+    pending = [root]
+    for parent in pending:
+        for child in children[parent]:
+            depth[child] = depth[parent] + 1
+            pending.append(child)
+    if len(depth) != len(levels):
+        raise ValueError("Field boundary dependency contains a cycle")
+    return sorted(levels, key=depth.__getitem__)
+
+
 def resolve_native_refine_numerics(contract: Mapping[str, Any]) -> dict[str, Any]:
     """Resolve contract-owned convergence and an explicitly declared skipped-point policy."""
     try:

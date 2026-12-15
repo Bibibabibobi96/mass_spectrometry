@@ -15,7 +15,7 @@ from typing import Any, Mapping, Sequence
 from msplatform.adapters.simion.mr_geometry import assembly_grid_plan, ordinary_pa_file_bytes
 from msplatform.applications.mr_geometry_admission import read_accelerator_geometry_authority, resolve_mr_geometry
 from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
-from msplatform.adapters.simion.refine_numerics import native_refine_options, resolve_native_refine_numerics
+from msplatform.adapters.simion.refine_numerics import field_solve_order, native_refine_options, resolve_native_refine_numerics
 from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
 from msplatform.applications.mr_exact_k import load_managed_exact_k_operating_point
 from msplatform.applications.oa_mr_geometry import resolve_accelerator_iob_origin
@@ -222,12 +222,7 @@ def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str |
             fractional_surface_allowance_bytes=allowance, crop_storage="same private PA path")
         level["gem"], level["geometry_report"] = build_static_c0_gem(geometry, authority, level, boundary_mode=boundary)
         levels[label] = level
-    order = ["parent"]
-    while len(order) < len(levels):
-        ready = [label for label in labels if label not in order and levels[label]["parent_label"] in order]
-        if not ready:
-            raise ValueError("initial window parents are missing or cyclic")
-        order.extend(ready)
+    order = field_solve_order(levels, root="parent")
     for label in labels:
         child, parent = levels[label], levels[levels[label]["parent_label"]]
         bounds = parent.get("consumer_grid", parent)["box_mm"]

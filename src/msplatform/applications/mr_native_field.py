@@ -21,7 +21,7 @@ from msplatform.applications import static_field_binding as _admission
 from msplatform.assembly.models import mr_static_field as _assembly
 from msplatform.adapters.simion import static_field_codec as _codec
 from msplatform.adapters.simion.refine_numerics import (
-    resolve_native_refine_numerics, native_refine_options, native_refine_identity_matches,
+    field_solve_order, resolve_native_refine_numerics, native_refine_options, native_refine_identity_matches,
 )
 from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS, resolve_voltage_authority
 from msplatform.components.multi_reflection_tof.native_field_science import (
@@ -533,16 +533,7 @@ def _compile_refinement_plan(request, source, authority, geometry, geometry_path
         protected.extend([str(manifest.parent), *level["sources"].values()])
     for name, path in mirror_paths.items():
         inputs["mirror_" + Path(name).stem] = path
-    execution_order = ["parent"]
-    while len(execution_order) < len(levels):
-        ready = [
-            label
-            for label in labels
-            if label not in execution_order and levels[label]["parent_label"] in execution_order
-        ]
-        if not ready:
-            raise ValueError("native source boundary dependency contains a cycle")
-        execution_order.extend(ready)
+    execution_order = field_solve_order(levels, root="parent")
     for label in labels:
         child, parent = levels[label], levels[levels[label]["parent_label"]]
         parent_grid = parent.get("consumer_grid", parent)
@@ -1099,12 +1090,7 @@ def compile_composition(
             protected.extend([level["manifest"], *[p for p in level["sources"].values() if p]])
     for instance in base["instances"]:
         protected.extend([instance["manifest"], instance["pa_path"]])
-    order = ["parent"]
-    while len(order) < len(levels):
-        ready = [label for label in labels if label not in order and levels[label]["parent_label"] in order]
-        if not ready:
-            raise ValueError("composition parent chain contains a cycle")
-        order.extend(ready)
+    order = field_solve_order(levels, root="parent")
     return dict(
         schema_version=1,
         role="mrtof_native_static_field_provider_plan",
@@ -1248,7 +1234,7 @@ def compile_consumer_view(request: dict[str, Any]) -> dict[str, Any]:
         source_authority=baseline["authority"],
         resolved_geometry=source["geometry"],
         levels=levels,
-        execution_order=["parent", *labels],
+        execution_order=field_solve_order(levels, root="parent"),
         window_labels=labels,
         response_basis=source.get("response_basis"),
         fly_authorized=False,
