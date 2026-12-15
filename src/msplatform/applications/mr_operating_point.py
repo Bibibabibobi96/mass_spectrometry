@@ -1043,14 +1043,6 @@ def hold_first_prism_trajectory(held, store, reference, *, drift_run):
     return trajectory, asset
 
 
-def prism_target_tangent_ratio(drift_result: dict) -> float:
-    """Read the nominal direction derived by the same drift/Stripe calculation."""
-    ratio = drift_result.get("target_tangent_ratio_vy_over_vz")
-    if type(ratio) not in (int, float) or not math.isfinite(ratio) or ratio <= 0:
-        raise ValueError("saved drift workpoint lacks its positive Mirror-Stripe target direction")
-    return ratio
-
-
 def _read_prism_particle_data(trajectory):
     from msplatform.results.particle_data import read_particle_data
 
@@ -1087,6 +1079,7 @@ def _applied_prism_biases(trajectory):
 
 def second_prism_seed(store, first_prism: Workpoint):
     """Return the applied P1 voltage and the P2 seed from the original ion."""
+    from msplatform.components.multi_reflection_tof.workpoint_math import prism_target_tangent_ratio
     from msplatform.inputs.mr_physical_model import read_current_physical_model
     from msplatform.io.strict_json import load_json_object
 
@@ -1426,6 +1419,7 @@ def publish_detector_workpoint(store, stripe: Workpoint, *, trajectory_reference
                                te1_coordinate: float, maximum_abs_slope_us_per_mm: float | None = None,
                                request_run_id: str | None = None) -> str:
     """Seal a detector observation, qualifying it only with an authored slope limit."""
+    from msplatform.components.multi_reflection_tof.workpoint_math import require_detector_focus
     from msplatform.execution.recorded_file_removal import write_json_atomic
 
     with ExitStack() as held:
@@ -1439,7 +1433,7 @@ def publish_detector_workpoint(store, stripe: Workpoint, *, trajectory_reference
             incident_plane_offset_mm=_detector_request_offset(store, request_run_id))
         step = detector_terminal_step(store, request_run_id, te1_coordinate, maximum_abs_slope_us_per_mm)
         if step is Step.DETECTOR_FOCUS:
-            _require_detector_focus(measured["detector_slope_us_per_mm"], maximum_abs_slope_us_per_mm)
+            require_detector_focus(measured["detector_slope_us_per_mm"], maximum_abs_slope_us_per_mm)
         asset = measured.pop("trajectory_asset_id")
         run, work = store.begin_run(scope="mrtof", operation="operating-point")
         with store.run_writer(run):
@@ -1498,22 +1492,10 @@ def detector_request_step(options):
     return Step.DETECTOR_MEASUREMENT
 
 
-def _require_detector_focus(slope, limit):
-    if type(limit) not in (int, float) or not math.isfinite(limit) or limit <= 0.:
-        raise ValueError("detector focus requires a positive declared slope limit")
-    if not math.isfinite(slope) or abs(slope) > limit:
-        raise ValueError(f"measured detector slope exceeds the declared focus limit: {slope} us/mm, limit {limit} us/mm")
-
-
-def _prism_fit_angle_degrees(tangent_ratio):
-    if (type(tangent_ratio) not in (int, float) or not math.isfinite(tangent_ratio)
-            or tangent_ratio <= 0):
-        raise ValueError("fitted prism trajectory requires a positive signed direction")
-    return math.degrees(math.atan(tangent_ratio))
-
-
 def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances, *, data=None, require_stripe_entry=False):
     """Reproduce native P2 observations, then apply fit limits only if declared."""
+    from msplatform.components.multi_reflection_tof.workpoint_math import prism_fit_angle_degrees
+
     metadata = trajectory.metadata
     observation = metadata.get("post_prism_observation", {})
     angle_axis = "signed_low_field_angle_degrees"
@@ -1525,7 +1507,7 @@ def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances, *
     if (not isinstance(frame, str) or not frame or frame != first.get("frame_id")
             or type(particle_id) is not int or particle_id != first["second_prism_entry"].get("particle_id")):
         raise ValueError("fitted prism trajectory differs from the saved reference ion or frame")
-    observed = (observation.get(axes[0]), _prism_fit_angle_degrees(observation.get("tangent_ratio_vy_over_vz")))
+    observed = (observation.get(axes[0]), prism_fit_angle_degrees(observation.get("tangent_ratio_vy_over_vz")))
     for axis, value in zip(axes, observed, strict=True):
         target = targets.get(axis)
         if any(type(item) not in (int, float) or not math.isfinite(item) for item in (value, target)):
@@ -1665,6 +1647,7 @@ def publish_second_prism_workpoint(store, first_prism: Workpoint, *, trajectory_
 
 @contextmanager
 def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None):
+    from msplatform.components.multi_reflection_tof.workpoint_math import require_detector_focus
     from msplatform.io.strict_json import load_json_object
 
     root = store.inspect_run(run)
@@ -1789,7 +1772,7 @@ def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None
             if measured.pop("trajectory_asset_id") not in manifest["required_assets"] or measured != frozen:
                 raise ValueError("detector workpoint differs from its native selected trial")
             if step is Step.DETECTOR_FOCUS:
-                _require_detector_focus(measured["detector_slope_us_per_mm"], limit)
+                require_detector_focus(measured["detector_slope_us_per_mm"], limit)
         yield Workpoint(run, design, step, summary["previous_run_id"]), trajectory
 
 

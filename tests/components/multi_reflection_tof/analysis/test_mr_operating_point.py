@@ -181,7 +181,9 @@ class OperatingPointTests(unittest.TestCase):
                              request_run_id):
             self.assertEqual(request_run_id, request_id)
             self.assertEqual(trajectory_reference, ("native-trace", te1_coordinate))
-            operating._require_detector_focus(detector_slopes[te1_coordinate], maximum_abs_slope_us_per_mm)
+            from msplatform.components.multi_reflection_tof.workpoint_math import require_detector_focus
+
+            require_detector_focus(detector_slopes[te1_coordinate], maximum_abs_slope_us_per_mm)
             detector_publications.append(te1_coordinate)
             return saved.focus_detector(self.design, start)
 

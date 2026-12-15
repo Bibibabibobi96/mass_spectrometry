@@ -1669,10 +1669,11 @@ def _hold_spent_prism_trial(held, store, attempt, *, drift, drift_result, trace_
 
 def reuse_measured_prism_transport(store, first, selection, *, request_run_id, **inputs):
     """Reopen an authored measured P2 without starting any process or granting qualification."""
+    from msplatform.components.multi_reflection_tof.workpoint_math import prism_fit_angle_degrees, prism_target_tangent_ratio
     from msplatform.applications.mr_condition_sources import enter_native_stage
     from msplatform.applications.mr_operating_point import (
-        Step, _hold_workpoint_result, _prism_fit_angle_degrees, hold_first_prism_trajectory,
-        hold_published_workpoint, measured_prism_producer, prism_target_tangent_ratio, publish_second_prism_workpoint,
+        Step, _hold_workpoint_result, hold_first_prism_trajectory,
+        hold_published_workpoint, measured_prism_producer, publish_second_prism_workpoint,
     )
     from msplatform.components.multi_reflection_tof.prism_handoff import audit_two_prism_voltage_definition
     from msplatform.inputs.mr_physical_model import read_current_physical_model
@@ -1699,7 +1700,7 @@ def reuse_measured_prism_transport(store, first, selection, *, request_run_id, *
         definition = audit_two_prism_voltage_definition(model)
         return publish_second_prism_workpoint(store, saved, trajectory_reference=reference,
             targets={"positive_mirror_turn_y_mm": definition["target_project_y_mm"],
-                     "signed_low_field_angle_degrees": _prism_fit_angle_degrees(prism_target_tangent_ratio(drift_result))},
+                     "signed_low_field_angle_degrees": prism_fit_angle_degrees(prism_target_tangent_ratio(drift_result))},
             tolerances=None, request_run_id=request_run_id)
 
 
@@ -1712,10 +1713,10 @@ def fit_prism_transport(
 ):
     """Replay the saved trial prefix, then fit and publish the measured P1/P2 result."""
     import numpy as np
+    from msplatform.components.multi_reflection_tof.workpoint_math import prism_fit_angle_degrees, prism_target_tangent_ratio
     from msplatform.applications.mr_operating_point import (
         Step, _hold_workpoint_result, hold_first_prism_trajectory, hold_published_workpoint,
-        prism_target_tangent_ratio, publish_second_prism_workpoint, second_prism_seed,
-        _prism_fit_angle_degrees,
+        publish_second_prism_workpoint, second_prism_seed,
     )
     from msplatform.components.multi_reflection_tof.prism_handoff import audit_two_prism_voltage_definition
     from msplatform.components.multi_reflection_tof.two_prism_transport import two_prism_initial_search_bounds
@@ -1884,7 +1885,7 @@ def fit_prism_transport(
                 else:
                     recovered_count += 1
 
-        targets = np.array([definition['target_project_y_mm'], _prism_fit_angle_degrees(tangent_ratio)])
+        targets = np.array([definition['target_project_y_mm'], prism_fit_angle_degrees(tangent_ratio)])
         tolerances = None if measured_only else np.array(limits)
         profile = model['downstream_fixed_grid_workpoint_profile']
         scales = np.array([profile['position_residual_scale_mm'], profile['angle_residual_scale_degrees']])
@@ -1947,7 +1948,7 @@ def fit_prism_transport(
                     raise ValueError('MR prism trial observation belongs to a different voltage pair')
                 measured = trial['observation']
                 observed = np.array([measured['positive_mirror_turn_y_mm'],
-                                     _prism_fit_angle_degrees(measured['tangent_ratio_vy_over_vz'])])
+                                     prism_fit_angle_degrees(measured['tangent_ratio_vy_over_vz'])])
                 if not np.isfinite(observed).all():
                     raise ValueError('MR prism fitting requires a finite turn and positive signed direction')
                 trials[pair] = trial, observed
@@ -2518,8 +2519,9 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
 def _continue_operating_point(request, *, artifact_store, context, source_revision, request_run_id, stamp, resume,
                               stop_after=None):
     """Consume the frozen scientific and engineering inputs for remaining stages."""
+    from msplatform.components.multi_reflection_tof.workpoint_math import require_detector_focus
     from msplatform.applications.mr_operating_point import (
-        Design, Step, _require_detector_focus, detector_request_step, fit_stripe_workpoint, hold_published_workpoint,
+        Design, Step, detector_request_step, fit_stripe_workpoint, hold_published_workpoint,
         measure_detector_focus,
         publish_detector_workpoint, publish_drift_period_workpoint, publish_oa_focus_workpoint,
         publish_sampled_mirror_workpoint, solve_operating_point,
@@ -2662,7 +2664,7 @@ def _continue_operating_point(request, *, artifact_store, context, source_revisi
             if measurement and incident_offset is None:
                 raise ValueError("TE1 requires an explicit incident_plane_offset_mm in the verified vacuum gap")
             if not measurement:
-                _require_detector_focus(0., limit)  # Validate the authored limit before any trial.
+                require_detector_focus(0., limit)  # Validate the authored limit before any trial.
             with (hold(start.previous_run_id) as second, hold(second.previous_run_id) as first,
                   hold(first.previous_run_id) as drift, transport_inputs(drift, first=first) as inputs):
                 record = load_json_object(store.inspect_run(drift.run_id) / "drift_period.json")
@@ -2708,7 +2710,7 @@ def _continue_operating_point(request, *, artifact_store, context, source_revisi
                                 raise ValueError("detector TE1 root does not give a new coordinate within one fine step")
                 if limit is not None:
                     try:
-                        _require_detector_focus(measured[slope_key], limit)
+                        require_detector_focus(measured[slope_key], limit)
                     except ValueError as failure:
                         failure.add_note(f"TE1 trials {ordinal}/{maximum_trials}; last coordinate {coordinate}")
                         raise

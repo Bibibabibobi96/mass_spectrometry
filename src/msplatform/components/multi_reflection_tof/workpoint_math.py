@@ -537,3 +537,25 @@ def derive_mirror_te1_voltage_delta(
     if delta[int(np.argmax(np.abs(delta / np.asarray(base[1:]))))] > 0.0:
         delta *= -1.0
     return delta.tolist()
+
+
+def prism_target_tangent_ratio(drift_result: dict) -> float:
+    """Read the nominal direction derived by the same drift/Stripe calculation."""
+    ratio = drift_result.get("target_tangent_ratio_vy_over_vz")
+    if type(ratio) not in (int, float) or not math.isfinite(ratio) or ratio <= 0:
+        raise ValueError("saved drift workpoint lacks its positive Mirror-Stripe target direction")
+    return ratio
+
+
+def require_detector_focus(slope, limit):
+    if type(limit) not in (int, float) or not math.isfinite(limit) or limit <= 0.:
+        raise ValueError("detector focus requires a positive declared slope limit")
+    if not math.isfinite(slope) or abs(slope) > limit:
+        raise ValueError(f"measured detector slope exceeds the declared focus limit: {slope} us/mm, limit {limit} us/mm")
+
+
+def prism_fit_angle_degrees(tangent_ratio):
+    if (type(tangent_ratio) not in (int, float) or not math.isfinite(tangent_ratio)
+            or tangent_ratio <= 0):
+        raise ValueError("fitted prism trajectory requires a positive signed direction")
+    return math.degrees(math.atan(tangent_ratio))
