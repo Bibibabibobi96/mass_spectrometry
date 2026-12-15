@@ -56,9 +56,18 @@ def require_same_standalone_sampled_field(expected, gem_paths, *, producer_manif
     # or references whose file contents are absent from this solve contract.
     primitives = {'pa_define', 'planar', 'x', 'electrostatic', 'surface', 'fractional', 'locate',
                   'e', 'box3d', 'extrude_yz', 'polyline', 'notin', 'notin_inside', 'notin_inside_or_on'}
-    completed = set()
+    # One topological pass regardless of depth. Siblings share the parent
+    # seal check, but every edge must identify its own immediate parent.
+    completed = {}
+    checked_parents = set()
+    outputs = set()
     for label in order:
         level = levels[label]
+        member = Path(gem_paths[label])
+        if (member.anchor or '..' in member.parts or member.suffix != '.gem'
+                or member.as_posix().casefold() in outputs):
+            raise ValueError('Sampled field requires distinct relative GEM paths')
+        outputs.add(member.as_posix().casefold())
         actual = read_input(label + '_plan')
         if solve_grid(actual) != solve_grid(level):
             raise ValueError('Sampled field solve grid or Refine differs: ' + label)
@@ -69,11 +78,12 @@ def require_same_standalone_sampled_field(expected, gem_paths, *, producer_manif
         else:
             if parent not in completed or 'crop' in levels[parent]:
                 raise ValueError('Sampled field parent must be an earlier uncropped solve level: ' + label)
-            pa = (producer_manifest.parent / gem_paths[parent]).with_suffix('.pa')
+            pa = completed[parent]
             if actual.get('parent_manifest') != str(producer_manifest) or actual.get('parent_pa') != str(pa):
                 raise ValueError('Sampled field parent PA differs from its canonical earlier level: ' + label)
-            require_parent_pa(pa)
-        completed.add(label)
+            if parent not in checked_parents:
+                require_parent_pa(pa)
+                checked_parents.add(parent)
         gem = level['gem'].replace('\r\n', '\n')
         code = re.sub(r';[^\n]*', '', gem)
         tokens = set(re.findall(r'\b[a-zA-Z_]\w*\b', code.lower()))
@@ -82,6 +92,7 @@ def require_same_standalone_sampled_field(expected, gem_paths, *, producer_manif
         stored = hold_output(gem_paths[label]).read_bytes().decode('utf-8').replace('\r\n', '\n')
         if stored != gem:
             raise ValueError('Sampled field native geometry differs: ' + label)
+        completed[label] = (producer_manifest.parent / member).with_suffix('.pa')
     return authority
 
 

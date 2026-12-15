@@ -2205,7 +2205,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                     submit(malformed)
                 with self.assertRaisesRegex(RuntimeError, "stopped before native transport"):
                     submit(author(target))
-                cold = ArtifactStore(store.root, create=False)
+                self.assertTrue((store.root / "catalog.sqlite").is_file())
+                cold = ArtifactStore(store.root)
                 with self.assertRaisesRegex(RuntimeError, "stopped before native transport"):
                     submit(author(target), cold)
                 ready_drift, = (row for row in cold.list_runs(scope="mrtof")
@@ -2234,7 +2235,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                     path.write_bytes(bytes([identity[0] ^ 1]) + identity[1:])
                     try:
                         with self.assertRaisesRegex((OSError, ValueError), "integrity|modified|sha256|SHA"):
-                            submit(author(target), ArtifactStore(store.root, create=False))
+                            submit(author(target), ArtifactStore(store.root))
                     finally:
                         path.write_bytes(identity)
 

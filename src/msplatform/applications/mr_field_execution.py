@@ -708,7 +708,7 @@ def _hold_registered_transport_field(held, store, *, request):
 
 def _hold_steady_prism_voltage_family(held, context, *, store, first, field_request, drive,
                                       oa_instance, oa_electrodes, focused_input_asset, seed, bounds,
-                                      profile, required_generation, stopped_source=None):
+                                      profile, required_generation, stopped_source=None, reuse_family=None):
     """Reuse the actual steady P1 field as the fixed conductor baseline."""
     from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
     from msplatform.applications.mr_condition_sources import enter_native_stage, registered_native_manifest_record
@@ -791,6 +791,7 @@ def _hold_steady_prism_voltage_family(held, context, *, store, first, field_requ
         boundary_policy=dict(parent='grounded_enclosure', local='x_mirror_five_faces', refine=plan['refine_options']),
         phase='steady', axis_ids=tuple(map(str, indices)), voltages=vectors, baseline=(base_record, baseline_rows),
         load_endpoints=load_endpoints, stage=stage, policy=policy, required_generation=required_generation,
+        reuse_family=reuse_family,
         **({'stopped_source': dict(stopped_source, endpoints=tuple(load_endpoints()))}
            if stopped_source is not None else {}))
     return bank, base_record, field, canonical, vectors
@@ -1688,7 +1689,7 @@ def fit_prism_transport(
     context, *, artifact_store, first_prism,
     turn_y_tolerance_mm=None, angle_tolerance_degrees=None,
     maximum_trials, approved_native=False, recorded_trials=(), historical_trials=(), spent_trials=(),
-    initial_voltages_v=None, stopped_regional_source=None,
+    initial_voltages_v=None, stopped_regional_source=None, reuse_family=None,
     continuation_run_id=None, continuation_stamp=None, **trace_inputs,
 ):
     """Replay the saved trial prefix, then fit and publish the measured P1/P2 result."""
@@ -1711,6 +1712,9 @@ def fit_prism_transport(
     if approved_native is not True:
         raise ValueError('MR prism fitting requires an explicitly approved native run')
     limits = (turn_y_tolerance_mm, angle_tolerance_degrees)
+    if reuse_family is not None and (stopped_regional_source is not None or 'drive' not in trace_inputs
+                                     or 'pulse' in trace_inputs['drive']):
+        raise ValueError('Pinned PA generation requires a steady transport without a pending build')
     measured_only = all(value is None for value in limits)
     if (type(maximum_trials) is not int or maximum_trials < 1
             or (not measured_only and any(type(value) not in (float, int) or not math.isfinite(value) or value <= 0
@@ -1881,6 +1885,7 @@ def fit_prism_transport(
                     oa_electrodes=trace_inputs['oa_electrodes'],
                     focused_input_asset=trace_inputs['focused_input_asset'], seed=seed, bounds=bounds,
                     profile=profile, required_generation=required_generation,
+                    **({'reuse_family': reuse_family} if reuse_family is not None else {}),
                     **({'stopped_source': stopped_regional_source} if stopped_regional_source is not None else {}))
             if required_generation is not None and retained_bank[0]['generation_sha256'] != required_generation:
                 raise ValueError('MR voltage family differs from its sealed recovery generation')
@@ -2692,6 +2697,8 @@ def _continue_operating_point(request, *, artifact_store, context, source_revisi
             from msplatform.applications.mr_operating_point import measured_prism_trial
 
             fit = dict(request.prism_fit or {})
+            if 'reuse_family' in fit and not isinstance(fit['reuse_family'], Mapping):
+                raise ValueError('Regional PA reuse requires an explicit sealed generation')
             selection = measured_prism_trial(fit)
             with hold(start.previous_run_id) as drift, transport_inputs(drift, first=start) as inputs:
                 if selection is not None:
