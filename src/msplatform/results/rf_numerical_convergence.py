@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -219,56 +220,33 @@ def normalized_run_config(
     return canonicalize(normalized)
 
 
-def validate_source_numerics_authority(
+def _read_numerics_authority(
     solver: str,
-    manifest: dict[str, Any],
-    config: dict[str, Any],
+    sources: tuple[tuple[dict[str, Any], dict[str, Any]], ...],
     authority_path: Path,
-) -> None:
-    input_role = (
-        "comsol_solver_numerics"
-        if solver == "COMSOL"
-        else "numerical_contract"
-    )
-    record = manifest.get("inputs", {}).get(input_role)
-    if not isinstance(record, dict):
-        raise ValueError(f"{solver} solver-numerics input is missing")
-    authority_digest = sha256(authority_path)
-    if str(record["sha256"]).upper() != authority_digest:
-        raise ValueError(
-            f"{solver} solver-numerics input differs from workflow authority"
-        )
-    if solver == "COMSOL":
-        authority = json.loads(
-            authority_path.read_text(encoding="utf-8-sig")
-        )
-        provenance = config.get("provenance", {})
-        if (
-            authority.get("role")
-            != "rf_quadrupole_comsol_solver_numerics"
-            or config.get("solver_numerics_contract_id")
-            != authority.get("contract_id")
-            or config.get("solver_numerics_contract_logical_sha256")
-            != authority.get("logical_sha256")
-            or provenance.get("solver_numerics_sha256") != authority_digest
-        ):
-            raise ValueError(
-                "COMSOL solver-numerics authority identity differs"
-            )
-    else:
-        authority = json.loads(
-            authority_path.read_text(encoding="utf-8-sig")
-        )
-        provenance = config.get("provenance", {})
-        if (
-            authority.get("role")
-            != "rf_quadrupole_simion_solver_numerics"
-            or provenance.get("solver_numerics_contract_sha256")
-            != authority_digest
-        ):
-            raise ValueError(
-                "SIMION solver-numerics authority identity differs"
-            )
+) -> dict[str, Any]:
+    comsol = solver == "COMSOL"
+    input_role = "comsol_solver_numerics" if comsol else "numerical_contract"
+    provenance_key = "solver_numerics_sha256" if comsol else "solver_numerics_contract_sha256"
+    authority = None
+    for manifest, config in sources:
+        record = manifest.get("inputs", {}).get(input_role)
+        if not isinstance(record, dict):
+            raise ValueError(f"{solver} solver-numerics input is missing")
+        if authority is None:
+            # Hash exactly the bytes both source records and numerical selection consume.
+            payload = authority_path.read_bytes()
+            digest = hashlib.sha256(payload).hexdigest().upper()
+        if str(record["sha256"]).upper() != digest:
+            raise ValueError(f"{solver} solver-numerics input differs from workflow authority")
+        if authority is None:
+            authority = json.loads(payload.decode("utf-8-sig"))
+        if (authority.get("role") != f"rf_quadrupole_{solver.lower()}_solver_numerics"
+                or (comsol and (config.get("solver_numerics_contract_id") != authority.get("contract_id")
+                               or config.get("solver_numerics_contract_logical_sha256") != authority.get("logical_sha256")))
+                or config.get("provenance", {}).get(provenance_key) != digest):
+            raise ValueError(f"{solver} solver-numerics authority identity differs")
+    return authority
 
 
 def validate_derived_numerical_identity(
@@ -336,25 +314,17 @@ def solver_from_role(role: str) -> str:
     return roles[role]
 
 
-def numerical_pair(
+def _numerical_pair(
     solver: str,
     matrix: dict[str, Any],
     contract: dict[str, Any],
-    simion_numerics_path: Path | None,
+    numerics: dict[str, Any],
 ) -> tuple[int, int]:
     if solver != "SIMION":
         return int(matrix["baseline_value"]), int(matrix["refined_value"])
     relative = contract.get("simion_solver_numerics_contract")
     if relative != "variants/quadrupole/config/simion_solver_numerics.json":
         raise ValueError("SIMION solver-numerics contract identity is missing")
-    numerics_path = simion_numerics_path
-    if numerics_path is None:
-        raise ValueError("SIMION solver-numerics authority is required")
-    if not numerics_path.is_file():
-        raise ValueError("SIMION solver-numerics contract is missing")
-    numerics = json.loads(numerics_path.read_text(encoding="utf-8-sig"))
-    if numerics.get("role") != "rf_quadrupole_simion_solver_numerics":
-        raise ValueError("SIMION solver-numerics contract role is invalid")
     baseline_key = matrix.get("baseline_value_source")
     values_key = matrix.get("comparison_values_source")
     baseline = int(numerics[baseline_key])
@@ -451,16 +421,11 @@ def read_comparison_inputs(baseline_manifest: Path, refined_manifest: Path, cont
     )
     if authority_path is None:
         raise ValueError(f"{solver} solver-numerics authority is required")
-    validate_source_numerics_authority(
-        solver, baseline_manifest, baseline_config, authority_path
-    )
-    validate_source_numerics_authority(
-        solver, refined_manifest, refined_config, authority_path
+    numerics = _read_numerics_authority(
+        solver, ((baseline_manifest, baseline_config), (refined_manifest, refined_config)), authority_path,
     )
     varied = matrix["varied_parameter"]
-    baseline_value, refined_value = numerical_pair(
-        solver, matrix, contract, args.simion_numerics
-    )
+    baseline_value, refined_value = _numerical_pair(solver, matrix, contract, numerics)
     if (
         baseline_config.get(varied) != baseline_value
         or refined_config.get(varied) != refined_value
