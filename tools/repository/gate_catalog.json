@@ -4821,6 +4821,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "tests/contracts/test_support/rf_ip_inert_field.py", "reason": "borrowed_rf_family_guard_fixture_changed"}],
+            "modules": ["tests/execution/test_rf_family_guard.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/execution/stage_policy.py", "reason": "stage_policy_authority_changed"}],
             "modules": ["tests/execution/test_stage_policy.py"],
             "dependency_profile": "locked"

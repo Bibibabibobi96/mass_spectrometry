@@ -435,6 +435,11 @@ class ChangedGateContractTests(unittest.TestCase):
                 fixture_install, = [row for row in request['stages'] if row['name'] == 'installed_distribution']
                 self.assertEqual(fixture_install['command'], install['command'])
                 self.assertEqual(fixture_install['reason'], 'distribution_acceptance_driver_changed')
+                if path.endswith('/rf_ip_inert_field.py'):
+                    self.assertEqual([contract_test_path(value) for row in request['stages']
+                        if row['name'].startswith('instrument_assembly')
+                        for value in _explicit_test_module_arguments(row['command'])],
+                        ['tests/execution/test_rf_family_guard.py'])
 
     def test_public_recorded_birth_selects_current_sources_and_installed_boundaries(self):
         # The sibling selector matrix checks the other three source paths independently.
