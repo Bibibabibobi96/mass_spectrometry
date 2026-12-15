@@ -148,6 +148,8 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                     self.assertNotEqual(failed.returncode, 0)
                     self.assertIn(message, failed.stderr)
                     self.assertNotIn("PROJECT_GATE=PASS", failed.stdout)
+                    if failed_stage == "gate_unittest":
+                        self.assertFalse(any(row[0] == "ruff" for row in self.calls()))
                 self.log.unlink()
                 rejected = self.run_gate(project, "-Level", "Candidate")
                 self.assertNotEqual(rejected.returncode, 0)
@@ -192,6 +194,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn("GATE_FIXTURE_EXIT=7", failed.stderr)
         self.assertNotIn("PROJECT_GATE=PASS", failed.stdout)
+        self.assertFalse(any(row[0] == "ruff" for row in self.calls()))
         self.log.unlink()
         rejected = self.run_gate(OA, "-Level", "Candidate")
         self.assertNotEqual(rejected.returncode, 0)
@@ -210,10 +213,14 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         self.assertIn(f"PROJECT_GATE=PASS PROJECT={project} LEVEL=Static", result.stdout)
         calls = [row for row in self.calls() if row[0] == "gate_unittest"]
         self.assertEqual(calls, [["gate_unittest", "discover", "-s", f"tests/components/{project}", "-p", "test_*.py"]])
-        self.log.unlink()
-        failed = self.run_gate(project, "-RuffHandledByParent", fail="gate_unittest")
-        self.assertNotEqual(failed.returncode, 0)
-        self.assertNotIn("PROJECT_GATE=PASS", failed.stdout)
+        for arguments in ((), ("-RuffHandledByParent",)):
+            with self.subTest(arguments=arguments):
+                self.log.unlink()
+                failed = self.run_gate(project, *arguments, fail="gate_unittest")
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertIn("GATE_FIXTURE_EXIT=7", failed.stderr)
+                self.assertNotIn("PROJECT_GATE=PASS", failed.stdout)
+                self.assertFalse(any(row[0] == "ruff" for row in self.calls()))
 
     def test_ip_catalog_command_runs_real_discovery_and_propagates_failure(self):
         support = REPO / "tools/repository/gate_catalog_support.ps1"
@@ -257,6 +264,8 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                 self.log.unlink(missing_ok=True)
                 direct = self.run_gate(project)
                 self.assertEqual(direct.returncode, 0, direct.stdout + direct.stderr)
+                self.assertEqual([row[1:] for row in self.calls() if row[0] == "gate_unittest"],
+                                 [["discover", "-s", f"tests/components/{project}", "-p", "test_*.py"]])
                 ruff = [row for row in self.calls() if row[0] == "ruff"]
                 expected_ruff = [f"src/msplatform/components/{project}"]
                 if project == RUFF_PROJECTS[0]:
@@ -289,28 +298,6 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                 failed = self.run_gate(project, fail="ruff")
                 self.assertNotEqual(failed.returncode, 0)
                 self.assertIn("Ruff checks failed", failed.stderr)
-
-    def test_all_four_wrappers_use_public_runner_and_propagate_exit_seven(self):
-        for project in (*RUFF_PROJECTS, OA):
-            with self.subTest(project=project):
-                self.log.unlink(missing_ok=True)
-                direct = self.run_gate(project)
-                self.assertEqual(direct.returncode, 0, direct.stdout+direct.stderr)
-                calls = [row for row in self.calls() if row[0] == "gate_unittest"]
-                self.assertEqual(len(calls), 1)
-                self.assertEqual(calls[0][1], "discover")
-                start = calls[0].index("-s")+1
-                expected = self.root/"tests/components"/project
-                if project == OA:
-                    expected = expected/"analysis"
-                selected = Path(calls[0][start])
-                self.assertEqual((selected if selected.is_absolute() else self.root/selected).resolve(), expected.resolve())
-                self.log.unlink()
-                failed = self.run_gate(project, fail="gate_unittest")
-                self.assertNotEqual(failed.returncode, 0)
-                self.assertIn("GATE_FIXTURE_EXIT=7", failed.stderr)
-                self.assertNotIn("PROJECT_GATE=PASS", failed.stdout)
-                self.assertFalse(any(row[0] == "ruff" for row in self.calls()))
 
     def test_mr_owner_contracts_default_skip_and_failure_preserve_real_preflight(self):
         direct = self.run_gate(MR, "-PreflightOnly")
