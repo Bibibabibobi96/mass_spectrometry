@@ -249,7 +249,7 @@ def run_focus_controller(session, *, operation_id: str, plan: dict, resources: d
         exporter_sha256=file_sha256(resources['exporter']), verifier_sha256=file_sha256(resources['verifier'])))
     store, lifetime = scope['store'], scope['lifetime']
     cache_key = 'simion-focus-controller-v1:' + key
-    candidate = lifetime.enter_context(store.claim_key(cache_key))
+    candidate = lifetime.enter_context(store.claim_or_produce(cache_key))
     token = None
     if candidate:
         asset_id, asset_dir = candidate
@@ -268,6 +268,8 @@ def run_focus_controller(session, *, operation_id: str, plan: dict, resources: d
             hit = False
     else:
         hit = False
+    if candidate is not None and not hit:
+        raise ValueError('Sealed PA identity or verification evidence differs')
     disposition = 'hit' if hit else 'miss'
     logs = session.log_dir/operation_id
     scratch = logs/'native'
@@ -354,7 +356,7 @@ def materialize_focus_runtime(session, *, asset_id: str, plan: dict, resources: 
     key=canonical_json_sha256(dict(schema_version=1,science=science,
         exporter_sha256=file_sha256(resources['exporter']),verifier_sha256=file_sha256(resources['verifier'])))
     with ExitStack() as stack:
-        verified=stack.enter_context(store.claim_key('simion-focus-controller-v1:'+key))
+        verified=stack.enter_context(store.claim_key('simion-focus-controller-v1:'+key, strict=True))
         if verified is None or verified[0]!=asset_id:
             raise ValueError('focus runtime asset is not the verified scientific cache identity')
         token,asset=stack.enter_context(store.claim_token(asset_id))

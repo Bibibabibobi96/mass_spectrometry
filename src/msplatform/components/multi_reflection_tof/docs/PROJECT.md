@@ -1083,6 +1083,16 @@ and sampling independently of OA birth identity or operating-point run ID.
 Mirror/Drift/TE1 preserve the producer's lineage; a later transport keeps the
 current OA births and uses its own flight field rather than the diagnostic basis.
 
+The Windows measurement run on `d72cc0cf2` used one new request
+(`276aa64e523cfdf48f369928cc1e0f67`) with the sealed OA source and mirror samples.
+It stopped after drift for field admission, then continued automatically through P1,
+P2, Stripe and TE1. Each transport used one Fly and no Refine. The three initial
+states, instrument clock and collision carrier were identical across transports.
+The P2 point is measurement-only. TE1 at coordinate zero records three arrivals
+at the incident plane 0.5 mm before the detector, without asserting detector
+contact or optical qualification. Reopening by request ID and by the original
+author returned `d4238d1319464089b5e7b3dab014b4d1` with no new runs or assets.
+
 ### Installed neutral MR assembly interface
 
 The complete resolved MR entry-face/electrode publisher is owned by

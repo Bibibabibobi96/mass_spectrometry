@@ -229,7 +229,7 @@ def _run_store_member(session, *, operation_id, parameters, limits):
     parent_claim_id = None
     if parent is not None:
         verify_record('Store parent member', parent['record'])
-        selected_parent = lifetime.enter_context(store.claim_key('simion-pa-member-v2:' + parent['cache_key']))
+        selected_parent = lifetime.enter_context(store.claim_key('simion-pa-member-v2:' + parent['cache_key'], strict=True))
         if selected_parent is None or Path(parent['record']['path']).resolve().parent != selected_parent[1].resolve():
             raise ValueError('Store parent member is not the protected published asset')
         parent_claim_id, parent_path = lifetime.enter_context(store.claim_token(selected_parent[0]))
@@ -258,7 +258,7 @@ def _run_store_member(session, *, operation_id, parameters, limits):
         raise ValueError('Store member native identity differs')
     audit_id = audit_input_identity(_audit_plan(parameters['field_plan'], parameters['domain_id'],
                                                   parameters['member_id'], identity, native_plan))
-    hit = lifetime.enter_context(store.claim_key(store_key))
+    hit = lifetime.enter_context(store.claim_or_produce(store_key))
     claim_id = None
     if hit is not None:
         asset_id, asset_path = hit
@@ -269,6 +269,8 @@ def _run_store_member(session, *, operation_id, parameters, limits):
                                       verifier=resources['verifier'], audit_identity=audit_id, raw_identity=raw_identity)
     else:
         payload = None
+    if hit is not None and payload is None:
+        raise ValueError('Sealed field member lacks matching native verification')
     disposition = 'hit' if payload is not None else 'miss'
     receipt = session.declare_file(session.result_dir/(operation_id+'.json'), 'required_evidence')
     request_path = session.declare_file(session.input_dir/(operation_id+'.json'), 'required_evidence')

@@ -2138,25 +2138,25 @@ def _hold_focused_mirror_request(store, oa, *, controls, x_grid, z_grid):
                           diagnostic_ground_oa_detector=True)
             source.update({role: file_record(inputs / (role + '.json')) for role in MIRROR_GEOMETRY_INPUTS})
             key = 'mr-focused-response:' + canonical_json_sha256([oa.run_id, source, x_grid, z_grid])
-            with store.claim_key(key) as cached:
+            with store.claim_or_produce(key) as cached:
                 if cached is not None:
                     asset, root = cached
                     yield asset, MirrorResponseBasisRequest(root / 'request.json', root / 'sampling_plan.json')
                     return
-            with store.inplace_asset('conditions', key) as (asset, root, _, seal):
-                assembly_path = root / 'composition_plan.json'
-                request_path = root / 'request.json'
-                sampling_path = root / 'sampling_plan.json'
-                write_json_atomic(assembly_path, composition)
-                write_json_atomic(request_path, dict(source, composition_plan=file_record(assembly_path)))
-                try:
-                    plan = plan_focused_mirror_sampling(request_path, x_grid=x_grid, z_grid=z_grid)
-                except (OSError, ValueError) as failure:
-                    seal(failure_reason=str(failure))
-                    raise
-                write_json_atomic(sampling_path, plan)
-                seal()
-                yield asset, MirrorResponseBasisRequest(request_path, sampling_path)
+                with store.inplace_asset('conditions', key) as (asset, root, _, seal):
+                    assembly_path = root / 'composition_plan.json'
+                    request_path = root / 'request.json'
+                    sampling_path = root / 'sampling_plan.json'
+                    write_json_atomic(assembly_path, composition)
+                    write_json_atomic(request_path, dict(source, composition_plan=file_record(assembly_path)))
+                    try:
+                        plan = plan_focused_mirror_sampling(request_path, x_grid=x_grid, z_grid=z_grid)
+                    except (OSError, ValueError) as failure:
+                        seal(failure_reason=str(failure))
+                        raise
+                    write_json_atomic(sampling_path, plan)
+                    seal()
+                    yield asset, MirrorResponseBasisRequest(request_path, sampling_path)
 
 
 def run_focused_mirror_response(store, oa, *, context, controls, x_grid, z_grid, committed_new_bytes,

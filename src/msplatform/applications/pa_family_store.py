@@ -224,9 +224,9 @@ def _store_asset_generation(directory: Path) -> Path:
     return nested if nested.is_dir() else directory
 
 def probe_store_pa_family_cache(store, identity: Mapping[str, Any], filenames: Sequence[str]) -> _records.CacheProbe:
-    """Probe only ready Store assets; a missing or modified asset is a cache miss."""
+    """Probe only ready Store assets; only an absent key is a cache miss."""
     key = _identity.canonical_pa_family_cache_key(identity)
-    with store.claim_key(_records.pa_family_store_key(identity, filenames)) as selected:
+    with store.claim_key(_records.pa_family_store_key(identity, filenames), strict=True) as selected:
         if selected is None:
             return _records.CacheProbe(_records.CacheDisposition.MISS, key, detail='no intact Store asset')
         _asset_id, asset_directory = selected
@@ -257,7 +257,7 @@ def publish_store_pa_family_cache(store, identity: Mapping[str, Any], source_dir
     existing = probe_store_pa_family_cache(store, identity, filenames)
     if existing.disposition is _records.CacheDisposition.HIT:
         manifest = _records.validate_store_pa_family_cache(existing.generation_directory, identity=identity, expected_filenames=filenames)
-        with store.claim_key(manifest['store_key']) as selected:
+        with store.claim_key(manifest['store_key'], strict=True) as selected:
             if selected is None or _store_asset_generation(selected[1]) != existing.generation_directory:
                 raise _identity.PAFamilyCacheError('Store PA cache changed during publication reuse')
             asset_id = selected[0]
@@ -291,7 +291,7 @@ def publish_store_pa_family_cache(store, identity: Mapping[str, Any], source_dir
 
 def materialize_store_pa_family_cache(store, identity: Mapping[str, Any], filenames: Sequence[str], destination: str | Path) -> _records.MaterializedFamily:
     """Copy the selected exact members while a Store claim prevents collection."""
-    with store.claim_key(_records.pa_family_store_key(identity, filenames)) as selected:
+    with store.claim_key(_records.pa_family_store_key(identity, filenames), strict=True) as selected:
         if selected is None:
             raise _identity.PAFamilyCacheError('Store PA family is missing or modified')
         _asset_id, asset_directory = selected
@@ -1409,7 +1409,7 @@ def compose_operating_pa_group(members: Sequence[Mapping[str, object]], *, pa_fo
             for source, bound in zip(member['responses'], description['responses'], strict=True):
                 source_guards.enter_context(guarded_file_identity(Path(source['path']),
                     expected_bytes=bound['content']['bytes'], expected_sha256=bound['content']['sha256']))
-        candidate = lifetime.enter_context(store.claim_key('simion-operating-group-v2:' + key))
+        candidate = lifetime.enter_context(store.claim_or_produce('simion-operating-group-v2:' + key))
         if candidate is not None:
             asset_id, directory = candidate
             metadata = directory/'operating_identity.json'
@@ -1418,13 +1418,14 @@ def compose_operating_pa_group(members: Sequence[Mapping[str, object]], *, pa_fo
                 valid = valid and all((directory/name).is_file() for name in _identity._filenames(identity))
             except (OSError, ValueError):
                 valid = False
-            if valid:
-                token, protected = lifetime.enter_context(store.claim_token(asset_id))
-                if protected != directory:
-                    raise ValueError('operating PA Store claim differs')
-                scope['produced'].append(asset_id)
-                return dict(cache_key=key, cache_disposition='hit', asset_id=asset_id,
-                            claim_id=token, directory=str(directory), identity=identity)
+            if not valid:
+                raise ValueError('Sealed operating PA identity or members differ')
+            token, protected = lifetime.enter_context(store.claim_token(asset_id))
+            if protected != directory:
+                raise ValueError('operating PA Store claim differs')
+            scope['produced'].append(asset_id)
+            return dict(cache_key=key, cache_disposition='hit', asset_id=asset_id,
+                        claim_id=token, directory=str(directory), identity=identity)
         work = store.new_work()
         try:
             for member in members:

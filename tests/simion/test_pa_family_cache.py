@@ -314,10 +314,15 @@ class StorePAFamilyCacheTests(unittest.TestCase):
         made = []
         real_probe = store_owner.probe_store_pa_family_cache
 
+        from msplatform.adapters.simion.resources import native_resource_path
+        verifier_name = 'verify_regional_fast_adjust_family.lua'
+        current = file_sha256(native_resource_path(verifier_name))
+
         def cache(store, current, filenames):
             self.assertEqual(set(filenames), set(names))
             evidence = self._evidence(names)
             witness = json.loads(evidence.read_bytes())
+            witness['verifier_sha256'] = file_sha256(native_resource_path(verifier_name))
             witness['cache_key'] = canonical_pa_family_cache_key(current)
             evidence.write_text(json.dumps(witness), encoding='utf-8')
             with patch.object(store_owner, 'probe_store_pa_family_cache', real_probe):
@@ -360,27 +365,38 @@ class StorePAFamilyCacheTests(unittest.TestCase):
                         pinned(dict(pin, generation_sha256='0'*64))
                     with self.assertRaises(ValueError):
                         pinned({})
-                from msplatform.adapters.simion.pa_identity import require_regional_field_match
+                upgraded = self.root / 'stricter.lua'
+                upgraded.write_text('-- stricter verifier', encoding='utf-8')
+                with patch('msplatform.adapters.simion.resources.native_resource_path',
+                           side_effect=lambda name: upgraded if name == verifier_name else native_resource_path(name)), patch.object(
+                               store_owner, 'probe_store_pa_family_cache', real_probe):
+                    for selection in (None, pin):
+                        with self.subTest(selection=selection), self.assertRaisesRegex(ValueError, 'independent reopen'):
+                            pinned(selection)
+                from msplatform.adapters.simion.pa_identity import require_regional_field_match, require_regional_reopen
                 sealed = made[0].manifest['identity']
                 builders = sealed['builder_identity']
                 script = 'assemble_native_fast_adjust_family.lua'
                 for name in builders:
                     changed = dict(builders, **{name: 'F'*64})
                     with self.subTest(name=name), self.assertRaises(ValueError):
-                        require_regional_field_match(sealed, dict(sealed, builder_identity=changed),
-                                                     verifier_sha256=changed[script])
+                        require_regional_field_match(sealed, dict(sealed, builder_identity=changed))
                 legacy = dict(builders, **{
                     script: 'CAD1261472DD0DF68757F0AE286F790295EA882BACC46F6596160BAE124D4E83',
                     'native_pa_stages.py': '4C5656959EA2249D39909BB41915A3FC87F6F097DEEA70A026BAF9110F5E0176',
                     'pa_family_store.py': '43ACF9E47FE4658783D5147B5574C0D1BE60C143AEAC67BDBC47D548E7DE9D3D'})
                 prior = dict(sealed, builder_identity=legacy)
                 verified = 'C76EA4AEF16456D18EE6B7BD529390CF277C98E81163C931728682A91B617268'
-                require_regional_field_match(prior, sealed, verifier_sha256=verified)
+                require_regional_field_match(prior, sealed)
+                require_regional_reopen(verified, current)
+                for stale in (verified, current, None):
+                    with self.assertRaisesRegex(ValueError, 'reopen'):
+                        require_regional_reopen(stale, file_sha256(upgraded))
                 mixed = dict(legacy, **{script: builders[script]})
                 with self.assertRaisesRegex(ValueError, 'generation'):
-                    require_regional_field_match(dict(prior, builder_identity=mixed), sealed, verifier_sha256=verified)
+                    require_regional_field_match(dict(prior, builder_identity=mixed), sealed)
                 with self.assertRaisesRegex(ValueError, 'reopen'):
-                    require_regional_field_match(prior, sealed, verifier_sha256=legacy[script])
+                    require_regional_reopen(legacy[script], current)
 
         # Between the first MISS and the native stage acquiring the builder,
         # another owner can publish the exact same current generation.
@@ -626,9 +642,9 @@ dofile(program)
         member = published.generation_directory / "field.pa"
         member.chmod(stat.S_IWRITE)
         member.write_bytes(b"XXXXX")
-        tampered = store_owner.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
-        self.assertEqual(tampered.disposition, CacheDisposition.MISS)
-        with self.assertRaises(PAFamilyCacheError):
+        with self.assertRaisesRegex(ValueError, "READY asset inventory"):
+            store_owner.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
+        with self.assertRaisesRegex(ValueError, "READY asset inventory"):
             store_owner.materialize_store_pa_family_cache(
                 self.store, identity(), ["field.pa"], self.root / "refused",
             )

@@ -214,7 +214,7 @@ class StoreFieldWorkerTests(unittest.TestCase):
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM reservations').fetchone()[0], 0)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM native_bindings WHERE state='active'").fetchone()[0], 0)
 
-    def test_miss_hit_missing_member_rebuilds_and_releases(self):
+    def test_miss_hit_missing_member_refuses_and_releases(self):
         with tempfile.TemporaryDirectory(prefix='store-pa-') as directory:
             root = Path(directory)
             assembly, numerics, _ = compiler_inputs(root/'author')
@@ -272,19 +272,26 @@ class StoreFieldWorkerTests(unittest.TestCase):
                        MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ, env), patch.object(RunSession, 'run_process', new=transport):
                 cases = [('carrier_off', 'miss', 3), ('rf_reference', 'miss', 3),
-                         ('carrier_off', 'hit', 0), ('carrier_off', 'miss', 3),
+                         ('carrier_off', 'hit', 0), ('carrier_off', 'refused', 0),
                          ('rf_reference', 'hit', 0), ('rf_reference', 'miss', 3)]
                 for i, (selected_member, disposition, native_count) in enumerate(cases):
                     selected['member'] = selected_member
                     if i == 5:
                         raw.write_bytes(b'INERT_CHANGED_GEOMETRY')
-                    result = owner.run_managed_stage(context, descriptor=dict(project='instrument_assembly',mode='field',software=[]),
-                        run_id=f'20261127_12000{i}__test__python__store-member', payload={},
-                        committed_new_bytes=32*1024*1024, commitment_inputs=[file_record(budget,'required_evidence')],
-                        retention=dict(policy_version=1, **{'class':'solver_review'}, reason='inert store member'),
-                        expected_operation_ids=['member'], operation_dependencies={}, action=action,
-                        action_record=file_record(Path(__file__),'required_evidence'), artifact_store=store,
-                        completion_api=lambda:SimpleNamespace(recoverable_batch_logs=lambda _root:set()))
+                    def run():
+                        return owner.run_managed_stage(context, descriptor=dict(project='instrument_assembly',mode='field',software=[]),
+                            run_id=f'20261127_12000{i}__test__python__store-member', payload={},
+                            committed_new_bytes=32*1024*1024, commitment_inputs=[file_record(budget,'required_evidence')],
+                            retention=dict(policy_version=1, **{'class':'solver_review'}, reason='inert store member'),
+                            expected_operation_ids=['member'], operation_dependencies={}, action=action,
+                            action_record=file_record(Path(__file__),'required_evidence'), artifact_store=store,
+                            completion_api=lambda:SimpleNamespace(recoverable_batch_logs=lambda _root:set()))
+                    if disposition == 'refused':
+                        with self.assertRaisesRegex(ValueError, "READY asset inventory"):
+                            run()
+                        self.assertEqual(len(reports), i)
+                        continue
+                    result = run()
                     self.assertEqual(result['status'], 'success')
                     self.assertEqual(reports[-1]['cache_disposition'], disposition)
                     self.assertEqual(reports[-1]['native_count'], native_count)

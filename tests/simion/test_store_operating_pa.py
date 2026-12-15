@@ -17,7 +17,7 @@ from msplatform.storage.store import ArtifactStore
 
 @unittest.skipUnless(os.name == 'nt', 'Windows OS file identity guard required')
 class StoreOperatingPATests(unittest.TestCase):
-    def test_composition_hit_missing_rebuild_and_bound_sources(self):
+    def test_composition_hit_missing_refusal_and_bound_sources(self):
         with tempfile.TemporaryDirectory(prefix='operating-store-') as directory:
             root = Path(directory)
             header = PaHeader(-2, 1, 100., 2, 2, 1, 0, .1, .1, .1)
@@ -44,23 +44,14 @@ class StoreOperatingPATests(unittest.TestCase):
             tampered = Path(first['directory'])/'one.pa'
             contents = tampered.read_bytes()
             tampered.write_bytes(contents[:-1] + bytes([contents[-1] ^ 1]))
-            with patch.object(standalone_pa_composition, 'compose_standalone_pa',
-                              wraps=standalone_pa_composition.compose_standalone_pa) as compose:
-                with standalone_native_store(store, task_key='composition-b', budget=1024*1024):
-                    rebuilt = compose_operating_pa_group(members, pa_format_version=2020, source_records=records)
-                    self.assertEqual(rebuilt['cache_disposition'], 'miss')
-                    self.assertEqual(compose.call_count, 1)
-                    self.assertNotEqual(first['asset_id'], rebuilt['asset_id'])
-                    (current_native_artifact_scope()['work_directory']/'summary.json').write_text('{}', encoding='utf8')
-            (Path(rebuilt['directory'])/'one.pa').unlink()
-            with patch.object(standalone_pa_composition, 'compose_standalone_pa',
-                              wraps=standalone_pa_composition.compose_standalone_pa) as compose:
-                with standalone_native_store(store, task_key='composition-missing', budget=1024*1024):
-                    missing = compose_operating_pa_group(members, pa_format_version=2020, source_records=records)
-                    self.assertEqual(missing['cache_disposition'], 'miss')
-                    self.assertEqual(compose.call_count, 1)
-                    self.assertNotEqual(rebuilt['asset_id'], missing['asset_id'])
-                    (current_native_artifact_scope()['work_directory']/'summary.json').write_text('{}', encoding='utf8')
+            for state in ('tampered','missing'):
+                if state == 'missing':
+                    tampered.unlink()
+                with patch.object(standalone_pa_composition, 'compose_standalone_pa') as compose:
+                    with self.assertRaisesRegex(ValueError, 'READY asset inventory'):
+                        with standalone_native_store(store, task_key='composition-'+state, budget=1024*1024):
+                            compose_operating_pa_group(members, pa_format_version=2020, source_records=records)
+                    compose.assert_not_called()
             self.assertEqual(before, (base.read_bytes(), response.read_bytes()))
             with standalone_native_store(store, task_key='composition-c', budget=1024*1024):
                 with self.assertRaisesRegex(ValueError, 'manifest-bound source records'):

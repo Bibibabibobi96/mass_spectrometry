@@ -8,7 +8,7 @@ from typing import Any, Mapping, Sequence
 from msplatform.io.manifest_records import file_record
 from msplatform.adapters.simion import pa_family_records as _records
 from msplatform.adapters.simion import coarse_raw_pa as _coarse_raw
-from msplatform.adapters.simion.pa_identity import PAFamilyCacheError, require_regional_field_match
+from msplatform.adapters.simion.pa_identity import PAFamilyCacheError, require_regional_field_match, require_regional_reopen
 from msplatform.applications import pa_family_store as _store
 from msplatform.applications import mr_geometry_admission
 
@@ -209,7 +209,7 @@ def run_store_corridor_action(*, store, kind: str, request_path: Path, workspace
             reuse_key = _records.pa_family_store_key(
                 frozen_identity, mr_corridor_identity.native_corridor_family_filenames(),
             )
-            if held.enter_context(store.claim_key(reuse_key)) is None:
+            if held.enter_context(store.claim_key(reuse_key, strict=True)) is None:
                 raise
         else:
             manifest_path = coarse_directory / _records.MANIFEST_NAME
@@ -277,7 +277,7 @@ def _resume_regional_fast_adjust_family(held, context, *, store, stopped_source,
     if (not isinstance(old_identity, Mapping) or not isinstance(old_identity.get('builder_identity'), Mapping)
             or stopped_source['original_builder_identity'] != old_identity['builder_identity']):
         raise PAFamilyCacheError('Stopped regional family lacks its original builder identity')
-    require_regional_field_match(old_identity, identity, verifier_sha256=verifier['sha256'])
+    require_regional_field_match(old_identity, identity)
     old_code = {}
     for record in origin.get('inputs', {}).values():
         if not isinstance(record, Mapping) or not isinstance(record.get('path'), str):
@@ -482,11 +482,10 @@ def hold_regional_fast_adjust_family(held, context, *, artifact_store, geometry_
     def consume(key, digest):
         asset, directory, generation = held.enter_context(_store.hold_store_pa_family_generation(
             store, key, digest, verify_payload=False))
-        if reuse_family is not None:
-            require_regional_field_match(generation['identity'], identity,
-                verifier_sha256=generation['verification'].get('verifier_sha256'))
-            if sorted(generation['filenames']) != sorted(names):
-                raise PAFamilyCacheError('Regional PA member set differs')
+        require_regional_field_match(generation['identity'], identity)
+        require_regional_reopen(generation['verification'].get('verifier_sha256'), verifier['sha256'])
+        if sorted(generation['filenames']) != sorted(names):
+            raise PAFamilyCacheError('Regional PA member set differs')
         records = _store.pa_family_file_records(directory, generation['files'], roles)
         return dict(asset_id=asset, cache_key=key, generation_sha256=digest, regions=tuple(dict(
             label=row['label'], scalar_pa=records[row['label'] + '.pa0'],

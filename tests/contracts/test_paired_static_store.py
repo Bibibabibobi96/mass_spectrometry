@@ -150,7 +150,7 @@ class PairedStaticStoreTests(unittest.TestCase):
             self.assertEqual(failed['status'], 'failed')
             self.assertEqual(failed['exception']['message'], 'actual native failure')
 
-    def test_miss_hit_and_missing_pa_rebuild_with_complete_sample(self):
+    def test_miss_hit_and_missing_pa_refusal_with_complete_sample(self):
         with tempfile.TemporaryDirectory(prefix='paired-store-') as directory:
             root=Path(directory);points=root/'points.csv'
             points.write_text('point_id,x_mm,y_mm,z_mm\n1,0,0,0\n2,1,0,0\n',encoding='utf8')
@@ -183,14 +183,21 @@ class PairedStaticStoreTests(unittest.TestCase):
             env=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
                      MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ,env),patch.object(RunSession,'run_process',new=transport):
-                for i,(disposition,count) in enumerate((('miss',4),('hit',1),('miss',4))):
-                    result=owner.run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='paired',software=[]),
-                        run_id=f'20261127_14000{i}__test__python__paired-store',payload={},committed_new_bytes=16*1024*1024,
-                        commitment_inputs=[file_record(budget,'required_evidence')],
-                        retention=dict(policy_version=1,**{'class':'solver_review'},reason='inert paired sample'),
-                        expected_operation_ids=['paired'],operation_dependencies={},action=action,
-                        action_record=file_record(Path(__file__),'required_evidence'),artifact_store=store,
-                        completion_api=lambda:SimpleNamespace(recoverable_batch_logs=lambda _root:set()))
+                for i,(disposition,count) in enumerate((('miss',4),('hit',1),('refused',0))):
+                    def run():
+                        return owner.run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='paired',software=[]),
+                            run_id=f'20261127_14000{i}__test__python__paired-store',payload={},committed_new_bytes=16*1024*1024,
+                            commitment_inputs=[file_record(budget,'required_evidence')],
+                            retention=dict(policy_version=1,**{'class':'solver_review'},reason='inert paired sample'),
+                            expected_operation_ids=['paired'],operation_dependencies={},action=action,
+                            action_record=file_record(Path(__file__),'required_evidence'),artifact_store=store,
+                            completion_api=lambda:SimpleNamespace(recoverable_batch_logs=lambda _root:set()))
+                    if disposition == 'refused':
+                        with self.assertRaisesRegex(ValueError, "READY asset inventory"):
+                            run()
+                        self.assertEqual(len(reports), 2)
+                        continue
+                    result = run()
                     self.assertEqual(result['status'],'success')
                     self.assertEqual((reports[-1]['cache_disposition'],reports[-1]['native_count']),(disposition,count))
                     self.assertTrue(Path(reports[-1]['sample_record']['path']).is_file())
