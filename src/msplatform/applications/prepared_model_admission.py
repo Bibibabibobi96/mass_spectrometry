@@ -154,10 +154,8 @@ def _compile_oa_mr_model(compiled: CompiledSimionGeometry, components: Mapping[s
     """Bind explicit OA waveform and MR physical voltages to three actual assets."""
     from msplatform.components.orthogonal_accelerator.drive import validate_oa_drive
 
-    if not isinstance(compiled, CompiledSimionGeometry):
-        raise TypeError('OA–MR requires compiled SIMION geometry')
     geo = compiled.frontend_geometry
-    if geo.get('role') != 'simion_oa_mr_complete_geometry' or dict(physics) != RF_PHYSICS:
+    if dict(physics) != RF_PHYSICS:
         raise ValueError('unsupported OA–MR geometry or physics')
     plan, oa, mr, _, poses = _admit_mr_model_assembly(compiled, components, expect_ip=False)
     for name in plan['scope']['instance_ids']:
@@ -188,10 +186,8 @@ def _compile_ip_mr_model(compiled: CompiledSimionGeometry, components: Mapping[s
     Grounded PA faces are the caller's requested common-domain policy. The
     three local geometry assets do not establish or realize a coupled field.
     """
-    if not isinstance(compiled, CompiledSimionGeometry):
-        raise TypeError('IP–MR requires compiled SIMION geometry')
     geo=compiled.frontend_geometry
-    if geo.get('role')!='simion_ip_mr_complete_geometry' or not isinstance(physics,Mapping) or dict(physics)!=RF_IP_PHYSICS:
+    if not isinstance(physics,Mapping) or dict(physics)!=RF_IP_PHYSICS:
         raise ValueError('IP–MR requires explicit requested grounded-face linear physics')
     plan, ip, mr, rf, poses = _admit_mr_model_assembly(compiled, components, expect_ip=True)
     selected = plan['scope']['instance_ids']
@@ -307,9 +303,9 @@ def _admit_split_model(compiled, components, *, drive, physics, split_facts):
 
 def compile_admitted_prepared_model(compiled, components_resolved, *, drive, physics, split_facts=None):
     """Compile the same model with its application-owned mechanical admission."""
-    if isinstance(compiled, CompiledSimionGeometry) and compiled.frontend_geometry.get('role') == 'simion_rf_ip_geometry':
-        return _compile_rf_ip_model(compiled, components_resolved, drive=drive, physics=physics)
     role = compiled.frontend_geometry.get('role') if isinstance(compiled, CompiledSimionGeometry) else None
+    if role == 'simion_rf_ip_geometry':
+        return _compile_rf_ip_model(compiled, components_resolved, drive=drive, physics=physics)
     if role == 'simion_split_oa_tof_geometry':
         return _admit_split_model(compiled, components_resolved, drive=drive, physics=physics, split_facts=split_facts)
     if role == 'simion_independent_rf_geometry':

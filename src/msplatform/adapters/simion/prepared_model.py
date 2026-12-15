@@ -257,9 +257,10 @@ def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved
                            canonical_plan=None, admitted_neutral_members=None, admit_schedule=None,
                            canonical_neutral_layout=None) -> CompiledPreparedModel:
     """Return a complete physical-drive snapshot, not a solved/published artifact."""
-    if compiled.frontend_geometry.get("role") == "simion_split_oa_tof_geometry":
+    role = compiled.frontend_geometry.get("role")
+    if role == "simion_split_oa_tof_geometry":
         raise ValueError("split prepared model requires application drive admission")
-    if compiled.frontend_geometry.get('role') in {'simion_neutral_world_collision_geometry',
+    if role in {'simion_neutral_world_collision_geometry',
                                                  'simion_neutral_multi_domain_collision_geometry'}:
         if canonical_neutral_layout is not None:
             if canonical_plan is not None or admitted_neutral_members is not None:
@@ -268,27 +269,12 @@ def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved
                 physics=physics, canonical_neutral_layout=canonical_neutral_layout, admit_schedule=admit_schedule)
         return _compile_static_raw_model(compiled, components_resolved, drive=drive, physics=physics,
             canonical_plan=canonical_plan, admitted_neutral_members=admitted_neutral_members, admit_schedule=admit_schedule)
-    if compiled.frontend_geometry.get('role') in {'simion_ip_mr_complete_geometry', 'simion_oa_mr_complete_geometry'}:
+    if role in {'simion_ip_mr_complete_geometry', 'simion_oa_mr_complete_geometry'}:
         raise ValueError('joint MR prepared model requires application admission')
-    if compiled.frontend_geometry.get('role') == 'simion_independent_rf_geometry':
-        raise ValueError('independent RF prepared model requires application drive admission')
-    if compiled.frontend_geometry.get('role') == 'simion_independent_oa_geometry':
-        raise ValueError('independent OA prepared model requires application drive admission')
+    if role in {'simion_independent_rf_geometry', 'simion_independent_oa_geometry'}:
+        component = 'RF' if role == 'simion_independent_rf_geometry' else 'OA'
+        raise ValueError(f'independent {component} prepared model requires application drive admission')
     raise ValueError('legacy composite prepared-model production is retired; use independent components')
-
-
-def _assemble_independent_model(compiled, components_resolved, *, drive, physics):
-    """Encode admitted scientific drive rows using the exact native target labels."""
-    mappings = compiled.frontend_geometry['electrode_bindings']
-    rows = [dict(instance_id=instance, electrode_group_id=group,
-            native_targets=[dict(domain=instance, electrode_id=mappings[instance][group])], **value)
-            for instance, groups in drive['groups'].items() for group, value in groups.items()]
-    document = dict(schema_version=1, role='compiled_prepared_simion_model',
-        field_status='not_solved', source_status='not_requested',
-        native_frame_id=compiled.frontend_geometry['composition_plan']['assembly_frame_id'],
-        geometry=asdict(compiled), components_resolved=copy.deepcopy(dict(components_resolved)),
-        drive=copy.deepcopy(dict(drive)), physics=copy.deepcopy(dict(physics)), native_drive_rows=rows)
-    return _seal_prepared_model(document)
 
 
 def compile_admitted_drive(compiled, components_resolved, *, drive, physics,
@@ -301,7 +287,11 @@ def compile_admitted_drive(compiled, components_resolved, *, drive, physics,
     if role in {'simion_independent_rf_geometry', 'simion_independent_oa_geometry'}:
         if split_domains is not None or split_rf is not None or native_instances is not None or mr_voltages is not None:
             raise ValueError('independent model received another native layout')
-        return _assemble_independent_model(compiled, components_resolved, drive=drive, physics=physics)
+        mappings = geometry['electrode_bindings']
+        rows = [dict(instance_id=instance, electrode_group_id=group,
+                    native_targets=[dict(domain=instance, electrode_id=mappings[instance][group])], **value)
+                for instance, groups in drive['groups'].items() for group, value in groups.items()]
+        return _seal_prepared_model(compiled, components_resolved, drive, physics, rows)
     if role == 'simion_split_oa_tof_geometry':
         if split_domains is None or split_rf is None or native_instances is not None or mr_voltages is not None:
             raise ValueError('split model needs its admitted native domains')
@@ -358,17 +348,16 @@ def compile_admitted_drive(compiled, components_resolved, *, drive, physics,
         raise ValueError('OA–MR native targets alias within an asset')
     if role == 'simion_ip_mr_complete_geometry' and (duplicate or any(type(eid) is not int or eid <= 0 for _, eid in targets)):
         raise ValueError('IP–MR native targets must be positive and distinct within each asset')
+    return _seal_prepared_model(compiled, components_resolved, drive, physics, native_rows)
+
+
+def _seal_prepared_model(compiled, components_resolved, drive, physics, rows) -> CompiledPreparedModel:
+    """Encode an admitted model using the existing canonical SIMION document."""
     document = dict(schema_version=1, role='compiled_prepared_simion_model',
         field_status='not_solved', source_status='not_requested',
-        native_frame_id=geometry['composition_plan']['assembly_frame_id'],
+        native_frame_id=compiled.frontend_geometry['composition_plan']['assembly_frame_id'],
         geometry=asdict(compiled), components_resolved=copy.deepcopy(dict(components_resolved)),
-        drive=copy.deepcopy(dict(drive)), physics=copy.deepcopy(dict(physics)),
-        native_drive_rows=copy.deepcopy(native_rows))
-    return _seal_prepared_model(document)
-
-
-def _seal_prepared_model(document: dict) -> CompiledPreparedModel:
-    """Encode an admitted model using the existing canonical SIMION document."""
+        drive=copy.deepcopy(dict(drive)), physics=copy.deepcopy(dict(physics)), native_drive_rows=rows)
     document = json.loads(json.dumps(document, sort_keys=True, allow_nan=False))
     document['model_identity_sha256'] = canonical_json_sha256(document).lower()
     return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(',', ':'), allow_nan=False))
