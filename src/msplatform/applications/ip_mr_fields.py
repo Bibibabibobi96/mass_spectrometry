@@ -230,8 +230,6 @@ def execute_ip_mr_sampled_fields(session, *, model_reference: Mapping[str, Any],
     policy_record, spec_record = prepared['policy_record'], prepared['spec_record']
     background_id = prepared['background_id']
 
-    for record in plan['immutable_input_records']:
-        verify_record('sampled field source before publication',dict(record))
     basis=owned(session.input_dir/'sampled_basis.json','required_evidence');basis.write_text(json.dumps(plan['binding'],allow_nan=False,indent=2)+'\n',encoding='utf8')
     basis_record=file_record(session.canonical_path(basis),'required_evidence');session.add_input('sampled_basis',basis_record)
     audit_path=owned(session.result_dir/'collision_audits.json','required_evidence');audit_path.parent.mkdir(parents=True,exist_ok=True)
