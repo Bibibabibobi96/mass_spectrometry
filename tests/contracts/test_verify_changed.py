@@ -2007,7 +2007,8 @@ $result|ConvertTo-Json -Compress
     def test_installed_mesh_resources_real_plan_selects_exact_owner_modules(self) -> None:
         base = 'src/msplatform/adapters/comsol/matlab/'
         names = ('configure_comsol_mesh.m', 'add_comsol_size_feature.m', 'read_comsol_mesh_size_controls.m')
-        self.prepare_path_plans([base + name for name in names])
+        frozen = 'src/msplatform/execution/resources/frozen_python_package.ps1'
+        self.prepare_path_plans([*(base + name for name in names), frozen])
         for name in names:
             with self.subTest(name=name):
                 request, _ = self.plan('-ChangedPath', base + name)
@@ -2043,6 +2044,17 @@ $result|ConvertTo-Json -Compress
                 for stage in ('rf_multipole_domain_tests','rf_multipole_hexapole_static','rf_multipole_octupole_static',
                               'transverse_helical_filament_wehnelt_electron_gun_static','apertured_tube_electron_impact_ion_source_static'):
                     self.assertFalse(rows_for(stage), stage)
+
+        # The frozen executor is a separate source input, not a MATLAB helper.
+        request, _ = self.plan('-ChangedPath', frozen)
+        oa_stage = 'orthogonal_accelerator__single_reflection_tof_static'
+        oa_modules = [value for row in request['stages'] if row['selected'] and
+                      (row['name'] == oa_stage or row['name'].startswith(oa_stage + '__tests_'))
+                      for value in row['command']['parameters'].get('SelectedTestModules', [])]
+        required = {'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.' + name
+                    for name in ('test_two_zone_comsol_calculation', 'test_managed_oa_pa')}
+        self.assertTrue(required <= set(oa_modules), oa_modules)
+        self.assertEqual(len(oa_modules), len(set(oa_modules)))
 
     def test_runtime_dependency_paths_select_the_real_integration_plan(self) -> None:
         # These newly consumed geometry/export paths previously escaped L1 routing.
@@ -2550,10 +2562,10 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             "orthogonal_accelerator__single_reflection_tof_static": [single + "test_managed_oa_pa"],
         }
 
-        def selected_modules(request, owner):
+        def selected_modules(request, owner, parameters=("SelectedTestModules", "ChangedTestModules")):
             return [module for row in request["stages"] if row["selected"] and
                     (row["name"] == owner or row["name"].startswith(owner + "__tests_"))
-                    for parameter in ("SelectedTestModules", "ChangedTestModules")
+                    for parameter in parameters
                     for module in row["command"].get("parameters", {}).get(parameter, [])]
 
         for filename in ("__init__.py", "source_copy.py"):
@@ -2563,6 +2575,9 @@ exit ([int]$env:CI_FIXTURE_EXIT)
                     if filename == "source_copy.py" and owner == "instrument_assembly":
                         modules = ["tests.execution.test_dependencies"]
                     self.assertCountEqual(selected_modules(request, owner), modules, owner)
+                if filename == "source_copy.py":
+                    oa = "orthogonal_accelerator__single_reflection_tof_static"
+                    self.assertEqual(selected_modules(request, oa, ("SelectedTestModules",)), expected[oa])
                 ip = next(row for row in request["stages"] if row["name"] == "ion_processor_static")
                 self.assertTrue(ip["selected"])
                 self.assertEqual(ip["command"]["arguments"][2:],

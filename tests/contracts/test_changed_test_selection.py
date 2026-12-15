@@ -2023,54 +2023,6 @@ $results|ConvertTo-Json -Depth 8 -Compress
                 self.assertEqual(row["Modules"], [expected])
                 self.assertFalse(row["CompleteOwner"])
 
-    def test_oa_dependencies_select_current_consumers_in_real_plans(self) -> None:
-        cases = {
-            'src/msplatform/execution/resources/frozen_python_package.ps1': {
-                'test_two_zone_comsol_calculation', 'test_managed_oa_pa'},
-            'tests/contracts/test_support/source_copy.py': {'test_managed_oa_pa'},
-            'src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m': {
-                'test_two_zone_comsol_calculation', 'test_paired_accelerator_field_adapters'},
-        }
-        paths = tuple(cases)
-        prefix = 'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.'
-        with tempfile.TemporaryDirectory(prefix='candidate_split_plans_') as directory:
-            # Each request is still the real public PlanOnly entry with a distinct
-            # output; script invocations have independent PowerShell script scope.
-            requests = [Path(directory) / f'plan-{index}.json' for index in range(len(paths))]
-            calls = []
-            for index, (path, request) in enumerate(zip(paths, requests, strict=True)):
-                command = ("& " + powershell_literal(REPO_ROOT / 'tools/repository/verify.ps1') +
-                           " -PythonExe " + powershell_literal(sys.executable) +
-                           " -PlanOnly -InternalRequestPath " + powershell_literal(request) +
-                           " -ChangedPath @(" + powershell_literal(path) + ")")
-                calls.append("try { " +
-                             "$global:LASTEXITCODE=0; " +
-                             "if ($null -eq $initialPython) { Remove-Item Env:SIMULATION_PYTHON_EXE -ErrorAction SilentlyContinue } " +
-                             "else { $env:SIMULATION_PYTHON_EXE=$initialPython }; " + command + " | Out-Null; " +
-                             "if ($global:LASTEXITCODE -ne 0) { throw ('planner returned nonzero exit code: ' + $global:LASTEXITCODE) }; " +
-                             "if (-not (Test-Path -LiteralPath " + powershell_literal(request) + ")) " +
-                             "{ throw 'planner did not write the request' }; " +
-                             "$cases += @{index=" + str(index) + "; error=$null} } " +
-                             "catch { $cases += @{index=" + str(index) + "; error=$_.ToString()} }")
-            script = "$ErrorActionPreference='Stop'; $initialPython=[Environment]::GetEnvironmentVariable('SIMULATION_PYTHON_EXE','Process'); $cases=@(); " + '; '.join(calls) + "; ConvertTo-Json -InputObject @($cases) -Depth 5 -Compress"
-            result = subprocess.run(['pwsh', '-NoProfile', '-Command', script], cwd=REPO_ROOT,
-                                    capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=240)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            outcomes = json.loads(result.stdout)
-            self.assertEqual([case['index'] for case in outcomes], list(range(len(paths))))
-            for index, path in enumerate(paths):
-                with self.subTest(path=path):
-                    self.assertIsNone(outcomes[index]['error'], outcomes[index]['error'])
-                    request = requests[index]
-                    stages = [row for row in json.loads(request.read_text(encoding='utf-8-sig'))['stages']
-                              if row['selected'] and (row['name']=='orthogonal_accelerator__single_reflection_tof_static'
-                              or row['name'].startswith('orthogonal_accelerator__single_reflection_tof_static__tests_'))]
-                    self.assertTrue(stages)
-                    modules = [module for row in stages for module in row['command'].get('parameters', {}).get('SelectedTestModules', [])]
-                    expected = {prefix + name for name in cases[path]}
-                    self.assertTrue(expected <= set(modules), (path, modules))
-                    self.assertEqual(len(modules), len(set(modules)))
-
     def test_migrated_ip_tof_paths_select_real_consumers(self) -> None:
         project = "tests.components.single_reflection_oa_tof_mass_analyzer.analysis."
         particle_table = "src/msplatform/results/single_reflection_particle_table.py"
