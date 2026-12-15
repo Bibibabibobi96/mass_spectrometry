@@ -9,7 +9,7 @@ import json
 from msplatform.analysis.mr_field_audit import audit_field_coverage
 from msplatform.adapters.simion.resources import native_resource_path
 
-from msplatform.adapters.simion.field_audit_queries import _lua
+from msplatform.adapters.simion.lua_serialization import lua_literal
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
 
@@ -131,7 +131,7 @@ print('OA_BUILDER_MOCK=PASS')
                     scenario['static_field'] = {}
                 if invalid == 'rings':
                     scenario['accelerator_ring_voltages_v'] = []
-                (root / 'operating.lua').write_text('return ' + _lua(scenario), encoding='utf-8')
+                (root / 'operating.lua').write_text('return ' + lua_literal(scenario), encoding='utf-8')
                 result = subprocess.run(
                     [lua, str(root / 'fixture.lua'), str(root), str(native_resource_path("build_native_corridor_iob.lua")),
                      str(PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/mr_electrode_voltages.lua'), str(root / 'priority.lua'),
@@ -185,65 +185,60 @@ print('OA_BUILDER_MOCK=PASS')
         with self.assertRaisesRegex(ValueError,'gradient halo'):
             audit_field_coverage([dict(position_mm=[0,-2,0])],[dict(window,active_box_mm=[[-1,1],[-2,1],[-1,1]])])
 
-    def test_actual_event_audit_binds_original_6d_queries_selected_fields_and_retains_nonzero_phi(self):
+    def test_recorded_event_audit_binds_original_6d_and_retains_nonzero_phi(self):
         import csv
-        from msplatform.analysis.mr_field_audit import event_audit_points
-        from msplatform.adapters.simion.field_audit_queries import route_event_field_queries, write_event_field_queries
         from msplatform.analysis.event_energy import sampled_event_energy
-        lua = shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe'
-        if not Path(lua).is_file():
-            self.skipTest('plain Lua unavailable')
+        from msplatform.analysis.mr_field_audit import event_audit_points
+        from msplatform.contracts.particle_physics import kinetic_energy_ev
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            canonical=root/'state.csv'
-            canonical.write_text('particle_id,mass_amu,charge_state,instrument_time_us,position_x_mm,position_y_mm,position_z_mm,velocity_x_m_s,velocity_y_m_s,velocity_z_m_s\n1,524,1,7500.5,0,0,0,0,0,-10000\n')
-            adapter=root/'adapter.lua'
-            adapter.write_text("return function(level,mode) assert(mode=='raw_sample' and level.refinement_windows==nil);local phi=level.scalar_pa=='ip.pa' and 11 or (level.scalar_pa=='mirror.pa' and 17 or 13);return function() return phi,1,2,3 end end")
-            events=[dict(kind=kind,t_us=7501+i,x_mm=0,y_mm=0,z_mm=z,vx_mm_us=0,vy_mm_us=.1,vz_mm_us=-10)
-                    for i,(kind,z) in enumerate((('clean',0),('p2_low_field_crossing',3),('mirror_turn',6)))]
-            csv_path=root/'probe_event_states.csv'
-            with csv_path.open('w',newline='') as handle:
-                keys=['event','instrument_time_us','x_mm','y_mm','z_mm','vx_mm_us','vy_mm_us','vz_mm_us']
-                writer=csv.DictWriter(handle,fieldnames=keys);writer.writeheader()
-                for e in events:
-                    writer.writerow(dict(event=e['kind'],instrument_time_us=e['t_us'],**{k:e[k] for k in keys[2:]}))
-            source_state=dict(position_mm=[0,0,0],velocity_mm_per_us=[0,0,-10],instrument_time_us=7500.5,mass_amu=524,charge_state=1)
-            grid=dict(origin_mm=[0,-2,-2],pitch_mm=[.1,.1,.1],dimensions=[21,41,101],symmetry='x')
-            def level(name,path,box):
-                return dict(name=name,mode='native_static_pa',grid=grid,active_box_mm=box,
-                            sources=dict(scalar_pa=path),records=dict(scalar_pa=dict(path=path,sha256='sealed',bytes=10)))
-            binding=dict(level('global','global.pa',[[-1,1],[-1,1],[-1,7]]),refinement_windows=[
-                level('ion_processor_local','ip.pa',[[-1,1],[-1,1],[-1,1]]),
-                level('positive_integer_grid_a','mirror.pa',[[-1,1],[-1,1],[5,7]]),
-                level('covered_local','covered.pa',[[-1,1],[-1,1],[-1,7]])])
-            target=root/'audit'
-            with csv_path.open(newline='') as handle:rows=list(csv.DictReader(handle))
-            with canonical.open(newline='') as handle:canonical_rows=list(csv.DictReader(handle))
-            mass,charge,points=event_audit_points(rows,events,source_state,canonical_rows)
-            jobs=route_event_field_queries(points,binding,mass=mass,charge=charge)
-            target.mkdir()
-            plan=dict(points=points,jobs=write_event_field_queries(jobs,target,scalar_adapter_path=str(adapter)))
-            self.assertEqual([j['rank_zero_based'] for j in plan['jobs']],[0,2,1])
-            self.assertEqual([p['event'] for p in plan['points']],['source_centroid','clean','p2_low_field_crossing','mirror_turn'])
-            fixture=root/'mock.lua';fixture.write_text("local program,request=unpack(arg);arg={'--',request};dofile(program)")
-            for job in plan['jobs']:
-                completed=subprocess.run([lua,str(fixture),job['program'],job['request']['path']],cwd=root,timeout=30,capture_output=True,text=True,check=False)
-                self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
-            actual={}
-            for job in plan['jobs']:
-                with Path(job['raw_output']).open(newline='') as handle:
-                    for row in csv.DictReader(handle):actual[row['sample_id']]={key:float(value) for key,value in row.items() if key!='sample_id'}
-            samples,baseline=sampled_event_energy(points,actual)
-            self.assertEqual([p['phi_v'] for p in samples],[11,11,13,17])
-            self.assertEqual(samples[2]['velocity_mm_per_us'],[0,.1,-10])
-            self.assertEqual(samples[2]['instrument_time_us'],7502)
-            self.assertEqual(samples[2]['field_name'],'covered_local')
-            self.assertAlmostEqual(samples[2]['k_over_q_plus_phi_v'],samples[2]['kinetic_energy_per_charge_ev']+13)
-            self.assertNotEqual(samples[2]['delta_h_from_source_centroid_v'],0)
-            self.assertEqual(baseline,samples[0]['k_over_q_plus_phi_v'])
-            changed=[dict(event) for event in events];changed[1]['z_mm']=3.5
-            with self.assertRaisesRegex(ValueError,'actual observed 6D'):
-                event_audit_points(rows,changed,source_state,canonical_rows)
+            canonical = root / 'state.csv'
+            canonical.write_text(
+                'particle_id,mass_amu,charge_state,instrument_time_us,position_x_mm,position_y_mm,position_z_mm,'
+                'velocity_x_m_s,velocity_y_m_s,velocity_z_m_s\n1,524,1,7500.5,0,0,0,0,0,-10000\n',
+                encoding='utf-8',
+            )
+            events = [dict(kind=kind, t_us=7501+i, x_mm=0, y_mm=0, z_mm=z, vx_mm_us=0, vy_mm_us=.1, vz_mm_us=-10)
+                      for i, (kind, z) in enumerate((('clean', 0), ('p2_low_field_crossing', 3), ('mirror_turn', 6)))]
+            csv_path = root / 'probe_event_states.csv'
+            with csv_path.open('w', newline='', encoding='utf-8') as handle:
+                keys = ['event', 'instrument_time_us', 'x_mm', 'y_mm', 'z_mm', 'vx_mm_us', 'vy_mm_us', 'vz_mm_us']
+                writer = csv.DictWriter(handle, fieldnames=keys)
+                writer.writeheader()
+                for event in events:
+                    writer.writerow(dict(event=event['kind'], instrument_time_us=event['t_us'],
+                                         **{key: event[key] for key in keys[2:]}))
+            source_state = dict(position_mm=[0, 0, 0], velocity_mm_per_us=[0, 0, -10],
+                                instrument_time_us=7500.5, mass_amu=524, charge_state=1)
+            with csv_path.open(newline='', encoding='utf-8') as handle:
+                rows = list(csv.DictReader(handle))
+            with canonical.open(newline='', encoding='utf-8') as handle:
+                canonical_rows = list(csv.DictReader(handle))
+            mass, charge, points = event_audit_points(rows, events, source_state, canonical_rows)
+            self.assertEqual((mass, charge), (524, 1))
+            self.assertEqual([p['event'] for p in points], ['source_centroid', 'clean', 'p2_low_field_crossing', 'mirror_turn'])
+            self.assertEqual([p['instrument_time_us'] for p in points], [7500.5, 7501, 7502, 7503])
+            for point in points:
+                point['kinetic_energy_per_charge_ev'] = kinetic_energy_ev(mass, *point['velocity_m_s']) / charge
+            # Supply the original four observation samples directly. Actual adapter
+            # first-match and three-component gradient behavior has its own tests.
+            actual = {point['sample_id']: dict(phi_v=phi, ex_v_mm=1., ey_v_mm=2., ez_v_mm=3.)
+                      for point, phi in zip(points, (11, 11, 13, 17), strict=True)}
+            samples, baseline = sampled_event_energy(points, actual)
+            self.assertEqual([p['phi_v'] for p in samples], [11, 11, 13, 17])
+            self.assertEqual(samples[2]['velocity_mm_per_us'], [0, .1, -10])
+            self.assertEqual([samples[2][axis] for axis in ('ex_v_mm', 'ey_v_mm', 'ez_v_mm')], [1, 2, 3])
+            self.assertAlmostEqual(samples[2]['k_over_q_plus_phi_v'], samples[2]['kinetic_energy_per_charge_ev'] + 13)
+            self.assertAlmostEqual(baseline, samples[0]['kinetic_energy_per_charge_ev'] + 11)
+            self.assertAlmostEqual(samples[2]['delta_h_from_source_centroid_v'],
+                                   samples[2]['kinetic_energy_per_charge_ev'] - samples[0]['kinetic_energy_per_charge_ev'] + 2)
+            for key, value in (('z_mm', 3.5), ('t_us', 7502.5)):
+                with self.subTest(observation=key):
+                    changed = [dict(event) for event in events]
+                    changed[1][key] = value
+                    with self.assertRaisesRegex(ValueError, 'actual observed 6D'):
+                        event_audit_points(rows, changed, source_state, canonical_rows)
 
 
 if __name__ == '__main__':
