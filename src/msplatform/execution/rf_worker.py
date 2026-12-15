@@ -253,7 +253,8 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Mapping[str
     original_config = _json(session.run_config)
     receipt = session.declare_file(session.result_dir / "store_worker_completion.json", "required_evidence")
     paths = [Path(__file__).resolve(), script.resolve(), request, *input_paths, session.run_config]
-    records = [file_record(path, "required_evidence") for path in dict.fromkeys(paths) if path.is_file()]
+    records = [request_record if path == request else file_record(path, "required_evidence")
+               for path in dict.fromkeys(paths) if path == request or path.is_file()]
     baseline = ({path: file_record(path) if path.is_file() else None
                  for path in session.artifact_run_dir.rglob("*")}
                 if refusal_budget is not None else None)

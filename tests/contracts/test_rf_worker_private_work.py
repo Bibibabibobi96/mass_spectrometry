@@ -1,5 +1,4 @@
 """The managed RF worker cannot publish private wires, even on failure."""
-from contextlib import nullcontext
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,7 +13,7 @@ from msplatform.storage import ArtifactStore
 
 class WorkerPrivateWorkTests(unittest.TestCase):
     def test_receipt_controls_private_work_without_publishing_it(self):
-        for status in ("success", "failed", "no-receipt", "escape"):
+        for status in ("success", "failed", "no-receipt", "escape", "modified-request"):
             with self.subTest(status=status), TemporaryDirectory() as temporary:
                 top = Path(temporary)
                 store = ArtifactStore(top / "store")
@@ -27,6 +26,12 @@ class WorkerPrivateWorkTests(unittest.TestCase):
 
                 def declare(path, role):
                     roles[str(path.resolve())] = role
+                    if status == "modified-request" and path.name == "store_worker_completion.json":
+                        request = run / "inputs/store_worker_request.json"
+                        authored = request.read_bytes()
+                        changed = authored.replace(b'"mode": "run"', b'"mode": "bad"')
+                        self.assertNotEqual(changed, authored)
+                        request.write_bytes(changed)
                     return path
 
                 session = SimpleNamespace(
@@ -75,7 +80,6 @@ class WorkerPrivateWorkTests(unittest.TestCase):
                 stage = top/"worker.ps1"
                 stage.write_text("# synthetic stopped-worker integration check", encoding="utf-8")
                 with patch.object(rf_worker, "current_managed_native_store", return_value={"store": store}), \
-                        patch.object(rf_worker, "guarded_file_identity", return_value=nullcontext()), \
                         patch.object(rf_worker, "run_observed_process", side_effect=run_process):
                     kwargs = dict(script=stage, arguments={}, run_id="rf", input_paths=[],
                                   configuration_role="multipole_finite_comsol_analysis_config")
@@ -90,6 +94,10 @@ class WorkerPrivateWorkTests(unittest.TestCase):
                         self.assertNotIn(observed["wire"], raised.exception.failure_output_paths)
                         self.assertTrue(observed["uncertain"])
                         self.assertTrue(observed["wire"].is_file())
+                    elif status == "modified-request":
+                        with self.assertRaisesRegex(ValueError, "guarded file SHA-256 does not match"):
+                            rf_worker._execute_worker(session, **kwargs)
+                        self.assertNotIn("wire", observed)
                     else:
                         with self.assertRaisesRegex(ValueError, "cannot publish private"):
                             rf_worker._execute_worker(session, **kwargs)
