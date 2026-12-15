@@ -15,7 +15,7 @@ from msplatform.adapters.simion.prepared_model import model_geometry, require_pr
 from msplatform.adapters.simion.model_execution import validate_model_clock
 from msplatform.execution.payload_inputs import materialize_native_inputs
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.adapters.simion.lua_serialization import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_literal, lua_value
 
 
 from msplatform.adapters.simion.rf_fields import (plan_rf_fields, rf_spatial_identity, static_world_voltage_vector, static_world_operating_identity, STATIC_WORLD_OPERATING_REPRESENTATION)
@@ -25,6 +25,26 @@ from msplatform.adapters.simion.field_worker import run_rf_field_lua
 from msplatform.applications import field_admission
 from msplatform.results import field_solution_product
 from msplatform.applications.simion_source_admission import _protect_field_source
+
+def _field_input_writer(session, records, existing_error):
+    def small(name, path, *, source_path=None, value=None, text=None):
+        path = session.declare_file(path, 'required_evidence')
+        if path.exists():
+            raise FileExistsError(existing_error+str(path))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if source_path is not None:
+            record = freeze_file(Path(source_path), path)
+            record.pop('source_path')
+            record.update(path=str(session.canonical_path(path)), retention_role='required_evidence')
+        else:
+            path.write_text(text if text is not None else json.dumps(value, allow_nan=False, indent=2)+'\n',
+                            encoding='utf-8', newline='\n')
+            record = file_record(session.canonical_path(path), 'required_evidence')
+        session.add_input(name, record)
+        records[name] = record
+        return path
+    return small
+
 
 def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry,
                       allow_asynchronous_io=None, reuse_fields_reference=None, surface_validator_record=None):
@@ -59,19 +79,7 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
     document = require_prepared_model(source.model)
     geometry = model_geometry(source.model).frontend_geometry
     records = {}
-    def small(name, path, *, source_path=None, value=None, text=None):
-        path = session.declare_file(path, 'required_evidence')
-        if path.exists():
-            raise FileExistsError('RF fields refuse an existing input or output: '+str(path))
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if source_path is not None:
-            freeze_file(Path(source_path), path)
-        else:
-            path.write_text(text if text is not None else json.dumps(value, allow_nan=False, indent=2)+'\n', encoding='utf-8', newline='\n')
-        record = file_record(session.canonical_path(path), 'required_evidence')
-        session.add_input(name, record)
-        records[name] = record
-        return path
+    small = _field_input_writer(session, records, 'RF fields refuse an existing input or output: ')
     refiner = small('rf_field_refiner', session.input_dir/'native_sources/refine_rf_field_family.lua',
                     source_path=native_resource_path('refine_rf_field_family.lua'))
     auditor = small('rf_field_auditor', session.input_dir/'native_sources/audit_rf_field_family.lua',
@@ -240,21 +248,7 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
     geometry = model_geometry(source.model).frontend_geometry
     voltages = static_world_voltage_vector(source.model)
     records = {}
-
-    def small(name, path, *, source_path=None, value=None, text=None):
-        path = session.declare_file(path, 'required_evidence')
-        if path.exists():
-            raise FileExistsError('static field refuses an existing input or output: '+str(path))
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if source_path is not None:
-            freeze_file(Path(source_path), path)
-        else:
-            path.write_text(text if text is not None else json.dumps(value, allow_nan=False, indent=2)+'\n',
-                            encoding='utf-8', newline='\n')
-        record = file_record(session.canonical_path(path), 'required_evidence')
-        session.add_input(name, record)
-        records[name] = record
-        return path
+    small = _field_input_writer(session, records, 'static field refuses an existing input or output: ')
 
     from msplatform.adapters.simion import native_surface_state
     from msplatform.io.manifest_records import verify_record
@@ -302,9 +296,9 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
     identity = static_world_operating_identity(source.model, source.native_assets, numerics=numerics, tool_identity=tool,
         auditor_identity={name: records[name]['sha256'] for name in resources})
     small('spatial_identity', session.input_dir/'spatial_identity.json', value=identity)
-    voltage_lua = ','.join('['+str(row['electrode_id'])+']='+lua_value(row['voltage_v']) for row in voltages)
+    native_voltages = {row['electrode_id']: float(row['voltage_v']) for row in voltages}
     workpoint = small('static_workpoint', session.input_dir/'static_workpoint.lua',
-                      text='return {native_voltages={'+voltage_lua+'}}\n')
+                      text='return '+lua_literal({'native_voltages': native_voltages})+'\n')
     family_dir = session.run_dir/'simion/fields/world'
     producer = None
 
