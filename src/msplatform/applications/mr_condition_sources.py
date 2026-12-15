@@ -11,9 +11,12 @@ from pathlib import Path
 from msplatform.io.strict_json import load_json_object
 from msplatform.results.mr_condition_records import MrProviderReuse
 from msplatform.contracts.stage_wire import request_stage_action, stage_wire_version
-from msplatform.execution.native_source_guard import guard_ready_store_evidence, guard_stopped_store_evidence, guard_scientific_store_evidence
-from msplatform.io.manifest_records import (file_record, guarded_input_records, record_path,
-    validate_file_record)
+from msplatform.execution.native_source_guard import (
+    guard_ready_store_evidence, guard_scientific_store_evidence, guard_stopped_store_evidence,
+    read_canonical_stage_configuration,
+)
+from msplatform.io.manifest_records import (absolute_stage_record, file_record, guarded_input_records,
+    record_path, same_stage_record, validate_file_record)
 
 
 def _read(path):
@@ -200,19 +203,6 @@ def hold_checkpoint(store, record, request, source_records):
         verify()
 
 
-def absolute_stage_record(record, base=None):
-    value = validate_file_record(record, 'condition resume record')
-    path = record_path(value, base_dir=base).resolve(strict=True)
-    return dict(value, path=str(path))
-
-
-
-def same_stage_record(left, right, base=None):
-    a, b = absolute_stage_record(left, base), absolute_stage_record(right, base)
-    return (a['path'], a['bytes'], a['sha256'].upper()) == (b['path'], b['bytes'], b['sha256'].upper())
-
-
-
 def stage_output(stack, manifest, hold, name):
     matches = [record for record in manifest.get('outputs', ())
                if isinstance(record, Mapping) and Path(str(record.get('path', ''))).name == name]
@@ -242,16 +232,7 @@ def enter_native_stage(stack, store, record, *, mode=None, ready=None):
             or manifest.get('run_id') != path.parent.name
             or (mode is not None and manifest.get('mode') != mode)):
         raise ValueError('Condition resume source identity differs from its current registered role')
-    config_record = absolute_stage_record(manifest.get('run_config'), path.parent)
-    if Path(config_record['path']) != path.parent / 'run_config.json':
-        raise ValueError('Resume source configuration escapes its own run')
-    stack.enter_context(guarded_input_records([config_record]))
-    config = _read(config_record['path'])
-    if any(config.get(name) != manifest.get(name) for name in ('run_id','project','mode')):
-        raise ValueError('Resume source configuration identity differs')
-    request_record = absolute_stage_record(manifest.get('inputs', {}).get('execution_request'), path.parent)
-    if Path(request_record['path']) != path.parent / 'inputs/execution_request.json':
-        raise ValueError('Resume source execution request escapes its own run')
+    config, request_record = read_canonical_stage_configuration(manifest, path.parent, config_stack=stack)
     # The Store guard already holds this canonical input for the whole read.
     request = _read(request_record['path'])
     from msplatform.execution.native_source_guard import select_stage_terminal_record
@@ -318,8 +299,104 @@ def physical_sample_axis(row):
     return Decimal(str(row["start_mm"])), Decimal(str(row["step_mm"])), row["count"]
 
 
+def _hold_sampled_response_member(held, store, records, producer, group, expected):
+    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.applications.field_admission import hold_sampled_simion_field_member
+
+    def physical_voltage(value):
+        assembly = value['assembly']
+        oa = assembly['accelerator_geometry_authority']
+        return dict(value, assembly=dict(assembly, accelerator_geometry_authority={
+            key: item for key, item in oa.items() if key != 'source_refs'}))
+
+    gem_paths = {label: f"simion/{label}/{'c0_static' if label == 'parent' else 'c0_local'}.gem"
+                 for label in expected['levels']}
+    run, member, authority = hold_sampled_simion_field_member(
+        held, store, records['member_' + group], records['member_descriptor_' + group],
+        project='multi_reflection_tof', mode='mirror_response_field_provider',
+        descriptor_path='results/response_basis.json', expected=expected, gem_paths=gem_paths,
+        project_authority=physical_voltage, boundary_builder=native_resource_path('build_dirichlet_patch_basis.lua'),
+    )
+    origin = authority['assembly']['accelerator_geometry_authority']['source_refs']
+    if (member.get('schema_version') != 2 or member.get('role') != 'mrtof_paired_mirror_response_member'
+            or member.get('response_group') != group
+            or member.get('active_electrode_ids') != expected['active_electrode_ids']
+            or member.get('basis_normalization_v') != expected['basis_normalization_v']
+            or member.get('manifest') != str(run / 'run_manifest.json')
+            or member.get('voltage_authority_path') != str(run / 'inputs/frozen_input.json')
+            or member.get('geometry_authority_path') != str(run / 'inputs/resolved_geometry.json')
+            or member.get('fly_authorized') is not False or member.get('qualification_passed') is not False
+            or not isinstance(origin, list) or len(origin) != 1
+            or not same_stage_record(origin[0], producer['oa_component_contract'])
+            or any(not same_stage_record(member['source_records'][name], producer[name])
+                   for name in ('source_request', 'composition_plan', *MIRROR_GEOMETRY_INPUTS))):
+        raise ValueError('Sampled mirror response member identity differs: ' + group)
+
+
+def hold_reused_focused_mirror_sources(held, store, response, manifest, summary, records, *, run, proof):
+    """Preserve the original OA and prove this consumer's effective field and sampling independently."""
+    from msplatform.applications.field_admission import require_sampled_field_coverage
+    from msplatform.applications.mr_initial_field import GEOMETRY_MIRROR_RESPONSE_ROLE, compile_geometry_mirror_responses
+    from msplatform.applications.mr_operating_point import hold_focused_mirror_sources
+    from msplatform.io.manifest_records import owned_portable_file
+
+    if (not isinstance(proof, Mapping) or set(proof) != {'focused_input_asset', 'response_manifest_sha256'}
+            or proof['response_manifest_sha256'] != response['sha256']):
+        raise ValueError('Sampled mirror response reuse requires its original manifest seal')
+    producer_focus = records['oa_focus_manifest']
+    held.enter_context(guarded_input_records([producer_focus]))
+    original_run = _read(producer_focus['path'])['run_id']
+    _, original = hold_focused_mirror_sources(held, store, records, run=original_run)
+    if not same_stage_record(original, producer_focus):
+        raise ValueError('Sampled mirror response differs from its original OA focus')
+
+    def request_members(request, root):
+        if request.get('role') != GEOMETRY_MIRROR_RESPONSE_ROLE:
+            raise ValueError('Sampled mirror reuse requires the focused field request')
+        return {name: absolute_stage_record(request[name], root)
+                for name in ('composition_plan', *MIRROR_GEOMETRY_INPUTS)}
+
+    old_request = _read(records['source_request']['path'])
+    old_members = request_members(old_request, Path(records['source_request']['path']).parent)
+    if any(not same_stage_record(row, records[name]) for name, row in old_members.items()):
+        raise ValueError('Sampled mirror response request differs from its sealed producer')
+    old_sampling = _read(records['sampling_plan']['path'])
+    if old_sampling.get('regional_ownership') != summary.get('regional_ownership'):
+        raise ValueError('Sampled mirror response ownership differs from the frozen sampling plan')
+
+    target, target_seals = held.enter_context(store.claim_with_records(proof['focused_input_asset']))
+    target_records = {name: dict(target_seals[name], path=str(owned_portable_file(
+                          target, name, label='sampled field consumer input')), exists=True)
+                      for name in ('request.json', 'sampling_plan.json', 'composition_plan.json')}
+    held.enter_context(guarded_input_records(target_records.values()))
+    source = dict(target_records['request.json'], retention_role='required_evidence')
+    current = _read(source['path'])
+    current_members = request_members(current, target)
+    held.enter_context(guarded_input_records(current_members.values()))
+    sampling = _read(target_records['sampling_plan.json']['path'])
+    if not same_stage_record(current_members['composition_plan'], target_records['composition_plan.json']):
+        raise ValueError('Sampled mirror response has a different consumer composition')
+    require_sampled_field_coverage(old_sampling, sampling, producer_request=records['source_request'],
+        consumer_request=source, units=summary.get('units'),
+        expected_units={'position': 'mm', 'potential': 'V', 'electric_field': 'V/mm'})
+    design, current_focus = hold_focused_mirror_sources(held, store, current_members, run=run)
+    plans = compile_geometry_mirror_responses(current)['plans']
+
+    members = {}
+    for group in plans:
+        for key in ('member_' + group, 'member_descriptor_' + group):
+            actual = manifest.get('inputs', {}).get(key)
+            declared = summary.get('sources', {}).get(key)
+            if actual is None or declared is None or not same_stage_record(actual, declared, Path(response['path']).parent):
+                raise ValueError('Sampled mirror response lacks an exact source member: ' + key)
+            members[key] = absolute_stage_record(actual, Path(response['path']).parent)
+    for group, expected in plans.items():
+        _hold_sampled_response_member(held, store, members, records, group, expected)
+    return design, original, current_focus, source, current_members['physical_model']
+
+
 def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store, response_manifest: Path,
-                                      *, hold_focus: Callable | None = None):
+                                      *, hold_focus: Callable | None = None, reuse_focus=None):
     """Reopen a stopped same-Store regional response without accepting legacy CSV."""
     from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
         GROUPS,
@@ -352,10 +429,13 @@ def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store, response_
     if not isinstance(sources, Mapping):
         raise ValueError('Sampled mirror response differs from its sealed source records')
     focused = 'oa_focus_manifest' in sources or 'oa_focus_manifest' in manifest['inputs']
-    if focused != (hold_focus is not None) or (focused and not callable(hold_focus)):
+    if (focused != (hold_focus is not None or reuse_focus is not None)
+            or (hold_focus is not None and (reuse_focus is not None or not callable(hold_focus)))):
         raise ValueError('Focused sampled mirror response requires its sealed OA focus hold')
     source_names = (('sampling_plan', *MIRROR_GEOMETRY_INPUTS, 'composition_plan', 'oa_focus_manifest') if focused
                     else ('sampling_plan', 'physical_model', 'numerical_contract', 'exact_k_manifest'))
+    if reuse_focus is not None:
+        source_names += ('source_request',)
     if any(
         key not in sources or key not in manifest['inputs']
         or not same_stage_record(sources[key], manifest['inputs'][key], run_root)
@@ -371,7 +451,13 @@ def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store, response_
     held.enter_context(guarded_input_records([record for key, record in source_records.items()
                                              if key not in ('exact_k_manifest', 'oa_focus_manifest')]))
     if focused:
-        _, focus = hold_focus(held, artifact_store, source_records)
+        if reuse_focus is None:
+            _, focus = hold_focus(held, artifact_store, source_records)
+        else:
+            run, proof = reuse_focus
+            _, focus, _, _, consumer_model = hold_reused_focused_mirror_sources(
+                held, artifact_store, manifest_record, manifest, summary, source_records, run=run, proof=proof)
+            source_records['consumer_physical_model'] = consumer_model
         if not same_stage_record(focus, source_records['oa_focus_manifest']):
             raise ValueError('Sampled mirror response differs from the OA focus workpoint')
     sampling_plan = load_json_object(Path(source_records['sampling_plan']['path']))

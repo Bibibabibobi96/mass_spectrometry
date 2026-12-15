@@ -14,6 +14,9 @@ class MrOperatingPointRequest:
     can also select its original author and engineering limits.
 
     Mirror, P2, Stripe and TE1 each default to one trial and no acceptance criterion.
+    For an explicit fit to a stopped regional response, mirror_field may specify
+    reuse_response_run (the exact native run ID), with the current controls and
+    x/z sampling grids. This does not reuse the producer's OA particles.
     Request a larger trial budget or a qualification criterion explicitly.
     start_from requires the preceding published stage; stop_after sets the last stage.
     Neither changes the author or its scientific settings.

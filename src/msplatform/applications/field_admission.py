@@ -63,6 +63,103 @@ def require_downstream_reuse(reference: Mapping, expected_identity: Mapping) -> 
     return source, _native.downstream_assets(metadata, source.data_record)
 
 
+def hold_sampled_simion_field_member(held, store, manifest_record, descriptor_record, *,
+                                    project: str, mode: str, descriptor_path: str,
+                                    expected: Mapping, gem_paths: Mapping,
+                                    project_authority, boundary_builder: Path | None = None):
+    """Admit one explicitly selected solved field's inputs without reading its native field arrays."""
+    from msplatform.execution.native_source_guard import (
+        guard_ready_store_evidence, read_canonical_stage_configuration, registered_store_stage,
+    )
+    from msplatform.io.manifest_records import (
+        file_record, guarded_input_records, owned_portable_file, record_path, same_stage_record, validate_file_record,
+    )
+    from msplatform.io.strict_json import load_json_object
+
+    path, _, registration = registered_store_stage(store, manifest_record)
+    root = path.parent
+    # Defer this explicitly consumed input only until the selector validates it
+    # below. The common guard still proves terminal writers and host releases.
+    manifest, hold = held.enter_context(
+        guard_ready_store_evidence(store, manifest_record, deferred_inputs=('frozen_input',)))
+    inputs = manifest['inputs']
+    if (manifest.get('schema_version') != 2 or manifest.get('role') != 'simulation_run_manifest'
+            or manifest.get('run_id') != root.name or manifest.get('project') != project or manifest.get('mode') != mode):
+        raise ValueError('Sampled field member producer differs from its registered stage')
+    config, _ = read_canonical_stage_configuration(manifest, root)
+    asset = store.root / registration[0]
+    seal = json.loads(registration[3])
+
+    def read_input(name):
+        relative = f'inputs/{name}.json'
+        selected = owned_portable_file(root, relative, label='sampled field input')
+        record = inputs.get(name)
+        if record is None or record_path(record, base_dir=root) != selected:
+            raise ValueError('Sampled field member seal differs: ' + relative)
+        hold([record])
+        return load_json_object(selected)
+
+    def output(selected):
+        rows = [row for row in manifest['outputs'] if record_path(row, base_dir=root) == selected]
+        if len(rows) != 1:
+            raise ValueError('Sampled field requires one original sealed output: ' + str(selected))
+        return rows[0]
+
+    def hold_output(relative, reference=None):
+        selected = owned_portable_file(root, relative, label='sampled field output')
+        record = output(selected)
+        if reference is not None and not same_stage_record(record, reference, root):
+            raise ValueError('Sampled field member seal differs: ' + relative)
+        hold([record], outputs_only=True)
+        return selected
+
+    builder_verified = False
+
+    def require_parent_pa(selected):
+        nonlocal builder_verified
+        # A sampled table consumes the proof of the historical parent, not its
+        # native PA bytes. The original asset remains claimed through this read.
+        record = validate_file_record(output(selected), 'sampled field parent PA')
+        saved = seal.get(selected.relative_to(asset).as_posix())
+        if (saved is None or record.get('retention_role') != 'solver_native_binary'
+                or saved['bytes'] != record['bytes'] or saved['sha256'].lower() != record['sha256'].lower()):
+            raise ValueError('Sampled field parent PA differs from its original Store seal')
+        if not builder_verified:
+            if boundary_builder is None:
+                raise ValueError('Sampled field requires its actual boundary extraction program')
+            actual = inputs.get('builder')
+            original_builder = owned_portable_file(root, 'inputs/builder.lua', label='sampled field boundary program')
+            wanted = file_record(boundary_builder)
+            held.enter_context(guarded_input_records([wanted]))
+            if (actual is None or record_path(actual, base_dir=root) != original_builder
+                    or actual['bytes'] != wanted['bytes'] or actual['sha256'].lower() != wanted['sha256'].lower()):
+                raise ValueError('Sampled field boundary extraction program differs')
+            hold([actual])
+            builder_verified = True
+
+    descriptor = load_json_object(hold_output(descriptor_path, descriptor_record))
+    authority = _native.require_same_standalone_sampled_field(expected, gem_paths,
+        producer_manifest=path, refine_options=config.get('parameters', {}).get('refine_options'),
+        read_input=read_input, hold_output=hold_output, require_parent_pa=require_parent_pa,
+        project_authority=project_authority)
+    return root, descriptor, authority
+
+
+def require_sampled_field_coverage(produced: Mapping, requested: Mapping, *,
+                                   producer_request: Mapping, consumer_request: Mapping,
+                                   units: Mapping, expected_units: Mapping):
+    """Prove independent sample applicability; each run's own source remains provenance."""
+    from msplatform.io.manifest_records import same_stage_record
+
+    if (not same_stage_record(produced.get('source_request'), producer_request)
+            or not same_stage_record(requested.get('source_request'), consumer_request)):
+        raise ValueError('Sampled field has a different sampling source')
+    if (not expected_units or units != expected_units
+            or {k: v for k, v in produced.items() if k != 'source_request'}
+            != {k: v for k, v in requested.items() if k != 'source_request'}):
+        raise ValueError('Sampled field sampling contract differs')
+
+
 def load_reflectron_response_records(reference: Mapping | OpenedArtifact, *,
                                      expected_model_identity_sha256: str,
                                      expected_downstream_identity: Mapping,

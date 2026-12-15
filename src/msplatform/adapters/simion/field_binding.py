@@ -6,6 +6,7 @@ functions consume already opened products; they do not choose a product or cache
 from __future__ import annotations
 import json
 import math
+import re
 from pathlib import Path
 from collections.abc import Callable, Mapping
 
@@ -22,6 +23,66 @@ def field_domains(geometry):
     pitch = geometry['pitch_mm']
     return {'world': {'dimensions': dict(zip(('nx','ny','nz'), geometry['dimensions'], strict=True)),
                       'cell_mm_xyz': {axis: pitch for axis in 'xyz'}}}
+
+
+def require_same_standalone_sampled_field(expected, gem_paths, *, producer_manifest, refine_options,
+                                          read_input, hold_output, require_parent_pa, project_authority):
+    """Admit the actual closed SIMION solve, not just its requested sampling lattice."""
+    geometry = read_input('resolved_geometry')
+    authority = read_input('frozen_input')
+    if project_authority(authority) != project_authority(expected['candidate_authority']):
+        raise ValueError('Sampled field effective voltage or boundary differs')
+    if geometry != expected['resolved_geometry']:
+        raise ValueError('Sampled field physical geometry differs')
+    if (not isinstance(refine_options, Mapping) or refine_options != expected['refine_options']
+            or type(refine_options.get('convergence')) not in (float, int)
+            or ('skipped_point' in refine_options and type(refine_options['skipped_point']) is not bool)):
+        raise ValueError('Sampled field actual Refine options differ')
+    levels, order = expected['levels'], expected['execution_order']
+    if not levels or levels.keys() != gem_paths.keys() or set(order) != levels.keys() or len(order) != len(levels):
+        raise ValueError('Sampled field requires every solve level')
+
+    # Technical routing, file paths and resource ceilings do not change the
+    # numerical operator. Unknown fields are compared rather than dropped.
+    ignored = {'gem', 'numerical_contract_path', 'frozen_input', 'resolved_geometry', 'parent_manifest',
+               'parent_pa', 'resource_budget', 'resource_limits', 'committed_new_bytes',
+               'final_retained_estimate_bytes', 'capacity_basis'}
+
+    def solve_grid(level):
+        return {key: solve_grid(value) if key == 'consumer_grid' else value
+                for key, value in level.items() if key not in ignored}
+
+    # This reader admits the emitted literal CSG subset, not preprocessors
+    # or references whose file contents are absent from this solve contract.
+    primitives = {'pa_define', 'planar', 'x', 'electrostatic', 'surface', 'fractional', 'locate',
+                  'e', 'box3d', 'extrude_yz', 'polyline', 'notin', 'notin_inside', 'notin_inside_or_on'}
+    completed = set()
+    for label in order:
+        level = levels[label]
+        actual = read_input(label + '_plan')
+        if solve_grid(actual) != solve_grid(level):
+            raise ValueError('Sampled field solve grid or Refine differs: ' + label)
+        parent = level.get('parent_label')
+        if parent is None:
+            if 'parent_manifest' in actual or 'parent_pa' in actual:
+                raise ValueError('Sampled field root cannot use a parent PA: ' + label)
+        else:
+            if parent not in completed or 'crop' in levels[parent]:
+                raise ValueError('Sampled field parent must be an earlier uncropped solve level: ' + label)
+            pa = (producer_manifest.parent / gem_paths[parent]).with_suffix('.pa')
+            if actual.get('parent_manifest') != str(producer_manifest) or actual.get('parent_pa') != str(pa):
+                raise ValueError('Sampled field parent PA differs from its canonical earlier level: ' + label)
+            require_parent_pa(pa)
+        completed.add(label)
+        gem = level['gem'].replace('\r\n', '\n')
+        code = re.sub(r';[^\n]*', '', gem)
+        tokens = set(re.findall(r'\b[a-zA-Z_]\w*\b', code.lower()))
+        if re.search(r'[^a-zA-Z0-9_\s.+,{}()=\-]', code) or tokens - primitives:
+            raise ValueError('Sampled field requires standalone GEM without unsealed external geometry')
+        stored = hold_output(gem_paths[label]).read_bytes().decode('utf-8').replace('\r\n', '\n')
+        if stored != gem:
+            raise ValueError('Sampled field native geometry differs: ' + label)
+    return authority
 
 
 def native_scalar_runtime_inputs(scalar_fields):

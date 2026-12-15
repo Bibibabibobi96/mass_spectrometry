@@ -476,7 +476,8 @@ def _sample_mirror_responses(session, *, members, sampling_plan, sources, export
 def hold_prism_transport_sources(store, drift):
     """Hold the focused field request and exact original OA birth for a saved drift point."""
     from msplatform.applications.mr_condition_sources import (
-        absolute_stage_record, enter_native_stage, registered_native_manifest_record, same_stage_record,
+        absolute_stage_record, enter_native_stage, hold_reused_focused_mirror_sources,
+        registered_native_manifest_record, same_stage_record,
     )
     from msplatform.applications.mr_initial_field import GEOMETRY_MIRROR_RESPONSE_ROLE
     from msplatform.applications.mr_operating_point import Step, hold_focused_mirror_sources, hold_published_workpoint
@@ -489,9 +490,9 @@ def hold_prism_transport_sources(store, drift):
             raise ValueError('MR transport sources require the sealed drift workpoint')
         data = load_json_object(store.inspect_run(saved.run_id) / 'drift_period.json')
         mirror = held.enter_context(hold_published_workpoint(store, saved.previous_run_id))
+        baseline = load_json_object(store.inspect_run(mirror.run_id) / 'mirror.json')
         if (mirror.step is not Step.MIRROR or mirror.design != saved.design
-                or mirror.previous_run_id != data['oa_focus_run']
-                or load_json_object(store.inspect_run(mirror.run_id) / 'mirror.json')['response_run'] != data['response_run']):
+                or mirror.previous_run_id != data['oa_focus_run'] or baseline['response_run'] != data['response_run']):
             raise ValueError('MR drift does not retain the same sealed sampled mirror and OA focus')
         response = store.native_run_status(data['response_run'])
         if response is None or response['state'] != 'ready':
@@ -528,8 +529,15 @@ def hold_prism_transport_sources(store, drift):
                 or any(not same_stage_record(declared[name], records[name])
                        for name in ('composition_plan', *MIRROR_GEOMETRY_INPUTS))):
             raise ValueError('MR transport request does not bind the sampled focused geometry')
-        design, focus_manifest = hold_focused_mirror_sources(held, store, records, run=data['oa_focus_run'])
-        if design != saved.design or not same_stage_record(focus_manifest, records['oa_focus_manifest']):
+        reuse = baseline.get('response_reuse')
+        if reuse is None:
+            design, producer_focus = hold_focused_mirror_sources(held, store, records, run=data['oa_focus_run'])
+            focus_manifest = producer_focus
+        else:
+            design, producer_focus, focus_manifest, request, _ = hold_reused_focused_mirror_sources(
+                held, store, record, manifest, summary, records, run=data['oa_focus_run'], proof=reuse)
+            asset = reuse['focused_input_asset']
+        if design != saved.design or not same_stage_record(producer_focus, records['oa_focus_manifest']):
             raise ValueError('MR transport focus differs from its sampled mirror')
         focus = load_json_object(Path(focus_manifest['path']).parent / 'oa_focus.json')
         birth_root = store.inspect_run(focus['source_run_id'])
@@ -2650,8 +2658,24 @@ def _continue_operating_point(request, *, artifact_store, context, source_revisi
     class NativeCalculations:
         def solve_mirror(self, _chosen, start):
             fit = options(request.mirror_fit, "mirror fit")
-            response = run_focused_mirror_response(
-                store, start, context=context, approved_native=True, **options(request.mirror_field, "mirror field"))
+            field = options(request.mirror_field, "mirror field")
+            if "response_reuse" in fit:
+                raise ValueError("Mirror source reuse is selected in mirror_field, not mirror_fit")
+            if isinstance(field, Mapping) and "reuse_response_run" in field:
+                from msplatform.applications.mr_condition_sources import registered_native_manifest_record
+
+                field = dict(field)
+                response_run = field.pop("reuse_response_run")
+                source = store.native_run_status(response_run) if isinstance(response_run, str) and response_run else None
+                if source is None or source["state"] != "ready":
+                    raise ValueError("Mirror reuse requires an explicit ready sampled response run in this Store")
+                path = source["path"] / "runs" / response_run / "run_manifest.json"
+                record = registered_native_manifest_record(store, str(path))
+                field.pop("committed_new_bytes", None)  # No native field is allocated on a reuse request.
+                with _hold_focused_mirror_request(store, start, **field) as (asset, _):
+                    return publish(publish_sampled_mirror_workpoint, start, response_run=response_run,
+                        response_reuse=dict(focused_input_asset=asset, response_manifest_sha256=record["sha256"]), **fit)
+            response = run_focused_mirror_response(store, start, context=context, approved_native=True, **field)
             if response["status"] != "success" or response["writers_confirmed"] is not True:
                 raise ValueError("MR mirror response did not complete and stop")
             response_run = Path(response["manifest"]["path"]).parent.name
