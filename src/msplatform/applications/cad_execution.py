@@ -169,9 +169,11 @@ def execute_cad_export(session, *, snapshot: Mapping, representation: str, proje
             verify_record('claimed exact STEP body', dict(declared, path=str(source)))
             target = owned(path, 'solver_native_binary')
             target.parent.mkdir(parents=True, exist_ok=True)
-            freeze_file(source, target, retention_role='solver_native_binary')
-            verify_record('copied exact STEP body', dict(declared, path=str(target)))
-            records['neutral_' + key] = file_record(target, 'solver_native_binary')
+            frozen = freeze_file(source, target, retention_role='solver_native_binary')
+            if (frozen['bytes'], frozen['sha256']) != (declared['bytes'], declared['sha256'].upper()):
+                raise AssertionError(f'manifest copied exact STEP body SHA-256 or byte count changed: {target}')
+            records['neutral_' + key] = dict(path=str(target), exists=frozen['exists'],
+                bytes=frozen['bytes'], sha256=frozen['sha256'], retention_role='solver_native_binary')
     carrier = dict(projection, names=[projection["names"][(row["instance_id"], row["member_id"])]
                                       for row in projection["members"]])
     projection_sha = _projection_sha256(carrier, records["assembly_snapshot"], records["export_options"])
