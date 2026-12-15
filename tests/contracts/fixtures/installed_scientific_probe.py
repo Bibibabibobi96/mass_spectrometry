@@ -767,11 +767,13 @@ with section_timing('rf_event_protocol', sys.argv[2]):
     assert len(rfe_records) == len(rfe_witness['records']) == 32
     assert all(row['matches_expected'] and row['inputs_unchanged'] for row in rfe_records.values())
     rfe_root = root / ('rf-event-original-'+sys.argv[2]); rfe_root.mkdir()
+    rfe_inputs = {'source.ion', 'source.csv', 'state_valid.csv', 'state_ion11.csv', 'state_bad_header.csv'}
     for item in rfe_witness['inputs']:
-        raw = bytes.fromhex(item['raw_hex'])
-        assert hashlib.sha256(raw).hexdigest() == item['sha256']
         target = rfe_root/pathlib.PureWindowsPath(item['path']).name
-        assert not target.exists(); target.write_bytes(raw)
+        if target.name in rfe_inputs:
+            raw = bytes.fromhex(item['raw_hex'])
+            assert hashlib.sha256(raw).hexdigest() == item['sha256']
+            assert not target.exists(); target.write_bytes(raw)
     rfe_before = {path.name: path.read_bytes() for path in rfe_root.iterdir()}
     rfe_sources = {int(key): value for key, value in rfe_records['canonical_valid']['value'].items()}
     # The complete historical matrix is exercised once by the domain test
@@ -783,7 +785,6 @@ with section_timing('rf_event_protocol', sys.argv[2]):
         'event_valid': lambda: rfe_events.validate_rf_event_table(rfe_root/'state_valid.csv', rfe_sources, 1.1e6, 0.),
         'event_bad_header': lambda: rfe_events.validate_rf_event_table(rfe_root/'state_bad_header.csv', rfe_sources, 1.1e6, 0.),
     }
-    assert set(rfe_operations) <= set(rfe_records)
     for name, call in rfe_operations.items():
         record = rfe_records[name]
         if record['expected'] == 'success':
@@ -809,44 +810,42 @@ if name=='cli':
 else: importlib.import_module(name)
 """
     rfe_blocked = json.dumps([str(path) for path in blocked_source_roots])
+    # The RF domain test covers all four source fields; keep the derived-energy
+    # rejection here for both the installed API and the isolated CLI.
+    rfe_nan_root = root/('rf-event-nonfinite-'+sys.argv[2]);rfe_nan_root.mkdir()
+    variant = rfe_nan_root/'mass_amu.csv'
+    with (rfe_root/'source.csv').open(encoding='utf-8-sig',newline='') as stream:
+        reader=csv.DictReader(stream);rfe_source_columns=reader.fieldnames;rows=list(reader)
+    next(row for row in rows if row['particle_id']=='7')['mass_amu']='nan'
+    with variant.open('w',encoding='utf-8',newline='') as stream:
+        writer=csv.DictWriter(stream,fieldnames=rfe_source_columns,lineterminator='\n');writer.writeheader();writer.writerows(rows)
+    with (rfe_root/'state_valid.csv').open(encoding='utf-8-sig',newline='') as stream:
+        rfe_source_state=next(row for row in csv.DictReader(stream) if row['particle_id']=='7' and row['event']=='source')
+    original=variant.read_bytes();bad_sources=rfe_events.read_canonical_rf_source_expectations(variant)
+    expected=f"particle 7 source kinetic_energy_eV: actual={float(rfe_source_state['kinetic_energy_eV']):.15g} expected=nan"
+    try: rfe_events.validate_rf_event_table(rfe_root/'state_valid.csv',bad_sources,1.1e6,0.)
+    except AssertionError as exc: assert str(exc)==expected,(str(exc),expected)
+    else: raise AssertionError('nonfinite mass passed validator')
+    # The domain witness also compares both identical historical CLI owners.
     for label, state, particles, format_name, extra in (
         ('canonical','state_valid.csv','source.csv','canonical',[]),
         ('ion11','state_ion11.csv','source.ion','ion11',['--axial-offset-mm','7']),
-        ('bad_header','state_bad_header.csv','source.csv','canonical',[])):
-        records = [row for row in rfe_records.values() if row['case'].startswith('cli_'+label+'_')]
-        assert len(records) == 2
-        args = ['--state',str(rfe_root/state),'--particles',str(rfe_root/particles),'--source-format',format_name,
+        ('bad_header','state_bad_header.csv','source.csv','canonical',[]),
+        ('nonfinite','state_valid.csv',variant,'canonical',[])):
+        particles = rfe_root/particles
+        args = ['--state',str(rfe_root/state),'--particles',str(particles),'--source-format',format_name,
                 '--frequency-hz','1100000','--phase-rad','0','--solver','fixture',*extra]
         result = subprocess.run([sys.executable,'-I','-B','-X','utf8','-c',rfe_child,rfe_blocked,'cli',*args],
-                                cwd=rfe_root,capture_output=True,timeout=30,check=False)
-        for record in records:
+                                cwd=particles.parent,capture_output=True,timeout=30,check=False)
+        last = result.stderr.decode('utf-8').splitlines()[-1] if result.stderr else ''
+        if label == 'nonfinite':
+            assert result.returncode != 0 and not result.stdout and last == 'AssertionError: '+expected,result.stderr
+        else:
+            record = rfe_records['cli_'+label+'_common.contracts.particle_state']
             assert result.returncode == record['returncode'] and result.stdout.hex() == record['stdout_hex'], (label,result.stderr)
-            last = result.stderr.decode('utf-8').splitlines()[-1] if result.stderr else ''
             assert last == record['stderr_last_line'], (label,result.stderr)
-        if result.stderr: print('RF_EVENT_CLI_STDERR_HEX='+json.dumps(dict(case=label,stderr_hex=result.stderr.hex())),flush=True)
-    # Original source-matching NaN bypass: fresh variants, no mutation of the 32-case witness.
-    rfe_nan_root = root/('rf-event-nonfinite-'+sys.argv[2]);rfe_nan_root.mkdir()
-    with (rfe_root/'source.csv').open(encoding='utf-8-sig',newline='') as stream:
-        reader=csv.DictReader(stream);rfe_source_columns=reader.fieldnames;rfe_source_rows=list(reader)
-    with (rfe_root/'state_valid.csv').open(encoding='utf-8-sig',newline='') as stream:
-        rfe_source_state=next(row for row in csv.DictReader(stream) if row['particle_id']=='7' and row['event']=='source')
-    for input_field,event_field in (('x_mm','transverse_x_mm'),('birth_time_s','time_us'),
-                                    ('vx_m_s','velocity_x_m_s'),('mass_amu','kinetic_energy_eV')):
-        variant=rfe_nan_root/(input_field+'.csv'); rows=[dict(row) for row in rfe_source_rows]
-        next(row for row in rows if row['particle_id']=='7')[input_field]='nan'
-        with variant.open('w',encoding='utf-8',newline='') as stream:
-            writer=csv.DictWriter(stream,fieldnames=rfe_source_columns,lineterminator='\n');writer.writeheader();writer.writerows(rows)
-        original=variant.read_bytes(); bad_sources=rfe_events.read_canonical_rf_source_expectations(variant)
-        expected=f"particle 7 source {event_field}: actual={float(rfe_source_state[event_field]):.15g} expected=nan"
-        try: rfe_events.validate_rf_event_table(rfe_root/'state_valid.csv',bad_sources,1.1e6,0.)
-        except AssertionError as exc: assert str(exc)==expected,(input_field,str(exc),expected)
-        else: raise AssertionError('nonfinite source passed validator: '+input_field)
-        arguments=['--state',str(rfe_root/'state_valid.csv'),'--particles',str(variant),'--source-format','canonical',
-                   '--frequency-hz','1100000','--phase-rad','0','--solver','fixture']
-        failed=subprocess.run([sys.executable,'-I','-B','-X','utf8','-c',rfe_child,rfe_blocked,'cli',*arguments],
-                              cwd=rfe_nan_root,capture_output=True,timeout=30,check=False)
-        assert failed.returncode != 0 and not failed.stdout and failed.stderr.decode('utf-8').splitlines()[-1]=='AssertionError: '+expected,failed.stderr
-        assert variant.read_bytes()==original
+            if result.stderr: print('RF_EVENT_CLI_STDERR_HEX='+json.dumps(dict(case=label,stderr_hex=result.stderr.hex())),flush=True)
+    assert variant.read_bytes()==original
     assert {path.name:path.read_bytes() for path in rfe_root.iterdir()} == rfe_before
     for name, path in zip(rfe_names, rfe_files, strict=True):
         original=path.read_bytes(); held=path.with_suffix(path.suffix+'.rf-event-held')
