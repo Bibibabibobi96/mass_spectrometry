@@ -502,15 +502,16 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
         'manifest_sha256': reference['manifest']['sha256'], 'product_id': 'background',
         'projection': prepared['projection'], 'requests': prepared['requests']})
     background, receipts['basis'] = stage_cache('basis_reference', basis_key, 'field_solution',
-        lambda: open_artifact(reference, expected_kind='field_solution'))
+        lambda: open_artifact(reference, expected_kind='field_solution'), reference)
     receipts['basis']['execution_kind'] = 'explicit_reference_validation'
     if background.reference['product_id'] != 'background':
         raise ValueError('COMSOL basis cache must reference its background product')
     if background.reference != reference:
         raise ValueError('COMSOL field cache differs from the explicitly declared reference')
     on_key = canonical_json_sha256({'stage': 'comsol_basis_on', 'basis': basis_key})
+    on_reference = {'manifest': background.reference['manifest'], 'product_id': 'on'}
     on, receipts['basis_on'] = stage_cache('basis_on_reference', on_key, 'field_solution',
-        lambda: open_artifact({'manifest': background.reference['manifest'], 'product_id': 'on'}, expected_kind='field_solution'))
+        lambda: open_artifact(on_reference, expected_kind='field_solution'), on_reference)
     receipts['basis_on']['execution_kind'] = 'explicit_reference_validation'
     if on.reference['product_id'] != 'on' or on.reference['manifest']['sha256'] != background.reference['manifest']['sha256']:
         raise ValueError('COMSOL ON product must share the protected basis manifest')

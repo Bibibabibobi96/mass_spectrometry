@@ -528,15 +528,19 @@ class ArtifactStore:
             return result
 
     @contextmanager
-    def claim_key(self, key: str) -> Iterator[tuple[str, Path] | None]:
+    def claim_key(self, key: str, *, strict: bool = False) -> Iterator[tuple[str, Path] | None]:
         """Atomically protect a valid cache through the caller's consumption."""
         with self._db() as db:
             rows = db.execute("SELECT id,records FROM assets WHERE key=? AND state='ready' ORDER BY created DESC", (key,)).fetchall()
+        if strict and len(rows) > 1:
+            raise ValueError("Ambiguous READY assets for the requested key")
         for asset_id, records in rows:
             manager = self.claim(asset_id)
             try:
                 path = manager.__enter__()
             except (OSError, ValueError, KeyError):
+                if strict:
+                    raise
                 continue
             try:
                 valid = _records(path) == json.loads(records)
@@ -544,6 +548,8 @@ class ArtifactStore:
                 valid = False
             if not valid:
                 manager.__exit__(None, None, None)
+                if strict:
+                    raise ValueError("READY asset inventory differs from its sealed records")
                 continue
             try:
                 yield asset_id, path
@@ -551,6 +557,10 @@ class ArtifactStore:
                 manager.__exit__(None, None, None)
             return
         yield None
+
+    def production_lock(self, key: str):
+        """Serialize cache lookup through publication, without holding a SQLite transaction."""
+        return self._control_lock("production-" + hashlib.sha256(key.encode("utf-8")).hexdigest())
 
     def asset_status(self, asset_id: str) -> dict[str, object]:
         """Read a catalog identity and state; callers still acquire a claim or guard."""

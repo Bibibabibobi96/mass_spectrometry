@@ -223,7 +223,7 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                     for role in roles}}
                 return native_tracing._run_simion_assembly_pulse_stages(
                     inputs, None, (), context=SimpleNamespace(tools={'simion': root/'simion.exe'}), invoke=lambda action: action(),
-                    stage_cache=lambda _name, _key, _kind, produce: (produce(), {}),
+                    stage_cache=lambda _name, _key, _kind, produce, reference=None: (produce(), {}),
                     implementation={}, resources=root)
 
             with ExitStack() as stack:

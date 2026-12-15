@@ -135,6 +135,36 @@ def guard_formal_v1(manifest_record: Mapping[str, Any], *, project_id: str,
         yield manifest, paths
 
 
+def registered_native_manifest_record(store, value):
+    """Resolve one explicit handoff path against its registered immutable seal.
+
+    This is not a filesystem discovery or freshly hashed replacement identity.
+    The caller must immediately enter the existing ready Store evidence guard.
+    """
+    if not isinstance(value, str) or not value or not Path(value).is_absolute():
+        raise ValueError('Resume handoff requires an explicit absolute native manifest path')
+    path = Path(value).resolve(strict=True)
+    registered = store.native_run_status(path.parent.name)
+    if (path.name != 'run_manifest.json' or registered is None
+            or registered['state'] != 'ready'
+            or registered['path'] / 'runs' / path.parent.name / path.name != path
+            or not path.is_relative_to(store.root / 'assets' / 'native_stage')):
+        raise ValueError('Resume handoff is not a registered ready same-Store native manifest')
+    with store._db() as db:
+        row = db.execute('SELECT path,state,work,records FROM assets WHERE id=?',
+                         (registered['asset_id'],)).fetchone()
+    if (row is None or row[1] != 'ready' or not row[2].startswith('inplace:')
+            or (store.root / row[0]).resolve(strict=True) != registered['path']):
+        raise ValueError('Resume handoff catalogue seal differs from its registered native identity')
+    records = json.loads(row[3])
+    selected = records.get(path.relative_to(registered['path']).as_posix())
+    if not isinstance(selected, Mapping):
+        raise ValueError('Resume handoff manifest is absent from its immutable catalogue seal')
+    return dict(validate_file_record(dict(selected, path=str(path), exists=True),
+                                    'sealed resume handoff manifest'),
+                retention_role='required_evidence')
+
+
 def registered_store_stage(store, manifest_record):
     """Resolve an exact manifest to its same-Store registered writer seal."""
     record = validate_file_record(manifest_record, 'Store source manifest')

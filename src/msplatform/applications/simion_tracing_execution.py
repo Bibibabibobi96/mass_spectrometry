@@ -790,7 +790,8 @@ def _world_collision_identity(inputs, executable):
                 geometry_sha256=canonical_json_sha256(inputs), implementations=resources)
 
 
-def hold_world_collision_carrier(context, store, held, *, inputs, stage, policy, budget):
+def hold_world_collision_carrier(context, store, held, *, inputs, stage, policy, budget,
+                                 required_manifest_sha256=None):
     """Hold the exact stopped collision producer and return records plus its reference."""
     from datetime import datetime
     from functools import partial
@@ -837,6 +838,7 @@ def hold_world_collision_carrier(context, store, held, *, inputs, stage, policy,
                              expected_kind='geometry_artifact')
 
     artifact, _ = _native_reference(store, held, key, produce, kind='geometry_artifact',
+        required_manifest_sha256=required_manifest_sha256,
         raw_root=context.workspace / 'artifacts', claims=[], calls=[], account=parent['account'])
     if artifact.metadata.get('identity') != identity or artifact.metadata.get('labels') != inputs['labels']:
         raise ValueError('stopped world collision producer differs from the requested geometry and labels')

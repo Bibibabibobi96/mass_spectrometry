@@ -4,7 +4,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager, ExitStack
 from decimal import Decimal
-import json
 import math
 from pathlib import Path
 
@@ -13,7 +12,7 @@ from msplatform.results.mr_condition_records import MrProviderReuse
 from msplatform.contracts.stage_wire import request_stage_action, stage_wire_version
 from msplatform.execution.native_source_guard import (
     guard_ready_store_evidence, guard_scientific_store_evidence, guard_stopped_store_evidence,
-    read_canonical_stage_configuration,
+    read_canonical_stage_configuration, registered_native_manifest_record,
 )
 from msplatform.io.manifest_records import (absolute_stage_record, file_record, guarded_input_records,
     record_path, same_stage_record, validate_file_record)
@@ -254,36 +253,6 @@ def enter_native_stage(stack, store, record, *, mode=None, ready=None):
     summary = _read(record_path(summary_record, base_dir=path.parent))
     return record, manifest, config, summary, hold
 
-
-
-def registered_native_manifest_record(store, value):
-    """Resolve one explicit handoff path against its registered immutable seal.
-
-    This is not a filesystem discovery or freshly hashed replacement identity.
-    The caller must immediately enter the existing ready Store evidence guard.
-    """
-    if not isinstance(value, str) or not value or not Path(value).is_absolute():
-        raise ValueError('Resume handoff requires an explicit absolute native manifest path')
-    path = Path(value).resolve(strict=True)
-    registered = store.native_run_status(path.parent.name)
-    if (path.name != 'run_manifest.json' or registered is None
-            or registered['state'] != 'ready'
-            or registered['path'] / 'runs' / path.parent.name / path.name != path
-            or not path.is_relative_to(store.root / 'assets' / 'native_stage')):
-        raise ValueError('Resume handoff is not a registered ready same-Store native manifest')
-    with store._db() as db:
-        row = db.execute('SELECT path,state,work,records FROM assets WHERE id=?',
-                         (registered['asset_id'],)).fetchone()
-    if (row is None or row[1] != 'ready' or not row[2].startswith('inplace:')
-            or (store.root / row[0]).resolve(strict=True) != registered['path']):
-        raise ValueError('Resume handoff catalogue seal differs from its registered native identity')
-    records = json.loads(row[3])
-    selected = records.get(path.relative_to(registered['path']).as_posix())
-    if not isinstance(selected, Mapping):
-        raise ValueError('Resume handoff manifest is absent from its immutable catalogue seal')
-    return dict(validate_file_record(dict(selected, path=str(path), exists=True),
-                                    'sealed resume handoff manifest'),
-                retention_role='required_evidence')
 
 
 MIRROR_GEOMETRY_INPUTS = ('physical_model', 'numerical_contract', 'oa_component_contract', 'oa_provider_plan')

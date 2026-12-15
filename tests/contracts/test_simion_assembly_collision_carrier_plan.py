@@ -243,7 +243,7 @@ class CarrierIdentityTests(unittest.TestCase):
 
         cache = {}
 
-        def cached_stage(name, key, kind, produce):
+        def cached_stage(name, key, kind, produce, reference=None):
             cache_id = (name, key, kind)
             reused = cache_id in cache
             if not reused:

@@ -8,19 +8,20 @@ import math
 from typing import Any, Mapping
 
 
-def field_solve_order(levels: Mapping, *, root: str) -> list[str]:
-    """Order a single field tree by depth, keeping declared order within each depth."""
-    if root not in levels or levels[root].get("parent_label") is not None:
+def field_solve_order(levels: Mapping, *, root: str | None = None) -> list[str]:
+    """Order independent trees by depth; a named root requires one connected tree."""
+    roots = [label for label, level in levels.items() if level.get("parent_label") is None]
+    if not levels or (root is not None and roots != [root]):
         raise ValueError("Field requires an independent root")
     children = {label: [] for label in levels}
     for label, level in levels.items():
-        if label != root:
-            parent = level.get("parent_label")
+        parent = level.get("parent_label")
+        if parent is not None:
             if not isinstance(parent, str) or parent not in levels:
                 raise ValueError(f"Missing field boundary parent for {label}")
             children[parent].append(label)
-    depth = {root: 0}
-    pending = [root]
+    depth = dict.fromkeys(roots, 0)
+    pending = roots
     for parent in pending:
         for child in children[parent]:
             depth[child] = depth[parent] + 1

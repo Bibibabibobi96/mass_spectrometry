@@ -63,6 +63,35 @@ def require_downstream_reuse(reference: Mapping, expected_identity: Mapping) -> 
     return source, _native.downstream_assets(metadata, source.data_record)
 
 
+def registered_field_paths(artifact_store, selected: Mapping) -> dict[str, Path]:
+    """Resolve explicit pins only against current writer seals before the consumer holds them."""
+    from msplatform.execution.native_source_guard import registered_native_manifest_record
+    from msplatform.io.manifest_records import same_stage_record, validate_file_record
+    field_manifests = {}
+    for phase, source in selected.items():
+        record = validate_file_record(source, 'pinned transport field')
+        registered = registered_native_manifest_record(artifact_store, record['path'])
+        if not same_stage_record(record, registered):
+            raise ValueError('Pinned transport field differs from its Store seal')
+        field_manifests[phase] = Path(registered['path'])
+    return field_manifests
+
+
+def same_guarded_field_inputs(producer: Mapping, consumer: Mapping, *, relocated_records) -> bool:
+    """Compare held field requests, allowing relocation only of named sealed files."""
+    from msplatform.io.manifest_records import validate_file_record
+
+    def identity(request):
+        result = dict(request)
+        for key in relocated_records:
+            row = validate_file_record(request[key], key)
+            del row['path']
+            result[key] = row
+        return canonical_json_sha256(result)
+
+    return identity(producer) == identity(consumer)
+
+
 def hold_sampled_simion_field_member(held, store, manifest_record, descriptor_record, *,
                                     project: str, mode: str, descriptor_path: str,
                                     expected: Mapping, gem_paths: Mapping,

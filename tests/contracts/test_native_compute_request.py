@@ -231,6 +231,10 @@ class NativeComputeRequestTests(unittest.TestCase):
                 native.write_text('return 2', encoding='utf-8')
                 changed_native = _native_adapter_sources("simion")
                 self.assertNotEqual(original, changed_native)
+                verifier = resources / "verify_regional_fast_adjust_family.lua"
+                verifier.write_text("return true", encoding="utf-8")
+                self.assertEqual(changed_native, _native_adapter_sources("simion"))
+                verifier.unlink()
                 (obsolete / '__init__.py').write_text('# changed archived source', encoding='utf-8')
                 self.assertEqual(changed_native, _native_adapter_sources("simion"))
                 native.unlink()

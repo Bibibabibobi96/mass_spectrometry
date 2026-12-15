@@ -616,6 +616,22 @@ class ArtifactStoreTests(unittest.TestCase):
         self.assertNotEqual(results[0][0], results[1][0])
         self.assertEqual({r[1] for r in results}, {b"first", b"second"})
         self.assertTrue(all(path.exists() for _, _, path in results))
+        with self.assertRaisesRegex(ValueError, "Ambiguous READY"), self.store.claim_key("shared_key", strict=True):
+            self.fail("strict field lookup selected a conflicting generation")
+
+    def test_strict_field_generation_excludes_competitors_and_rejects_tamper(self):
+        with self.store.production_lock("field"):
+            with self.assertRaises(TimeoutError), self.store.production_lock("field"):
+                self.fail("concurrent producer entered")
+            work = self.store.new_work()
+            (work / "data").write_bytes(b"abc")
+            with self.store.put_asset_claimed("field", "field", work) as (_, path):
+                pass
+        with self.store.production_lock("field"), self.store.claim_key("field", strict=True) as hit:
+            self.assertEqual(hit[1], path)
+        (path / "data").write_bytes(b"xyz")
+        with self.assertRaises(ValueError), self.store.claim_key("field", strict=True):
+            self.fail("broken field was treated as a miss")
 
     def test_lookup_losing_to_collection_returns_miss(self) -> None:
         self.asset("race")
