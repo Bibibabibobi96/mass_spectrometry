@@ -501,3 +501,39 @@ def require_stripe_closure(trial, tolerances):
                    and (not math.isfinite(tolerances[name]) or tolerances[name] <= 0
                         or abs(observation[name]) > tolerances[name])) for name in STRIPE_RESIDUALS)):
         raise ValueError("Stripe trial did not measure the admitted slow-turn phase and both residuals")
+
+
+def derive_mirror_te1_voltage_delta(
+    mirror_voltages_v: Sequence[float], jacobian: Sequence[Sequence[float]],
+    gamma_gradient: Sequence[float], *, fine_fraction: float,
+) -> list[float]:
+    """Compute the fine, gamma-orthogonal B–E voltage direction at this mirror point."""
+    try:
+        base = _vector(list(mirror_voltages_v), 5, "mirror voltages")
+    except ValueError as error:
+        raise ModelContractError("mirror voltages must contain numeric finite values") from error
+    if not isinstance(jacobian, (list, tuple)) or len(jacobian) != 3:
+        raise ModelContractError("mirror correction lacks a 3-by-4 Jacobian")
+    if any(not isinstance(row, (list, tuple)) for row in jacobian):
+        raise ModelContractError("mirror slope Jacobian row must contain 4 values")
+    if not isinstance(gamma_gradient, (list, tuple)):
+        raise ModelContractError("mirror gamma gradient must contain 4 values")
+    try:
+        rows = [_vector(row, 4, "mirror slope Jacobian row") for row in jacobian]
+        gamma = _vector(gamma_gradient, 4, "mirror gamma gradient")
+    except (TypeError, ValueError) as error:
+        raise ModelContractError("mirror TE1 sensitivities must contain numeric values") from error
+    if not math.isfinite(fine_fraction) or not 0.0 < fine_fraction < 1.0:
+        raise ModelContractError("fine relative voltage step must be between zero and one")
+    if any(voltage == 0.0 for voltage in base[1:]):
+        raise ModelContractError("TE1 requires nonzero active mirror voltages")
+    system = np.asarray([*rows, gamma], dtype=float)
+    if np.linalg.matrix_rank(system) != 4:
+        raise ModelContractError("mirror TE1 Jacobian is not full rank")
+    direction = np.linalg.solve(system, np.asarray([1.0, 1.0, 1.0, 0.0]))
+    relative = np.abs(direction / np.asarray(base[1:], dtype=float))
+    scale = fine_fraction / float(np.max(relative))
+    delta = direction * scale
+    if delta[int(np.argmax(np.abs(delta / np.asarray(base[1:]))))] > 0.0:
+        delta *= -1.0
+    return delta.tolist()

@@ -760,7 +760,7 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
 def detector_mirror_direction(store, drift: Workpoint) -> dict:
     """Derive TE1 at this drift point from its own guarded field samples."""
     from msplatform.applications.mr_condition_sources import hold_sampled_mirror_response_pair
-    from msplatform.applications.oa_mr_timing import derive_mirror_te1_voltage_delta
+    from msplatform.components.multi_reflection_tof.workpoint_math import derive_mirror_te1_voltage_delta
     from msplatform.components.multi_reflection_tof.fixed_grid_voltage_correction import sampled_mirror_sensitivities
     from msplatform.inputs.mr_physical_model import read_current_physical_model
     from msplatform.io.strict_json import load_json_object

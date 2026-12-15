@@ -2221,7 +2221,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                     with (patch("msplatform.components.multi_reflection_tof.fixed_grid_voltage_correction."
                                 "sampled_mirror_sensitivities", return_value=dict(slope_jacobian_per_v2=np.eye(4),
                                     gamma_trace_half_gradient_per_v=np.ones(4), gamma_mean_trace_half=.5)),
-                          patch("msplatform.applications.oa_mr_timing.derive_mirror_te1_voltage_delta",
+                          patch("msplatform.components.multi_reflection_tof.workpoint_math.derive_mirror_te1_voltage_delta",
                                 return_value=[.1] * 4) as te1):
                         operating.detector_mirror_direction(cold, drift)
                         self.assertEqual(te1.call_args.kwargs["fine_fraction"], 2 * fine)
