@@ -664,34 +664,24 @@ function Invoke-IndependentGateStageGroup {
                         log_retained = (Test-Path -LiteralPath $record.LogPath)
                     }
                     $resultPath = $record.LogPath + '.result.json'
-                    $hasResultReceipt = Test-Path -LiteralPath $resultPath -PathType Leaf
-                    $serialFallback = -not $hasResultReceipt -and -not (Test-Path -LiteralPath $record.LogPath -PathType Leaf)
-                    if ($serialFallback) {
-                        # Resolve the existing fallback before any dependent becomes ready.
-                        Write-Output "GATE_STAGE=FALLBACK NAME=$recordName REASON=missing_stage_log_serial_fallback"
-                        $fallbackItem = $itemsByName[$recordName]
-                        $inlineSucceeded = Invoke-LoggedGateStage -Name $recordName -LogPath $record.LogPath -Action {
-                            & $InvokeInlineStage $fallbackItem
-                        }
-                        $result.elapsed_seconds = $null
-                        $hasResultReceipt = Test-Path -LiteralPath $resultPath -PathType Leaf
-                    }
-                    if ($hasResultReceipt) {
+                    if (Test-Path -LiteralPath $resultPath -PathType Leaf) {
                         $receipt = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json -AsHashtable
                         foreach ($key in $receipt.Keys) {
                             if ($key -notin @('process_elapsed_seconds', 'launch_seconds', 'child_exit_code')) {
                                 $result[$key] = $receipt[$key]
                             }
                         }
-                    }
-                    if ($serialFallback) {
-                        $result.status = if ($inlineSucceeded) { 'PASS' } else { 'FAIL' }
-                        $result.reason_code = if ($inlineSucceeded) { 'SERIAL_FALLBACK_COMPLETED' } else { 'SERIAL_FALLBACK_FAILED' }
-                        $result.exit_code = if ($inlineSucceeded) { 0 } else { 1 }
-                        $result.log_retained = Test-Path -LiteralPath $record.LogPath
-                    } elseif ($record.Process.ExitCode -ne 0 -and $result.status -eq 'PASS') {
-                        $result.status = 'FAIL'; $result.reason_code = 'CHILD_EXIT_NONZERO'
-                        $result.exit_code = $record.Process.ExitCode
+                        if ($record.Process.ExitCode -ne 0 -and $result.status -eq 'PASS') {
+                            $result.status = 'FAIL'; $result.reason_code = 'CHILD_EXIT_NONZERO'
+                            $result.exit_code = $record.Process.ExitCode
+                        }
+                    } elseif (-not (Test-Path -LiteralPath $record.LogPath -PathType Leaf)) {
+                        # No evidence of completion; repeating the action cannot qualify this attempt.
+                        $result.status = 'FAIL'
+                        $result.reason_code = 'CHILD_EVIDENCE_MISSING'
+                        if ($result.exit_code -eq 0) { $result.exit_code = 1 }
+                        $result.error = "Gate child exited $($result.child_exit_code) without a stage log or result receipt: $($record.LogPath)"
+                        Write-Output "GATE_STAGE=FAIL NAME=$recordName EXIT_CODE=$($result.exit_code) REASON=CHILD_EVIDENCE_MISSING CHILD_EXIT_CODE=$($result.child_exit_code)"
                     }
                     if (Test-Path -LiteralPath $record.LogPath -PathType Leaf) {
                         try {
@@ -713,8 +703,8 @@ function Invoke-IndependentGateStageGroup {
                     $record.Result = $result
                     $states[$recordName] = $result.status
                     if ($result.status -ne 'PASS') {
-                        $failed[$recordName] = if ($result.reason_code -eq 'SERIAL_FALLBACK_FAILED') {
-                            "$recordName=serial_fallback_failed_after_$($record.Process.ExitCode)"
+                        $failed[$recordName] = if ($result.reason_code -eq 'CHILD_EVIDENCE_MISSING') {
+                            "$recordName=CHILD_EVIDENCE_MISSING(child_exit_code=$($result.child_exit_code))"
                         } else { "$recordName=$($result.exit_code)" }
                     }
                     Set-GateStageResult -Summary $Summary -Name $recordName -Result $result
@@ -874,7 +864,7 @@ function Invoke-IndependentGateStageGroup {
         }
         $groupSucceeded = $true
     } catch {
-        # Keep the original stage paths valid, including startup/fallback errors
+        # Keep the original stage paths valid, including startup/evidence errors
         # that have no child log of their own.
         $groupFailure = if ($stageErrors.Count -gt 0 -and
             $_.Exception -isnot [Management.Automation.PipelineStoppedException]) { @($stageErrors.Values)[0] } else { $_ }

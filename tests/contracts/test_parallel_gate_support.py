@@ -539,8 +539,8 @@ catch{{if($_.Exception.Message-eq'accepted missing invocation'){{throw}};$reject
     def test_ready_dependencies_fail_fast_and_natural_completion(self) -> None:
         for concurrency, stop, first in ((1, True, 'fail'), (2, True, 'fail'),
                                          (1, False, 'fail'), (2, False, 'fail'),
-                                         (2, False, 'pass'), (2, False, 'fallback'),
-                                         (2, False, 'launchfail'), (2, False, 'fallback_fail')):
+                                         (2, False, 'pass'), (2, True, 'missing_zero'),
+                                         (2, False, 'launchfail')):
             with self.subTest(concurrency=concurrency, stop=stop, first=first), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 child = root / 'child.ps1'
@@ -556,9 +556,9 @@ function Wait-FixtureSignal {
   Start-Sleep -Milliseconds 20
  }
 }
-if($InternalStage-eq'first'-and$First-like'fallback*'){exit 0}
 if($InternalStage-eq'first'){
  if($Concurrency-gt1){Wait-FixtureSignal (Join-Path $Root 'slow_started')}
+ if($First-eq'missing_zero'){exit 0}
  if($First-eq'pass'){Set-Content -LiteralPath (Join-Path $Root 'first_done') -Value done}
 }
 if($InternalStage-eq'slow'){
@@ -603,18 +603,13 @@ $failure=$null
 try {{
  Invoke-IndependentGateStageGroup -Items $items -MaxConcurrency {concurrency} -StopOnFailure:${str(stop).lower()} -Summary $summary `
   -GateScriptPath {quote(child)} -PythonExe {quote(sys.executable)} -ChildBaseArguments @('-Root',{quote(root)},'-First',{quote(first)},'-Concurrency','{concurrency}') `
-  -TempNamePrefix gate_fixture_ -FailureMessage failed -InvokeSkipStage {{throw 'unexpected skip'}} -InvokeInlineStage {{
-   param($item)
-   if($item.Name-ne'first'){{throw 'unexpected fallback'}}
-   Invoke-RecordedGateStage -Name first -Reason fallback -Summary $summary -Action {{
-    if({quote(first)}-eq'fallback_fail'){{throw 'FALLBACK_FAILURE'}}
-    Set-Content -LiteralPath {quote(root / 'first_done')} -Value done
-   }}
-  }}
+  -TempNamePrefix gate_fixture_ -FailureMessage failed -InvokeSkipStage {{throw 'unexpected skip'}} `
+  -InvokeInlineStage {{Set-Content -LiteralPath {quote(root / 'inline_started')} -Value unexpected}}
 }}catch{{$failure=$_}}finally{{Complete-GateRunSummary -Summary $summary -Failure $failure}}
 ''')
                 records = {row['name']: row for row in json.loads(summary.read_text(encoding='utf-8'))['stages']}
-                if first in ('fail', 'launchfail', 'fallback_fail'):
+                self.assertFalse((root / 'inline_started').exists())
+                if first in ('fail', 'launchfail', 'missing_zero'):
                     if first == 'fail':
                         self.assertIn('GATE_LIVE_FAILURE NAME=first', completed.stdout)
                         self.assertLess(completed.stdout.index('GATE_LIVE_FAILURE NAME=first'),
@@ -622,6 +617,12 @@ try {{
                         self.assertEqual(completed.stdout.count('traceback detail'), 1)
                         self.assertEqual(records['first']['test_durations'],
                                          [{'test': 'probe', 'elapsed_seconds': 0.125}])
+                    if first == 'missing_zero':
+                        self.assertEqual(records['first']['status'], 'FAIL')
+                        self.assertEqual(records['first']['reason_code'], 'CHILD_EVIDENCE_MISSING')
+                        self.assertEqual((records['first']['exit_code'], records['first']['child_exit_code']), (1, 0))
+                        self.assertFalse(records['first']['log_retained'])
+                        self.assertIn('without a stage log or result receipt', records['first']['error'])
                     self.assertEqual(records['dependent']['reason_code'], 'PREREQUISITE_NOT_PASSED')
                     self.assertNotIn('START NAME=dependent', completed.stdout)
                     self.assertEqual(records['late']['status'], 'BLOCKED' if stop else 'PASS')
@@ -634,8 +635,6 @@ try {{
                         self.assertTrue((root / 'first_collected').is_file(), 'release follows the actual recorded first outcome')
                 else:
                     self.assertTrue(all(row['status'] == 'PASS' for row in records.values()))
-                    if first == 'fallback':
-                        self.assertEqual(records['first']['reason_code'], 'SERIAL_FALLBACK_COMPLETED')
                     self.assertLess(completed.stdout.index('COMPLETE NAME=first'),
                                     completed.stdout.index('START NAME=dependent'))
                 for row in records.values():
@@ -1922,31 +1921,41 @@ $env:TMP = {quote(directory)}
 """)
             self.assertFalse(Path(reported_logs[0][1].strip()).parent.exists())
 
-    def test_missing_child_log_records_serial_fallback_failure(self) -> None:
+    def test_missing_child_evidence_retains_nonzero_exit_without_rerunning(self) -> None:
         with tempfile.TemporaryDirectory(prefix="parallel_gate_fixture_") as directory:
-            child = Path(directory) / "child.ps1"
+            root = Path(directory)
+            child = root / "child.ps1"
             child.write_text("param($InternalStage, $InternalLogPath)\nexit 7\n", encoding="utf-8")
+            summary = root / 'summary.json'
             completed = self.run_script(self.prelude() + f"""
 $env:TEMP = {quote(directory)}
 $env:TMP = {quote(directory)}
-$items = @(@{{Name='first';Run=$true}}, @{{Name='second';Run=$true}})
+$items = @(@{{Name='first';Run=$true;Reason='fixture'}}, @{{Name='second';Run=$true;Reason='fixture'}})
+$summary=New-GateRunSummary -Items $items -GateName fixture -PythonExe {quote(sys.executable)} -RepoRoot {quote(ROOT)} -SummaryPath {quote(summary)}
 try {{
-    Invoke-IndependentGateStageGroup -Items $items -MaxConcurrency 2 `
+    Invoke-IndependentGateStageGroup -Items $items -MaxConcurrency 2 -Summary $summary `
         -GateScriptPath {quote(child)} -PythonExe {quote(sys.executable)} `
         -ChildBaseArguments @() -TempNamePrefix 'parallel_gate_test_' `
-        -FailureMessage 'test group failed' -InvokeInlineStage {{ throw 'FALLBACK_ERROR' }} `
+        -FailureMessage 'test group failed' -InvokeInlineStage {{Set-Content -LiteralPath {quote(root / 'inline_started')} -Value unexpected}} `
         -InvokeSkipStage {{ throw 'unexpected skip' }}
-    throw 'missing fallback failure'
+    throw 'missing evidence failure was not raised'
 }} catch {{
-    if ($_.Exception.Message -notlike 'test group failed: *serial_fallback_failed_after_7*') {{ throw }}
+    if ($_.Exception.Message -notlike 'test group failed: *CHILD_EVIDENCE_MISSING(child_exit_code=7)*') {{ throw }}
+    Complete-GateRunSummary -Summary $summary -Failure $_
 }}
 """)
             logs = re.findall(r"^GATE_PROCESS=START .+ LOG_PATH=(.+)$", completed.stdout, re.MULTILINE)
             self.assertEqual(len(logs), 2, completed.stdout)
+            self.assertFalse((root / 'inline_started').exists())
+            rows = json.loads(summary.read_text(encoding='utf-8'))['stages']
+            self.assertEqual([(r['status'], r['reason_code'], r['exit_code'], r['child_exit_code'], r['log_retained'])
+                              for r in rows], [('FAIL', 'CHILD_EVIDENCE_MISSING', 7, 7, False)] * 2)
             for log_path in logs:
                 log = Path(log_path.strip())
-                self.assertEqual(log.parent.parent.resolve(), Path(directory).resolve())
-                self.assertIn("FALLBACK_ERROR", log.read_text(encoding="utf-8"))
+                self.assertEqual(log.parent.parent.resolve(), root.resolve())
+                self.assertFalse(log.exists())
+            self.assertIn('CHILD_EVIDENCE_MISSING(child_exit_code=7)',
+                          (log.parent / 'group_failure.log').read_text(encoding='utf-8'))
 
     def test_python_partition_catalog_rejects_wrong_discovery_scope_and_parent_preflight(self) -> None:
         with tempfile.TemporaryDirectory(prefix="python_partition_contract_") as directory:
