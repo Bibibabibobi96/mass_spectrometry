@@ -212,7 +212,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
              patch(module + ".resolve_converging_prism_target", return_value={} if mode else None), \
              patch('msplatform.assembly.models.oa_mr_flight._mirror_regions', return_value={"negative": [-300., -100.], "positive": [100., 300.]}), \
              patch('msplatform.applications.oa_mr_trial._accelerator_geometric_exit_reference', autospec=True, return_value=None) as exit_reference, \
-             patch(module + "._scalar_field_lua_fields", return_value=""):
+             patch("msplatform.adapters.simion.oa_mr_trial._scalar_field_lua_fields", return_value=""):
             result = _oa_owner_applications_oa_mr_trial.materialize_trial(
                 contract_path=paths["contract"], accelerator_geometry_contract_path=paths["contract"],
                 trajectory_contract_path=paths["trajectory"], reviewed_contract_path=paths["contract"],
@@ -714,7 +714,8 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         self.assertIsNot(receipt["native_solver_numerics"], binding["native_solver_numerics"])
         self.assertEqual(json.loads(json.dumps(receipt))["native_solver_numerics"]["convergence_v"], 1e-5)
         self.assertNotIn("export_manifest", receipt)
-        lua = two_prism_simion_trial._scalar_field_lua_fields(binding)
+        from msplatform.adapters.simion.lua_serialization import _scalar_field_lua_fields
+        lua = _scalar_field_lua_fields(binding)
         self.assertIn("mode = 'native_static_pa'", lua)
         self.assertIn("dimensions = { 91, 2451, 3251 }", lua)
         self.assertNotIn("valid_pa", lua)

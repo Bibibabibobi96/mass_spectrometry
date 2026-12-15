@@ -1,10 +1,12 @@
 """SIMION Fly2 and operating-point Lua transport for admitted OA-MR trials."""
 from __future__ import annotations
 import json
+import hashlib
 import shutil
 from typing import Any
 from msplatform.adapters.simion.lua_serialization import (
-    _lua_vector,
+    _lua_vector, _scalar_field_lua_fields, _scalar_refinement_windows_lua,
+    managed_scalar_groups, managed_scalar_slots,
 )
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.contracts.source_phase_space import finite_source_value as _finite
@@ -256,3 +258,50 @@ def prepare_mirror_diagnostic_wire(*, binding, probe, trajectory_profile, maximu
                     str(program.with_suffix('.operating_point.lua')),
                     str(program.with_suffix('.scalar_field_adapter.lua')),
                     str(program.with_suffix('.native_terminal_recording.lua'))])
+
+
+def _managed_scalar_fields_lua(binding: dict[str, Any]) -> str:
+    """Emit the resolved coefficients and fixed slots, without private filesystem paths."""
+    groups = managed_scalar_groups(binding)
+    cursor = 0
+    serialized = []
+    for coefficient, levels in groups:
+        root = _scalar_field_lua_fields(levels[0], private_scalar_level=cursor)
+        windows = "{ " + ", ".join(
+            "{ " + f"name = {json.dumps(window['name'], ensure_ascii=False)}, "
+            + "active_box_mm = { " + ", ".join(_lua_vector(axis) for axis in window["active_box_mm"])
+            + " }, " + _scalar_field_lua_fields(window, private_scalar_level=cursor + index) + " }"
+            for index, window in enumerate(levels[1:], 1)
+        ) + " }"
+        cursor += len(levels)
+        serialized.append(f"{root}, refinement_windows = {windows}")
+    if groups[0][0] is None:
+        return serialized[0]
+    slots = managed_scalar_slots(groups)
+    identity = hashlib.sha256(json.dumps(slots, sort_keys=True, separators=(",", ":"), allow_nan=False)
+                              .encode("utf-8")).hexdigest()
+    term_lua = ", ".join(
+        "{ coefficient = " + f"{coefficient:.17g}, " + fields + " }"
+        for (coefficient, _), fields in zip(groups, serialized, strict=True)
+    )
+    return f'typed_scalar_authority_sha256 = "{identity}", response_terms = {{ {term_lua} }}'
+
+
+def render_static_field_lua(field_binding, *, typed_scalar, accelerator_voltages):
+    """Render a validated static-field binding for the SIMION trial."""
+    if typed_scalar:
+        scalar_fields = _managed_scalar_fields_lua(field_binding)
+        window_fragment = ""
+    else:
+        scalar_fields = _scalar_field_lua_fields(field_binding)
+        windows = _scalar_refinement_windows_lua(field_binding.get("refinement_windows", []))
+        window_fragment = f"refinement_windows = {windows}, "
+    return (
+        "static_field = { "
+        f"{scalar_fields}, "
+        f"collision_pa_path = {json.dumps(field_binding['instances'][1]['pa_path'], ensure_ascii=False)}, "
+        f"{window_fragment}"
+        f"accelerator_front_z_mm = {field_binding['accelerator_front_z_mm']:.17g}, "
+        f"analyzer_voltages_v = {_lua_vector(field_binding['authority']['analyzer_electrode_voltages_v'])}, "
+        f"accelerator_voltages_v = {_lua_vector(accelerator_voltages)} }}, "
+    )
