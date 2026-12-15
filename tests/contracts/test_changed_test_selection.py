@@ -71,6 +71,12 @@ def write_planned_request(root: Path, request: Path, paths: list[str] | None) ->
         raise AssertionError(result.stdout + result.stderr)
 
 
+def selected_stages(root: Path, request: Path, paths: list[str]) -> dict:
+    write_planned_request(root, request, paths)
+    return {row["name"]: row for row in json.loads(
+        request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+
+
 def common_stage(stages):
     rows = [row for name, row in stages.items()
             if name == "machine_contracts" or name.startswith("machine_contracts__tests_")]
@@ -1809,13 +1815,20 @@ $results|ConvertTo-Json -Depth 8 -Compress
                       transport | {f"{RF}/analysis/test_same_solver_numerical_convergence.py"}))
         cases.append(("src/msplatform/applications/rf_cross_solver.py", transport))
         cases.append(("src/msplatform/results/rf_cross_solver.py", transport))
+        selections = self.selections(REPO_ROOT, [
+            dict(stage='rf_multipole_quadrupole_static', paths=[path]) for path, _ in cases
+        ], owner_filter=True)
+        for (path, expected), selection in zip(cases, selections, strict=True):
+            with self.subTest(path=path):
+                self.assertCountEqual(selection['Modules'], expected)
+                self.assertEqual(len(selection['Modules']), len(set(selection['Modules'])))
+        # Exercise the public planner once for each distinct consumer group.
+        representatives = (cases[0], cases[2], cases[4], cases[8])
         with tempfile.TemporaryDirectory(prefix="installed_rf_consumer_plans_") as directory:
-            for index, (path, expected) in enumerate(cases):
+            for index, (path, expected) in enumerate(representatives):
                 with self.subTest(path=path):
                     request = Path(directory) / f"plan-{index}.json"
-                    write_planned_request(REPO_ROOT, request, [path])
-                    stages = {row["name"]: row for row in json.loads(
-                        request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+                    stages = selected_stages(REPO_ROOT, request, [path])
                     parameters = stages["rf_multipole_quadrupole_static"]["command"]["parameters"]
                     self.assertEqual(parameters["Level"], "Core")
                     self.assertCountEqual(parameters["ChangedTestModules"],
@@ -1841,13 +1854,27 @@ $results|ConvertTo-Json -Depth 8 -Compress
             "src/msplatform/results/rf_event_validation.py",
         )
         axis = "src/msplatform/adapters/simion/resources/export_axis_basis.lua"
+        cases = [dict(stage=stage, paths=[path]) for path in (*rf_paths, axis)
+                 for stage in ('machine_contracts', 'rf_multipole_quadrupole_static')]
+        rows = self.selections(REPO_ROOT, cases, owner_filter=True)
+        for path, common, rf in zip((*rf_paths, axis), rows[::2], rows[1::2], strict=True):
+            with self.subTest(path=path):
+                modules = common['Modules']
+                if path in rf_paths:
+                    self.assertEqual(modules.count('tests/contracts/test_particle_state.py'), 1)
+                    for name in ('test_rf_event_original_witness', 'test_frozen_particle_policy_package',
+                                 'test_cross_solver_gate_contract'):
+                        self.assertEqual(rf['Modules'].count(f'{RF}/analysis/{name}.py'), 1)
+                else:
+                    for name in ('test_reflectron_response_binding', 'test_reflectron_compensation_analysis',
+                                 'test_compensation_source_guard'):
+                        self.assertEqual(modules.count(f'tests/contracts/{name}.py'), 1)
+        # Retain full public plans for the cross-owner path and the native resource.
         with tempfile.TemporaryDirectory(prefix="rf_event_consumer_plans_") as directory:
-            for index, path in enumerate((*rf_paths, axis)):
+            for index, path in enumerate((rf_paths[0], axis)):
                 with self.subTest(path=path):
                     request = Path(directory) / f"plan-{index}.json"
-                    write_planned_request(REPO_ROOT, request, [path])
-                    stages = {row["name"]: row for row in json.loads(
-                        request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+                    stages = selected_stages(REPO_ROOT, request, [path])
                     common = common_stage(stages)["command"]["arguments"]
                     if path == axis or "installed_distribution" in stages:
                         self.assertTrue(stages["installed_distribution"]["command"]["arguments"][-1].endswith(
@@ -1874,9 +1901,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
     def test_canonical_file_identity_selects_frozen_project_consumers(self) -> None:
         with tempfile.TemporaryDirectory(prefix="file_identity_project_plan_") as directory:
             request = Path(directory) / "plan.json"
-            write_planned_request(REPO_ROOT, request, ["src/msplatform/io/file_identity.py"])
-            stages = {row["name"]: row for row in json.loads(
-                request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+            stages = selected_stages(REPO_ROOT, request, ["src/msplatform/io/file_identity.py"])
             rf = stages["rf_multipole_quadrupole_static"]["command"]["parameters"]
             self.assertIn("tests.components.rf_multipole_ion_optics.analysis.test_frozen_particle_policy_package",
                           rf["ChangedTestModules"])
@@ -1894,13 +1919,19 @@ $results|ConvertTo-Json -Depth 8 -Compress
             "src/msplatform/components/rf_multipole/paired_particle_source_bundle.py",
             "src/msplatform/components/rf_multipole/particle_source_binding.py",
         )
+        rows = self.selections(REPO_ROOT, [
+            dict(stage='rf_multipole_quadrupole_static', paths=[path]) for path in paths
+        ], owner_filter=True)
+        for path, row in zip(paths, rows, strict=True):
+            with self.subTest(path=path):
+                modules = [module[:-3].replace('/', '.') for module in row['Modules']]
+                for module in expected:
+                    self.assertEqual(modules.count(module), 1)
         with tempfile.TemporaryDirectory(prefix="rf_convergence_consumer_plans_") as directory:
-            for index, path in enumerate(paths):
+            for index, path in enumerate(paths[:1]):
                 with self.subTest(path=path):
                     request = Path(directory) / f"plan-{index}.json"
-                    write_planned_request(REPO_ROOT, request, [path])
-                    stages = {row["name"]: row for row in json.loads(
-                        request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+                    stages = selected_stages(REPO_ROOT, request, [path])
                     parameters = stages["rf_multipole_quadrupole_static"]["command"]["parameters"]
                     self.assertEqual(parameters["Level"], "Core")
                     for module in expected:
@@ -1914,9 +1945,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
     def test_mr_prepared_field_selects_its_actual_project_consumer(self) -> None:
         with tempfile.TemporaryDirectory(prefix="mr_prepared_field_plan_") as directory:
             request = Path(directory) / "plan.json"
-            write_planned_request(REPO_ROOT, request, ["src/msplatform/adapters/simion/static_field_codec.py"])
-            stages = {row["name"]: row for row in json.loads(
-                request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+            stages = selected_stages(REPO_ROOT, request, ["src/msplatform/adapters/simion/static_field_codec.py"])
             parameters = stages["multi_reflection_tof_static"]["command"]["parameters"]
             self.assertIn("tests.components.multi_reflection_tof.analysis.test_recorded_joint_trial",
                           parameters["ChangedTestModules"])
@@ -1933,9 +1962,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
             for index, path in enumerate(paths):
                 with self.subTest(path=path):
                     request = Path(directory) / f"plan-{index}.json"
-                    write_planned_request(REPO_ROOT, request, [path])
-                    stages = {row["name"]: row for row in json.loads(
-                        request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+                    stages = selected_stages(REPO_ROOT, request, [path])
                     mr = [module for name, stage in stages.items()
                           if name.startswith("multi_reflection_tof_static")
                           for parameter in ("SelectedTestModules", "ChangedTestModules")
@@ -1962,9 +1989,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
             for index, path in enumerate(paths):
                 with self.subTest(path=path):
                     request = Path(directory) / f"plan-{index}.json"
-                    write_planned_request(REPO_ROOT, request, [path])
-                    stages = {row["name"]: row for row in json.loads(
-                        request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+                    stages = selected_stages(REPO_ROOT, request, [path])
                     self.assertIn("ion_processor_static", stages)
                     common = common_stage(stages)["command"]["arguments"]
                     self.assertIn("tests/contracts/test_installed_scientific_core.py", common)
@@ -2051,9 +2076,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
             for index, path in enumerate((particle_table, "src/msplatform/analysis/particle_styles.py")):
                 with self.subTest(path=path):
                     request = Path(directory) / f"plan-{index}.json"
-                    write_planned_request(REPO_ROOT, request, [path])
-                    stages = {row["name"]: row for row in json.loads(
-                        request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+                    stages = selected_stages(REPO_ROOT, request, [path])
                     if path == particle_table:
                         selected = {module for name, stage in stages.items()
                             if name.startswith("orthogonal_accelerator__single_reflection_tof_static")
@@ -2080,9 +2103,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
             for index, path in enumerate(paths):
                 with self.subTest(path=path):
                     request = Path(directory) / f"plan-{index}.json"
-                    write_planned_request(REPO_ROOT, request, [path])
-                    stages = {row["name"]: row for row in json.loads(
-                        request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+                    stages = selected_stages(REPO_ROOT, request, [path])
                     owner_rows = [row for name, row in stages.items()
                                   if name.startswith("orthogonal_accelerator__single_reflection_tof_static")]
                     self.assertTrue(owner_rows)
@@ -2533,18 +2554,14 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             for index, path in enumerate(paths):
                 with self.subTest(path=path):
                     request = Path(directory) / f"plan_{index}.json"
-                    write_planned_request(REPO_ROOT, request, [path])
-                    stages = {row["name"]: row for row in json.loads(
-                        request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+                    stages = selected_stages(REPO_ROOT, request, [path])
                     self.assertEqual(stages["dual_cone_tandem_quadrupole_static"]["command"]["script"],
                                      "tools/repository/dual_cone_verify.ps1")
 
     def test_standalone_lua_helper_selects_its_software_consumers(self) -> None:
         with tempfile.TemporaryDirectory(prefix="standalone_lua_plan_") as directory:
             request = Path(directory) / "plan.json"
-            write_planned_request(REPO_ROOT, request, ["tests/test_support/standalone_lua.py"])
-            stages = {row["name"]: row for row in json.loads(
-                request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+            stages = selected_stages(REPO_ROOT, request, ["tests/test_support/standalone_lua.py"])
 
         def modules(stage):
             arguments = stage["command"]["arguments"]
@@ -2607,9 +2624,7 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         # not discovery of the installation test module in machine contracts.
         with tempfile.TemporaryDirectory(prefix="simion_runtime_install_plan_") as directory:
             request = Path(directory) / "plan.json"
-            write_planned_request(REPO_ROOT, request, [runtime])
-            stages = {row["name"]: row for row in json.loads(
-                request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+            stages = selected_stages(REPO_ROOT, request, [runtime])
         installation = stages["installed_distribution"]
         self.assertEqual(installation["command"]["arguments"], [
             "-m", "tools.repository.gate_unittest",
