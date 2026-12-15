@@ -1442,7 +1442,10 @@ class OperatingPointTests(unittest.TestCase):
         record = file_record(Path(__file__), "required_evidence")
         reference = dict(manifest=record, product_id="trajectory")
         detector_trial = Mock(return_value=dict(trajectory=reference))
-        store = SimpleNamespace(claim_verified=Mock(return_value=nullcontext(Path("."))),
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        assembly = Path(temporary.name)
+        store = SimpleNamespace(claim_verified=Mock(return_value=nullcontext(assembly)),
                                 claim=Mock(return_value=nullcontext(Path("."))),
                                 native_run_status=Mock(return_value=dict(state="ready", asset_id="sealed-native-asset")))
         oa_mount = RigidTransform("oa-local", "instrument", ((0, 0, 1), (0, 1, 0), (-1, 0, 0)), (0., 0., 0.))
@@ -1450,12 +1453,11 @@ class OperatingPointTests(unittest.TestCase):
             dict(instance_id="oa", component_id="orthogonal_accelerator", transform=oa_mount.to_contract()),
             dict(instance_id="time-analyzer", component_id="multi_reflection_tof",
                  transform=RigidTransform.identity("instrument").to_contract())]))
+        (assembly / "composition_plan.json").write_text(json.dumps(composition), encoding="utf-8")
         with (patch("msplatform.applications.mr_operating_point._hold_workpoint_result",
                     return_value=nullcontext((stripe, stripe_trace))),
               patch("msplatform.applications.mr_operating_point._read_prism_particle_data", return_value=initial),
-              patch("msplatform.io.strict_json.load_json_object"),
-              patch("msplatform.assembly.resolve_assembly.read_current_assembly_plan",
-                    return_value=composition),
+              patch("msplatform.assembly.resolve_assembly.read_current_assembly_plan", side_effect=lambda inputs: inputs),
               patch("msplatform.applications.mr_condition_sources.registered_native_manifest_record", return_value=record),
               patch("msplatform.results.artifacts.open_artifact", return_value=candidate),
               patch("msplatform.analysis.oa_mr_timing.measure_typed_detector_focus", wraps=measure_typed_detector_focus) as read):
