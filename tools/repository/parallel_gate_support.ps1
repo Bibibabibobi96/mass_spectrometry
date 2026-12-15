@@ -501,7 +501,6 @@ function Invoke-IndependentGateStageGroup {
         [Parameter(Mandatory)][scriptblock]$InvokeInlineStage,
         [Parameter(Mandatory)][scriptblock]$InvokeSkipStage,
         [hashtable]$RequestPayload,
-        [string]$InternalRequestParameter = '',
         [switch]$StopOnFailure,
         $Summary
     )
@@ -746,19 +745,12 @@ function Invoke-IndependentGateStageGroup {
             }
         }
         Write-Output "GATE_MATPLOTLIB_CACHE=READY PATH=$env:MPLCONFIGDIR"
-        $childArguments = [Collections.Generic.List[string]]::new()
-        foreach ($argument in $ChildBaseArguments) {
-            $childArguments.Add([string]$argument)
-        }
+        $childArguments = $ChildBaseArguments
         if ($null -ne $RequestPayload) {
-            if (-not $InternalRequestParameter) {
-                throw 'InternalRequestParameter is required with RequestPayload.'
-            }
             $requestPath = Join-Path $groupRoot 'request.json'
             $RequestPayload | ConvertTo-Json -Depth 32 |
                 Set-Content -LiteralPath $requestPath -Encoding UTF8
-            $childArguments.Add($InternalRequestParameter)
-            $childArguments.Add($requestPath)
+            $childArguments += @('-InternalRequestPath', $requestPath)
         }
 
         while ($pending.Count -gt 0 -or @($records.Values | Where-Object { -not $_.Process.HasExited }).Count -gt 0) {
@@ -799,17 +791,8 @@ function Invoke-IndependentGateStageGroup {
             $logPath = Join-Path $groupRoot (
                 '{0:D2}_{1}.log' -f $index, $item.Name
             )
-            $arguments = [Collections.Generic.List[string]]::new()
-            $arguments.Add('-NoProfile')
-            $arguments.Add('-File')
-            $arguments.Add($GateScriptPath)
-            foreach ($argument in $childArguments) {
-                $arguments.Add($argument)
-            }
-            $arguments.Add('-InternalStage')
-            $arguments.Add([string]$item.Name)
-            $arguments.Add('-InternalLogPath')
-            $arguments.Add($logPath)
+            $arguments = @('-NoProfile', '-File', $GateScriptPath) + $childArguments +
+                @('-InternalStage', [string]$item.Name, '-InternalLogPath', $logPath)
             $argumentText = @(
                 $arguments | ForEach-Object {
                     ConvertTo-GateProcessArgument ([string]$_)
@@ -861,7 +844,6 @@ function Invoke-IndependentGateStageGroup {
         }
         & $reportCompletions
 
-        $failedRecords = [Collections.Generic.List[object]]::new()
         foreach ($item in $Items) {
             if (-not $item.Run) {
                 & $InvokeSkipStage $item
@@ -883,25 +865,10 @@ function Invoke-IndependentGateStageGroup {
                 }
             }
             if ($record.Result.status -ne 'PASS' -and -not $record.LiveFailureShown) {
-                $failedRecords.Add([pscustomobject]@{
-                    Name = [string]$item.Name
-                    ExitCode = $record.Result.exit_code
-                    LogPath = $record.LogPath
-                })
+                Write-Output "GATE_STAGE=FAIL NAME=$($item.Name) EXIT_CODE=$($record.Result.exit_code)"
             }
         }
         if ($failed.Count -gt 0) {
-            foreach ($failedRecord in $failedRecords) {
-                Write-Output (
-                    "GATE_STAGE=FAIL NAME=$($failedRecord.Name) " +
-                    "EXIT_CODE=$($failedRecord.ExitCode) DIAGNOSTIC_TAIL_BEGIN"
-                )
-                Get-Content -LiteralPath $failedRecord.LogPath -Encoding UTF8 -Tail 80
-                Write-Output (
-                    "GATE_STAGE=FAIL NAME=$($failedRecord.Name) " +
-                    'DIAGNOSTIC_TAIL_END'
-                )
-            }
             if ($stageErrors.Count -gt 0) { throw @($stageErrors.Values)[0] }
             throw "$FailureMessage`: $($failed.Values -join ', ')"
         }

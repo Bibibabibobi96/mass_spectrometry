@@ -858,7 +858,6 @@ Invoke-IndependentGateStageGroup -Items $items `
     -TempNamePrefix $(if ($repositoryScope) { 'repository_gate_gate_' } else { 'changed_gate_' }) `
     -FailureMessage 'Changed-files gate stages failed' `
     -RequestPayload $request `
-    -InternalRequestParameter '-InternalRequestPath' `
     -InvokeInlineStage $invokeInlineStage `
     -InvokeSkipStage {
         param($item)
