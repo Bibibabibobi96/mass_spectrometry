@@ -665,8 +665,8 @@ function Invoke-IndependentGateStageGroup {
                         log_retained = (Test-Path -LiteralPath $record.LogPath)
                     }
                     $resultPath = $record.LogPath + '.result.json'
-                    $record.HasResultReceipt = Test-Path -LiteralPath $resultPath -PathType Leaf
-                    $serialFallback = -not $record.HasResultReceipt -and -not (Test-Path -LiteralPath $record.LogPath -PathType Leaf)
+                    $hasResultReceipt = Test-Path -LiteralPath $resultPath -PathType Leaf
+                    $serialFallback = -not $hasResultReceipt -and -not (Test-Path -LiteralPath $record.LogPath -PathType Leaf)
                     if ($serialFallback) {
                         # Resolve the existing fallback before any dependent becomes ready.
                         Write-Output "GATE_STAGE=FALLBACK NAME=$recordName REASON=missing_stage_log_serial_fallback"
@@ -675,9 +675,9 @@ function Invoke-IndependentGateStageGroup {
                             & $InvokeInlineStage $fallbackItem
                         }
                         $result.elapsed_seconds = $null
-                        $record.HasResultReceipt = Test-Path -LiteralPath $resultPath -PathType Leaf
+                        $hasResultReceipt = Test-Path -LiteralPath $resultPath -PathType Leaf
                     }
-                    if ($record.HasResultReceipt) {
+                    if ($hasResultReceipt) {
                         $receipt = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json -AsHashtable
                         foreach ($key in $receipt.Keys) {
                             if ($key -notin @('process_elapsed_seconds', 'launch_seconds', 'child_exit_code')) {
@@ -849,7 +849,6 @@ function Invoke-IndependentGateStageGroup {
                 Process = $process
                 Timer = $launchTimer
                 Result = $null
-                HasResultReceipt = $false
                 LogOffset = [long]0
                 LastLogPoll = [long]0
                 LogPending = ''
@@ -859,12 +858,6 @@ function Invoke-IndependentGateStageGroup {
             }
             Set-GateStageResult -Summary $Summary -Name $item.Name -Result @{launch_seconds=$launchSeconds}
             Write-Output "GATE_PROCESS=START NAME=$($item.Name) PID=$($process.Id) LOG_PATH=$logPath"
-        }
-        while (@($records.Values | Where-Object {
-            -not $_.Process.HasExited
-        }).Count -gt 0) {
-            & $reportCompletions
-            Start-Sleep -Milliseconds 50
         }
         & $reportCompletions
 
@@ -876,31 +869,25 @@ function Invoke-IndependentGateStageGroup {
             }
             if (-not $records.ContainsKey($item.Name)) { continue }
             $record = $records[$item.Name]
-            $hasLog = Test-Path -LiteralPath $record.LogPath -PathType Leaf
-            if ($hasLog -or $record.HasResultReceipt) {
-                if ($hasLog) {
+            if (-not (Test-Path -LiteralPath $record.LogPath -PathType Leaf)) { continue }
+            $skipLiveTrace = $false
+            Get-Content -LiteralPath $record.LogPath -Encoding UTF8 | ForEach-Object {
+                if ($record.LiveFailureShown -and $_.Contains('TEST_FAILURE_IMMEDIATE=')) {
+                    $skipLiveTrace = $true
+                }
+                if (-not $skipLiveTrace -and -not $_.Contains('TEST_DURATION_SECONDS=') -and
+                    -not $_.StartsWith('TEST_OUTCOME_JSON=') -and
+                    -not $_.StartsWith('TEST_OUTCOME_INVOCATION_JSON=')) { Write-Output $_ }
+                if ($skipLiveTrace -and $_.Contains('TEST_FAILURE_IMMEDIATE_END')) {
                     $skipLiveTrace = $false
-                    Get-Content -LiteralPath $record.LogPath -Encoding UTF8 | ForEach-Object {
-                        if ($record.LiveFailureShown -and $_.Contains('TEST_FAILURE_IMMEDIATE=')) {
-                            $skipLiveTrace = $true
-                        }
-                        if (-not $skipLiveTrace -and -not $_.Contains('TEST_DURATION_SECONDS=') -and
-                            -not $_.StartsWith('TEST_OUTCOME_JSON=') -and
-                            -not $_.StartsWith('TEST_OUTCOME_INVOCATION_JSON=')) { Write-Output $_ }
-                        if ($skipLiveTrace -and $_.Contains('TEST_FAILURE_IMMEDIATE_END')) {
-                            $skipLiveTrace = $false
-                        }
-                    }
                 }
-                if ($record.Result.status -ne 'PASS') {
-                    if ($hasLog -and -not $record.LiveFailureShown) {
-                        $failedRecords.Add([pscustomobject]@{
-                            Name = [string]$item.Name
-                            ExitCode = $record.Result.exit_code
-                            LogPath = $record.LogPath
-                        })
-                    }
-                }
+            }
+            if ($record.Result.status -ne 'PASS' -and -not $record.LiveFailureShown) {
+                $failedRecords.Add([pscustomobject]@{
+                    Name = [string]$item.Name
+                    ExitCode = $record.Result.exit_code
+                    LogPath = $record.LogPath
+                })
             }
         }
         if ($failed.Count -gt 0) {

@@ -187,7 +187,7 @@ if($env:INERT_FAILURE){exit 7}
         self.request_path.write_text(json.dumps(self.request), encoding='utf-8')
         self.calls = 0
 
-    def invoke(self, *, failure=False, interrupt_publication=False, tamper_request=False, admit_family=True, admit_accelerator=True):
+    def invoke(self, *, failure=False, tamper_request=False, admit_family=True, admit_accelerator=True):
         real_run = RunSession.run_process
         def inert_process(session, operation_id, **kwargs):
             self.calls += 1
@@ -236,14 +236,6 @@ if($env:INERT_FAILURE){exit 7}
             patches.append(patch('msplatform.applications.mr_native_family.hold_native_family', side_effect=held_family))
         if admit_accelerator:
             patches.append(patch.object(application, '_hold_native_accelerator', return_value=(None, None)))
-        if interrupt_publication:
-            real_replace = os.replace
-            def interrupted(source, destination):
-                if (Path(source).is_relative_to(self.store.root / "work")
-                        and Path(destination).is_relative_to(self.store.root / "runs")):
-                    raise OSError("OA_MR_PUBLICATION_SENTINEL")
-                return real_replace(source, destination)
-            patches.append(patch("msplatform.storage.store.os.replace", side_effect=interrupted))
         started = []
         try:
             for apply in patches:
@@ -396,28 +388,22 @@ if($env:INERT_FAILURE){exit 7}
             self.invoke()
         self.assertEqual(self.calls, 1)
 
-    def test_interrupted_publication_rejects_tamper_then_replays_exact_run_once(self) -> None:
-        with self.assertRaisesRegex(OSError, "OA_MR_PUBLICATION_SENTINEL") as caught:
-            self.invoke(interrupt_publication=True)
-        notes = caught.exception.__notes__
-        store_id = next(note.rsplit(": ", 1)[1] for note in notes
-                        if note.startswith("OA–MR Store run_id: "))
-        status = self.store.run_status(store_id)
-        self.assertEqual(status["publication_status"], "publishing")
-        work = self.store.root / Path(status["work_path"])
-        manifest = work / "run_manifest.json"
-        original = manifest.read_bytes()
-        try:
-            manifest.write_bytes(original + b" ")
-            with self.assertRaisesRegex(ValueError, "missing or modified"):
-                recover_store_stage(None, project="instrument_assembly", modes={application.MODE},
-                    artifact_store=self.store, store_run_id=store_id)
-        finally:
-            manifest.write_bytes(original)
-        self.assertTrue(recover_store_stage(None, project="instrument_assembly", modes={application.MODE},
-            artifact_store=self.store, store_run_id=store_id)["run_recovered"])
-        self.assertFalse(recover_store_stage(None, project="instrument_assembly", modes={application.MODE},
-            artifact_store=self.store, store_run_id=store_id)["run_recovered"])
+        # The shared Store tests own replay/tamper. Keep OA–MR's distinct
+        # closeout exception annotation without starting another controller.
+        asset_id, = result["native_stage_asset_ids"]
+        interrupted = OSError("OA–MR publication interrupted")
+        @contextmanager
+        def interrupted_closeout(*_args, **_kwargs):
+            yield dict(parent_run_id=result["store_run_id"], produced=(asset_id,))
+            raise interrupted
+        with (patch.object(application, "standalone_native_store", new=interrupted_closeout),
+              patch.object(application, "run_managed_stage", return_value={"status": "success"}) as stage,
+              self.assertRaises(OSError) as caught):
+            self.invoke()
+        stage.assert_called_once()
+        self.assertIs(caught.exception, interrupted)
+        self.assertIn("OA–MR Store run_id: " + result["store_run_id"], getattr(interrupted, "__notes__", ()))
+        self.assertIn("OA–MR native stage asset_id: " + asset_id, getattr(interrupted, "__notes__", ()))
         self.assertEqual(self.calls, 1)
 
     def test_failed_stage_preserves_identity_and_never_becomes_success(self) -> None:

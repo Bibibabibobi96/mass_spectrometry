@@ -343,6 +343,9 @@ catch{{if($_.Exception.Message-eq'accepted missing invocation'){{throw}};$reject
             result,env=self.invoke_workflow_scope(root,environment,destination,event=event,before=before,
                 after=after,comparison=before if event=="workflow_dispatch" else "")
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            if event == "push":
+                push_env = dict(env, PLAN_EVENTS=str(destination / "events"),
+                                PLAN_ADMISSION_COUNT=str(destination / "admissions"))
             plans.append(json.loads((destination/"software_gate_plan.json").read_text(encoding="utf-8-sig")))
             self.assertEqual(plans[-1]["resource_context"]["requested_workers"], 4)
             self.assertEqual(plans[-1]["resource_context"]["wait_timeout_seconds"], 1800)
@@ -356,7 +359,6 @@ catch{{if($_.Exception.Message-eq'accepted missing invocation'){{throw}};$reject
             self.assertIn("dependency_profile=stdlib",(destination/"outputs").read_text(encoding="utf-8-sig"))
         self.assertEqual(plans[0]["selection"],plans[1]["selection"])
         self.assertEqual(plans[0]["stages"],plans[1]["stages"])
-        self.assertEqual((base/"catalog_reads").read_text().splitlines(),["read","read"])
 
         self.assertFalse((base/"admissions").exists())
         env["PLAN_FAIL"]="7"
@@ -371,25 +373,22 @@ catch{{if($_.Exception.Message-eq'accepted missing invocation'){{throw}};$reject
         self.assertNotIn("requested_source_ref",timing)
         self.assertEqual(timing["wait_policy"],"finite_resource_wait_deadline")
         self.assertEqual(json.loads((destination/"changed_gate_summary.json").read_text(encoding="utf-8-sig"))["status"],"FAIL")
-        self.assertEqual((base/"catalog_reads").read_text().splitlines(),["read","read"])
 
-        # Execute a healthy gate, then make only the outcome artifact unwritable.
-        # The real shared CI command must reject missing evidence independently.
-        destination = base / "evidence_failure"
-        planned, evidence_env = self.invoke_workflow_scope(
-            root, environment, destination, event="push", before=before, after=after)
-        self.assertEqual(planned.returncode, 0, planned.stdout + planned.stderr)
+        # Execute the untouched push plan, making only its outcome artifact unwritable.
+        destination = base / "push"
+        self.assertFalse((destination / "changed_gate_summary.json").exists())
         (destination / "changed_gate_test_outcomes.json").mkdir()
         script = destination / "execute.ps1"
         script.write_text(self.workflow_step_script(), encoding="utf-8", newline="\n")
         evidence_failed = subprocess.run(
-            [shutil.which("pwsh"), "-NoProfile", "-File", str(script)], cwd=root, env=evidence_env,
+            [shutil.which("pwsh"), "-NoProfile", "-File", str(script)], cwd=root, env=push_env,
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
-        self.assertNotEqual(evidence_failed.returncode, 0)
+        self.assertEqual(evidence_failed.returncode, 1)
         timing = json.loads((destination / "changed_gate_command_timing.json").read_text())
         self.assertEqual(timing["exit_code"], 0, "execution succeeded; only evidence failed")
         self.assertEqual(timing["evidence_exit_code"], 1)
-        self.assertIn("summary_observation_error", timing)
+        self.assertIn(timing["summary_observation_error"]["type"], ("IsADirectoryError", "PermissionError"))
+        self.assertEqual((base/"catalog_reads").read_text().splitlines(),["read","read"])
 
     def test_workflow_explicit_bad_or_unavailable_base_fails_before_planning(self):
         base,root,environment=self.plan_transport_fixture(git=True)

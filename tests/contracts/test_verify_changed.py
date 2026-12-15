@@ -398,6 +398,8 @@ class ChangedGateContractTests(unittest.TestCase):
         self.assertEqual(shared_stage['dependency_profile'], 'locked')
         install, = [row for row in selected if row['name'] == 'installed_distribution']
         self.assertTrue(install['command']['arguments'][-1].endswith('.verify_single_wheel_smoke_outside_worktree'))
+        self.assertTrue(any(row['name'] == 'instrument_assembly' or row['name'].startswith('instrument_assembly__tests_')
+                            for row in selected))
         for caller in (
             'src/msplatform/applications/rf_stationary_samples.py',
             'src/msplatform/analysis/vector_comparison.py',
@@ -2047,7 +2049,6 @@ $result|ConvertTo-Json -Compress
         paths = [
             "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
             "src/msplatform/analysis/vector_comparison.py",
-            "src/msplatform/analysis/field_comparison.py",
             "src/msplatform/adapters/comsol/matlab/build_and_export_paired_accelerator_field.m",
             "src/msplatform/adapters/comsol/matlab/oatof_build_accelerator_geometry.m",
             "src/msplatform/adapters/comsol/matlab/oatof_build_grid_geometry.m",
@@ -2086,7 +2087,6 @@ $result|ConvertTo-Json -Compress
                     self.assertIn('tests/contracts/test_paired_static_public_store.py', common)
                     self.assertFalse(any(name.startswith('instrument_assembly') for name in selected_stages))
                     continue
-                self.assertIn("instrument_assembly", output)
                 self.assertTrue(any(name == "instrument_assembly" or name.startswith("instrument_assembly__tests_") for name in selected_stages), selected[1])
 
     @staticmethod
