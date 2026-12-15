@@ -905,3 +905,118 @@ def dispatch_controller_request(request: Mapping[str, Any]) -> Any:
     if action == "interrupted_topology_recovery_decision":
         return interrupted_topology_recovery_decision(request["history"])
     raise ModelContractError(f"unknown controller request: {action}")
+
+
+def solve_two_prism_voltage_fit(*, seed, initial_voltages_v, history_order, targets, tolerances,
+                                scales, profile, lower, upper, rank_tolerance, measured_only,
+                                measure, spent_pairs, spent_trial, has_trial_budget,
+                                has_measurement, budget_exhausted):
+    """Choose bounded prism trials from measured observations and return the selected center."""
+    import numpy as np
+    from scipy.optimize import lsq_linear
+    from msplatform.analysis.two_coordinate_control import accepted_secant_update
+
+    def passes(observed):
+        return not measured_only and ((targets - tolerances <= observed) & (observed <= targets + tolerances)).all()
+
+    class NoDistinctPrismProposal(ValueError):
+        """No unused continuation voltage is representable within the authorized step."""
+
+    def measure_from(anchor, candidate):
+        candidate = np.array(candidate, dtype=float)
+        while True:
+            if tuple(candidate) in spent_pairs:
+                consumed = True
+            else:
+                try:
+                    return candidate, measure(candidate)
+                except spent_trial:
+                    consumed = True
+            if consumed:
+                if anchor is None:
+                    raise ValueError('Spent MR prism initial flight has no measured or historical bounded anchor')
+                next_candidate = (np.array(anchor, dtype=float) + candidate) / 2
+                if np.array_equal(next_candidate, candidate) or np.array_equal(next_candidate, anchor):
+                    raise NoDistinctPrismProposal('MR prism continuation has no distinct bounded voltage proposal')
+                candidate = next_candidate
+
+
+    center = np.array(seed if initial_voltages_v is None else initial_voltages_v, dtype=float)
+    anchor = history_order[-1] if history_order else None
+    center, observed = measure_from(anchor, center)
+    jacobian = None
+
+    while not passes(observed):
+        if not has_trial_budget():
+            if measured_only:
+                break
+            raise budget_exhausted('MR prism fitting has no budget for a complete measured proposal')
+        error = (observed - targets) / scales
+        scale = np.maximum(np.abs(center), 1.0)
+        radius = relative_voltage_step(profile, float(np.max(np.abs(error)))) * scale
+        local_lo = np.maximum(lower, center - radius)
+        local_hi = np.minimum(upper, center + radius)
+        if not np.all(local_lo < local_hi):
+            if measured_only:
+                break
+            raise ValueError('MR prism fitting lacks a representable local voltage interval')
+        if jacobian is None:
+            columns = []
+            for axis, value in enumerate(center):
+                if not has_trial_budget():
+                    break
+                probe = center.copy()
+                probe[axis] = local_hi[axis] if value >= 0 else local_lo[axis]
+                if probe[axis] == value:
+                    probe[axis] = local_lo[axis] if value >= 0 else local_hi[axis]
+                if measured_only and probe[axis] == value:
+                    break
+                try:
+                    probe, measured = measure_from(center, probe)
+                except NoDistinctPrismProposal:
+                    if not measured_only:
+                        raise
+                    break
+                if passes(measured):
+                    center, observed = probe, measured
+                    break
+                columns.append((measured - observed) / scales / (probe[axis] - value))
+            if passes(observed):
+                break
+            if len(columns) != len(center) or not has_trial_budget():
+                if measured_only:
+                    break
+                raise budget_exhausted('MR prism fitting has no budget for a complete measured proposal')
+            jacobian = np.column_stack(columns)
+        singular = np.linalg.svd(jacobian * scale, compute_uv=False)
+        if singular[-1] <= singular[0] * rank_tolerance:
+            if measured_only:
+                break
+            raise ValueError('MR prism voltages do not independently control both observations')
+        proposal = lsq_linear(jacobian, -error, bounds=(local_lo - center, local_hi - center))
+        if not np.isfinite(proposal.x).all():
+            raise ValueError('MR prism fitting produced a non-finite voltage proposal')
+        if not proposal.success:
+            if measured_only:
+                break
+            raise ValueError('MR prism fitting has no bounded voltage proposal')
+        candidate = np.clip(center + proposal.x, local_lo, local_hi)
+        if has_measurement(tuple(candidate)):
+            if measured_only:
+                break
+            raise ValueError('MR prism fitting has no distinct bounded voltage proposal')
+        try:
+            candidate, measured = measure_from(center, candidate)
+        except NoDistinctPrismProposal:
+            if not measured_only:
+                raise
+            break
+        if not passes(measured):
+            if np.linalg.norm((measured - targets) / scales) >= np.linalg.norm(error):
+                if measured_only:
+                    break
+                raise ValueError('MR prism bounded proposal did not improve the measured residual')
+            jacobian = accepted_secant_update(jacobian, candidate - center, (measured - observed) / scales)
+        center, observed = candidate, measured
+
+    return center, observed

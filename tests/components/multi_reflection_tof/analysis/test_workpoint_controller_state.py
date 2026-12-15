@@ -24,6 +24,46 @@ PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi
 
 
 class ControllerStateTests(unittest.TestCase):
+    def test_prism_fit_uses_observations_without_execution_dependencies(self):
+        import numpy as np
+        from msplatform.components.multi_reflection_tof.workpoint_controller_state import solve_two_prism_voltage_fit
+
+        observed_pairs = []
+        profile = {"jacobian_relative_step_tiers": {
+            "coarse": .1, "medium": .05, "fine": .01,
+            "medium_maximum_scaled_residual": 2., "fine_maximum_scaled_residual": .5}}
+        def measure(pair):
+            observed_pairs.append(tuple(pair))
+            return np.array([pair[0] - 10., pair[1] + 10.])
+
+        center, observed = solve_two_prism_voltage_fit(
+            seed=(9., -9.), initial_voltages_v=None, history_order=[],
+            targets=np.array([0., 0.]), tolerances=np.array([1e-8, 1e-8]),
+            scales=np.ones(2), profile=profile, lower=(-20., -20.), upper=(20., 20.),
+            rank_tolerance=1e-12, measured_only=False, measure=measure, spent_pairs=set(), spent_trial=LookupError,
+            has_trial_budget=lambda: len(observed_pairs) < 10,
+            has_measurement=lambda pair: pair in observed_pairs,
+            budget_exhausted=ValueError)
+        np.testing.assert_allclose(center, [10., -10.], atol=1e-8)
+        np.testing.assert_allclose(observed, [0., 0.], atol=1e-8)
+        self.assertEqual(len(observed_pairs), len(set(observed_pairs)))
+        self.assertEqual(tuple(center), observed_pairs[-1])
+
+        observed_pairs.clear()
+        def coupled(pair):
+            observed_pairs.append(tuple(pair))
+            return np.array([pair[0] + pair[1], pair[0] + pair[1]])
+
+        with self.assertRaisesRegex(ValueError, "independently control"):
+            solve_two_prism_voltage_fit(
+                seed=(9., -8.), initial_voltages_v=None, history_order=[],
+                targets=np.array([0., 0.]), tolerances=np.array([1e-8, 1e-8]),
+                scales=np.ones(2), profile=profile, lower=(-20., -20.), upper=(20., 20.),
+                rank_tolerance=1e-12, measured_only=False, measure=coupled, spent_pairs=set(), spent_trial=LookupError,
+                has_trial_budget=lambda: len(observed_pairs) < 10,
+                has_measurement=lambda pair: pair in observed_pairs,
+                budget_exhausted=ValueError)
+
     def setUp(self):
         self.profile = json.loads((PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").read_text(encoding="utf-8"))["downstream_fixed_grid_workpoint_profile"]
         self.policy = json.loads((PROJECT / "config/local_model_recovery_policy.json").read_text(encoding="utf-8"))
@@ -786,7 +826,7 @@ foreach($relative in @('workflows/mr_design/workpoint_controller_state.py','work
         command = [sys.executable, "-I", "-B", "-X", "utf8", "-m", module,
                    "--controller-request", "-", "--output", "-"]
         request = dict(action="center_trial_physical_gate", observation=dict(status="lost"),
-                       diagnostic_label="非ASCII source")
+                       diagnostic_label="闂傚牊鍜朣CII source")
         result = subprocess.run(command, input=json.dumps(request, ensure_ascii=False),
                                 cwd=PROJECT.parents[3], capture_output=True, text=True,
                                 encoding="utf-8", timeout=30)
