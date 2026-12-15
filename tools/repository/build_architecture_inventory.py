@@ -297,12 +297,18 @@ def owners(path: str) -> tuple[str, str, str, str]:
         technology = PurePosixPath(path).parts[3]
         return "consuming component/Assembly owns science", "msplatform.execution through the technology adapter", "adapter-local native wire; canonical results at the results boundary", "adapters/" + technology + " (D2)"
     if path.startswith("src/msplatform/"):
-        domain = PurePosixPath(path).parts[2]
-        if len(PurePosixPath(path).parts) == 4:
-            domain = "msplatform." + PurePosixPath(path).stem
-        scientific = "not_applicable_platform" if domain in {"execution", "storage", "io"} else domain
-        data = "ArtifactStore" if domain in {"execution", "storage"} else domain + " explicit contracts"
-        return scientific, "msplatform.execution" if domain in {"execution", "storage"} else "not_applicable_pure_domain", data, domain
+        parts = PurePosixPath(path).parts
+        domain = parts[2] if len(parts) > 3 else "msplatform." + PurePosixPath(path).stem
+        if domain in {"execution", "storage"}:
+            data = "ArtifactStore" if domain == "storage" else "data owner requires per-file review"
+            return "not_applicable_platform", "msplatform." + domain, data, domain
+        if domain == "io":
+            return ("not_applicable_platform", "execution ownership requires per-file review",
+                    "data owner requires per-file review", domain)
+        if domain in {"applications", "compute"}:
+            return ("scientific owner requires per-file review", "msplatform." + domain + "; execution ownership requires review",
+                    "data owner requires per-file review", domain)
+        return domain, "execution ownership requires per-file review", domain + " explicit contracts", domain
     if path.startswith("tools/repository/"):
         return "not_applicable_repository_maintenance", "tools.repository and the shared host scheduler", "gate receipts and explicit repository records", "tools/repository"
     if path.startswith("tests/"):
@@ -554,12 +560,14 @@ def build_inventory(root: Path = REPO_ROOT) -> dict[str, Any]:
             "data_owner": data, "target": target, "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
             "exception": None, "verification": verification(path, consumers), "relation": relation(path),
             "review": {"method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
-                       "semantic_status": "owner_and_disposition_assigned", "package_providers": packages.get(path, [])},
+                       "semantic_status": "inferred_owner_requires_review",
+                       "consumer_status": "static_discovery_incomplete_requires_review",
+                       "package_providers": packages.get(path, [])},
         }
         override = seed_override(path)
         if override:
             item.update(override)
-            item["review"]["semantic_status"] = "D0_seed_manually_reviewed"
+            item["review"]["semantic_status"] = "historical_seed_requires_current_review"
         if set(item) != REQUIRED_FIELDS:
             raise AssertionError(f"inventory field drift: {path}")
         entries.append(item)

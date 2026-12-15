@@ -180,6 +180,24 @@ class ArchitectureInventoryTests(unittest.TestCase):
         self.assertIn("src/msplatform/applications/rf_round_rod_field.py", items)
         self.assertNotIn("run_round_rod_field_screen.ps1", {Path(path).name for path in items})
 
+    def test_platform_domains_are_not_replaced_by_leaf_filenames(self) -> None:
+        items = {item["path"]: item for item in _observed_repository_inventory()["items"]}
+        cases = {
+            "src/msplatform/execution/owner.py": ("execution", "not_applicable_platform", "msplatform.execution"),
+            "src/msplatform/storage/store.py": ("storage", "not_applicable_platform", "msplatform.storage"),
+            "src/msplatform/applications/mr_field_execution.py": (
+                "applications", "scientific owner requires per-file review", "msplatform.applications; execution ownership requires review"),
+            "src/msplatform/compute/cad.py": (
+                "compute", "scientific owner requires per-file review", "msplatform.compute; execution ownership requires review"),
+        }
+        for path, (target, scientific, execution) in cases.items():
+            with self.subTest(path=path):
+                row = items[path]
+                self.assertEqual((row["target"], row["scientific_owner"], row["execution_owner"]),
+                                 (target, scientific, execution))
+                self.assertEqual(row["review"]["semantic_status"], "inferred_owner_requires_review")
+                self.assertEqual(row["review"]["consumer_status"], "static_discovery_incomplete_requires_review")
+
     def test_binary_package_members_and_historical_costs_are_explicit(self) -> None:
         document = _observed_repository_inventory()
         items = {item["path"]: item for item in document["items"]}
