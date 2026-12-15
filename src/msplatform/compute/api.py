@@ -85,6 +85,14 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
+def _loaded_request_type(module_name: str, type_name: str):
+    """Use actual loaded request classes without importing unrelated capabilities."""
+    import sys
+
+    module = sys.modules.get(module_name)
+    return vars(module).get(type_name, ()) if module is not None else ()
+
+
 def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldRequest
                        | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest
                        | GasFlowRequest | SDSCollisionSourceRequest | DetectorAnalysisRequest | WehneltBuildRequest
@@ -121,404 +129,339 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | ReflectronCompensationRequest | ReflectronComparisonRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
-    from .cad import CadExportRequest, CadInspectionRequest, inspect_cad, run_cad_export
-    if isinstance(request, CadExportRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.cad', 'CadExportRequest')):
+        from .cad import run_cad_export
         return run_cad_export(request, **execution_options)
-    if isinstance(request, CadInspectionRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.cad', 'CadInspectionRequest')):
+        from .cad import inspect_cad
         if execution_options:
             raise TypeError("independent CAD inspection takes no execution options")
         return inspect_cad(request)
-    from msplatform.inputs.oa_grid_phase import OaGridPhaseRequest
-    if isinstance(request, OaGridPhaseRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_grid_phase', 'OaGridPhaseRequest')):
         from msplatform.applications.oa_accelerator_field import calculate_grid_phase
         return calculate_grid_phase(request, **execution_options)
-    from msplatform.inputs.oa_transverse_field import TransverseFieldRequest
-    if isinstance(request, TransverseFieldRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_transverse_field', 'TransverseFieldRequest')):
         from msplatform.applications.oa_accelerator_field import calculate_transverse_field
         return calculate_transverse_field(request, **execution_options)
-    from .reference_trace import (ReferenceFieldRequest, ReferenceTraceRequest,
-                                  prepare_reference_field, run_reference_trace)
-    if isinstance(request, ReferenceTraceRequest):
+    if isinstance(request, _loaded_request_type('msplatform.applications.reference_trace', 'ReferenceTraceRequest')):
+        from .reference_trace import run_reference_trace
         return run_reference_trace(request, **execution_options)
-    if isinstance(request, ReferenceFieldRequest):
+    if isinstance(request, _loaded_request_type('msplatform.applications.reference_trace', 'ReferenceFieldRequest')):
+        from .reference_trace import prepare_reference_field
         return prepare_reference_field(request, **execution_options)
-    from msplatform.inputs.oa_saved_axis_field import OaSavedAxisFieldRequest, OaSavedVectorFieldRequest
-    if isinstance(request, OaSavedAxisFieldRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_saved_axis_field', 'OaSavedAxisFieldRequest')):
         from msplatform.applications.oa_saved_axis_field import sample_saved_axis_field
 
         return sample_saved_axis_field(request, **execution_options)
-    if isinstance(request, OaSavedVectorFieldRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_saved_axis_field', 'OaSavedVectorFieldRequest')):
         from msplatform.applications.oa_saved_vector_field import observe_saved_vector_fields
 
         return observe_saved_vector_fields(request, **execution_options)
-    from msplatform.inputs.oa_saved_trajectory import OaSavedTrajectoryRequest
-    if isinstance(request, OaSavedTrajectoryRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_saved_trajectory', 'OaSavedTrajectoryRequest')):
         from msplatform.applications.oa_saved_trajectory import extract_saved_trajectory
         return extract_saved_trajectory(request, **execution_options)
-    from msplatform.inputs.oa_saved_transverse_field import OaSavedTransverseFieldRequest
-    if isinstance(request, OaSavedTransverseFieldRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_saved_transverse_field', 'OaSavedTransverseFieldRequest')):
         from msplatform.applications.oa_saved_transverse_field import sample_saved_transverse_field
 
         return sample_saved_transverse_field(request, **execution_options)
-    from msplatform.inputs.oa_working_point import OaWorkingPointComparisonRequest
-    if isinstance(request, OaWorkingPointComparisonRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_working_point', 'OaWorkingPointComparisonRequest')):
         from msplatform.applications.oa_recorded_working_point import compare_recorded_working_points
 
         return compare_recorded_working_points(request, **execution_options)
-    from msplatform.inputs.oa_connector_residual import OaConnectorResidualPairRequest, OaConnectorResidualTripletRequest
-    if isinstance(request, OaConnectorResidualPairRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_connector_residual', 'OaConnectorResidualPairRequest')):
         from msplatform.applications.oa_connector_residual import compare_recorded_connector_pair
 
         return compare_recorded_connector_pair(request, **execution_options)
-    if isinstance(request, OaConnectorResidualTripletRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_connector_residual', 'OaConnectorResidualTripletRequest')):
         from msplatform.applications.oa_connector_residual import compare_recorded_connector_triplet
 
         return compare_recorded_connector_triplet(request, **execution_options)
-    from msplatform.inputs.oa_source_assessment import (
-        OaAxialFocusabilityRequest, OaRealFieldSelectionRequest, OaSourceAssessmentRequest, OaSourceConditionComparisonRequest,
-    )
-    if isinstance(request, (OaAxialFocusabilityRequest, OaRealFieldSelectionRequest,
-                            OaSourceAssessmentRequest, OaSourceConditionComparisonRequest)):
+    if isinstance(request, (_loaded_request_type('msplatform.inputs.oa_source_assessment', 'OaAxialFocusabilityRequest'), _loaded_request_type('msplatform.inputs.oa_source_assessment', 'OaRealFieldSelectionRequest'),
+                            _loaded_request_type('msplatform.inputs.oa_source_assessment', 'OaSourceAssessmentRequest'), _loaded_request_type('msplatform.inputs.oa_source_assessment', 'OaSourceConditionComparisonRequest'))):
         from msplatform.applications import oa_source_assessment
 
-        if isinstance(request, OaAxialFocusabilityRequest):
+        if isinstance(request, _loaded_request_type('msplatform.inputs.oa_source_assessment', 'OaAxialFocusabilityRequest')):
             return oa_source_assessment.evaluate_recorded_focusability(request, **execution_options)
-        if isinstance(request, OaRealFieldSelectionRequest):
+        if isinstance(request, _loaded_request_type('msplatform.inputs.oa_source_assessment', 'OaRealFieldSelectionRequest')):
             return oa_source_assessment.select_recorded_field_controls(request, **execution_options)
-        if isinstance(request, OaSourceAssessmentRequest):
+        if isinstance(request, _loaded_request_type('msplatform.inputs.oa_source_assessment', 'OaSourceAssessmentRequest')):
             return oa_source_assessment.assess_source(request, **execution_options)
         return oa_source_assessment.compare_source_conditions(request, **execution_options)
-    from msplatform.inputs.mr_condition_grid import MrConditionGridRequest
-    if isinstance(request, MrConditionGridRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.mr_condition_grid', 'MrConditionGridRequest')):
         from msplatform.applications.mr_condition_grid import run_condition_grid
 
         return run_condition_grid(request, **execution_options)
-    from msplatform.inputs.mr_operations import MrNativeFamilyRequest
-    if isinstance(request, MrNativeFamilyRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.mr_operations', 'MrNativeFamilyRequest')):
         from msplatform.applications.mr_native_family import prepare_native_family
 
         return prepare_native_family(request, **execution_options)
-    from .trajectory_analysis import (
-        TrajectoryAnalysisRequest, TrajectoryComparisonRequest,
-        calculate_trajectory_analysis, calculate_trajectory_comparison,
-    )
-    if isinstance(request, (TrajectoryAnalysisRequest, TrajectoryComparisonRequest)) and execution_options:
+    if isinstance(request, (_loaded_request_type('msplatform.compute.trajectory_analysis', 'TrajectoryAnalysisRequest'), _loaded_request_type('msplatform.compute.trajectory_analysis', 'TrajectoryComparisonRequest'))) and execution_options:
         raise TypeError("published trajectory analysis takes no execution options")
-    if isinstance(request, TrajectoryAnalysisRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.trajectory_analysis', 'TrajectoryAnalysisRequest')):
+        from .trajectory_analysis import calculate_trajectory_analysis
         return calculate_trajectory_analysis(request)
-    if isinstance(request, TrajectoryComparisonRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.trajectory_analysis', 'TrajectoryComparisonRequest')):
+        from .trajectory_analysis import calculate_trajectory_comparison
         return calculate_trajectory_comparison(request)
-    from .gas_flow import GasFlowRequest, calculate_gas_flow
-    if isinstance(request, GasFlowRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.gas_flow', 'GasFlowRequest')):
+        from .gas_flow import calculate_gas_flow
         return calculate_gas_flow(request, **execution_options)
-    from msplatform.inputs.sds_collision_source import SDSCollisionSourceRequest
-    if isinstance(request, SDSCollisionSourceRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.sds_collision_source', 'SDSCollisionSourceRequest')):
         from msplatform.applications.sds_collision_source import convert_sds_collision_source
         return convert_sds_collision_source(request, **execution_options)
-    from msplatform.inputs.sds_preparation import C0InputPreparationRequest, SDSUniformInputPreparationRequest
-    if isinstance(request, C0InputPreparationRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.sds_preparation', 'C0InputPreparationRequest')):
         from msplatform.applications.sds_preparation import prepare_collisionless_inputs
         return prepare_collisionless_inputs(request, **execution_options)
-    if isinstance(request, SDSUniformInputPreparationRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.sds_preparation', 'SDSUniformInputPreparationRequest')):
         from msplatform.applications.sds_preparation import prepare_uniform_inputs
         return prepare_uniform_inputs(request, **execution_options)
-    from .wehnelt_model import WehneltBuildRequest, calculate_wehnelt_model
-    if isinstance(request, WehneltBuildRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.wehnelt_model', 'WehneltBuildRequest')):
+        from .wehnelt_model import calculate_wehnelt_model
         return calculate_wehnelt_model(request, **execution_options)
-    from .paired_static_field import PairedStaticFieldRequest, calculate_paired_static_field
-    if isinstance(request, PairedStaticFieldRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.paired_static_field', 'PairedStaticFieldRequest')):
+        from .paired_static_field import calculate_paired_static_field
         return calculate_paired_static_field(request, **execution_options)
-    from .paired_accelerator_pulse import PairedAcceleratorPulseRequest, calculate_paired_accelerator_pulse
-    if isinstance(request, PairedAcceleratorPulseRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.paired_accelerator_pulse', 'PairedAcceleratorPulseRequest')):
+        from .paired_accelerator_pulse import calculate_paired_accelerator_pulse
         return calculate_paired_accelerator_pulse(request, **execution_options)
-    from .reflectron_compensation import (
-        ReflectronComparisonRequest, ReflectronCompensationRequest,
-        compare_reflectron_compensation, prepare_reflectron_compensation,
-    )
-    if isinstance(request, ReflectronCompensationRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.reflectron_compensation', 'ReflectronCompensationRequest')):
+        from .reflectron_compensation import prepare_reflectron_compensation
         return prepare_reflectron_compensation(request, **execution_options)
-    if isinstance(request, ReflectronComparisonRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.reflectron_compensation', 'ReflectronComparisonRequest')):
+        from .reflectron_compensation import compare_reflectron_compensation
         return compare_reflectron_compensation(request, **execution_options)
-    from .simion_layout_registration import (
-        SimionLayoutPlaceholderRequest, SimionLayoutRegistrationRequest,
-        prepare_simion_layout_placeholders, register_simion_layout,
-    )
-    if isinstance(request, SimionLayoutRegistrationRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.simion_layout_registration', 'SimionLayoutRegistrationRequest')):
+        from .simion_layout_registration import register_simion_layout
         return register_simion_layout(request, **execution_options)
-    if isinstance(request, SimionLayoutPlaceholderRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.simion_layout_registration', 'SimionLayoutPlaceholderRequest')):
+        from .simion_layout_registration import prepare_simion_layout_placeholders
         return prepare_simion_layout_placeholders(request, **execution_options)
-    from msplatform.inputs.ip_gui_replay import IonProcessorGuiFinalizeRequest, IonProcessorGuiPrepareRequest
-    if isinstance(request, IonProcessorGuiPrepareRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.ip_gui_replay', 'IonProcessorGuiPrepareRequest')):
         from msplatform.applications.ip_gui_replay import prepare_gui_replay
         return prepare_gui_replay(request, **execution_options)
-    if isinstance(request, IonProcessorGuiFinalizeRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.ip_gui_replay', 'IonProcessorGuiFinalizeRequest')):
         from msplatform.applications.ip_gui_replay import finalize_gui_replay
         return finalize_gui_replay(request, **execution_options)
-    from .ion_processor import IonProcessorNativeRequest, IonProcessorWholeUnitReplayRequest
-    from msplatform.inputs.ion_processor_records import IonProcessorRecordedAnalysisRequest
-    if isinstance(request, IonProcessorNativeRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.ion_processor', 'IonProcessorNativeRequest')):
         from msplatform.applications.ion_processor import evaluate_ion_processor
         return evaluate_ion_processor(request, **execution_options)
-    if isinstance(request, IonProcessorWholeUnitReplayRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.ion_processor', 'IonProcessorWholeUnitReplayRequest')):
         from msplatform.applications.ion_processor import replay_whole_units
         return replay_whole_units(request, **execution_options)
-    if isinstance(request, IonProcessorRecordedAnalysisRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.ion_processor_records', 'IonProcessorRecordedAnalysisRequest')):
         from msplatform.applications.ip_population_analysis import analyze_recorded_population
         return analyze_recorded_population(request, **execution_options)
-    from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryComparisonRequest
-    if isinstance(request, IonProcessorGeometryComparisonRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.ip_geometry_comparison', 'IonProcessorGeometryComparisonRequest')):
         from msplatform.applications.ip_geometry_comparison import compare_ion_processor_geometry
         return compare_ion_processor_geometry(request, **execution_options)
-    from msplatform.inputs.ip_extraction_response import IonProcessorExtractionResponseRequest
-    if isinstance(request, IonProcessorExtractionResponseRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.ip_extraction_response', 'IonProcessorExtractionResponseRequest')):
         from msplatform.applications.ip_recorded_comparison import calculate_extraction_response
         return calculate_extraction_response(request, **execution_options)
-    from msplatform.inputs.ip_prism_recorded import RecordedPrismFocusRequest
-    if isinstance(request, RecordedPrismFocusRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.ip_prism_recorded', 'RecordedPrismFocusRequest')):
         from msplatform.applications.ip_prism_recorded_focus import analyze_recorded_focus
 
         return analyze_recorded_focus(request, **execution_options)
-    from msplatform.inputs.ip_prism_aperture import RecordedPrismApertureRequest
-    if isinstance(request, RecordedPrismApertureRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.ip_prism_aperture', 'RecordedPrismApertureRequest')):
         from msplatform.applications.ip_prism_recorded_aperture import analyze_recorded_aperture
 
         return analyze_recorded_aperture(request, **execution_options)
-    from msplatform.inputs.ip_prism_replay import PrismReplayAssemblyRequest
-    if isinstance(request, PrismReplayAssemblyRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.ip_prism_replay', 'PrismReplayAssemblyRequest')):
         from msplatform.applications.ip_prism_replay import assemble_prism_replay
 
         return assemble_prism_replay(request, **execution_options)
-    from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
-    if isinstance(request, RecordedPrismDistanceObservationsRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.ip_prism_distance_observations', 'RecordedPrismDistanceObservationsRequest')):
         from msplatform.applications.ip_prism_distance_observations import analyze_recorded_distance_observations
 
         return analyze_recorded_distance_observations(request, **execution_options)
-    from msplatform.inputs.rf_transport import FiniteRFTransportRequest, RFInterfaceTransportRequest, RFMassFilterRequest
-    from .rf_transport import (
-        calculate_finite_rf_transport, calculate_rf_interface_transport, calculate_rf_mass_filter,
-    )
-    if isinstance(request, FiniteRFTransportRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.rf_transport', 'FiniteRFTransportRequest')):
+        from .rf_transport import calculate_finite_rf_transport
         return calculate_finite_rf_transport(request, **execution_options)
-    if isinstance(request, RFInterfaceTransportRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.rf_transport', 'RFInterfaceTransportRequest')):
+        from .rf_transport import calculate_rf_interface_transport
         return calculate_rf_interface_transport(request, **execution_options)
-    if isinstance(request, RFMassFilterRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.rf_transport', 'RFMassFilterRequest')):
+        from .rf_transport import calculate_rf_mass_filter
         return calculate_rf_mass_filter(request, **execution_options)
-    from msplatform.inputs.rf_round_rod_field import RoundRodFieldRequest
-    if isinstance(request, RoundRodFieldRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.rf_round_rod_field', 'RoundRodFieldRequest')):
         from msplatform.applications.rf_round_rod_field import solve_round_rod_field
 
         return solve_round_rod_field(request, **execution_options)
-    from msplatform.inputs.rf_analytic_transport import RFIdealTransportRequest, RFRoundRodTransportRequest
-    if isinstance(request, RFIdealTransportRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.rf_analytic_transport', 'RFIdealTransportRequest')):
         from msplatform.applications.rf_analytic_transport import run_ideal_transport
         return run_ideal_transport(design_profile_id=request.design_profile_id, **execution_options)
-    if isinstance(request, RFRoundRodTransportRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.rf_analytic_transport', 'RFRoundRodTransportRequest')):
         from msplatform.applications.rf_analytic_transport import run_round_rod_transport
         return run_round_rod_transport(design_profile_id=request.design_profile_id,
                                        field_screen_manifest=request.field_screen_manifest, **execution_options)
-    from msplatform.inputs.rf_mass_filter_l1 import IdealRFMassFilterAnalysisRequest, IdealRFMassFilterRequest
-    from .rf_mass_filter_l1 import calculate_ideal_rf_mass_filter, calculate_ideal_rf_mass_filter_analysis
-    if isinstance(request, IdealRFMassFilterRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.rf_mass_filter_l1', 'IdealRFMassFilterRequest')):
+        from .rf_mass_filter_l1 import calculate_ideal_rf_mass_filter
         return calculate_ideal_rf_mass_filter(request, **execution_options)
-    if isinstance(request, IdealRFMassFilterAnalysisRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.rf_mass_filter_l1', 'IdealRFMassFilterAnalysisRequest')):
+        from .rf_mass_filter_l1 import calculate_ideal_rf_mass_filter_analysis
         return calculate_ideal_rf_mass_filter_analysis(request, **execution_options)
-    from msplatform.inputs.mr_operations import (
-        BunchPulseScheduleRequest, ExactKOperatingPointRequest, FixedGridVoltageCorrectionRequest,
-        MirrorFamilyRequest, MirrorNativeDiagnosticsRequest, MirrorResponseBasisRequest, MrOperatingPointRequest,
-        SampledMirrorVoltageScreenRequest,
-        StripeOperatingSeedRequest, TimestepConvergenceRequest,
-    )
-    if type(request) is MrOperatingPointRequest:
+    if type(request) is _loaded_request_type('msplatform.inputs.mr_operations', 'MrOperatingPointRequest'):
         from msplatform.applications.mr_field_execution import run_native_operating_point
 
         point = run_native_operating_point(request, **execution_options)
         return {"run_id": point.run_id, "step": point.step.value, "previous_run_id": point.previous_run_id}
-    if type(request) is MirrorResponseBasisRequest:
+    if type(request) is _loaded_request_type('msplatform.inputs.mr_operations', 'MirrorResponseBasisRequest'):
         from msplatform.applications.mr_field_execution import run_mirror_response_basis
         return run_mirror_response_basis(request, **execution_options)
-    if type(request) is MirrorNativeDiagnosticsRequest:
+    if type(request) is _loaded_request_type('msplatform.inputs.mr_operations', 'MirrorNativeDiagnosticsRequest'):
         from msplatform.applications.mr_mirror_diagnostic import run_native_diagnostics
         return run_native_diagnostics(request, **execution_options)
-    if type(request) in (MirrorFamilyRequest, SampledMirrorVoltageScreenRequest,
-                         ExactKOperatingPointRequest, StripeOperatingSeedRequest,
-                         FixedGridVoltageCorrectionRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest):
+    if type(request) in (_loaded_request_type('msplatform.inputs.mr_operations', 'MirrorFamilyRequest'), _loaded_request_type('msplatform.inputs.mr_operations', 'SampledMirrorVoltageScreenRequest'),
+                         _loaded_request_type('msplatform.inputs.mr_operations', 'ExactKOperatingPointRequest'), _loaded_request_type('msplatform.inputs.mr_operations', 'StripeOperatingSeedRequest'),
+                         _loaded_request_type('msplatform.inputs.mr_operations', 'FixedGridVoltageCorrectionRequest'), _loaded_request_type('msplatform.inputs.mr_operations', 'TimestepConvergenceRequest'), _loaded_request_type('msplatform.inputs.mr_operations', 'BunchPulseScheduleRequest')):
         from msplatform.applications import mr_analysis
         operations = {
-            MirrorFamilyRequest: mr_analysis.mirror_family,
-            SampledMirrorVoltageScreenRequest: mr_analysis.sampled_mirror_voltage_screen,
-            ExactKOperatingPointRequest: mr_analysis.exact_k_operating_point,
-            StripeOperatingSeedRequest: mr_analysis.stripe_operating_seed,
-            FixedGridVoltageCorrectionRequest: mr_analysis.fixed_grid_voltage_correction,
-            TimestepConvergenceRequest: mr_analysis.timestep_convergence,
-            BunchPulseScheduleRequest: mr_analysis.bunch_pulse_schedule,
+            _loaded_request_type('msplatform.inputs.mr_operations', 'MirrorFamilyRequest'): mr_analysis.mirror_family,
+            _loaded_request_type('msplatform.inputs.mr_operations', 'SampledMirrorVoltageScreenRequest'): mr_analysis.sampled_mirror_voltage_screen,
+            _loaded_request_type('msplatform.inputs.mr_operations', 'ExactKOperatingPointRequest'): mr_analysis.exact_k_operating_point,
+            _loaded_request_type('msplatform.inputs.mr_operations', 'StripeOperatingSeedRequest'): mr_analysis.stripe_operating_seed,
+            _loaded_request_type('msplatform.inputs.mr_operations', 'FixedGridVoltageCorrectionRequest'): mr_analysis.fixed_grid_voltage_correction,
+            _loaded_request_type('msplatform.inputs.mr_operations', 'TimestepConvergenceRequest'): mr_analysis.timestep_convergence,
+            _loaded_request_type('msplatform.inputs.mr_operations', 'BunchPulseScheduleRequest'): mr_analysis.bunch_pulse_schedule,
         }
         return operations[type(request)](request, **execution_options)
-    from .oa_two_zone_comsol import OaTwoZoneComsolRequest
-    if isinstance(request, OaTwoZoneComsolRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_design', 'OaTwoZoneComsolRequest')):
         from msplatform.applications.oa_two_zone_comsol import solve_two_zone_model
         return solve_two_zone_model(request, **execution_options)
-    from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest
-    if isinstance(request, OaThreeZoneOracleRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_three_zone_oracle', 'OaThreeZoneOracleRequest')):
         from msplatform.applications.oa_three_zone_oracle import evaluate_three_zone_oracle
         return evaluate_three_zone_oracle(request, **execution_options)
-    from msplatform.inputs.oa_two_zone_benchmark import OaTwoZoneBenchmarkRequest
-    if isinstance(request, OaTwoZoneBenchmarkRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_two_zone_benchmark', 'OaTwoZoneBenchmarkRequest')):
         from msplatform.applications.oa_two_zone_benchmark import evaluate_two_zone_benchmark
         return evaluate_two_zone_benchmark(request, **execution_options)
-    from msplatform.inputs.oa_three_zone_response import OaThreeZoneResponseRequest
-    if isinstance(request, OaThreeZoneResponseRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_three_zone_response', 'OaThreeZoneResponseRequest')):
         from msplatform.applications.oa_three_zone_response import evaluate_three_zone_response
         return evaluate_three_zone_response(request, **execution_options)
-    from msplatform.inputs.oa_ideal_design import OaThreeZoneSearchRequest, OaThreeZoneRobustnessRequest
-    if isinstance(request, OaThreeZoneSearchRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_ideal_design', 'OaThreeZoneSearchRequest')):
         from msplatform.applications.oa_three_zone_search import evaluate_three_zone_search
         return evaluate_three_zone_search(request, **execution_options)
-    if isinstance(request, OaThreeZoneRobustnessRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_ideal_design', 'OaThreeZoneRobustnessRequest')):
         from msplatform.applications.oa_three_zone_robustness import evaluate_three_zone_robustness
         return evaluate_three_zone_robustness(request, **execution_options)
-    from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
-    if isinstance(request, OaIdealSourceRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_ideal_source', 'OaIdealSourceRequest')):
         from msplatform.applications.oa_ideal_source import execute
         return execute(request.config_path, input_root=request.input_root, seed=request.seed,
                        receipt_root=request.receipt_root, **execution_options)
-    from msplatform.inputs.oa_mr import OaMrContinuousFlightRequest
-    if isinstance(request, OaMrContinuousFlightRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_mr', 'OaMrContinuousFlightRequest')):
         from msplatform.applications.oa_mr import execute
         return execute(request, **execution_options)
-    from .oa_mr_timing import OaMrTimingDiagnosticsRequest, diagnose_timing
-    if isinstance(request, OaMrTimingDiagnosticsRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.oa_mr_timing', 'OaMrTimingDiagnosticsRequest')):
+        from .oa_mr_timing import diagnose_timing
         if execution_options:
             raise TypeError("recorded OA–MR timing analysis takes no execution options")
         return diagnose_timing(request)
-    from .oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
-    if isinstance(request, OaTwoZoneSimionEvaluationRequest):
-        if type(request) is not OaTwoZoneSimionEvaluationRequest:
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_design', 'OaTwoZoneSimionEvaluationRequest')):
+        if type(request) is not _loaded_request_type('msplatform.inputs.oa_design', 'OaTwoZoneSimionEvaluationRequest'):
             raise TypeError("expected OaTwoZoneSimionEvaluationRequest")
         from msplatform.applications.oa_two_zone_simion import evaluate_two_zone_simion
         return evaluate_two_zone_simion(request, **execution_options)
-    from msplatform.inputs.oa_simion_inputs import SimionInputsRequest
-    if isinstance(request, SimionInputsRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_simion_inputs', 'SimionInputsRequest')):
         from msplatform.applications.oa_simion_inputs import prepare_simion_inputs
         return prepare_simion_inputs(request, **execution_options)
-    from .oa_ideal_grid import NativeIdealGridCheckRequest, check_native_ideal_grid
-    if isinstance(request, NativeIdealGridCheckRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.oa_ideal_grid', 'NativeIdealGridCheckRequest')):
+        from .oa_ideal_grid import check_native_ideal_grid
         return check_native_ideal_grid(request, **execution_options)
-    from .oa_field_diagnostics import (
-        OaFieldSweepRequest, OaIdealFieldMatrixRequest, run_oa_field_sweep, run_oa_ideal_field_matrix,
-    )
-    if isinstance(request, OaFieldSweepRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.oa_field_diagnostics', 'OaFieldSweepRequest')):
+        from .oa_field_diagnostics import run_oa_field_sweep
         return run_oa_field_sweep(request, **execution_options)
-    if isinstance(request, OaIdealFieldMatrixRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.oa_field_diagnostics', 'OaIdealFieldMatrixRequest')):
+        from .oa_field_diagnostics import run_oa_ideal_field_matrix
         return run_oa_ideal_field_matrix(request, **execution_options)
-    from msplatform.inputs.oa_focus_request import FocusFlightRequest
-    from .oa_focus import (
-        FocusAdjustmentRequest, FocusControllerRequest, FocusDesignRequest, FocusFieldContrastRequest,
-        FocusMrHandoffRequest, FocusAdjustmentStepRequest, FocusTraceAnalysisRequest,
-        calculate_focus_design, calculate_focus_adjustment_step, calculate_focus_trace_analysis,
-    )
-    if isinstance(request, FocusDesignRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.oa_focus', 'FocusDesignRequest')):
+        from .oa_focus import calculate_focus_design
         if execution_options:
             raise TypeError("focus design does not accept execution options")
         return calculate_focus_design(request)
-    if isinstance(request, (FocusControllerRequest, FocusFlightRequest, FocusAdjustmentRequest,
-                            FocusFieldContrastRequest, FocusMrHandoffRequest)):
+    if isinstance(request, (_loaded_request_type('msplatform.inputs.oa_focus_request', 'FocusControllerRequest'), _loaded_request_type('msplatform.inputs.oa_focus_request', 'FocusFlightRequest'), _loaded_request_type('msplatform.inputs.oa_focus_request', 'FocusAdjustmentRequest'),
+                            _loaded_request_type('msplatform.inputs.oa_focus_request', 'FocusFieldContrastRequest'), _loaded_request_type('msplatform.inputs.oa_focus_request', 'FocusMrHandoffRequest'))):
         from msplatform.applications.oa_focus_submission import execute_focus_request
 
         return execute_focus_request(request, **execution_options)
-    if isinstance(request, FocusTraceAnalysisRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.oa_focus', 'FocusTraceAnalysisRequest')):
+        from .oa_focus import calculate_focus_trace_analysis
         return calculate_focus_trace_analysis(request, **execution_options)
-    if isinstance(request, FocusAdjustmentStepRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.oa_focus', 'FocusAdjustmentStepRequest')):
+        from .oa_focus import calculate_focus_adjustment_step
         return calculate_focus_adjustment_step(request, **execution_options)
-    from .oa_field_reanalysis import (
-        OaFieldSweepReanalysisRequest, OaIdealFieldMatrixReanalysisRequest,
-        reanalyze_oa_field_sweep, reanalyze_oa_ideal_field_matrix,
-    )
-    if isinstance(request, OaFieldSweepReanalysisRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.oa_field_reanalysis', 'OaFieldSweepReanalysisRequest')):
+        from .oa_field_reanalysis import reanalyze_oa_field_sweep
         return reanalyze_oa_field_sweep(request, **execution_options)
-    if isinstance(request, OaIdealFieldMatrixReanalysisRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.oa_field_reanalysis', 'OaIdealFieldMatrixReanalysisRequest')):
+        from .oa_field_reanalysis import reanalyze_oa_ideal_field_matrix
         return reanalyze_oa_ideal_field_matrix(request, **execution_options)
-    from .oa_cross_solver_reanalysis import OaCrossSolverReanalysisRequest, reanalyze_oa_cross_solver
-    if isinstance(request, OaCrossSolverReanalysisRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.oa_cross_solver_reanalysis', 'OaCrossSolverReanalysisRequest')):
+        from .oa_cross_solver_reanalysis import reanalyze_oa_cross_solver
         return reanalyze_oa_cross_solver(request, **execution_options)
-    from msplatform.inputs.oa_export_comparison import OaAxisFieldComparisonRequest, OaTrajectoryComparisonRequest
-    if isinstance(request, OaAxisFieldComparisonRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_export_comparison', 'OaAxisFieldComparisonRequest')):
         from msplatform.applications.oa_cross_solver_reanalysis import compare_field_profiles
         return compare_field_profiles(request, **execution_options)
-    if isinstance(request, OaTrajectoryComparisonRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_export_comparison', 'OaTrajectoryComparisonRequest')):
         from msplatform.applications.oa_cross_solver_reanalysis import compare_particle_trajectories
         return compare_particle_trajectories(request, **execution_options)
-    from msplatform.inputs.oa_longitudinal_closure import OaAxialIdealClosureRequest, OaLongitudinalClosureRequest
-    if isinstance(request, OaAxialIdealClosureRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_longitudinal_closure', 'OaAxialIdealClosureRequest')):
         if execution_options:
             raise TypeError("OA axial ideal closure takes no execution options")
         from msplatform.applications.oa_longitudinal_theory import analyze_axial_ideal_closure
 
         return analyze_axial_ideal_closure(request.contract, output=request.output)
-    if isinstance(request, OaLongitudinalClosureRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_longitudinal_closure', 'OaLongitudinalClosureRequest')):
         from msplatform.applications.oa_longitudinal_closure import calculate_longitudinal_closure
         return calculate_longitudinal_closure(request, **execution_options)
-    from msplatform.inputs.oa_peak_comparison import OaPeakComparisonRequest
-    if isinstance(request, OaPeakComparisonRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_peak_comparison', 'OaPeakComparisonRequest')):
         from msplatform.applications.oa_peak_analysis import calculate_peak_comparison
         return calculate_peak_comparison(request, **execution_options)
-    from msplatform.inputs.oa_peak_single import OaPeakSingleRequest, OaPeakSimionRecordingRequest
-    if isinstance(request, OaPeakSimionRecordingRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_peak_single', 'OaPeakSimionRecordingRequest')):
         from msplatform.applications.oa_peak_analysis import calculate_peak_recording
         return calculate_peak_recording(request, **execution_options)
-    if isinstance(request, OaPeakSingleRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_peak_single', 'OaPeakSingleRequest')):
         from msplatform.applications.oa_peak_analysis import calculate_peak_single
         return calculate_peak_single(request, **execution_options)
-    from msplatform.inputs.oa_truncation import OaTruncationRequest
-    if isinstance(request, OaTruncationRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_truncation', 'OaTruncationRequest')):
         from msplatform.applications.oa_truncation import calculate_truncation
         return calculate_truncation(request, **execution_options)
-    from msplatform.inputs.rf_phase_diagnostics import RFPhaseDiagnosticsRequest
-    if isinstance(request, RFPhaseDiagnosticsRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.rf_phase_diagnostics', 'RFPhaseDiagnosticsRequest')):
         from msplatform.applications.rf_phase_diagnostics import diagnose_phase
         return diagnose_phase(request, **execution_options)
-    from msplatform.inputs.rf_recorded_comparison import (
-        RFMassResponseComparisonRequest, RFNumericalConvergenceRequest, RFRecordedComparisonRequest,
-    )
-    if isinstance(request, RFNumericalConvergenceRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.rf_recorded_comparison', 'RFNumericalConvergenceRequest')):
         from msplatform.applications.rf_numerical_convergence import run_numerical_convergence
 
         return run_numerical_convergence(request.solver, request.baseline_manifest,
                                          request.refined_manifest, **execution_options)
-    if isinstance(request, RFMassResponseComparisonRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.rf_recorded_comparison', 'RFMassResponseComparisonRequest')):
         from msplatform.applications.rf_response_comparison import run_response_comparison
 
         return run_response_comparison(request.comsol_manifest, request.simion_manifest,
                                        request.l1_manifest, **execution_options)
-    if isinstance(request, RFRecordedComparisonRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.rf_recorded_comparison', 'RFRecordedComparisonRequest')):
         from msplatform.applications.rf_comparison_admission import execute_recorded_comparison
         return execute_recorded_comparison(request, **execution_options)
-    from msplatform.inputs.rf_interface_assessment import RFInterfaceAssessmentRequest
-    if isinstance(request, RFInterfaceAssessmentRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.rf_interface_assessment', 'RFInterfaceAssessmentRequest')):
         from msplatform.applications.rf_interface_assessment import assess_integration
         return assess_integration(request, **execution_options)
-    from msplatform.inputs.oa_detector_analysis import DetectorAnalysisRequest
-    if isinstance(request, DetectorAnalysisRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_detector_analysis', 'DetectorAnalysisRequest')):
         if execution_options:
             raise TypeError("independent detector analysis takes no execution options")
         from msplatform.applications.oa_detector_analysis import analyze_detector_events
         return analyze_detector_events(request)
-    from msplatform.inputs.oa_simion_detector import SimionDetectorAnalysisRequest
-    if isinstance(request, SimionDetectorAnalysisRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.oa_simion_detector', 'SimionDetectorAnalysisRequest')):
         if execution_options:
             raise TypeError("independent detector analysis takes no execution options")
         from msplatform.applications.oa_recorded_census import analyze_simion_census
         return analyze_simion_census(request)
-    from msplatform.inputs.native_trace_request import NativeTraceRequest
-    if isinstance(request, NativeTraceRequest):
+    if isinstance(request, _loaded_request_type('msplatform.inputs.native_trace_request', 'NativeTraceRequest')):
         from msplatform.applications.native_tracing import run_native_trace
         return run_native_trace(request, **execution_options)
-    from .oa_design import OaDesignRequest, compile_oa_design
-    from .oa_acceptance import TransportAcceptanceRequest, assess_transport_files
-    if isinstance(request, (OaDesignRequest, TransportAcceptanceRequest)) and execution_options:
+    if isinstance(request, (_loaded_request_type('msplatform.compute.oa_design', 'OaDesignRequest'), _loaded_request_type('msplatform.results.oa_two_zone_products', 'TransportAcceptanceRequest'))) and execution_options:
         raise TypeError("independent OA calculations take no execution options")
-    if isinstance(request, OaDesignRequest):
+    if isinstance(request, _loaded_request_type('msplatform.compute.oa_design', 'OaDesignRequest')):
+        from .oa_design import compile_oa_design
         return compile_oa_design(request)
-    if isinstance(request, TransportAcceptanceRequest):
+    if isinstance(request, _loaded_request_type('msplatform.results.oa_two_zone_products', 'TransportAcceptanceRequest')):
+        from .oa_acceptance import assess_transport_files
         return assess_transport_files(request)
     raise TypeError(f"unsupported calculation request: {type(request).__name__}")
 

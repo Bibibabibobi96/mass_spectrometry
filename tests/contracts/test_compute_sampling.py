@@ -19,6 +19,108 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ComputeSamplingTests(unittest.TestCase):
+    def test_public_dispatch_does_not_import_unrelated_requests(self):
+        # Each case starts before the public API is imported, so preloading a
+        # dependency cannot conceal an unrelated import.
+        programs = (
+            """
+import sys
+from pathlib import Path
+sys.modules['msplatform.inputs.oa_grid_phase'] = None
+from msplatform.compute.api import calculate
+from msplatform.compute.inputs import load_reference_requests
+from msplatform.compute.reference_trace import run_reference_trace
+from msplatform.results.particle_data import read_particle_data
+from msplatform.storage import ArtifactStore
+request = load_reference_requests(Path(sys.argv[2]))[0]
+for name, operation in [('direct', run_reference_trace), ('public', calculate)]:
+    store = Path(sys.argv[3]) / name
+    result = operation(request, artifact_root=store)
+    terminal = read_particle_data(ArtifactStore(store).inspect_run(result['run_id']))['terminal_states']
+    if name == 'direct':
+        expected = terminal
+    else:
+        assert terminal == expected
+""",
+            """
+import sys
+from types import SimpleNamespace
+from unittest.mock import patch
+sys.modules['msplatform.adapters.comsol.paired_static_execution'] = None
+from msplatform.inputs.mr_operations import MrOperatingPointRequest
+from msplatform.compute.api import calculate
+receipt = SimpleNamespace(run_id='test', step=SimpleNamespace(value='test'), previous_run_id=None)
+with patch('msplatform.applications.mr_field_execution.run_native_operating_point', return_value=receipt) as action:
+    assert calculate(MrOperatingPointRequest(resume='test'))['run_id'] == 'test'
+    action.assert_called_once()
+class Derived(MrOperatingPointRequest):
+    pass
+try:
+    calculate(Derived(resume='test'))
+except TypeError as error:
+    assert 'unsupported calculation request' in str(error)
+else:
+    raise AssertionError('MR exact-type rule was changed')
+""",
+            """
+import sys
+from pathlib import Path
+from unittest.mock import patch
+sys.modules['msplatform.inputs.oa_grid_phase'] = None
+from msplatform.compute.paired_static_field import PairedStaticFieldRequest
+from msplatform.compute.api import calculate
+request = PairedStaticFieldRequest(Path('paired.json'))
+with patch('msplatform.compute.paired_static_field.calculate_paired_static_field', return_value={'ok': True}) as action:
+    assert calculate(request) == {'ok': True}
+    action.assert_called_once_with(request)
+""",
+            """
+import sys
+from pathlib import Path
+from unittest.mock import patch
+sys.modules['msplatform.inputs.oa_grid_phase'] = None
+sys.modules['msplatform.adapters.comsol.paired_static_execution'] = None
+from msplatform.inputs.oa_peak_single import OaPeakSingleRequest
+from msplatform.compute.api import calculate
+class Derived(OaPeakSingleRequest):
+    pass
+with patch('msplatform.applications.oa_peak_analysis.calculate_peak_single', return_value={'ok': True}) as action:
+    request = Derived(Path('one'), 1.0)
+    assert calculate(request) == {'ok': True}
+    action.assert_called_once_with(request)
+fake = type('OaPeakSingleRequest', (), {'__module__': OaPeakSingleRequest.__module__})()
+try:
+    calculate(fake)
+except TypeError as error:
+    assert 'unsupported calculation request' in str(error)
+else:
+    raise AssertionError('a different class with the same name was accepted')
+""",
+            """
+import sys
+from pathlib import Path
+from msplatform.inputs.oa_peak_single import OaPeakSingleRequest
+from msplatform.compute.api import calculate
+sys.modules['msplatform.applications.oa_peak_analysis'] = None
+try:
+    calculate(OaPeakSingleRequest(Path('one'), 1.0))
+except ModuleNotFoundError as error:
+    assert 'oa_peak_analysis' in str(error)
+else:
+    raise AssertionError('a missing required owner was hidden')
+""",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for program in programs:
+                # Insert only the checkout's source for this source-tree test.
+                bootstrap = "import sys; sys.path.insert(0, sys.argv[1])\n"
+                result = subprocess.run(
+                    [sys.executable, '-B', '-c', bootstrap + program, str(ROOT / 'src'),
+                     str(ROOT / 'research/reference_field_response/requests.toml'), directory],
+                    cwd=directory, text=True, encoding='utf-8', capture_output=True, timeout=60, check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_relocated_authors_run_batch_from_outside_checkout(self):
         authorities = ROOT / 'research/reference_trace/inputs'
         self.assertFalse((ROOT / 'recipes/reference').exists() and any((ROOT / 'recipes/reference').glob('*.toml')))
