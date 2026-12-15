@@ -1278,9 +1278,8 @@ if($PendingStatus-eq'success'){
 
     def test_staged_compose_retirement_is_read_only(self):
         script = r'''
-param($Source,$Root,$Completed,$Refuse)
+param($Source,$Root,$Completed,$Refuse,$ast)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
 $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Assert-StagedComposeRetirementReadOnly'},$true)
 Invoke-Expression $node.Extent.Text
 $python='Invoke-PublicMock';$target=Join-Path $Root 'provider';$null=New-Item -ItemType Directory -Path $target
@@ -1293,19 +1292,16 @@ function Invoke-PublicMock {
 }
 $errorText=$null;$result=$null
 try{$result=Assert-StagedComposeRetirementReadOnly -Owner $owner}catch{$errorText=$_.Exception.Message}
-@{error=$errorText;calls=if(Test-Path (Join-Path $Root 'calls.txt')){@(Get-Content (Join-Path $Root 'calls.txt'))}else{@()};result=$result;receipt_exists=Test-Path $receipt}|ConvertTo-Json -Depth 20|Set-Content (Join-Path $Root 'output.json')
+@{error=$errorText;calls=if(Test-Path (Join-Path $Root 'calls.txt')){@(Get-Content (Join-Path $Root 'calls.txt'))}else{@()};result=$result;receipt_exists=Test-Path $receipt;fixture_root=$Root}|ConvertTo-Json -Depth 20|Set-Content (Join-Path $Root 'output.json')
 '''
-        for completed, refused in ((False, ''), (True, ''), (True, 'verify')):
-            with self.subTest(completed=completed, refused=refused), TemporaryDirectory() as temporary:
-                root = Path(temporary)
-                path = root / 'verify.ps1'
-                path.write_text(script, encoding='utf-8')
-                result = subprocess.run(['pwsh', '-NoProfile', '-File', str(path),
-                    str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'),
-                    temporary, 'yes' if completed else 'no', refused or 'no'], cwd=PROJECT, timeout=30,
-                    capture_output=True, text=True, encoding='utf-8', errors='replace')
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                report = json.loads((root / 'output.json').read_text(encoding='utf-8-sig'))
+        options = ((False, ''), (True, ''), (True, 'verify'))
+        cases = [(name, ['yes' if completed else 'no', refused or 'no'], None)
+                 for name, (completed, refused) in zip(('missing', 'complete', 'refused'), options, strict=True)]
+        # Keep a 30-second total cap; the batch helper scales by case count.
+        reports = self._isolated_fixture_cases(script, cases, timeout=30 / len(cases))
+        for (completed, refused), report in zip(options, reports, strict=True):
+            with self.subTest(completed=completed, refused=refused):
+                root = Path(report['fixture_root'])
                 calls = report['calls'] or []
                 report['calls'] = [calls] if isinstance(calls, str) else calls
                 if not completed:
@@ -1360,9 +1356,8 @@ if((Get-FileHash $parentManifest).Hash-ne$before){throw 'Compose parent manifest
 
     def test_compose_reclamation_verifies_receipts_without_mutating_live_payloads(self):
         script = r'''
-param($Source,$Root,$Mode)
+param($Source,$Root,$Mode,$ast)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
 $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Reclaim-StagedComposeProviders'},$true)
 Invoke-Expression $node.Extent.Text
 $staticFieldMode=$true;$staticBindingMode='native_static_pa';$script:events=@()
@@ -1391,17 +1386,10 @@ try{Reclaim-StagedComposeProviders -State @{} -Lineage $lineage;if($Mode-eq'reti
             'live': (None, 0), 'retired': (None, 2), 'hash': ('receipt differs', 0),
             'authority': ('reference differs', 0), 'verify': ('verification failed', 1),
         }
-        for mode, (message, calls) in expectations.items():
-            with self.subTest(mode=mode), TemporaryDirectory() as temporary:
-                root = Path(temporary)
-                path = root / 'reclaim.ps1'
-                path.write_text(script, encoding='utf-8')
-                result = subprocess.run(['pwsh', '-NoProfile', '-File', str(path),
-                    str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'),
-                    temporary, mode], cwd=PROJECT, timeout=30, capture_output=True, text=True,
-                    encoding='utf-8', errors='replace')
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                report = json.loads((root / 'output.json').read_text(encoding='utf-8-sig'))
+        cases = [(mode, [mode], None) for mode in expectations]
+        reports = self._isolated_fixture_cases(script, cases, timeout=30 / len(cases))
+        for (mode, (message, calls)), report in zip(expectations.items(), reports, strict=True):
+            with self.subTest(mode=mode):
                 events = report['events'] or []
                 report['events'] = [events] if isinstance(events, str) else events
                 if message is None:
