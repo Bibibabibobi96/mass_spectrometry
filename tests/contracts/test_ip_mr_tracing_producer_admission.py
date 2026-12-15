@@ -31,7 +31,7 @@ def retained_on_failure():
 
 def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     """Actual public owner/action and generated Lua; native process leaf is inert."""
-    import ast,json,os,sys
+    import json,os,sys
     from unittest.mock import patch
     from msplatform.applications import simion_operations as operations
     from msplatform.applications.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
@@ -101,10 +101,7 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     provider=os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1')
     if not provider: raise unittest.SkipTest('Lua 5.1 provider unavailable')
     lua=Path(provider)
-    from tests.contracts import test_ip_mr_tracing_program as program_fixture
-    test_path=Path(program_fixture.__file__)
-    tree=ast.parse(test_path.read_text(encoding='utf8'))
-    prefix=next(ast.literal_eval(node.value) for node in ast.walk(tree) if isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='prefix' for t in node.targets))
+    prefix=(Path(__file__).parent/'test_support/ip_mr_inert_prefix.lua').read_text(encoding='utf8')
     prefix=prefix.replace('BG_INDEX','5')
     def inert(session,operation_id,*,immutable_input_records,**kw):
      observed.append(operation_id);run=session.run_dir
