@@ -954,10 +954,6 @@ def materialize_trial(*, accelerator_geometry_authority, contract_path: Path, ac
         accelerator_pulse_mode = "initial_exit_triggered_single_center"
     elif fixed_pulse_off_time is not None:
         accelerator_pulse_mode = "fixed_global_time"
-    accelerator_pulse_time_lua = (
-        f"accelerator_pulse_off_time_us = {fixed_pulse_off_time:.17g}, "
-        if fixed_pulse_off_time is not None else ""
-    )
     if accelerator_resolved_campaign_path is None:
         raise ModelContractError(
             "accelerator provider plan and resolved campaign must be supplied together"
@@ -990,11 +986,6 @@ def materialize_trial(*, accelerator_geometry_authority, contract_path: Path, ac
         validated_provider_origin=actual_oa_origin,
         **({"mr_source_design": plain_source_design} if plain_source_design is not None else {}),
      accelerator_geometry_authority=accelerator_geometry_authority)
-    exit_plane_lua = (
-        "accelerator_exit_plane_project_z_mm = "
-        f"{accelerator_geometric_exit_reference['exit_plane_project_z_mm']:.17g}, "
-        if accelerator_geometric_exit_reference is not None else ""
-    )
     analyzer_values = mirror_voltages + mirror_voltages + [
         stripe_biases[0], stripe_biases[0], stripe_biases[1], stripe_biases[1],
         0.0, p1, p2, 0.0, 0.0, 0.0,
@@ -1014,13 +1005,14 @@ def materialize_trial(*, accelerator_geometry_authority, contract_path: Path, ac
     scientific_event_output, locator_path, priority_path, writer_path, reconciliation_path = _wire.write_trial_inputs(
         accelerator_pulse_mode=accelerator_pulse_mode,
         accelerator_pulse_requested=accelerator_pulse_requested,
-        accelerator_pulse_time_lua=accelerator_pulse_time_lua,
+        accelerator_pulse_off_time_us=fixed_pulse_off_time,
         accelerator_safe_exit_only=accelerator_safe_exit_only,
         private_scientific_event_locators=private_scientific_event_locators,
         project_execution_path=project_native_run_path,
         detector=detector,
         endpoint_voltages=endpoint_voltages,
-        exit_plane_lua=exit_plane_lua,
+        accelerator_exit_plane_project_z_mm=(None if accelerator_geometric_exit_reference is None
+            else accelerator_geometric_exit_reference["exit_plane_project_z_mm"]),
         field_lua=field_lua,
         fly2=fly2,
         fly2_path=fly2_path,

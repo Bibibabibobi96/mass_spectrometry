@@ -1138,11 +1138,11 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             result = write_trial_inputs(accelerator_pulse_mode="static", accelerator_pulse_requested=False,
-                accelerator_pulse_time_lua="", accelerator_safe_exit_only=False,
+                accelerator_pulse_off_time_us=60.0, accelerator_safe_exit_only=False,
                 private_scientific_event_locators=True,
                 project_execution_path=lambda path: project_run_path(path, root, root / "execution-alias"),
                 detector={"box": [-1, -60, -40, 1, -50, -30]},
-                endpoint_voltages=[100, 80, 0], exit_plane_lua="", field_lua="",
+                endpoint_voltages=[100, 80, 0], accelerator_exit_plane_project_z_mm=1.25, field_lua="",
                 fly2=_single_center_source_fly2(mass_th=524, charge_state=1,
                     source_slow_energy_per_charge_v=5, focus_y_mm=-55, release_z_mm=32),
                 fly2_path=root / "source.fly2", low_field_aperture={"x_mm": [-1, 1], "y_mm": [-10, 10]},
@@ -1157,6 +1157,8 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
                 timeout=2000, trajectory_profile={"trajectory_quality": 8, "maximum_step_us": .002},
                 trajectory_recording={"mode": "fixed_interval", "interval_us": .1})
             controls = (root / "mr_transport.operating_point.lua").read_text(encoding="utf-8")
+            self.assertIn("accelerator_pulse_off_time_us = 60, ", controls)
+            self.assertIn("accelerator_exit_plane_project_z_mm = 1.25, ", controls)
             self.assertIn("schema_version = 2", controls)
             self.assertIn("role = 'mrtof_native_transport_controls'", controls)
             self.assertIn("accelerator_provider = 'orthogonal_accelerator'", controls)

@@ -69,8 +69,17 @@ def native_corridor_priority_lua(cache_manifest: dict[str, Any] | None) -> str:
 
 
 
-def write_trial_inputs(*, accelerator_pulse_mode, accelerator_pulse_requested, accelerator_pulse_time_lua, accelerator_safe_exit_only, private_scientific_event_locators, project_execution_path, detector, endpoint_voltages, exit_plane_lua, field_lua, fly2, fly2_path, low_field_aperture, low_field_reference, mirror_voltages, p1, p1_acceptance, p1_plane, p2, phase_contract, priority_lua, prism_regions, regions, ring_voltages, runtime_fast_adjust_enable, sidecar_path, simion, stripe_biases, target_k, timeout, trajectory_profile, trajectory_recording):
+def write_trial_inputs(*, accelerator_pulse_mode, accelerator_pulse_requested, accelerator_pulse_off_time_us, accelerator_safe_exit_only, private_scientific_event_locators, project_execution_path, detector, endpoint_voltages, accelerator_exit_plane_project_z_mm, field_lua, fly2, fly2_path, low_field_aperture, low_field_reference, mirror_voltages, p1, p1_acceptance, p1_plane, p2, phase_contract, priority_lua, prism_regions, regions, ring_voltages, runtime_fast_adjust_enable, sidecar_path, simion, stripe_biases, target_k, timeout, trajectory_profile, trajectory_recording):
     """Write admitted scientific values into the exact native trial inputs."""
+    accelerator_pulse_time_lua = (
+        f"accelerator_pulse_off_time_us = {accelerator_pulse_off_time_us:.17g}, "
+        if accelerator_pulse_off_time_us is not None else ""
+    )
+    exit_plane_lua = (
+        "accelerator_exit_plane_project_z_mm = "
+        f"{accelerator_exit_plane_project_z_mm:.17g}, "
+        if accelerator_exit_plane_project_z_mm is not None else ""
+    )
     scientific_directory = sidecar_path.parent.resolve()
     from msplatform.adapters.simion.resources import native_resource_path
     writer_source = native_resource_path("scientific_event_csv.lua")
