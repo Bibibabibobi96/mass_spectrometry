@@ -857,14 +857,18 @@ class StoreTransactionTests(unittest.TestCase):
                 self.assertEqual(self.store.asset_id_at_path(directory.relative_to(self.store.root)), asset)
                 self.assertEqual(resolve_private_pa_builder(descriptor, self.store.root, identity(), names), (asset, directory))
                 identity_path = run / 'inputs' / 'identity.json'
-                identity_path.write_text(json.dumps(identity()), encoding='utf-8')
+                identity_path.write_text(json.dumps(dict(reversed(list(identity().items())))), encoding='utf-8')
                 from contextlib import redirect_stdout
                 with patch('msplatform.storage.ArtifactStore', side_effect=AssertionError('worker opened Store')):
+                    argv = ['--action', 'store-advance', '--store-root', str(self.store.root),
+                            '--identity', str(identity_path), '--private-builder-descriptor', str(descriptor), '--filenames']
                     with redirect_stdout(StringIO()) as output:
-                        self.assertEqual(main(['--action', 'store-advance', '--store-root', str(self.store.root),
-                            '--identity', str(identity_path), '--filenames', ','.join(names),
-                            '--private-builder-descriptor', str(descriptor)]), 0)
-                self.assertEqual(json.loads(output.getvalue())['action_required'], 'build')
+                        self.assertEqual(main([*argv, ','.join(reversed(names))]), 0)
+                    with self.assertRaisesRegex(PAFamilyCacheError, 'unique'):
+                        main([*argv, ','.join([*names, names[0]])])
+                receipt = json.loads(output.getvalue())
+                self.assertEqual(receipt['action_required'], 'build')
+                self.assertEqual(receipt['cache_key'], canonical_pa_family_cache_key(identity()))
                 from msplatform.storage import ArtifactStore
                 other = ArtifactStore(self.root / 'wrong-store')
                 with self.assertRaises(PAFamilyCacheError):

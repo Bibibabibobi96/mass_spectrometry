@@ -16,11 +16,8 @@ def _cli_identity(path: Path) -> dict[str, Any]:
         value = json.loads(path.read_text(encoding='utf-8-sig'))
     except (OSError, json.JSONDecodeError) as exc:
         raise _identity.PAFamilyCacheError(f'PA cache identity JSON is unreadable: {path}') from exc
-    return _identity._canonical_identity(value)
+    return value
 
-def _cli_filenames(value: str) -> tuple[str, ...]:
-    """Parse an explicit direct-file inventory for the command-line adapter."""
-    return _records._family_names(value.split(','))
 
 def _store_publication_document(result: _records.StoreCachePublication) -> dict[str, Any]:
     return {'disposition': result.disposition.value, 'cache_key': result.cache_key, 'store_key': result.store_key, 'generation_sha256': result.generation_sha256, 'generation_directory': str(result.generation_directory), 'asset_id': result.asset_id, 'files': result.manifest['files']}
@@ -205,13 +202,14 @@ def main(arguments: Sequence[str] | None = None) -> int:
         if args.identity is None or args.filenames is None:
             parser.error('Store cache operation requires identity and filenames')
         identity = _cli_identity(args.identity)
-        filenames = _cli_filenames(args.filenames)
+        filenames = args.filenames.split(',')
+        store_key = _records.pa_family_store_key(identity, filenames)
         if args.action == 'store-probe':
             result = _store.probe_store_pa_family_cache(store, identity, filenames)
             generation_sha256 = None
             if result.disposition is _records.CacheDisposition.HIT:
                 generation_sha256 = _records.validate_store_pa_family_cache(result.generation_directory, identity=identity, expected_filenames=filenames)['generation_sha256']
-            document = {'disposition': result.disposition.value, 'cache_key': result.cache_key, 'store_key': _records.pa_family_store_key(identity, filenames), 'generation_sha256': generation_sha256, 'generation_directory': str(result.generation_directory) if result.generation_directory else None, 'detail': result.detail}
+            document = {'disposition': result.disposition.value, 'cache_key': result.cache_key, 'store_key': store_key, 'generation_sha256': generation_sha256, 'generation_directory': str(result.generation_directory) if result.generation_directory else None, 'detail': result.detail}
         elif args.action == 'store-advance':
             evidence = json.loads(args.verification_evidence.read_text(encoding='utf-8-sig')) if args.verification_evidence else None
             receipt = json.loads(args.response_receipt.read_text(encoding='utf-8-sig')) if args.response_receipt else None
@@ -221,7 +219,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
             if args.private_builder_descriptor:
                 if correction is not None:
                     parser.error('private builder cannot correct a published generation')
-                asset_id, directory = _store.resolve_private_pa_builder(args.private_builder_descriptor, args.store_root, identity, filenames)
+                asset_id, directory = _store.resolve_private_pa_builder(args.private_builder_descriptor, args.store_root, identity, tuple(sorted(filenames)))
                 result = _store.advance_private_pa_family(directory, asset_id, identity, filenames,
                     verification_evidence=evidence, response_receipt=receipt, member_recovery=recovery,
                     retained_inventory_recovery=retained, published_pin_reason=args.pin_reason)
