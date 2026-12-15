@@ -538,12 +538,15 @@ class OperatingPointTests(unittest.TestCase):
                                                     stop_after=p2_only.stop_after)), second)
                     self.assertEqual(submit(scoped), oa)  # the same author now has later workpoints
                     self.assertEqual(calls, [])
-                    with (patch.object(operating, 'fit_stripe_workpoint',
-                                       side_effect=RuntimeError('fixture next stage only')) as stripe,
-                          self.assertRaisesRegex(RuntimeError, 'fixture next stage only')):
-                        submit(author('C'))  # unbounded default continues the same true contract
-                    stripe.assert_called_once()
-                    self.assertEqual(stripe.call_args.args[1].run_id, second['run_id'])
+                    for start in (None, Step.SECOND_PRISM.value, Step.STRIPE_FOCUS.value):
+                        with (self.subTest(start_from=start),
+                              patch.object(operating, 'fit_stripe_workpoint',
+                                           side_effect=RuntimeError('fixture next stage only')) as stripe,
+                              self.assertRaisesRegex(RuntimeError, 'fixture next stage only')):
+                            submit(replace(author('C'), start_from=start))
+                        stripe.assert_called_once()
+                        self.assertEqual(stripe.call_args.args[1].run_id, second['run_id'])
+                        self.assertEqual(calls, [])
                     with self.assertRaisesRegex(ValueError, 'select it with resume'):
                         submit(replace(author('C'), prism_fit={'maximum_trials': 2}, start_from=Step.SECOND_PRISM.value))
                     fit.side_effect = RuntimeError('authorized successor dispatch')
@@ -1760,7 +1763,9 @@ class OperatingPointTests(unittest.TestCase):
                                                         te1_coordinate=0., request_run_id=request_id)
                 cold = ArtifactStore(root / "store")
                 expected = dict(run_id=run, previous_run_id=stripe_id, step="detector_measurement")
-                for request in (author, MrOperatingPointRequest(resume=run), MrOperatingPointRequest(resume=request_id)):
+                from_detector = replace(author, start_from=Step.DETECTOR_MEASUREMENT.value)
+                for request in (author, from_detector, MrOperatingPointRequest(resume=run),
+                                MrOperatingPointRequest(resume=request_id)):
                     self.assertEqual(calculate(request, context=context,
                                                artifact_store=cold, approved_native=True), expected)
                 result = cold.inspect_run(run)
@@ -1772,14 +1777,15 @@ class OperatingPointTests(unittest.TestCase):
                     calculate(MrOperatingPointRequest(resume=run, stop_after=Step.STRIPE_FOCUS.value),
                               context=context, artifact_store=cold, approved_native=True)
                 observation["detector_slope_us_per_mm"] = -.1
-                for stale in (author, MrOperatingPointRequest(resume=run),
+                for stale in (author, from_detector, MrOperatingPointRequest(resume=run),
                               MrOperatingPointRequest(resume=request_id, stop_after=Step.DETECTOR_MEASUREMENT.value)):
                     with self.assertRaisesRegex(ValueError, "differs from its native selected trial"):
                         calculate(stale, context=context, artifact_store=cold, approved_native=True)
                 observation["detector_slope_us_per_mm"] = -.2
                 mr.publish_detector_workpoint(cold, stripe, trajectory_reference=reference,
                     te1_coordinate=0., request_run_id=request_id)
-                for forked in (author, MrOperatingPointRequest(resume=run), MrOperatingPointRequest(resume=request_id)):
+                for forked in (author, from_detector, MrOperatingPointRequest(resume=run),
+                               MrOperatingPointRequest(resume=request_id)):
                     with self.assertRaisesRegex(ValueError, "conflicting published workpoint"):
                         calculate(forked, context=context, artifact_store=cold, approved_native=True)
                 fly.assert_not_called()
