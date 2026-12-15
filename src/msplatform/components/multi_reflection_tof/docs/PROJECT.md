@@ -1059,6 +1059,18 @@ The existing P1 extension uses canonical physical support solids and one explici
 its supported relative rotation remains identity. This migration does not qualify new native
 fields, arbitrary rotations, old-source mirror upgrades, TE1 or fine-domain changes.
 
+### Explicit regional mirror sample reuse
+
+An operating-point author may set `mirror_field.reuse_response_run` to one exact
+READY sampled response run ID in the same Store. Keep the current `controls`,
+`x_grid` and `z_grid` in the request. The default still builds for the current
+OA; a supplied mismatch fails without trying another field or a new native solve.
+The fit reopens the original B–E sample tables and verifies their sealed
+producer, effective mounted geometry, electrode voltages and boundaries, Refine
+and sampling independently of OA birth identity or operating-point run ID.
+Mirror/Drift/TE1 preserve the producer's lineage; a later transport keeps the
+current OA births and uses its own flight field rather than the diagnostic basis.
+
 ### Installed neutral MR assembly interface
 
 The complete resolved MR entry-face/electrode publisher is owned by

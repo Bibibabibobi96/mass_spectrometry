@@ -156,6 +156,27 @@ def registered_store_stage(store, manifest_record):
     return path, identity, row
 
 
+
+def read_canonical_stage_configuration(manifest, run: Path, *, config_stack=None):
+    """Read the canonical run configuration and locate the sealed execution request."""
+    from msplatform.io.manifest_records import absolute_stage_record, guarded_input_records
+
+    config_record = absolute_stage_record(manifest.get('run_config'), run)
+    if Path(config_record['path']) != run / 'run_config.json':
+        raise ValueError('Resume source configuration escapes its own run')
+    # Normal READY evidence already holds this record; stopped non-adaptive MR
+    # evidence has historically required a separate active configuration guard.
+    if config_stack is not None:
+        config_stack.enter_context(guarded_input_records([config_record]))
+    config = load_json_object(Path(config_record['path']))
+    if any(config.get(name) != manifest.get(name) for name in ('run_id', 'project', 'mode')):
+        raise ValueError('Resume source configuration identity differs')
+    request_record = absolute_stage_record(manifest.get('inputs', {}).get('execution_request'), run)
+    if Path(request_record['path']) != run / 'inputs/execution_request.json':
+        raise ValueError('Resume source execution request escapes its own run')
+    return config, request_record
+
+
 def _group_binding_operations(db, bound, proof, *, expected_operation_ids=None):
     """Validate the entire bound group and return only the final observed attempts."""
     from msplatform.storage.native_control_evidence import validate_native_group_completion

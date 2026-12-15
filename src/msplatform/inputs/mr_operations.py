@@ -14,6 +14,9 @@ class MrOperatingPointRequest:
     can also select its original author and engineering limits.
 
     Mirror, P2, Stripe and TE1 each default to one trial and no acceptance criterion.
+    For an explicit fit to a stopped regional response, mirror_field may specify
+    reuse_response_run (the exact native run ID), with the current controls and
+    x/z sampling grids. This does not reuse the producer's OA particles.
     Request a larger trial budget or a qualification criterion explicitly.
     Detector observation without qualification uses detector_fit with
     te1_coordinate, half_span_mm and an explicit incident_plane_offset_mm

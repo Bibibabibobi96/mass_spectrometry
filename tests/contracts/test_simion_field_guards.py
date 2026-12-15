@@ -82,6 +82,108 @@ class FieldSourceGuardTests(unittest.TestCase):
                         with self.assertRaises((ValueError, KeyError, AssertionError)):
                             load_field_model(reference)
 
+    def test_standalone_sample_reuse_requires_solved_inputs_and_independent_sampling(self):
+        from msplatform.adapters.simion.field_binding import require_same_standalone_sampled_field
+        from msplatform.applications.field_admission import require_sampled_field_coverage
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            gem_file = root / 'inert.gem'
+            gem = 'pa_define(4,4,4,planar,x,electrostatic,,1,1,1,surface=fractional)\ne(12) { box3d(0,0,0,1,1,1) }\n'
+            gem_file.write_bytes(gem.replace('\n', '\r\n').encode())
+            authority = {'conductors': [{'id': 1, 'voltage_v': 12.}], 'boundary': {'voltage_v': 0.}}
+            geometry = {'frame_id': 'frame', 'dimensions_mm': [4., 4., 4.]}
+            level = {'gem': gem, 'box_mm': [0., 0., 0., 4., 4., 4.], 'pitch_mm': [1., 1., 1.],
+                     'convergence_v': 1e-5, 'resource_limits': {'wall_clock_seconds': 20}}
+            manifest = root / 'run_manifest.json'
+            options = {'convergence': 1e-5}
+            expected = dict(candidate_authority=authority, resolved_geometry=geometry, levels={'volume': level},
+                            execution_order=['volume'], refine_options=options)
+            original = dict(frozen_input=authority, resolved_geometry=geometry, volume_plan={
+                **{key: value for key, value in level.items() if key != 'gem'},
+                'resource_limits': {'wall_clock_seconds': 40}, 'frozen_input': 'original/archive/volts.json'})
+            opened = []
+
+            def require(model, frozen=original, *, refine=options, paths=None, seen_parent=None):
+                paths = {'volume': 'model/inert.gem'} if paths is None else paths
+
+                def hold_output(relative):
+                    opened.append(relative)
+                    self.assertIn(relative, paths.values())
+                    return gem_file
+
+                def exact_parent(path):
+                    self.assertIsNotNone(seen_parent)
+                    seen_parent.append(path)
+
+                return require_same_standalone_sampled_field(model, paths, producer_manifest=manifest,
+                    refine_options=refine, read_input=frozen.__getitem__, hold_output=hold_output,
+                    require_parent_pa=exact_parent, project_authority=dict)
+
+            self.assertEqual(require(expected), authority)
+            with self.assertRaisesRegex(ValueError, 'actual Refine options differ'):
+                require(expected, refine={'convergence': 1e-4})
+
+            child = dict(level, parent_label='volume')
+            refined = dict(expected, levels={'volume': level, 'child': child}, execution_order=['volume', 'child'])
+            parent_pa = root / 'model/inert.pa'  # deliberately no PA bytes
+            child_source = dict(original['volume_plan'], parent_label='volume',
+                                parent_manifest=str(manifest), parent_pa=str(parent_pa))
+            routed = dict(original, child_plan=child_source)
+            paths = {'volume': 'model/inert.gem', 'child': 'model/child.gem'}
+            seen = []
+            self.assertEqual(require(refined, routed, paths=paths, seen_parent=seen), authority)
+            self.assertEqual(seen, [parent_pa])
+            self.assertFalse(parent_pa.exists())
+            for key, path in (('parent_pa', root / 'model/other.pa'),
+                              ('parent_manifest', root / 'other/run_manifest.json')):
+                wrong = dict(routed, child_plan=dict(child_source, **{key: str(path)}))
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'canonical earlier level'):
+                    require(refined, wrong, paths=paths, seen_parent=[])
+
+            for change, error in (
+                (dict(frozen_input=dict(authority, conductors=[{'id': 1, 'voltage_v': 13.}])), 'voltage or boundary'),
+                (dict(resolved_geometry=dict(geometry, frame_id='other')), 'physical geometry'),
+                (dict(volume_plan=dict(original['volume_plan'], box_mm=[1., 0., 0., 5., 4., 4.])), 'grid or Refine'),
+                (dict(volume_plan=dict(original['volume_plan'], convergence_v=1e-4)), 'grid or Refine'),
+                (dict(volume_plan=dict(original['volume_plan'], undecoded_solver_switch=True)), 'grid or Refine'),
+            ):
+                with self.subTest(error=error, change=change), self.assertRaisesRegex(ValueError, error):
+                    require(expected, dict(original, **change))
+            gem_file.write_text(gem.replace('e(12)', 'e(13)'), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'native geometry differs'):
+                require(expected)
+            for unclosed in ('include(quad_include.gem)', '# dofile("part.gem")', 'locate($(origin),0,0)'):
+                with self.subTest(unclosed=unclosed), self.assertRaisesRegex(ValueError, 'external geometry'):
+                    injected = gem + unclosed + '\n'
+                    gem_file.write_text(injected, encoding='utf-8')
+                    (root / 'quad_include.gem').write_text('e(13) { box3d(0,0,0,1,1,1) }', encoding='utf-8')
+                    count = len(opened)
+                    try:
+                        require(dict(expected, levels={'volume': dict(level, gem=injected)}))
+                    finally:
+                        self.assertEqual(len(opened), count)
+
+            actual_request, expected_request = root / 'source.json', root / 'consumer.json'
+            actual_request.write_text('{}', encoding='utf-8')
+            expected_request.write_text('{}', encoding='utf-8')
+            source, consumer = file_record(actual_request), file_record(expected_request)
+            contract = dict(role='inert_volume_samples', schema_version=1,
+                            region='volume', x_grid=dict(start_mm=0., step_mm=1., count=4))
+            units = {'position': 'mm', 'potential': 'V'}
+            produced = dict(contract, source_request=source)
+            requested = dict(contract, source_request=consumer)
+            def admit(value, declared_units=units):
+                return require_sampled_field_coverage(produced, value, producer_request=source,
+                    consumer_request=consumer, units=declared_units, expected_units=units)
+
+            admit(requested)
+            with self.assertRaisesRegex(ValueError, 'different sampling source'):
+                admit(dict(requested, source_request=source))
+            for params in ((dict(requested, region='slice'), units), (requested, dict(units, position='m'))):
+                with self.assertRaisesRegex(ValueError, 'sampling contract differs'):
+                    admit(*params)
+
     def test_reserve_and_io_preflight_refuse_before_artifact_or_process_and_zero_is_legal(self):
         arguments = dict(model_reference={}, numerics={}, materialize_geometry=_never_materialize,
                          materializer_record=file_record(Path(__file__), 'required_evidence'))

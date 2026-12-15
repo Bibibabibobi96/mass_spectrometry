@@ -586,6 +586,12 @@ def hold_focused_mirror_sources(held, store, records, *, run):
     return point.design, guard_source_file(held, store.inspect_run(run) / 'run_manifest.json')
 
 
+def _sampled_mirror_focus(run, reuse):
+    if reuse is None:
+        return dict(hold_focus=partial(hold_focused_mirror_sources, run=run))
+    return dict(reuse_focus=(run, reuse))
+
+
 def publish_sampled_mirror_workpoint(
     store, work, oa: Workpoint, *, run_id: str, response_run: str,
     seed_voltages_v: Sequence[float], voltage_bounds_v: Mapping[str, Sequence[float]],
@@ -593,8 +599,9 @@ def publish_sampled_mirror_workpoint(
     margin_mm: float, jacobian_relative_step: float, least_squares_relative_tolerance: float,
     slope_tolerance_per_v: float | None = None, maximum_trials: int = 1,
     maximum_evaluations: int | None = None, request_run_id: str | None = None,
+    response_reuse: Mapping | None = None,
 ) -> str:
-    """Fit directly against the stopped regional response published for this OA focus."""
+    """Fit against this focus's response or an explicitly verified stopped reuse source."""
     from msplatform.applications.mr_condition_sources import hold_sampled_mirror_response_pair
     from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
         GROUPS, solve_fixed_e_l0_member,
@@ -632,7 +639,8 @@ def publish_sampled_mirror_workpoint(
         raise ValueError("mirror fit requires the stopped regional response in the same Store")
     manifest_path = response["path"] / "runs" / response_run / "run_manifest.json"
     with ExitStack() as held:
-        _, _, _, field, _ = hold_sampled_mirror_response_pair(held, store, manifest_path, hold_focus=partial(hold_focused_mirror_sources, run=oa.run_id))
+        _, _, _, field, _ = hold_sampled_mirror_response_pair(
+            held, store, manifest_path, **_sampled_mirror_focus(oa.run_id, response_reuse))
         fit_options = dict(energies_v=energies, derivative_step_v=slope_step_v, bounds=voltage_bounds_v,
                            slope_gate_per_v=slope_tolerance_per_v, jacobian_relative_step=jacobian_relative_step,
                            least_squares_relative_tolerance=least_squares_relative_tolerance,
@@ -659,9 +667,13 @@ def publish_sampled_mirror_workpoint(
             "trial_count": fitted["function_evaluations"],
             "turning_bands_mm": bands, "turning_margin_mm": margin_mm,
             "response_run": response_run, "fit_options": fit_options,
+            **({"response_reuse": response_reuse} if response_reuse is not None else {}),
         })
+        required = (response["asset_id"],)
+        if response_reuse is not None:
+            required += (response_reuse["focused_input_asset"],)
         return publish_workpoint(store, work, oa.design, Step.MIRROR, oa,
-                                 run_id=run_id, required_assets=(response["asset_id"],), request_run_id=request_run_id)
+                                 run_id=run_id, required_assets=required, request_run_id=request_run_id)
 
 
 def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: str,
@@ -684,11 +696,12 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
         observed_focus = load_json_object(store.inspect_run(focus.run_id) / "oa_focus.json")
         response_run = upstream["response_run"]
         response = store.native_run_status(response_run)
+        reuse = upstream.get("response_reuse")
         source, _, _, basis, _ = hold_sampled_mirror_response_pair(
             held, store, response["path"] / "runs" / response_run / "run_manifest.json",
-            hold_focus=partial(hold_focused_mirror_sources, run=saved.previous_run_id),
+            **_sampled_mirror_focus(saved.previous_run_id, reuse),
         )
-        contract = read_current_physical_model(source["physical_model"]["path"]).document
+        contract = read_current_physical_model(source.get("consumer_physical_model", source["physical_model"])["path"]).document
         result = solve_sampled_drift_period(contract, basis, upstream)
         write_json_atomic(work / "drift_period.json", dict(
             result, response_run=response_run, turning_bands_mm=upstream["turning_bands_mm"],
@@ -696,8 +709,11 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
             reference_particle_id=observed_focus["reference_particle_id"], oa_focus_run=focus.run_id,
             births_sha256=observed_focus["births_sha256"],
         ))
+        required = (response["asset_id"],)
+        if reuse is not None:
+            required += (reuse["focused_input_asset"],)
         return publish_workpoint(store, work, saved.design, Step.DRIFT_PERIOD, saved,
-                                 run_id=run_id, required_assets=(response["asset_id"],), request_run_id=request_run_id)
+                                 run_id=run_id, required_assets=required, request_run_id=request_run_id)
 
 
 def detector_mirror_direction(store, drift: Workpoint) -> dict:
@@ -725,8 +741,8 @@ def detector_mirror_direction(store, drift: Workpoint) -> dict:
             raise ValueError("TE1 requires a stopped sampled mirror response")
         sources, _, _, axis, transverse = hold_sampled_mirror_response_pair(
             held, store, response["path"] / "runs" / response_run / "run_manifest.json",
-            hold_focus=partial(hold_focused_mirror_sources, run=mirror.previous_run_id))
-        contract = read_current_physical_model(sources["physical_model"]["path"]).document
+            **_sampled_mirror_focus(mirror.previous_run_id, baseline.get('response_reuse')))
+        contract = read_current_physical_model(sources.get("consumer_physical_model", sources["physical_model"])["path"]).document
         fit = baseline["fit_options"]
         voltages = selected["voltages_v"]
         sensitivity = sampled_mirror_sensitivities(
@@ -1784,6 +1800,10 @@ def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None
         response = store.native_run_status(data["response_run"])
         if response is None or response["state"] != "ready" or response["asset_id"] not in manifest["required_assets"]:
             raise ValueError(f"{step.value} workpoint lacks its retained regional response")
+        reuse = data.get("response_reuse")
+        if reuse is not None and (step is not Step.MIRROR or not isinstance(reuse, Mapping)
+                or reuse.get("focused_input_asset") not in manifest["required_assets"]):
+            raise ValueError("Mirror workpoint lacks its retained reuse consumer input")
     else:
         if not summary["previous_run_id"] or f"{step.value}.json" not in manifest["files"]:
             raise ValueError(f"{step.value.replace('_', ' ')} workpoint lacks its trajectory reference")

@@ -1960,6 +1960,284 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                     fields.run_focused_mirror_response(store, focus, approved_native=True, **options)
             self.assertEqual(runner.call_count, 2)
 
+    def test_explicit_sampled_response_reuse_verifies_both_focuses_without_native_work(self):
+        import sys
+
+        import numpy as np
+
+        from msplatform.adapters.simion.resources import native_resource_path
+        from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS
+        from msplatform.compute.api import calculate
+        from msplatform.execution.completion import no_particle_batch_completion_api
+        from msplatform.execution.owner import run_managed_stage
+        from msplatform.execution.powershell_action import result
+        from msplatform.inputs.mr_operations import MrOperatingPointRequest
+        from msplatform.io.mirror_axis_response_samples import write_mirror_axis_response_samples
+        from msplatform.io.mirror_field_response_samples import write_mirror_field_response_samples
+        from msplatform.storage import ArtifactStore
+        from tests.components.multi_reflection_tof.analysis.test_mr_prism_model import context
+
+        store = ArtifactStore(self.root / "reuse-store")
+        ctx, _ = context(self.root)
+        ctx.workspace.mkdir(parents=True, exist_ok=True)
+        policy = self.root / "stages.json"
+        policy.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages={})))
+        from dataclasses import replace
+        ctx = replace(ctx, stage_policy_path=policy, python_executable=Path(sys.executable))
+        model = read_current_physical_model(self.request["physical_model"]["path"]).document
+        composition = json.loads(self.paths["composition_plan"].read_text())
+        mount = next(row["transform"] for row in composition["composition"]["instances"]
+                     if row["component_id"] == "orthogonal_accelerator")
+        assembly = store.new_work()
+        (assembly / "composition_plan.json").write_text(json.dumps(composition))
+        assembly_id = store.put_asset("geometry", "reuse-assembly", assembly)
+        observed = {}
+
+        def write(path, value):
+            path.write_text(json.dumps(value), encoding="utf-8")
+            return file_record(path, "required_evidence")
+
+        def make_focus(particle, *, changed_geometry=False):
+            work = store.new_work()
+            physical = copy.deepcopy(model)
+            if changed_geometry:
+                physical["dual_stripe"]["thickness_x_mm"] += .25
+            if particle != 7:
+                physical["downstream_fixed_grid_workpoint_profile"]["jacobian_relative_step_tiers"]["fine"] *= 2
+            numerical = copy.deepcopy(physical)
+            numerical["simion"]["numerical_profiles"]["native_static_field"]["target_layout"] = {
+                "parent": {"pitch_mm": [1.] * 3}, "windows": [{"pitch_mm": [.5] * 3} for _ in range(5)]}
+            write(work / "physical_model.json", physical)
+            write(work / "numerical_contract.json", numerical)
+            write(work / "particle_fixture.json", {"particle_id": particle})
+            for role in ("oa_component_contract", "oa_provider_plan"):
+                (work / f"{role}.json").write_bytes(Path(self.request[role]["path"]).read_bytes())
+            design = operating.Design(assembly_id, store.put_asset("conditions", f"focus-{particle}", work))
+            raw_id, raw = store.begin_run(scope="test", operation="oa")
+            with store.run_writer(raw_id):
+                store.mark_running(raw_id)
+                birth = write(raw / "oa_focus_source_packet.json", {"rows": [{"particle_id": particle}]})
+                _, raw_path = store.publish_run(raw, run_id=raw_id)
+            manifest = file_record(raw_path / "run_manifest.json")
+            profile = json.loads(Path(self.request["oa_component_contract"]["path"]).read_text())[
+                "geometry_profiles"][self.request["oa_geometry_profile_id"]]
+            observed[raw_id] = dict(manifest_path=raw_path / "run_manifest.json",
+                                    authority={"geometry_profile": profile})
+            run_id, work = store.begin_run(scope="mrtof", operation="operating-point")
+            with store.run_writer(run_id):
+                store.mark_running(run_id)
+                write(work / "oa_focus.json", dict(oa_pose=mount, source_run_id=raw_id,
+                    source_manifest_sha256=manifest["sha256"], births_sha256=birth["sha256"],
+                    reference_particle_id=particle, mirror_axial_energy_per_charge_v=4000.,
+                    reference_state={"fixture_particle_id": particle}))
+                operating.publish_workpoint(store, work, design, operating.Step.OA_FOCUS, None,
+                                            run_id=run_id, required_assets=())
+            return operating.Workpoint(run_id, design, operating.Step.OA_FOCUS, None)
+
+        def publish_software(run_id, mode, emit, commitments=(), *, refine_options=None):
+            authority = file_record(Path(__file__), "required_evidence")
+
+            def action(session):
+                summary = emit(session)
+                session.run_process("software_receipt", executable=Path(sys.executable),
+                    arguments=["-I", "-B", "-c", "pass"], role="GATE", stage="mr_native_condition", limits={})
+                return result(session, summary, "success", include_all=True)
+
+            return run_managed_stage(ctx, artifact_store=store,
+                descriptor=dict(project="multi_reflection_tof", mode=mode, software=[]),
+                run_id=run_id, payload={"controlled_software_fixture": True, "refine_options": refine_options},
+                committed_new_bytes=8 * 1024**2, commitment_inputs=[authority, *commitments],
+                retention={"policy_version": 1, "class": "solver_review", "reason": "small inert parent evidence"},
+                expected_operation_ids=("software_receipt",),
+                operation_dependencies={}, action=action, action_record=authority,
+                completion_api=no_particle_batch_completion_api, use_short_execution_path=True)["manifest"]
+
+        original, target, unlike = make_focus(7), make_focus(91), make_focus(93, changed_geometry=True)
+        controls = {key: self.request[key] for key in ("surface_allowance_bytes_per_level",
+                    "resource_limits", "resource_budget", "refine_iteration_budget")}
+        controls.update(grid=dict(parent=dict(box_mm=[0, -162, -360, 96, 478, 360], pitch_mm=[1.] * 3),
+                                  windows=dict(five_region_margin_mm=5.)), maximum_committed_new_bytes=10**14)
+        fields_author = dict(controls=controls, x_grid=dict(start_mm=-15, step_mm=1, count=31),
+                             z_grid=dict(start_mm=-350, step_mm=1, count=701))
+        with patch("msplatform.applications.oa_focus_results.hold_focus_trace",
+                   side_effect=lambda _, run_id: nullcontext(observed[run_id])):
+            with ExitStack() as held:
+                _, authored = held.enter_context(fields._hold_focused_mirror_request(store, original, **fields_author))
+                old_request = json.loads(authored.request.read_text())
+                sampling = json.loads(authored.sampling_plan.read_text())
+                sources = {role: old_request[role] for role in (*MIRROR_GEOMETRY_INPUTS, "composition_plan")}
+                sources.update(source_request=file_record(authored.request, "required_evidence"),
+                    sampling_plan=file_record(authored.sampling_plan, "required_evidence"),
+                    oa_focus_manifest=file_record(store.inspect_run(original.run_id) / "run_manifest.json",
+                                                  "required_evidence"))
+                plans = initial.compile_geometry_mirror_responses(old_request)["plans"]
+                bad_members = {"-voltage": {}, "-gem": {}}
+                for group, expected in plans.items():
+                    for altered in (("", *bad_members) if group == "B" else ("",)):
+                        frozen = copy.deepcopy(expected["candidate_authority"])
+                        if altered == "-voltage":
+                            frozen["analyzer_electrode_voltages_v"][1] += 1.
+                        doc = dict(schema_version=2, role="mrtof_paired_mirror_response_member",
+                            response_group=group, active_electrode_ids=expected["active_electrode_ids"],
+                            basis_normalization_v=expected["basis_normalization_v"],
+                            fly_authorized=False, qualification_passed=False, source_records=sources)
+                        inputs = dict(frozen_input=("frozen_input.json", frozen),
+                            resolved_geometry=("resolved_geometry.json", expected["resolved_geometry"]))
+                        inputs.update({label + "_plan": (label + "_plan.json", {
+                            key: value for key, value in grid.items() if key != "gem"})
+                            for label, grid in expected["levels"].items()})
+                        def emit_member(session):
+                            run = session.artifact_run_dir
+                            builder = session.declare_file(session.input_dir / "builder.lua", "required_evidence")
+                            builder.write_bytes(native_resource_path("build_dirichlet_patch_basis.lua").read_bytes())
+                            session.add_input("builder", file_record(builder, "required_evidence"))
+                            for key, (name, value) in inputs.items():
+                                if key.endswith("_plan") and value.get("parent_label") is not None:
+                                    parent = value["parent_label"]
+                                    base = "c0_static.pa" if parent == "parent" else "c0_local.pa"
+                                    value = dict(value, parent_manifest=str(run / "run_manifest.json"),
+                                                 parent_pa=str(run / "simion" / parent / base))
+                                path = session.declare_file(session.input_dir / name, "required_evidence")
+                                session.add_input(key, write(path, value))
+                            for label, level in expected["levels"].items():
+                                name = "c0_static.gem" if label == "parent" else "c0_local.gem"
+                                gem = session.declare_file(session.artifact_run_dir / "simion" / label / name,
+                                                           "required_evidence")
+                                gem.parent.mkdir(parents=True, exist_ok=True)
+                                text = level["gem"]
+                                if altered == "-gem" and label == "parent":
+                                    self.assertIn("e(0) {", text)
+                                    text = text.replace("e(0) {", "e(1) {", 1)
+                                gem.write_text(text, encoding="utf-8")
+                                pa = session.declare_file(gem.with_suffix(".pa"), "solver_native_binary")
+                                pa.write_bytes(b"INERT_PARENT_IDENTITY_ONLY")
+                            write(session.declare_file(session.result_dir / "response_basis.json", "required_evidence"),
+                                  dict(doc, manifest=str(run / "run_manifest.json"),
+                                       voltage_authority_path=str(run / "inputs/frozen_input.json"),
+                                       geometry_authority_path=str(run / "inputs/resolved_geometry.json")))
+                            return {"controlled_software_fixture": True}
+
+                        record = publish_software("20261203_010000__analysis__python__reuse-member-" + group.lower() + altered,
+                                                  "mirror_response_field_provider", emit_member,
+                                                  refine_options=expected["refine_options"])
+                        descriptor = file_record(Path(record["path"]).parent / "results/response_basis.json", "required_evidence")
+                        bad_members.get(altered, sources).update({
+                            "member_" + group: record, "member_descriptor_" + group: descriptor})
+
+                def sample_stage(run_id, sampled_sources):
+                    def action(session):
+                        session.add_inputs((name, dict(row, retention_role="required_evidence"))
+                                           for name, row in sampled_sources.items())
+                        axis = session.declare_file(session.result_dir / "mirror_axis_response_basis.parquet",
+                                                    "required_evidence")
+                        field = session.declare_file(session.result_dir / "mirror_l1_response_basis.parquet",
+                                                     "required_evidence")
+                        z = np.arange(-350., 351.)
+                        x = np.arange(-15., 16.)
+                        v = np.column_stack((3200. * z**2, *(0. * z for _ in range(3))))
+                        e = np.column_stack((-6400. * z, *(0. * z for _ in range(3))))
+                        ev = np.zeros((len(x), len(z), 4, 3))
+                        ev[..., 2] = e
+                        write_mirror_axis_response_samples(dict(z_mm=z, response_v=v, ez_response_v_per_mm=e),
+                                                           axis, groups=GROUPS)
+                        write_mirror_field_response_samples(dict(x_mm=x, z_mm=z,
+                            potential_v=np.broadcast_to(v, (len(x), len(z), 4)), field_v_per_mm=ev,
+                            electrode_mask=np.zeros((len(x), len(z)), dtype=bool)), field, groups=GROUPS)
+                        return dict(schema_version=2, role="mrtof_paired_mirror_sampled_response_basis",
+                            status="success", fly_authorized=False, qualification_passed=False, basis_normalization_v=10000.,
+                            regional_ownership=sampling["regional_ownership"], sources=sampled_sources,
+                            units=dict(position="mm", potential="V", electric_field="V/mm"),
+                            outputs=dict(axis=file_record(axis), field=file_record(field)))
+                    return publish_software(run_id, "mirror_paired_response_samples", action, sampled_sources.values())
+
+                chosen = "20261203_010000__analysis__python__reuse-chosen"
+                manifest = sample_stage(chosen, sources)
+                alternatives = {key: chosen + key for key in bad_members}
+                for key, bad in bad_members.items():
+                    sample_stage(alternatives[key], dict(sources, **bad))
+
+            def author(point, *, response=chosen, **edits):
+                field = dict(fields_author, **edits)
+                if response is not None:
+                    field["reuse_response_run"] = response
+                return MrOperatingPointRequest(resume=point.run_id, mirror_field=field,
+                    mirror_fit=dict(seed_voltages_v=[1., 0., 0., 0.], energy_offsets_v=[-100., 100.],
+                        voltage_bounds_v=dict(zip(GROUPS, ([.5, 1.5], *[[-1., 1.]] * 3), strict=True)),
+                        slope_step_v=1., margin_mm=.01,
+                        jacobian_relative_step=1e-4, least_squares_relative_tolerance=1e-8),
+                    transport=dict(field_request={}))
+
+            def submit(request, opened=store):
+                return calculate(request, artifact_store=opened, context=ctx, approved_native=True)
+
+            def reached_transport(_, *, artifact_store, drift, **inputs):
+                self.assertEqual(artifact_store.inspect_run(drift.run_id).joinpath("drift_period.json").exists(), True)
+                self.assertEqual(json.loads(Path(inputs["source_record"]["path"]).read_text())["rows"],
+                                 [{"particle_id": 91}])
+                self.assertNotEqual(inputs["field_request"]["source_request"]["path"], sources["source_request"]["path"])
+                raise RuntimeError("stopped before native transport")
+
+            fine = model["downstream_fixed_grid_workpoint_profile"]["jacobian_relative_step_tiers"]["fine"]
+
+            def drift_fit(contract, _basis, _upstream):
+                self.assertEqual(contract["downstream_fixed_grid_workpoint_profile"][
+                    "jacobian_relative_step_tiers"]["fine"], 2 * fine)
+                return dict(voltages_v=[1., 0., 0., 0.], calculated_period_ratio=2.5,
+                            turning_points_mm=[[-1., 1.]] * 3)
+
+            with (patch.object(fields, "run_focused_mirror_response", side_effect=AssertionError("native mirror launch")),
+                  patch.object(fields, "trace_prism_transport", side_effect=reached_transport),
+                  patch("msplatform.components.multi_reflection_tof.mirror_exact_k.solve_sampled_drift_period",
+                        side_effect=drift_fit)):
+                for request, diagnostic in (
+                    (author(target, response="missing"), "ready sampled response run"),
+                    (author(unlike), "geometry|voltage|grid"),
+                    (author(target, z_grid=dict(start_mm=-349, step_mm=1, count=700)), "sampling contract differs"),
+                    (author(target, response=alternatives["-voltage"]), "effective voltage or boundary differs"),
+                    (author(target, response=alternatives["-gem"]), "native geometry differs"),
+                ):
+                    with self.subTest(diagnostic=diagnostic), self.assertRaisesRegex(ValueError, diagnostic):
+                        submit(request)
+                with self.assertRaisesRegex(AssertionError, "native mirror launch"):
+                    submit(author(target, response=None))
+                malformed = replace(author(target, response=None), mirror_field=list(fields_author.items()))
+                with self.assertRaisesRegex(TypeError, "mapping"):
+                    submit(malformed)
+                with self.assertRaisesRegex(RuntimeError, "stopped before native transport"):
+                    submit(author(target))
+                cold = ArtifactStore(store.root, create=False)
+                with self.assertRaisesRegex(RuntimeError, "stopped before native transport"):
+                    submit(author(target), cold)
+                ready_drift, = (row for row in cold.list_runs(scope="mrtof")
+                                if row["execution_status"] == "succeeded"
+                                and Path(row["run_path"]).parent.name == "operating-point"
+                                and (cold.inspect_run(row["run_id"]) / "drift_period.json").is_file())
+                with operating.hold_published_workpoint(cold, ready_drift["run_id"]) as drift:
+                    with (patch("msplatform.components.multi_reflection_tof.fixed_grid_voltage_correction."
+                                "sampled_mirror_sensitivities", return_value=dict(slope_jacobian_per_v2=np.eye(4),
+                                    gamma_trace_half_gradient_per_v=np.ones(4), gamma_mean_trace_half=.5)),
+                          patch("msplatform.applications.oa_mr_timing.derive_mirror_te1_voltage_delta",
+                                return_value=[.1] * 4) as te1):
+                        operating.detector_mirror_direction(cold, drift)
+                        self.assertEqual(te1.call_args.kwargs["fine_fraction"], 2 * fine)
+
+                from msplatform.applications.mr_condition_sources import hold_sampled_mirror_response_pair
+                with ExitStack() as held, self.assertRaisesRegex(ValueError, "differs from the OA focus workpoint|conditions differ"):
+                    from functools import partial
+                    hold_sampled_mirror_response_pair(held, store, Path(manifest["path"]),
+                        hold_focus=partial(hold_focused_mirror_sources, run=target.run_id))
+
+                for record, relative in ((sources["member_B"], "results/execution_completion.json"),
+                                         (manifest, "results/mirror_axis_response_basis.parquet")):
+                    path = Path(record["path"]).parent / relative
+                    identity = path.read_bytes()
+                    path.write_bytes(bytes([identity[0] ^ 1]) + identity[1:])
+                    try:
+                        with self.assertRaisesRegex((OSError, ValueError), "integrity|modified|sha256|SHA"):
+                            submit(author(target), ArtifactStore(store.root, create=False))
+                    finally:
+                        path.write_bytes(identity)
+
     def test_transport_resume_binds_exact_focused_request_and_stopped_original_birth(self):
         from msplatform.applications import mr_condition_sources
         from msplatform.storage import ArtifactStore

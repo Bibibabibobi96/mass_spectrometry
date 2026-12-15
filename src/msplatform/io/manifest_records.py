@@ -89,6 +89,18 @@ def record_path(record: dict, *, base_dir: Path | None = None) -> Path:
     return path.resolve()
 
 
+def absolute_stage_record(record, base=None):
+    value = validate_file_record(record, 'stage record')
+    path = record_path(value, base_dir=base).resolve(strict=True)
+    return dict(value, path=str(path))
+
+
+def same_stage_record(left, right, base=None):
+    """Compare exact sealed content and path, never merely the file name."""
+    a, b = absolute_stage_record(left, base), absolute_stage_record(right, base)
+    return (a['path'], a['bytes'], a['sha256'].upper()) == (b['path'], b['bytes'], b['sha256'].upper())
+
+
 def verify_record(
     name: str, record: dict, *, base_dir: Path | None = None,
     retention_classifier: Any = None,
