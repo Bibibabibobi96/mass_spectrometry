@@ -321,6 +321,22 @@ $knownTestRoots = @(
         ForEach-Object { @($_.test_selection.roots) }
 )
 
+# The broad contract-test route is not proof of a shared fixture's consumers.
+$sharedFixtureRoot = 'tests/contracts/test_support/'
+$unmappedSharedFixtures = @()
+if (-not ($FullScope -or $ownerScope) -and ($sharedFixtures = @($changedPaths -like "$sharedFixtureRoot*")).Count) {
+    $fixtureRules = @{matches=@(foreach ($route in $routes) {
+        $route.matches | Where-Object { -not $_.PSObject.Properties['prefix'] }
+        if ($selection = ($route.PSObject.Properties['test_selection'])?.Value) {
+            foreach ($dependency in (($selection.PSObject.Properties['dependencies'])?.Value ?? @())) {
+                $dependency.matches | Where-Object { -not $_.PSObject.Properties['prefix'] }
+            }
+        }
+    })}
+    $registeredFixtures = (Get-ChangedRouteReason -Route ([pscustomobject]$fixtureRules) -Paths $sharedFixtures -CollectPaths).Paths
+    $unmappedSharedFixtures = @($sharedFixtures | Where-Object { $_ -notin $registeredFixtures -and -not (Test-DocumentationPath $_) })
+}
+
 $stageItems = [ordered]@{}
 
 Add-ChangedStageItem 'repository_hygiene' $true 'tracked_artifact_policy' 'stdlib'
@@ -459,7 +475,10 @@ foreach ($route in $routes) {
     } elseif ($hasTestSelection) {
         $routeMatch = Get-ChangedRouteReason -Route $route -Paths $changedPaths -CollectPaths
         $ownerChangedPaths = $routeMatch.Paths
-        $routeMatch.Reason
+        if ($unmappedSharedFixtures.Count -and $sharedFixtureRoot -in ($route.test_selection.PSObject.Properties['support_paths'])?.Value) {
+            $ownerChangedPaths = @($ownerChangedPaths + $unmappedSharedFixtures | Select-Object -Unique)
+            if ($routeMatch.Reason) { $routeMatch.Reason } else { 'unmapped_shared_fixture' }
+        } else { $routeMatch.Reason }
     } else {
         Get-ChangedRouteReason -Route $route -Paths $changedPaths
     }

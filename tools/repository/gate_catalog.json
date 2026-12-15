@@ -4729,6 +4729,7 @@
         }
       },
       "test_selection": {
+        "support_paths": ["tests/contracts/test_support/"],
         "roots": [
           "tests/assembly/",
           "tests/execution/"
@@ -6764,6 +6765,7 @@
         }
       },
       "test_selection": {
+        "support_paths": ["tests/contracts/test_support/"],
         "roots": [
           "tests/components/single_reflection_oa_tof_mass_analyzer/",
           "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/",
