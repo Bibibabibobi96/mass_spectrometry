@@ -484,6 +484,14 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertEqual(submit(scoped), oa)
                 self.assertEqual(calls, [])
 
+                failed_id, draft = store.begin_run(scope='mrtof', operation='operating-point')
+                with store.run_writer(failed_id):
+                    store.mark_running(failed_id)
+                    (draft / 'summary.json').write_text(json.dumps(dict(role='mr_operating_point',
+                        request_run_id=contract_c, previous_run_id=oa['run_id'], step=Step.MIRROR.value)),
+                        encoding='utf-8')
+                    self.assertEqual(submit(scoped), oa)
+                    store.finish_run(failed_id, 'failed', reason='interrupted before publication')
                 drift_only = submit(MrOperatingPointRequest(resume=contract_c, stop_after=Step.DRIFT_PERIOD.value))
                 self.assertEqual([name for name, _ in calls], ['mirror-C', 'drift'])
                 calls.clear()
@@ -1752,8 +1760,8 @@ class OperatingPointTests(unittest.TestCase):
                                                         te1_coordinate=0., request_run_id=request_id)
                 cold = ArtifactStore(root / "store")
                 expected = dict(run_id=run, previous_run_id=stripe_id, step="detector_measurement")
-                for selector in (run, request_id):
-                    self.assertEqual(calculate(MrOperatingPointRequest(resume=selector), context=context,
+                for request in (author, MrOperatingPointRequest(resume=run), MrOperatingPointRequest(resume=request_id)):
+                    self.assertEqual(calculate(request, context=context,
                                                artifact_store=cold, approved_native=True), expected)
                 result = cold.inspect_run(run)
                 measured = json.loads((result / "detector_measurement.json").read_text(encoding="utf-8"))
@@ -1764,10 +1772,16 @@ class OperatingPointTests(unittest.TestCase):
                     calculate(MrOperatingPointRequest(resume=run, stop_after=Step.STRIPE_FOCUS.value),
                               context=context, artifact_store=cold, approved_native=True)
                 observation["detector_slope_us_per_mm"] = -.1
-                for stale in (MrOperatingPointRequest(resume=run),
+                for stale in (author, MrOperatingPointRequest(resume=run),
                               MrOperatingPointRequest(resume=request_id, stop_after=Step.DETECTOR_MEASUREMENT.value)):
                     with self.assertRaisesRegex(ValueError, "differs from its native selected trial"):
                         calculate(stale, context=context, artifact_store=cold, approved_native=True)
+                observation["detector_slope_us_per_mm"] = -.2
+                mr.publish_detector_workpoint(cold, stripe, trajectory_reference=reference,
+                    te1_coordinate=0., request_run_id=request_id)
+                for forked in (author, MrOperatingPointRequest(resume=run), MrOperatingPointRequest(resume=request_id)):
+                    with self.assertRaisesRegex(ValueError, "conflicting published workpoint"):
+                        calculate(forked, context=context, artifact_store=cold, approved_native=True)
                 fly.assert_not_called()
 
     def test_stripe_publication_retains_one_selected_trial_and_rechecks_it_on_cold_open(self):

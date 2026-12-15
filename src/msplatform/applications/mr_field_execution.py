@@ -2543,8 +2543,7 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
     """Execute the authorized author or resume its last published, matching workpoint."""
     from dataclasses import fields, replace
     from msplatform.applications.mr_operating_point import (
-        Step, detector_request_step, hold_operating_point_request, hold_published_workpoint,
-        require_operating_point_stop,
+        Step, detector_request_step, hold_operating_point_request,
     )
     from msplatform.io.file_identity import file_sha256
 
@@ -2555,13 +2554,6 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
     bare_resume = request.resume is not None and all(
         getattr(request, field.name) is None for field in fields(request)
         if field.name not in {'resume', 'start_from', 'stop_after'})
-    if bare_resume and Path(artifact_store.run_status(request.resume)['run_path']).parent.name != 'operating-request':
-        with hold_published_workpoint(artifact_store, request.resume) as saved:
-            if saved.step in (Step.DETECTOR_FOCUS, Step.DETECTOR_MEASUREMENT):
-                if start_from is not None:
-                    raise ValueError('MR start_from does not match the resume workpoint')
-                require_operating_point_stop(stop_after, saved.step, after=saved.step)
-                return saved
     selector = {'resume_run_id': request.resume} if bare_resume else {'request': request}
     with hold_operating_point_request(artifact_store, context=context, source_revision=source_revision,
                                       **selector) as contract:
