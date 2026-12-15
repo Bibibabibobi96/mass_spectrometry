@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Literal
 
 from msplatform.io.manifest_records import file_record
-from msplatform.applications.paired_static_field import execute_paired_static_field
 
 
 @dataclass(frozen=True)
@@ -39,6 +38,8 @@ def calculate_paired_static_field(request: PairedStaticFieldRequest, *, context,
         raise ValueError('paired static requires a positive Store budget')
     if not isinstance(request, PairedStaticFieldRequest):
         raise TypeError('expected PairedStaticFieldRequest')
+    from msplatform.applications.paired_static_field import execute_paired_static_field
+
     return execute_paired_static_field(request.bvp_request_path, request.comsol_source, request.source_manifest,
         caller_record=file_record(Path(__file__).resolve(), 'required_evidence'), context=context,
         artifact_store=artifact_store, run_id=run_id, committed_new_bytes=committed_new_bytes)

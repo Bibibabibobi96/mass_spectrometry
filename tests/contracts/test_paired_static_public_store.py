@@ -1,8 +1,10 @@
 """Public paired owner integration with explicitly inert vendor processes."""
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -63,6 +65,16 @@ if not saved:(out/'comsol_field_solution.json').write_text(json.dumps(dict(role=
 (run/'logs/paired_comsol.bootstrap.log').write_text('STATUS=PASS',encoding='utf8')
 '''
 
+def _assert_missing_matlab_stops_before_owner(case, request, context, store):
+    run_id = '20261127_145012__test__python__paired-no-matlab-' + request.comsol_source.replace('_','-')
+    without_matlab = replace(context, tools={key: value for key, value in context.tools.items() if key != 'matlab_root'})
+    with patch.object(RunSession, 'run_process') as process:
+        with case.assertRaisesRegex(ValueError, 'requires explicit tool: matlab$'):
+            calculate(request, context=without_matlab, artifact_store=store, run_id=run_id, committed_new_bytes=32 * 1024 * 1024)
+        process.assert_not_called()
+    case.assertIsNone(store.native_run_status(run_id))
+
+
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows process owner required')
 class PairedStaticPublicStoreTests(unittest.TestCase):
     def test_managed_store_with_inert_simion_and_stub_comsol(self):
@@ -96,7 +108,9 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
             env=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
                      MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ,env),patch.object(RunSession,'run_process',new=transport):
-                result=calculate(PairedStaticFieldRequest(request_path), context=context, artifact_store=store, run_id='20261127_145000__test__python__paired-public', committed_new_bytes=32 * 1024 * 1024)
+                fresh = PairedStaticFieldRequest(request_path)
+                _assert_missing_matlab_stops_before_owner(self, fresh, context, store)
+                result=calculate(fresh, context=context, artifact_store=store, run_id='20261127_145000__test__python__paired-public', committed_new_bytes=32 * 1024 * 1024)
                 self.assertEqual(result['status'],'success')
                 run=Path(result['run_directory'])
                 self.assertFalse(list(run.rglob('vendor-private-sentinel')))
@@ -106,7 +120,9 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
                 self.assertNotIn('wire_sample_path', json.loads((run/'comsol/comsol_field_native_facts.json').read_text()))
                 model=run/'comsol/paired_accelerator_static.mph'; original=model.read_bytes()
                 model_source.append(str(model))
-                reused=calculate(PairedStaticFieldRequest(request_path, comsol_source='saved_model', source_manifest=run / 'run_manifest.json'), context=context, artifact_store=store, run_id='20261127_145001__test__python__paired-public-saved', committed_new_bytes=32 * 1024 * 1024)
+                saved_model = PairedStaticFieldRequest(request_path, comsol_source='saved_model', source_manifest=run / 'run_manifest.json')
+                _assert_missing_matlab_stops_before_owner(self, saved_model, context, store)
+                reused=calculate(saved_model, context=context, artifact_store=store, run_id='20261127_145001__test__python__paired-public-saved', committed_new_bytes=32 * 1024 * 1024)
                 self.assertEqual(reused['status'],'success')
                 self.assertEqual(model.read_bytes(),original)
                 self.assertFalse((Path(reused['run_directory'])/'comsol/paired_accelerator_static.mph').exists())
@@ -116,6 +132,23 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
 
 
     def test_completed_samples_enter_store_without_comsol_process(self):
+        # Block before importing the request or the application, even when the
+        # rest of the suite has already loaded the COMSOL execution module.
+        code = """
+import sys
+sys.path.insert(0, sys.argv[1])
+blocked = 'msplatform.adapters.comsol.paired_static_execution'
+sys.modules[blocked] = None
+from tests.contracts.test_paired_static_public_store import PairedStaticPublicStoreTests
+PairedStaticPublicStoreTests('_completed_samples_with_comsol_blocked').debug()
+assert sys.modules[blocked] is None
+"""
+        with tempfile.TemporaryDirectory(prefix='paired-cold-') as outside:
+            result = subprocess.run([sys.executable, '-I', '-B', '-c', code, str(Path(__file__).resolve().parents[2])],
+                                    cwd=outside, capture_output=True, text=True, encoding='utf-8', timeout=180)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def _completed_samples_with_comsol_blocked(self):
         from msplatform.io.paired_field_samples import read_planned_field_points, write_paired_field_samples
         from tests.contracts.test_simion_rf_fields import publish_terminal_state
         from msplatform.applications.paired_static_preparation import prepare
@@ -164,23 +197,49 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
                 operations.append(operation_id)
                 if operation_id=='paired_simion':kwargs['arguments']=['-I','-B',str(simion),kwargs['arguments'][-1]]
                 return actual(session,operation_id,**kwargs)
-            original_samples = samples.read_bytes()
+            original = {path: path.read_bytes() for path in (manifest, plan_path, samples, facts, model)}
             env=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
                      MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ,env),patch.object(RunSession,'run_process',new=transport):
-                result=calculate(PairedStaticFieldRequest(request_path, comsol_source='saved_samples', source_manifest=manifest), context=context, artifact_store=store, run_id='20261127_145002__test__python__paired-public-samples', committed_new_bytes=32 * 1024 * 1024)
+                selected = PairedStaticFieldRequest(request_path, comsol_source='saved_samples', source_manifest=manifest)
+                options = dict(context=context, artifact_store=store, committed_new_bytes=32 * 1024 * 1024)
+                result = calculate(selected, run_id='20261127_145002__test__python__paired-public-samples', **options)
+                with self.assertRaises(ModuleNotFoundError) as missing:
+                    calculate(PairedStaticFieldRequest(request_path),
+                              run_id='20261127_145003__test__python__paired-no-comsol', **options)
+                self.assertEqual(missing.exception.name, 'msplatform.adapters.comsol.paired_static_execution')
+                with self.assertRaisesRegex(ValueError, 'must belong to this ArtifactStore'):
+                    calculate(selected, run_id='20261127_145004__test__python__paired-wrong-store',
+                              **dict(options, artifact_store=ArtifactStore(root/'wrong-store')))
+                changed = dict(request, numerical_domain=dict(request['numerical_domain']))
+                mesh = dict(changed['numerical_domain']['comsol_mesh'])
+                mesh['global_automatic_level'] = 4 if mesh['global_automatic_level'] == 5 else 5
+                changed['numerical_domain']['comsol_mesh'] = mesh
+                different = author/'different-bvp.json'
+                different.write_text(json.dumps(changed), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'saved COMSOL samples common BVP differs'):
+                    calculate(PairedStaticFieldRequest(different, 'saved_samples', manifest),
+                              run_id='20261127_145005__test__python__paired-wrong-bvp', **options)
+                try:
+                    samples.write_bytes(b'X'+original[samples][1:])
+                    with self.assertRaisesRegex(ValueError, 'guarded file SHA-256 does not match'):
+                        calculate(selected, run_id='20261127_145006__test__python__paired-tampered', **options)
+                finally:
+                    samples.write_bytes(original[samples])
             self.assertEqual(result['status'],'success')
             self.assertEqual(operations,['paired_simion','paired_analysis'])
             from msplatform.compute import paired_static_field
             run = Path(result['run_directory'])
+            summary = json.loads((run/'summary.json').read_text(encoding='utf8'))
+            self.assertEqual((summary['comsol_native_count'],summary['comsol_source']),(0,'completed_samples'))
             from msplatform.results.vector_field_comparison import read_vector_field_comparison
             comparison = run/'results/comparison'
             metrics = json.loads((comparison/'accelerator_vector_field_metrics.json').read_text(encoding='utf8'))
             table = read_vector_field_comparison(comparison, metrics['comparison_product'])
             self.assertEqual(table['point_id'].to_pylist(), sorted(points['point_id'].tolist()))
             self.assertFalse((comparison/'accelerator_vector_field_comparison.csv').exists())
-            self.assertEqual(samples.read_bytes(), original_samples)
-            self.assertTrue(store.inspect_run(result['store_run_id']).is_dir())
+            self.assertEqual({path: path.read_bytes() for path in original}, original)
+            self.assertTrue(ArtifactStore(store.root, create=False).inspect_run(result['store_run_id']).is_dir())
 
             self.assertEqual((run/'inputs/paired_calculation.py').read_bytes(),
                              Path(paired_static_field.__file__).read_bytes())
@@ -263,7 +322,9 @@ class PairedPreparedRecoveryTests(unittest.TestCase):
                     source.append(guarded['model']['path']);before=Path(source[0]).read_bytes()
                 with store._db() as db:
                     failed_id=db.execute("SELECT id FROM assets WHERE state='failed'").fetchone()[0]
-                result=calculate(PairedStaticFieldRequest(request_path, comsol_source='failed_prepared', source_manifest=manifest), context=context, artifact_store=store, run_id='20261127_145011__test__python__paired-prepared', committed_new_bytes=32 * 1024 * 1024)
+                failed_prepared = PairedStaticFieldRequest(request_path, comsol_source='failed_prepared', source_manifest=manifest)
+                _assert_missing_matlab_stops_before_owner(self, failed_prepared, context, store)
+                result=calculate(failed_prepared, context=context, artifact_store=store, run_id='20261127_145011__test__python__paired-prepared', committed_new_bytes=32 * 1024 * 1024)
                 self.assertEqual(result['status'],'success')
                 self.assertEqual(Path(source[0]).read_bytes(),before)
                 self.assertEqual(store.asset_status(failed_id)['state'],'failed')

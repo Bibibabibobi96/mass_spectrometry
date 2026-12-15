@@ -154,6 +154,7 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
         from msplatform.applications import paired_static_field as workflow
         from msplatform.compute import paired_static_field
 
+        from msplatform.adapters.comsol.paired_static_execution import run_paired_static_comsol
         from msplatform.adapters.comsol.paired_static_sample_facts import read_sample_facts as comsol_facts
         from msplatform.adapters.simion.paired_static_sample_facts import read_sample_facts as simion_facts
         decoders = {name: file_record(Path(reader.__code__.co_filename), 'required_evidence')
@@ -244,7 +245,7 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             with patch.object(workflow,'run_paired_static_simion',side_effect=simion), \
                  patch('msplatform.adapters.comsol.paired_static_execution.require_launcher_completion'):
                 result = workflow._action(session,caller_record=caller,request_record=file_record(request_path,'required_evidence'),
-                    **model_kwargs,source_base=author,limits={},sample_fact_decoders=decoders)
+                    **model_kwargs,source_base=author,limits={},sample_fact_decoders=decoders,run_comsol=run_paired_static_comsol)
             self.assertEqual(result['status'],'success')
             self.assertEqual(result['summary']['qualification'],'descriptive_only_no_equivalence_tolerance')
             self.assertEqual(list(run.rglob('*.csv')), [])
@@ -280,7 +281,7 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             with patch.object(workflow,'run_paired_static_simion',side_effect=simion):
                 with self.assertRaises(StopAtNative):
                     workflow._action(other,caller_record=caller,request_record=file_record(request_path,'required_evidence'),
-                        **model_kwargs,source_base=author,limits={},sample_fact_decoders=decoders,saved_model=saved)
+                        **model_kwargs,source_base=author,limits={},sample_fact_decoders=decoders,run_comsol=run_paired_static_comsol,saved_model=saved)
             self.assertIn(str(prior_model),(second/'inputs/paired_comsol_task.m').read_text(encoding='utf8'))
             self.assertIn(saved['model'],other.native[1]['immutable_input_records'])
             self.assertTrue(other.writer_uncertain)
@@ -303,7 +304,7 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             prior_model.unlink()
             with patch.object(workflow,'run_paired_static_simion',side_effect=simion):
                 reused=workflow._action(SamplesSession(),caller_record=caller,request_record=file_record(request_path,'required_evidence'),
-                    **model_kwargs,source_base=author,limits={},sample_fact_decoders=decoders,saved_samples=prior_samples)
+                    **model_kwargs,source_base=author,limits={},sample_fact_decoders=decoders,run_comsol=None,saved_samples=prior_samples)
             self.assertEqual(reused['summary']['comsol_native_count'],0)
             self.assertEqual(reused['summary']['comsol_source'],'completed_samples')
             fourth=root/'run_failure';fourth.mkdir()
@@ -319,6 +320,6 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             with patch.object(workflow,'run_paired_static_simion',side_effect=simion):
                 with self.assertRaisesRegex(RuntimeError,'simulated native failure') as failure:
                     workflow._action(FailureSession(),caller_record=caller,request_record=file_record(request_path,'required_evidence'),
-                        **model_kwargs,source_base=author,limits={},sample_fact_decoders=decoders)
+                        **model_kwargs,source_base=author,limits={},sample_fact_decoders=decoders,run_comsol=run_paired_static_comsol)
             self.assertEqual({path.name for path in failure.exception.failure_output_paths},
                              {'paired_accelerator_static.mph','comsol_field_solution.json'})

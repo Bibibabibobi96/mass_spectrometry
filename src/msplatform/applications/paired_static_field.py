@@ -11,10 +11,8 @@ from msplatform.adapters.comsol.paired_static_sample_facts import read_sample_fa
 from msplatform.adapters.comsol.paired_static_model_source import (
     guard_paired_failed_prepared_model, guard_paired_saved_model, guard_paired_saved_samples,
 )
-from msplatform.adapters.comsol.paired_static_execution import run_paired_static_comsol
 from msplatform.applications.paired_static_preparation import prepare
 from msplatform.adapters.comsol.paired_static_model import paired_comsol_inputs
-from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
 from msplatform.applications.paired_static_simion import run_paired_static_simion
 from msplatform.applications.simion_source_admission import guard_simion_native_source
 from msplatform.adapters.simion.paired_static_sample_facts import read_sample_facts as read_simion_sample_facts
@@ -84,9 +82,14 @@ def execute_paired_static_field(bvp_request_path, source_kind, source_manifest, 
         elif source_kind == 'saved_samples':
             saved_samples = guards.enter_context(guard_paired_saved_samples(artifact_store, source_manifest))
             commitments.extend(saved_samples[name] for name in ('manifest', 'plan', 'samples', 'facts'))
-        native_operations = ['paired_simion'] if saved_samples else ['paired_simion', 'paired_comsol']
+        run_comsol = None
+        native_operations = ['paired_simion']
         selected_paths = {'simion': context.tools.get('simion')}
-        if 'paired_comsol' in native_operations:
+        if saved_samples is None:
+            from msplatform.adapters.comsol.paired_static_execution import run_paired_static_comsol as run_comsol
+            from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
+
+            native_operations.append('paired_comsol')
             selected_paths.update(comsol_tool_paths(context.tools))
         missing = missing_executable_files(selected_paths)
         if missing:
@@ -109,7 +112,7 @@ def execute_paired_static_field(bvp_request_path, source_kind, source_manifest, 
             action=partial(_action, caller_record=caller_record, request_record=request_record,
                 prepared_model_record=model_record, prepared_model_reference=reference, source_asset=source_asset,
                 source_base=request_path.parent, limits=stage['limits'], sample_fact_decoders=decoders,
-                saved_model=saved_model, saved_samples=saved_samples),
+                run_comsol=run_comsol, saved_model=saved_model, saved_samples=saved_samples),
             action_record=file_record(Path(__file__).resolve(), 'required_evidence'), artifact_store=artifact_store,
             source_references=[{'manifest_record': reference['manifest']}],
             completion_api=no_particle_batch_completion_api, use_short_execution_path=True)
@@ -134,7 +137,7 @@ def _freeze(session, source, name):
 
 
 def _action(session, *, caller_record, request_record, prepared_model_record, prepared_model_reference,
-            source_asset, source_base, limits, sample_fact_decoders, saved_model=None, saved_samples=None):
+            source_asset, source_base, limits, sample_fact_decoders, run_comsol, saved_model=None, saved_samples=None):
     if set(sample_fact_decoders) != {'comsol', 'simion'}:
         raise ValueError('paired sampling requires both exact decoder sources')
     for name, record in sample_fact_decoders.items():
@@ -178,8 +181,8 @@ def _action(session, *, caller_record, request_record, prepared_model_record, pr
         simion_resources[role] = target
     simion = run_paired_static_simion(session,operation_id='paired_simion',plan_record=plan_record,
         gem_record=gem_record,points_record=points_record,resources=simion_resources,limits=limits)
-    if saved_samples is None:
-        samples, native_facts, model, solution = run_paired_static_comsol(session,
+    if run_comsol is not None:
+        samples, native_facts, model, solution = run_comsol(session,
             plan=plan, plan_path=plan_path, plan_record=plan_record, points_record=points_record,
             limits=limits, validate_points=validate_common_points, saved_model=saved_model)
     else:
