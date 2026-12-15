@@ -3439,6 +3439,9 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
             dict(stage=mr, paths=["src/msplatform/adapters/simion/mr_compiler.py"]),
             dict(stage=mr, paths=[MR + "/analysis/fixtures/mr_legacy_analyzer.gem.txt"]),
             dict(stage=common, paths=["src/msplatform/gas/field.py"]),
+            dict(stage=common, paths=[
+                "src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun/geometry_profiles.py"]),
+            dict(stage=common, paths=["src/msplatform/examples/rf_split_oatof_native_small_v1.json"]),
         ]
         selected = self.selections(REPO_ROOT, cases)
         for row in selected[:2]:
@@ -3454,6 +3457,10 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
             self.assertIn(mr_test, row["Modules"])
         self.assertIn("tests/contracts/test_gas.py", selected[8]["Modules"])
         self.assertNotIn("tests/contracts/test_joint_geometry_plan.py", selected[8]["Modules"])
+        identity = "tests/contracts/test_component_interface_identity.py"
+        self.assertNotIn(identity, selected[8]["Modules"])
+        for row in selected[9:]:
+            self.assertEqual(row["Modules"].count(identity), 1)
         extra_cases = [
             dict(stage=common, paths=["src/msplatform/adapters/simion/prepared_model.py"]),
             dict(stage=common, paths=["src/msplatform/adapters/simion/rf_fields.py"]),

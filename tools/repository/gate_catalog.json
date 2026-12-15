@@ -2456,6 +2456,7 @@
             "modules": [
               "tests/contracts/test_platform_api.py",
               "tests/contracts/test_platform_capabilities.py",
+              "tests/contracts/test_component_interface_identity.py",
               "tests/contracts/test_simion_geometry_compiler.py",
               "tests/contracts/test_joint_geometry_plan.py",
               "tests/contracts/test_ip_mr_geometry.py",
