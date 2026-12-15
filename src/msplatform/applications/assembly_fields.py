@@ -27,7 +27,7 @@ from msplatform.applications.field_admission import load_field_model, require_do
 from msplatform.adapters.simion.field_identity import downstream_identity
 from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
-from msplatform.adapters.simion.native_plans import _plan_downstream_solve_with_assets, plan_field_workbench
+from msplatform.adapters.simion.native_plans import plan_downstream_solve, plan_field_workbench
 from msplatform.applications import field_admission
 from msplatform.results import field_solution_product
 
@@ -192,7 +192,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
     static_identity = downstream_identity(model, raw_assets=raw_static, convergence_v=graph['downstream_convergence_v'],
         tool_identity=tool, builder_identities={name:records['resource_'+name]['sha256'] for name in DOWNSTREAM_RESOURCES})
     work = session.run_dir/'simion/fields/downstream'
-    downstream_plan, asset_plan = _plan_downstream_solve_with_assets(model, raw_geometry_assets=raw_static,
+    downstream_plan, asset_plan = plan_downstream_solve(model, raw_geometry_assets=raw_static,
         working_directory=work, convergence_v=graph['downstream_convergence_v'],
         exporter_resource=resources['export_standalone_pa.lua'], verifier_resource=resources['audit_downstream_fields.lua'])
     copies, frontend_raw = [], {}

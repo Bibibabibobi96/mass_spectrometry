@@ -19,7 +19,7 @@ from msplatform.io.file_identity import file_sha256
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.field_worker import _native_operation
 from msplatform.adapters.simion.prepared_model import require_prepared_model
-from msplatform.adapters.simion.native_plans import _plan_downstream_solve_with_assets
+from msplatform.adapters.simion.native_plans import plan_downstream_solve
 from msplatform.adapters.simion.field_identity import downstream_identity
 
 
@@ -78,7 +78,7 @@ def execute_downstream(context: ExecutionContext, *, compiled_model_record: dict
         tool_identity=tool, builder_identities=builders)
     if actual_identity != spatial_identity:
         raise ValueError('downstream spatial identity differs from its actual model/tool/builder inputs')
-    plan, asset_plan = _plan_downstream_solve_with_assets(model, raw_geometry_assets=raw_geometry_assets,
+    plan, asset_plan = plan_downstream_solve(model, raw_geometry_assets=raw_geometry_assets,
         working_directory=work, convergence_v=convergence_v,
         exporter_resource=Path(resources['export_standalone_pa.lua']),
         verifier_resource=Path(resources['audit_downstream_fields.lua']))

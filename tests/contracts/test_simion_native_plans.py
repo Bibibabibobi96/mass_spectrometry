@@ -163,7 +163,7 @@ class NativePlanTests(unittest.TestCase):
                     convergence_v=dict(flight_tube=.001,reflectron=.002,detector=.003),
                     exporter_resource=native_resource_path("export_standalone_pa.lua"),
                     verifier_resource=native_resource_path("audit_downstream_fields.lua"))
-            actual=plan()
+            actual, _ = plan()
             solve_operations = [op for op in actual.operations if op["operation_id"].startswith("solve_")]
             self.assertEqual([op["operation_id"] for op in solve_operations],
                              ["solve_flight_tube", "solve_detector", "solve_reflectron"])

@@ -249,7 +249,7 @@ print(document["model_identity_sha256"])
                                  surface_records=[] if role == 'reflectron' else
                                  [dict(path=str(root / (role + '.pa-surf')), bytes=5, sha256='C'*64)])
                        for role in ('flight_tube', 'reflectron', 'detector')}
-            downstream = plan_downstream_solve(model, raw_geometry_assets=records, working_directory=root/'solve',
+            downstream, _ = plan_downstream_solve(model, raw_geometry_assets=records, working_directory=root/'solve',
                 convergence_v=dict(flight_tube=.001, reflectron=.001, detector=.001),
                 exporter_resource=native_resource_path('export_standalone_pa.lua'),
                 verifier_resource=native_resource_path('audit_downstream_fields.lua'))

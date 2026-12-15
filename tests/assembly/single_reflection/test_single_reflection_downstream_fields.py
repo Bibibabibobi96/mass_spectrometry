@@ -166,12 +166,12 @@ class DownstreamResponseAuditTests(unittest.TestCase):
     @unittest.skipUnless(LUA.is_file(), "plain Lua interpreter unavailable")
     def test_plain_lua_audit_reads_current_response_paths_and_rejects_bad_grid(self):
         from tests.contracts.test_simion_fields_execution import field_case
-        from msplatform.adapters.simion.native_plans import _plan_downstream_solve_with_assets
+        from msplatform.adapters.simion.native_plans import plan_downstream_solve
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             model, assets, numerics, resources, _ = field_case(root/'author')
-            plan, bindings = _plan_downstream_solve_with_assets(model, raw_geometry_assets=assets,
+            plan, bindings = plan_downstream_solve(model, raw_geometry_assets=assets,
                 working_directory=root/'work', convergence_v=numerics['downstream_convergence_v'],
                 exporter_resource=resources['export_standalone_pa.lua'],
                 verifier_resource=resources['audit_downstream_fields.lua'])

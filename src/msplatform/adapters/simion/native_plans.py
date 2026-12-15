@@ -444,15 +444,6 @@ def plan_operating_member(plan: dict, *, domain_id: str, member_id: str,
 
 def plan_downstream_solve(compiled: CompiledSimionGeometry, *, raw_geometry_assets: Mapping[str, dict],
                           working_directory: Path, convergence_v: Mapping[str, float],
-                          exporter_resource: Path, verifier_resource: Path) -> NativeStagePlan:
-    """Return the original native plan; its worker also consumes the same asset bindings."""
-    return _plan_downstream_solve_with_assets(compiled, raw_geometry_assets=raw_geometry_assets,
-        working_directory=working_directory, convergence_v=convergence_v,
-        exporter_resource=exporter_resource, verifier_resource=verifier_resource)[0]
-
-
-def _plan_downstream_solve_with_assets(compiled: CompiledSimionGeometry, *, raw_geometry_assets: Mapping[str, dict],
-                          working_directory: Path, convergence_v: Mapping[str, float],
                           exporter_resource: Path, verifier_resource: Path) -> tuple[NativeStagePlan, tuple[dict, ...]]:
     """Solve fresh private downstream families; never rebuild or mutate geometry.
 

@@ -230,7 +230,7 @@ class SplitTofSimionTests(unittest.TestCase):
             model_plan = plan_model_preparation(triple_model, geometry_assets=assets, run_directory=Path(directory) / "model",
                                                 seed_record=SEED, native_path_resource=NATIVE_PATH)
             self.assertTrue(model_plan.operations)
-            down_plan = plan_downstream_solve(triple_model, raw_geometry_assets={k: v for k, v in assets.items() if k != "parent"},
+            down_plan, _ = plan_downstream_solve(triple_model, raw_geometry_assets={k: v for k, v in assets.items() if k != "parent"},
                 working_directory=Path(directory) / "down", convergence_v={"flight_tube": .1, "reflectron": .1, "detector": .1},
                 exporter_resource=NATIVE_PATH, verifier_resource=NATIVE_PATH)
             self.assertTrue(any(row["operation_id"] == "audit_downstream" for row in down_plan.operations))

@@ -20,7 +20,7 @@ from msplatform.adapters.simion.field_identity import downstream_identity
 from msplatform.adapters.simion.assembly_fields import plan_fields_execution
 from msplatform.adapters.simion.prepared_model import PHYSICS
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
-from msplatform.adapters.simion.native_plans import _plan_downstream_solve_with_assets
+from msplatform.adapters.simion.native_plans import plan_downstream_solve
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution import owner
 from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
@@ -87,7 +87,7 @@ class FieldExecutionPlanningTests(unittest.TestCase):
             frozen=root/'frozen';frozen.mkdir()
             for name in DOWNSTREAM_RESOURCES:
                 (frozen/name).write_bytes(resources[name].read_bytes())
-            plan,_assets=_plan_downstream_solve_with_assets(model,raw_geometry_assets=assets,
+            plan,_assets=plan_downstream_solve(model,raw_geometry_assets=assets,
                 working_directory=root/'work',convergence_v=numerics['downstream_convergence_v'],
                 exporter_resource=frozen/'export_standalone_pa.lua',verifier_resource=frozen/'audit_downstream_fields.lua')
             for path,text in plan.materializations.items():
@@ -184,7 +184,7 @@ class FieldExecutionPlanningTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             model, assets, numerics, resources, _identity = field_case(root)
-            plan, bindings = _plan_downstream_solve_with_assets(model, raw_geometry_assets=assets,
+            plan, bindings = plan_downstream_solve(model, raw_geometry_assets=assets,
                 working_directory=root/'work', convergence_v=numerics['downstream_convergence_v'],
                 exporter_resource=resources['export_standalone_pa.lua'],
                 verifier_resource=resources['audit_downstream_fields.lua'])
@@ -435,7 +435,7 @@ class DownstreamWorkerTests(unittest.TestCase):
                 session.add_input('compiled_model', record)
                 session.add_input('inert_fixture', file_record(script, 'required_evidence'))
                 work = session.run_dir/'simion/downstream'
-                plan, bindings = _plan_downstream_solve_with_assets(model, raw_geometry_assets=assets,
+                plan, bindings = plan_downstream_solve(model, raw_geometry_assets=assets,
                     working_directory=work, convergence_v=numerics['downstream_convergence_v'],
                     exporter_resource=resources['export_standalone_pa.lua'], verifier_resource=resources['audit_downstream_fields.lua'])
                 for path in plan.declared_outputs:
