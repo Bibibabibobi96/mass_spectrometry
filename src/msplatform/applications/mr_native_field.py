@@ -92,7 +92,7 @@ def _resolve_new_geometry(path: Path, source: dict[str, Any], numerical_contract
 def _compile_ip_fine_extension(request: dict[str, Any]) -> dict[str, Any]:
     """Reuse one ordinary operator, rebuilding only its extended IP fine domain."""
     from msplatform.adapters.simion.ip_geometry import render_assembled_ip_gem as _gem
-    from msplatform.adapters.simion.mr_geometry import ordinary_pa_file_bytes, _analyzer_geometry_lines
+    from msplatform.adapters.simion.mr_geometry import ordinary_pa_file_bytes
     required = {"schema_version", "role", "source_binding_path", "source_field_manifest",
                 "numerical_contract_path", "reuse_source_levels", "ion_processor_local_domain_update"}
     if (set(request) - {"run_id"} != required or request["schema_version"] != 1
@@ -157,7 +157,7 @@ def _compile_ip_fine_extension(request: dict[str, Any]) -> dict[str, Any]:
     rows = source["authority"]["component_voltages_v"]
     plan["ip_collision_build"]["gem"] = _gem(source["geometry"], source["geometry"]["ion_processor_electrodes"],
         [r["voltage_v"] for r in rows if r["component_namespace"] == "ion_processor"],
-        source["authority"]["analyzer_electrode_voltages_v"], 0, fine, analyzer_geometry_lines=_analyzer_geometry_lines(source["geometry"]), occupancy=True)
+        source["authority"]["analyzer_electrode_voltages_v"], 0, fine, occupancy=True)
     plan["local_domain_update"] = dict(schema_version=1, role="mrtof_ip_fine_domain_update",
         update=copy.deepcopy(request["ion_processor_local_domain_update"]),
         reused_levels=copy.deepcopy(request["reuse_source_levels"]),

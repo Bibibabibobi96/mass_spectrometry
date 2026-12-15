@@ -99,10 +99,12 @@ def render_assembled_ip_gem(
     detector_voltage: float,
     plan: dict,
     *,
-    analyzer_geometry_lines: list[str],
     occupancy: bool = False,
 ) -> str:
     """Render one complete IP/MR assembly without solving or reusing fields."""
+    from msplatform.adapters.simion.mr_geometry import _analyzer_geometry_lines
+
+    analyzer_geometry_lines = _analyzer_geometry_lines(geometry)
     if not isinstance(analyzer_geometry_lines,list) or not analyzer_geometry_lines or any(not isinstance(line,str) for line in analyzer_geometry_lines):
         raise ValueError("assembled IP GEM requires explicit analyzer geometry lines")
     box = plan["box_mm"]

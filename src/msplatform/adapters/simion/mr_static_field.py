@@ -41,8 +41,7 @@ def render_ip_static_field(geometry: dict, authority: dict, grid: dict, *, provi
     if len(ip) != 15 or len(detector) != 1:
         raise ValueError("IP static emission requires all provider15 and detector voltages")
     return (_gem(geometry, geometry["ion_processor_electrodes"], ip,
-                 authority["analyzer_electrode_voltages_v"], detector[0], dict(grid, boundary_mode=boundary_mode),
-                 analyzer_geometry_lines=_analyzer_geometry_lines(geometry)),
+                 authority["analyzer_electrode_voltages_v"], detector[0], dict(grid, boundary_mode=boundary_mode)),
             dict(accelerator_provider=provider_identity, boundary_mode=boundary_mode))
 
 

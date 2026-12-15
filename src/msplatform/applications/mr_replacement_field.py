@@ -15,7 +15,7 @@ from msplatform.execution.retention import verify_record
 from msplatform.assembly.geometry_primitives import _finite
 from msplatform.components.ion_processor.assembly_geometry import transformed_shape_bounds
 from msplatform.adapters.simion.ip_geometry import render_assembled_ip_gem
-from msplatform.adapters.simion.mr_geometry import ordinary_pa_file_bytes, assembly_grid_plan, _analyzer_geometry_lines
+from msplatform.adapters.simion.mr_geometry import ordinary_pa_file_bytes, assembly_grid_plan
 
 
 def _read(path: Path) -> dict:
@@ -169,8 +169,7 @@ def compile_materializable_fields(request: dict) -> dict:
                 "allowance": "5% PA + explicit surface forecast + 16MiB evidence; no old PA copies",
             },
             gem=render_assembled_ip_gem(
-                geometry, geometry["ion_processor_electrodes"], provider_values, values, detector_voltage, grid,
-                analyzer_geometry_lines=_analyzer_geometry_lines(geometry)),
+                geometry, geometry["ion_processor_electrodes"], provider_values, values, detector_voltage, grid),
             geometry_report={
                 "status": "prepared", "accelerator_provider": "ion_processor",
                 "full_c0_new_assembly": True,
@@ -195,7 +194,7 @@ def compile_materializable_fields(request: dict) -> dict:
             surface_allowance_bytes=allowance,
             gem=render_assembled_ip_gem(
                 geometry, geometry["ion_processor_electrodes"], provider_values, values, detector_voltage,
-                grid, analyzer_geometry_lines=_analyzer_geometry_lines(geometry), occupancy=True),
+                grid, occupancy=True),
             refine_performed=False, fast_adjust_performed=False,
             occupancy_geometry="same frozen resolved_geometry.json; all native provider solids and holes retained",
         )

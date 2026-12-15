@@ -79,16 +79,20 @@ print('STANDALONE_IP_NO_ASSEMBLY_OR_MR=PASS')
         geometry=dict(detector=dict(box=[0,0,0,1,1,1]))
         plan=dict(box_mm=[0,0,0,2,2,2], dimensions=[3,3,3],pitch_mm=[1,1,1],boundary_mode='open')
         lines=['  e(1) { box3d(0,0,0,1,1,1) }']
-        text=render_assembled_ip_gem(geometry,[],[],[7.25],3,plan,analyzer_geometry_lines=lines)
+        from unittest.mock import patch
+        with patch("msplatform.adapters.simion.mr_geometry._analyzer_geometry_lines", return_value=lines) as render:
+            text=render_assembled_ip_gem(geometry,[],[],[7.25],3,plan)
+        render.assert_called_once_with(geometry)
         self.assertEqual(text, '; Fresh IP replacement assembly; Refine required; no reused OA fields.\n'
             'pa_define(3,3,3,planar,x,electrostatic,,1,1,1,surface=fractional)\n'
             'locate(0,0,0) {\n  e(7.25) { box3d(0,0,0,1,1,1) }\n'
             'e(3) { centered_box3D(0.5,0.5,0.5,1,1,1) }\n}\n')
         for bad in (None,[],[None]):
-            with self.assertRaises(ValueError):
-                render_assembled_ip_gem(geometry,[],[],[7.25],3,plan,analyzer_geometry_lines=bad)
-        occupancy=render_assembled_ip_gem(geometry,[],[],[7.25],3,plan,
-            analyzer_geometry_lines=lines,occupancy=True)
+            with patch("msplatform.adapters.simion.mr_geometry._analyzer_geometry_lines", return_value=bad):
+                with self.assertRaises(ValueError):
+                    render_assembled_ip_gem(geometry,[],[],[7.25],3,plan)
+        with patch("msplatform.adapters.simion.mr_geometry._analyzer_geometry_lines", return_value=lines):
+            occupancy=render_assembled_ip_gem(geometry,[],[],[7.25],3,plan,occupancy=True)
         self.assertEqual(occupancy,re.sub(r'\be\([^)]*\)','e(1)',text))
 
     def test_migrated_leaf_is_installed_owner_and_old_leaf_cannot_import(self) -> None:
