@@ -6,12 +6,12 @@
   },
   "target": {
     "assemble_native_fast_adjust_family.lua": "0CDE7F441623AF19B2615EEE8CE897B794FB70515F587BCD54ECD9B8DC7B5B7A",
-    "native_pa_stages.py": "826FF85AC65F717D06E010902F87E2F25C3E104B172D2091A2B200D30B753B9C",
+    "native_pa_stages.py": "928D1BDE69C57D970DFC74AC6EBE45D949C1AAFABE9EC76BED2C207091B4CC0B",
     "pa_family_store.py": "0139F38BE1054D1E7819893CEB725C8A589025FC8A20C9104EBD5C98B2B2665F"
   },
   "verified_by": [
     "C76EA4AEF16456D18EE6B7BD529390CF277C98E81163C931728682A91B617268",
     "B66DC1BB0717DD2D3C2BD7CBBC329321432AE3202748EE7C4D3F6662F405FA91"
   ],
-  "basis": "825b07212 regional build: unchanged grid checks, electrode slot assignment, response order, surface copying and serialization. 191fb1af4 verifier compares the original native potential with the combined baseline."
+  "basis": "825b07212 regional build: unchanged grid checks, electrode slot assignment, response order, surface copying and serialization. 191fb1af4 verifier compares the original native potential with the combined baseline. The separate coarse/corridor Store wrapper does not change the regional builder or verifier paths."
 }
