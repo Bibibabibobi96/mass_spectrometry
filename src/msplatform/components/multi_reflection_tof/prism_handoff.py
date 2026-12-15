@@ -362,3 +362,56 @@ def evaluate_prism_handoff(
         ),
     }
     return observation, residuals, energy, acceptance
+
+
+def post_prism_measurement(entry, arm, turn):
+    vy, vz = arm["velocity_m_s"][1:]
+    if (not entry["time_s"] < arm["time_s"] < turn["time_s"]
+            or arm["crossing_direction"] != 1 or arm["component_id"] != turn["component_id"]
+            or min(vy, vz) <= 0 or turn["position_m"][2] <= 0
+            or turn["velocity_m_s"][1] <= 0 or turn["velocity_m_s"][2] != 0.):
+        raise ValueError("localized mirror turn lacks the ordered post-P2 reference crossing")
+    return dict(reference_time_s=arm["time_s"], turn_time_s=turn["time_s"],
+                tangent_ratio_vy_over_vz=vy / vz, positive_mirror_turn_y_mm=turn["position_m"][1] * 1000.0)
+
+
+def post_prism_observations(events, entry: dict, declaration: dict, *,
+                             stripe_gap=None, plane_tolerance_mm: float = 0.0) -> dict | None:
+    """Pair the localized turn with the first accepted post-P2 crossing."""
+    pid = entry["particle_id"]
+    if declaration["particle_id"] != pid:
+        raise ValueError("post-P2 observation has a different reference particle")
+    rows = [row for row in events if row["particle_id"] == pid]
+    turns = [row for row in rows if row["event_kind"] == "mr_phase_origin"]
+    if not turns:
+        return None
+    if len(turns) != 1:
+        raise ValueError("post-P2 observation needs one localized positive-mirror turn")
+    turn, = turns
+    aperture = declaration["arm_aperture_mm"]
+    arm = next((row for row in rows if row["event_kind"] == "observation"
+                and row["surface_id"] == declaration["arm_observation_id"]
+                and entry["time_s"] < row["time_s"] < turn["time_s"]
+                and row["crossing_direction"] == 1
+                and all(value > 0.0 for value in row["velocity_m_s"][1:])
+                and all(aperture[axis][0] < coord * 1000.0 < aperture[axis][1]
+                        for axis, coord in zip(("x_mm", "y_mm"), row["position_m"][:2], strict=True))), None)
+    mirror = declaration["mirror_regions"]["positive"]
+    if arm is None or not mirror["z_min_mm"] <= turn["position_m"][2] * 1000.0 <= mirror["z_max_mm"]:
+        raise ValueError("localized mirror turn lacks the ordered post-P2 reference crossing")
+    measured = post_prism_measurement(entry, arm, turn)
+    if stripe_gap is not None:
+        for row in rows:
+            if (row["event_kind"] != "observation" or row["surface_id"] != "return_stripe_outer_face"
+                    or row["time_s"] <= turn["time_s"] or row["component_id"] != turn["component_id"]
+                    or row["crossing_direction"] != -1 or row["velocity_m_s"][2] >= 0.0):
+                continue
+            gap = stripe_gap(*(value * 1000.0 for value in row["position_m"]))
+            if gap is not None and abs(gap) <= plane_tolerance_mm:
+                # This identifies only a geometric crossing, not an open native
+                # interval, completed Stripe pass, or field-action threshold.
+                measured["stripe_geometric_entry_candidate"] = {
+                    key: row[key] for key in ("particle_id", "surface_id", "time_s")
+                }
+                break
+    return measured

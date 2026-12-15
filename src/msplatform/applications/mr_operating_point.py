@@ -909,59 +909,6 @@ def planar_return_stripe_face(physical_model, field_geometry, *, frame_id: str):
     return PlaneSurface(frame_id, (0., 0., z), (0., 0., 1.)), gap
 
 
-def _post_prism_measurement(entry, arm, turn):
-    vy, vz = arm["velocity_m_s"][1:]
-    if (not entry["time_s"] < arm["time_s"] < turn["time_s"]
-            or arm["crossing_direction"] != 1 or arm["component_id"] != turn["component_id"]
-            or min(vy, vz) <= 0 or turn["position_m"][2] <= 0
-            or turn["velocity_m_s"][1] <= 0 or turn["velocity_m_s"][2] != 0.):
-        raise ValueError("localized mirror turn lacks the ordered post-P2 reference crossing")
-    return dict(reference_time_s=arm["time_s"], turn_time_s=turn["time_s"],
-                tangent_ratio_vy_over_vz=vy / vz, positive_mirror_turn_y_mm=turn["position_m"][1] * 1000.0)
-
-
-def _post_prism_observations(events, entry: dict, declaration: dict, *,
-                             stripe_gap=None, plane_tolerance_mm: float = 0.0) -> dict | None:
-    """Pair the localized turn with the first accepted post-P2 crossing."""
-    pid = entry["particle_id"]
-    if declaration["particle_id"] != pid:
-        raise ValueError("post-P2 observation has a different reference particle")
-    rows = [row for row in events if row["particle_id"] == pid]
-    turns = [row for row in rows if row["event_kind"] == "mr_phase_origin"]
-    if not turns:
-        return None
-    if len(turns) != 1:
-        raise ValueError("post-P2 observation needs one localized positive-mirror turn")
-    turn, = turns
-    aperture = declaration["arm_aperture_mm"]
-    arm = next((row for row in rows if row["event_kind"] == "observation"
-                and row["surface_id"] == declaration["arm_observation_id"]
-                and entry["time_s"] < row["time_s"] < turn["time_s"]
-                and row["crossing_direction"] == 1
-                and all(value > 0.0 for value in row["velocity_m_s"][1:])
-                and all(aperture[axis][0] < coord * 1000.0 < aperture[axis][1]
-                        for axis, coord in zip(("x_mm", "y_mm"), row["position_m"][:2], strict=True))), None)
-    mirror = declaration["mirror_regions"]["positive"]
-    if arm is None or not mirror["z_min_mm"] <= turn["position_m"][2] * 1000.0 <= mirror["z_max_mm"]:
-        raise ValueError("localized mirror turn lacks the ordered post-P2 reference crossing")
-    measured = _post_prism_measurement(entry, arm, turn)
-    if stripe_gap is not None:
-        for row in rows:
-            if (row["event_kind"] != "observation" or row["surface_id"] != "return_stripe_outer_face"
-                    or row["time_s"] <= turn["time_s"] or row["component_id"] != turn["component_id"]
-                    or row["crossing_direction"] != -1 or row["velocity_m_s"][2] >= 0.0):
-                continue
-            gap = stripe_gap(*(value * 1000.0 for value in row["position_m"]))
-            if gap is not None and abs(gap) <= plane_tolerance_mm:
-                # This identifies only a geometric crossing, not an open native
-                # interval, completed Stripe pass, or field-action threshold.
-                measured["stripe_geometric_entry_candidate"] = {
-                    key: row[key] for key in ("particle_id", "surface_id", "time_s")
-                }
-                break
-    return measured
-
-
 def read_prism_transport_observations(
     directory, *, reference_particle_id: int, to_mr: RigidTransform,
     physical_model: dict, plane_tolerance_mm: float, post_prism_declaration: dict | None = None,
@@ -973,7 +920,7 @@ def read_prism_transport_observations(
     physical entrance before P2. This proves a turn, not its exact position.
     Neither measurement is a new birth.
     """
-    from msplatform.components.multi_reflection_tof.prism_handoff import prism_station_bounds
+    from msplatform.components.multi_reflection_tof.prism_handoff import post_prism_observations, prism_station_bounds
     from msplatform.results.particle_data import read_particle_data
 
     if not math.isfinite(plane_tolerance_mm) or plane_tolerance_mm <= 0:
@@ -1010,7 +957,7 @@ def read_prism_transport_observations(
                     return row, None
                 if to_mr != RigidTransform.identity(post_prism_declaration["frame_id"]):
                     raise ValueError("post-P2 observations must be stored in the MR frame")
-                return row, _post_prism_observations(data["events"], row, post_prism_declaration,
+                return row, post_prism_observations(data["events"], row, post_prism_declaration,
                     stripe_gap=stripe_gap, plane_tolerance_mm=plane_tolerance_mm)
             raise ValueError("second-prism observation is outside the resolved upstream prism entrance")
     raise ValueError("second-prism entry lacks a same-particle P1 exit and ordered mirror observations")
@@ -1494,6 +1441,7 @@ def detector_request_step(options):
 
 def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances, *, data=None, require_stripe_entry=False):
     """Reproduce native P2 observations, then apply fit limits only if declared."""
+    from msplatform.components.multi_reflection_tof.prism_handoff import post_prism_measurement
     from msplatform.components.multi_reflection_tof.workpoint_math import prism_fit_angle_degrees
 
     metadata = trajectory.metadata
@@ -1525,7 +1473,7 @@ def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances, *
     turns = [row for row in rows if row["event_kind"] == "mr_phase_origin"]
     if len(reference) != 1 or len(turns) != 1:
         raise ValueError("fitted prism trace must retain the original reference and localized positive-mirror turn")
-    measured = _post_prism_measurement(entry, reference[0], turns[0])
+    measured = post_prism_measurement(entry, reference[0], turns[0])
     if any(observation.get(key) != value for key, value in measured.items()):
         raise ValueError("fitted prism trace does not reproduce the recorded angle and positive-mirror turn")
     if require_stripe_entry or "stripe_geometric_entry_candidate" in observation:
