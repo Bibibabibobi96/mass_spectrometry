@@ -1378,29 +1378,32 @@ class OperatingPointTests(unittest.TestCase):
         matrix = np.eye(4)[:3]
         gamma = np.array([0., 0., 0., 1.])
         policy = {"downstream_fixed_grid_workpoint_profile": {"jacobian_relative_step_tiers": {"fine": .0005}}}
-        store = SimpleNamespace(inspect_run=Mock(return_value=Path(".")),
-            native_run_status=Mock(return_value=dict(state="ready", path=Path("."))))
-        with (patch("msplatform.applications.mr_operating_point.hold_published_workpoint",
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "mirror.json").write_text(json.dumps(upstream), encoding="utf-8")
+            (root / "drift_period.json").write_text(json.dumps(selected), encoding="utf-8")
+            store = SimpleNamespace(inspect_run=Mock(return_value=root),
+                native_run_status=Mock(return_value=dict(state="ready", path=root)))
+            with (patch("msplatform.applications.mr_operating_point.hold_published_workpoint",
                     side_effect=lambda _store, run: nullcontext({"drift": drift, "mirror": mirror}[run])),
-              patch("msplatform.io.strict_json.load_json_object",
-                    side_effect=lambda path: upstream if path.name == "mirror.json" else selected),
-              patch("msplatform.applications.mr_condition_sources.hold_sampled_mirror_response_pair",
-                    return_value=({"physical_model": {"path": "same-model"}}, None, None, "axis", "transverse")) as hold,
-              patch("msplatform.inputs.mr_physical_model.read_current_physical_model",
-                    return_value=SimpleNamespace(document=policy)),
-              patch("msplatform.components.multi_reflection_tof.fixed_grid_voltage_correction.sampled_mirror_sensitivities",
-                    return_value=dict(slope_jacobian_per_v2=matrix, gamma_trace_half_gradient_per_v=gamma,
-                                      gamma_mean_trace_half=.2)) as measure):
-            result = detector_mirror_direction(store, drift)
-            self.assertEqual(result["te1_delta_b_to_e_v"], [-.05, -.05, -.05, 0.])
-            self.assertEqual(result["mirror_voltages_v"], [0., *selected["voltages_v"]])
-            self.assertEqual(hold.call_args.kwargs["hold_focus"].keywords["run"], "oa-focus")
-            self.assertEqual(measure.call_args.args[1:], ("axis", "transverse"))
-            self.assertEqual(measure.call_args.kwargs["voltages_v"], selected["voltages_v"])
-            selected["response_run"] = "foreign"
-            with self.assertRaisesRegex(ValueError, "original held field samples"):
-                detector_mirror_direction(store, drift)
-            self.assertEqual(measure.call_count, 1)
+                  patch("msplatform.applications.mr_condition_sources.hold_sampled_mirror_response_pair",
+                        return_value=({"physical_model": {"path": "same-model"}}, None, None, "axis", "transverse")) as hold,
+                  patch("msplatform.inputs.mr_physical_model.read_current_physical_model",
+                        return_value=SimpleNamespace(document=policy)),
+                  patch("msplatform.components.multi_reflection_tof.fixed_grid_voltage_correction.sampled_mirror_sensitivities",
+                        return_value=dict(slope_jacobian_per_v2=matrix, gamma_trace_half_gradient_per_v=gamma,
+                                          gamma_mean_trace_half=.2)) as measure):
+                result = detector_mirror_direction(store, drift)
+                self.assertEqual(result["te1_delta_b_to_e_v"], [-.05, -.05, -.05, 0.])
+                self.assertEqual(result["mirror_voltages_v"], [0., *selected["voltages_v"]])
+                self.assertEqual(hold.call_args.kwargs["hold_focus"].keywords["run"], "oa-focus")
+                self.assertEqual(measure.call_args.args[1:], ("axis", "transverse"))
+                self.assertEqual(measure.call_args.kwargs["voltages_v"], selected["voltages_v"])
+                selected["response_run"] = "foreign"
+                (root / "drift_period.json").write_text(json.dumps(selected), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "original held field samples"):
+                    detector_mirror_direction(store, drift)
+                self.assertEqual(measure.call_count, 1)
 
     def test_detector_focus_measures_baseline_and_te1_with_the_same_births(self):
         from types import SimpleNamespace
