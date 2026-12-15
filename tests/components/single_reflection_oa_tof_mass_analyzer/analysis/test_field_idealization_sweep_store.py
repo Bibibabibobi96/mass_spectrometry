@@ -21,12 +21,6 @@ from msplatform.execution.owner import recover_store_stage
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_parameterized_geometry_smoke_store import published_runtime_fixture
 
 
-def validate_sweep_config(path):
-    value = json.loads(path.read_text())
-    validate_sweep_cases(value['cases'])
-    return value
-
-
 def recover_field_sweep_finalization(context, **kwargs):
     return recover_store_stage(context, project=PROJECT, modes={MODE}, **kwargs)
 
@@ -81,18 +75,18 @@ class FieldIdealizationSweepStoreTests(unittest.TestCase):
             run_id=run_id, committed_new_bytes=100_000_000)
 
     def test_selector_validation_preserves_supported_and_invalid_cases(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            _, cases, _, _ = self.fixture(root)
-            self.assertEqual(len(validate_sweep_config(cases)["cases"]), 2)
-            for selector in ("ideal:stage1.ex", "ideal:unknown.ez"):
-                cases.write_text(json.dumps({"cases": [{"id": "bad", "selector": selector}]}))
-                with self.assertRaises(ValueError):
-                    validate_sweep_config(cases)
-            cases.write_text(json.dumps({"cases": [{"id": "same", "selector": "real"},
-                                                   {"id": "same", "selector": "real"}]}))
-            with self.assertRaisesRegex(ValueError, "unique"):
-                validate_sweep_config(cases)
+        config = Path(__file__).resolve().parents[4] / (
+            "src/msplatform/components/single_reflection_oa_tof/config/diagnostics/field_idealization_feasibility.json"
+        )
+        self.assertEqual(len(validate_sweep_cases(json.loads(config.read_text(encoding="utf-8-sig"))["cases"])), 4)
+        self.assertEqual(len(validate_sweep_cases(({"id": "drift", "selector": "ideal:drift.ez"},))), 1)
+        for selector, reason in (("ideal:stage1.ex", "supports composable Ez only"),
+                                 ("ideal:unknown.ez", "Unsupported SIMION field region")):
+            with self.subTest(selector=selector), self.assertRaisesRegex(ValueError, reason):
+                validate_sweep_cases(({"id": "bad", "selector": selector},))
+        repeated = {"id": "same", "selector": "real"}
+        with self.assertRaisesRegex(ValueError, "unique"):
+            validate_sweep_cases((repeated, repeated))
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows managed source guards")
     def test_success_shared_cohort_source_guards_and_historical_roundtrip(self):
