@@ -339,9 +339,12 @@ class ComsolParticleTracingTests(unittest.TestCase):
                 prepare_assembly_pulse(projection, None, None, **kwargs)
 
     def test_direct_plan_requires_exact_unsolved_v9_projection_and_group_order(self):
+        from contextlib import contextmanager, nullcontext
+        from importlib.resources import files as package_files
         from msplatform.adapters.comsol.assembly_particle_tracing import _prepare_direct_particle_plan
         from msplatform.applications.comsol_tracing import compile_trace_requirements, trace_prepared_assembly_pulse
         from msplatform.assembly.detector_surface import resolve_detector_surface
+        from msplatform.io.manifest_records import file_record
         from tests.contracts.test_comsol_workflow import ComsolWorkflowTests
 
         ComsolWorkflowTests.setUpClass()
@@ -359,7 +362,8 @@ class ComsolParticleTracingTests(unittest.TestCase):
                          geometry_validation=expected['geometry']['geometry_validation'])
             for name, value in files.items():
                 (root / name).write_text(json.dumps(value), encoding='utf-8')
-            artifact = SimpleNamespace(reference=dict(product_id='model'), data_path=lambda name: root / name,
+            artifact = SimpleNamespace(reference=dict(manifest={}, product_id='model'),
+                manifest_location=root / 'run_manifest.json', data_path=lambda name: root / name,
                 metadata=dict(backend='comsol', scope='assembly_electrostatic_unsolved', field_status='not_solved',
                               native_reopen_verified=True, compute_calls_requested=0))
             controls = {key: expected[key] for key in ('drive', 'source', 'numerics', 'pulse_groups', 'observation_times_us')}
@@ -367,13 +371,35 @@ class ComsolParticleTracingTests(unittest.TestCase):
             controls.update(detector_face=detector_face, projection=projection, off_request=expected['requests']['off'],
                             on_request=expected['requests']['on'], maximum_mesh_elements=1000,
                             native_electrode_voltages=expected['native_electrode_voltages'])
+            held = []
+
+            @contextmanager
+            def hold(_context, _store, *, sources, records):
+                self.assertEqual(sources, (({}, 'prepared_model'),))
+                self.assertEqual(records[0]['sha256'], epoch['sha256'])
+                held.append(artifact)
+                try:
+                    yield None, (artifact,), lambda _budget: nullcontext()
+                finally:
+                    held.pop()
+
+            def submit(_context, **kwargs):
+                self.assertEqual(held, [artifact])
+                self.assertIs(kwargs['action'].keywords['background'], artifact)
+                self.assertEqual(kwargs['expected_operation_ids'], ('trace_assembly_particles',))
+                return {'manifest': kwargs['payload']['plan']}
+
+            epoch = file_record(Path(str(package_files('msplatform').joinpath('examples/instrument_epoch_v1.json'))))
+            stage = {'limits': {'transient_run_directory_bytes': 10}, 'artifact_retention': {}}
             with (patch('msplatform.applications.comsol_tracing.require_supported_artifact') as guard,
-                  patch('msplatform.applications.comsol_tracing.open_artifact', return_value=artifact),
+                  patch('msplatform.adapters.comsol.assembly_particle_tracing._native_store_scope', hold),
                   patch('msplatform.adapters.comsol.assembly_particle_tracing.direct_assembly_mesh_policy',
                         return_value=(1000, {})),
-                  patch('msplatform.adapters.comsol.assembly_particle_tracing._run_particle_trace',
-                        side_effect=lambda _, plan, *_args, **_kwargs: plan)):
-                plan = trace_prepared_assembly_pulse({}, context=None, epoch_record={},
+                  patch('msplatform.adapters.comsol.assembly_particle_tracing._require_tools'),
+                  patch('msplatform.execution.stage_policy.read_stage_policy', return_value=(stage, {})),
+                  patch('msplatform.execution.owner.run_managed_stage', side_effect=submit),
+                  patch('msplatform.results.artifacts.open_artifact', side_effect=lambda ref, **_: ref['manifest'])):
+                plan = trace_prepared_assembly_pulse({}, context=None, epoch_record=epoch,
                     position_atol_m=1e-12, velocity_atol_m_s=1e-5,
                     **{k: v for k, v in controls.items() if k != 'maximum_mesh_elements'})
                 guard.assert_called_once_with(artifact)
@@ -400,6 +426,50 @@ class ComsolParticleTracingTests(unittest.TestCase):
                 artifact.metadata.update(field_status='solved')
                 with self.assertRaisesRegex(ValueError, 'verified unsolved'):
                     _prepare_direct_particle_plan(artifact, **controls)
+
+    def test_changed_source_refuses_before_particle_plan_or_writer(self):
+        import os
+        from contextlib import ExitStack
+        from msplatform.applications.comsol_tracing import trace_assembly_pulse, trace_prepared_assembly_pulse
+        from msplatform.execution.owner import managed_native_store
+        from msplatform.io.manifest_records import file_record
+        from msplatform.storage import ArtifactStore
+
+        if os.name != 'nt':
+            self.skipTest('the native source guard requires Windows write exclusion')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / 'artifacts' / 'producer' / 'run_manifest.json'
+            manifest.parent.mkdir(parents=True)
+            manifest.write_bytes(b'{}')
+            old = file_record(manifest)
+            manifest.write_bytes(b'[]')
+            epoch = root / 'epoch.json'
+            epoch.write_bytes(b'{"instrument_time_us":0}')
+            options = dict(detector_face=None, projection={}, pulse_groups=[], drive={}, source={}, numerics={},
+                           observation_times_us=[], epoch_record=file_record(epoch), position_atol_m=1e-12,
+                           velocity_atol_m_s=1e-5, context=SimpleNamespace(workspace=root))
+            store = ArtifactStore(root / 'store')
+            with (ExitStack() as scope, managed_native_store(store, task_key='inert-trace',
+                        lifetime=scope, account=lambda _: None),
+                  patch('msplatform.applications.comsol_tracing.require_supported_artifact') as check,
+                  patch('msplatform.execution.owner.run_managed_stage') as submit,
+                  patch('msplatform.execution.owner.standalone_native_store') as writer):
+                for operation, arguments in (
+                    (trace_prepared_assembly_pulse, dict(prepared_model={'manifest': old, 'product_id': 'model'},
+                        off_request={}, on_request={}, native_electrode_voltages=[])),
+                    (trace_assembly_pulse, dict(background={'manifest': old, 'product_id': 'background'},
+                                               on={'manifest': old, 'product_id': 'on'})),
+                ):
+                    with self.subTest(operation=operation.__name__), self.assertRaisesRegex(ValueError, 'SHA-256'):
+                        operation(artifact_store=store, **options, **arguments)
+                with self.assertRaisesRegex(ValueError, 'parent Store'):
+                    trace_prepared_assembly_pulse({'manifest': old, 'product_id': 'model'},
+                        off_request={}, on_request={}, native_electrode_voltages=[],
+                        artifact_store=ArtifactStore(root / 'other'), **options)
+                check.assert_not_called()
+                writer.assert_not_called()
+                submit.assert_not_called()
 
     def test_direct_publication_requires_actual_edge_and_mesh_evidence(self):
         from msplatform.adapters.comsol.assembly_particle_tracing import _require_direct_field_facts

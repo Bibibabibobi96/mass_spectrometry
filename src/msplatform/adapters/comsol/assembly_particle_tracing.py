@@ -69,7 +69,7 @@ def _require_tools(context: Any) -> None:
 
 
 @contextmanager
-def _native_store_scope(context: Any, artifact_store: Any, *, budget: int, sources=(), records=()):
+def _native_store_scope(context: Any, artifact_store: Any, *, sources, records=()):
     from contextlib import ExitStack, nullcontext
     from msplatform.execution.native_source_guard import guard_native_source
     from msplatform.execution.owner import current_managed_native_store, standalone_native_store
@@ -83,18 +83,21 @@ def _native_store_scope(context: Any, artifact_store: Any, *, budget: int, sourc
         raise ValueError('COMSOL particle tracing must use the parent Store')
     with ExitStack() as stack:
         assets = set()
-        for source in sources:
-            reference = dict(source.reference)
-            reference['manifest'] = dict(reference['manifest'], path=str(source.manifest_location))
-            stack.enter_context(guard_native_source(reference, expected_kind=source.kind,
-                expected_artifact_root=context.workspace / 'artifacts', artifact_store=store, asset_ids=assets))
+        held = []
+        for reference, kind in sources:
+            if isinstance(reference, OpenedArtifact):
+                reference = dict(reference.reference, manifest=dict(
+                    reference.reference['manifest'], path=str(reference.manifest_location)))
+            held.append(stack.enter_context(guard_native_source(reference, expected_kind=kind,
+                expected_artifact_root=context.workspace / 'artifacts', artifact_store=store, asset_ids=assets)))
         for record in records:
             stack.enter_context(guarded_file_identity(Path(record['path']), expected_bytes=record['bytes'],
                 expected_sha256=record['sha256']))
-        scope = (standalone_native_store(store, task_key='standalone-comsol-particle', budget=budget,
+        def writer(budget):
+            return (standalone_native_store(store, task_key='standalone-comsol-particle', budget=budget,
                     required_assets=tuple(sorted(assets))) if parent is None else nullcontext())
-        with scope:
-            yield store
+
+        yield store, tuple(held), writer
 
 
 def _bind_detector_geometry(face: Mapping[str, Any] | None, projection: Mapping[str, Any],
@@ -452,50 +455,68 @@ def direct_assembly_mesh_policy(context):
     return _basis_mesh_limit(stage), authority
 
 
-def _run_particle_trace(context, plan, model_sources, *, epoch_record, position_atol_m, velocity_atol_m_s,
-                        artifact_store, extra_authorities=()):
+def trace_assembly_particles(context, *, field_sources, projection, detector_face, pulse_groups,
+                             drive, source, numerics, observation_times_us, epoch_record,
+                             position_atol_m, velocity_atol_m_s, check_source, artifact_store=None,
+                             direct_drive=None) -> OpenedArtifact:
+    """Run CPT from two solved workpoints, or one prepared model with an explicit drive."""
     from datetime import datetime
     from functools import partial
     from uuid import uuid4
     from msplatform.execution.owner import run_managed_stage
     from msplatform.execution.stage_policy import read_stage_policy
-    from msplatform.io.manifest_records import file_record, verify_record
+    from msplatform.io.manifest_records import file_record
     from msplatform.results.artifacts import open_artifact
 
+    direct = direct_drive is not None
+    if len(field_sources) != (1 if direct else 2):
+        raise ValueError('COMSOL trace requires one prepared model or two solved workpoints')
+    kind = 'prepared_model' if direct else 'field_solution'
     epoch = dict(epoch_record, retention_role='required_evidence')
-    verify_record('instrument epoch', epoch)
-    if epoch['sha256'].upper() != plan['source']['clock']['authority_sha256'].upper():
-        raise ValueError('epoch bytes differ from the original source clock authority')
-    epoch_us = json.loads(Path(epoch['path']).read_text(encoding='utf-8-sig'))['instrument_time_us']
-    if type(epoch_us) not in (int, float) or not math.isfinite(epoch_us):
-        raise ValueError('instrument epoch must be finite')
-    # MATLAB jsondecode represents integers as double; reject identities that
-    # cannot be transported exactly until a string-ID bridge is implemented.
-    if any(pid > 2**53 for pid in plan['source']['particle_ids']):
-        raise ValueError('COMSOL JSON transport currently supports particle IDs up to 2**53')
-    for value in (position_atol_m, velocity_atol_m_s):
-        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
-            raise ValueError('explicit positive SI birth comparison tolerances required')
-    stage, authority = read_stage_policy(context, 'trace_assembly_particles', required_roles=('solver_native_binary',))
-    _require_tools(context)
-    if stage.get('runtime'):
-        raise ValueError('particle stage does not accept implicit runtime overrides')
-    refs = [{'manifest_record': dict(item.reference['manifest'], path=str(item.manifest_location))}
-            for item in model_sources]
-    with _native_store_scope(context, artifact_store, budget=stage['limits']['transient_run_directory_bytes'],
-                             sources=model_sources, records=(epoch,)) as store:
-        result = run_managed_stage(context,
-            descriptor={'project': 'instrument_assembly', 'mode': 'comsol_assembly_pulse', 'software': ['COMSOL', 'MATLAB']},
-            run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__comsol__pulse-' + uuid4().hex[:12],
-            payload={'action': 'trace_assembly_particles', 'plan': plan, 'stage_policy': stage},
-            committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[authority, *(record for record in extra_authorities if record != authority)],
-            retention=stage['artifact_retention'], source_references=refs,
-            expected_operation_ids=('trace_assembly_particles',), operation_dependencies={},
-            action=partial(_execute_particle_trace, background=model_sources[0], plan=plan, epoch_record=epoch,
-                           epoch_us=float(epoch_us), position_atol_m=position_atol_m,
-                           velocity_atol_m_s=velocity_atol_m_s, limits=stage['limits']),
-            action_record=file_record(Path(__file__), 'required_evidence'), use_short_execution_path=True,
-            completion_api=_comsol_batch_completion_api, artifact_store=store)
+    sources = tuple((ref, kind) for ref in field_sources)
+    with _native_store_scope(context, artifact_store, sources=sources, records=(epoch,)) as (store, model_sources, writer):
+        for model in model_sources:
+            check_source(model)
+        controls = dict(detector_face=detector_face, pulse_groups=pulse_groups, drive=drive,
+                        source=source, numerics=numerics, observation_times_us=observation_times_us)
+        if direct:
+            mesh_limit, mesh_authority = direct_assembly_mesh_policy(context)
+            plan = _prepare_direct_particle_plan(model_sources[0], projection=projection,
+                maximum_mesh_elements=mesh_limit, **controls, **direct_drive)
+        else:
+            plan = prepare_assembly_pulse(projection, *model_sources, **controls)
+            mesh_authority = None
+        if epoch['sha256'].upper() != plan['source']['clock']['authority_sha256'].upper():
+            raise ValueError('epoch bytes differ from the original source clock authority')
+        epoch_us = json.loads(Path(epoch['path']).read_text(encoding='utf-8-sig'))['instrument_time_us']
+        if type(epoch_us) not in (int, float) or not math.isfinite(epoch_us):
+            raise ValueError('instrument epoch must be finite')
+        # MATLAB jsondecode represents integers as double; reject identities that
+        # cannot be transported exactly until a string-ID bridge is implemented.
+        if any(pid > 2**53 for pid in plan['source']['particle_ids']):
+            raise ValueError('COMSOL JSON transport currently supports particle IDs up to 2**53')
+        for value in (position_atol_m, velocity_atol_m_s):
+            if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+                raise ValueError('explicit positive SI birth comparison tolerances required')
+        stage, authority = read_stage_policy(context, 'trace_assembly_particles', required_roles=('solver_native_binary',))
+        _require_tools(context)
+        if stage.get('runtime'):
+            raise ValueError('particle stage does not accept implicit runtime overrides')
+        refs = [{'manifest_record': dict(item.reference['manifest'], path=str(item.manifest_location))}
+                for item in model_sources]
+        with writer(stage['limits']['transient_run_directory_bytes']):
+            result = run_managed_stage(context,
+                descriptor={'project': 'instrument_assembly', 'mode': 'comsol_assembly_pulse', 'software': ['COMSOL', 'MATLAB']},
+                run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__comsol__pulse-' + uuid4().hex[:12],
+                payload={'action': 'trace_assembly_particles', 'plan': plan, 'stage_policy': stage},
+                committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[authority, *([mesh_authority] if mesh_authority is not None and mesh_authority != authority else [])],
+                retention=stage['artifact_retention'], source_references=refs,
+                expected_operation_ids=('trace_assembly_particles',), operation_dependencies={},
+                action=partial(_execute_particle_trace, background=model_sources[0], plan=plan, epoch_record=epoch,
+                               epoch_us=float(epoch_us), position_atol_m=position_atol_m,
+                               velocity_atol_m_s=velocity_atol_m_s, limits=stage['limits']),
+                action_record=file_record(Path(__file__), 'required_evidence'), use_short_execution_path=True,
+                completion_api=_comsol_batch_completion_api, artifact_store=store)
     return open_artifact({'manifest': result['manifest'], 'product_id': 'trajectory'}, expected_kind='trajectory_result')
 
 
@@ -799,9 +820,9 @@ def recover_basis_model(failed_manifest: Mapping[str, Any], *, context: Any,
         stage, authority = read_stage_policy(context, 'recover_assembly_pulse_basis', required_roles=('solver_native_binary',))
         if stage.get('runtime'):
             raise ValueError('basis recovery has no runtime overrides')
-        with _native_store_scope(context, store, budget=stage['limits']['transient_run_directory_bytes'],
-                                 sources=(source,), records=(failed_manifest, model, report,
-                                 *(inputs[name] for name in names))) as store:
+        with (_native_store_scope(context, store, sources=((source, 'prepared_model'),),
+                                 records=(failed_manifest, model, report, *(inputs[name] for name in names)))
+              as (store, _, writer), writer(stage['limits']['transient_run_directory_bytes'])):
             result = run_managed_stage(context,
                 descriptor={'project': 'instrument_assembly', 'mode': 'pulse_basis_recovery', 'software': ['COMSOL', 'MATLAB']},
                 run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__analysis__comsol__basis-recovery-' + uuid4().hex[:12],

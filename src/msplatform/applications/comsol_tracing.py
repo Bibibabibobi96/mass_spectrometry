@@ -387,8 +387,9 @@ def prepare_basis_model(model: Mapping[str, Any] | OpenedArtifact, *, on_request
     """
     source = open_artifact(model, expected_kind='prepared_model')
     stage, authority = read_stage_policy(context, 'solve_assembly_pulse_basis', required_roles=('solver_native_binary',))
-    with assembly_particle_tracing._native_store_scope(
-            context, artifact_store, budget=stage['limits']['transient_run_directory_bytes'], sources=(source,)) as store:
+    with (assembly_particle_tracing._native_store_scope(
+            context, artifact_store, sources=((source, 'prepared_model'),)) as (store, _, writer),
+          writer(stage['limits']['transient_run_directory_bytes'])):
         require_supported_artifact(source)
         if (source.metadata.get('backend') != 'comsol' or source.metadata.get('scope') != 'assembly_electrostatic_unsolved'
                 or source.metadata.get('native_reopen_verified') is not True):
@@ -423,14 +424,12 @@ def trace_assembly_pulse(projection: Mapping, background: Mapping[str, Any], on:
                          epoch_record: Mapping[str, Any], position_atol_m: float, velocity_atol_m_s: float,
                          context: Any, artifact_store=None) -> OpenedArtifact:
     """Run a managed COMSOL CPT batch; numerical/native qualification is separate."""
-    background = open_artifact(background, expected_kind='field_solution')
-    on = open_artifact(on, expected_kind='field_solution')
-    require_supported_artifact(background)
-    require_supported_artifact(on)
-    plan = assembly_particle_tracing.prepare_assembly_pulse(projection, background, on, detector_face=detector_face, pulse_groups=pulse_groups,
-        drive=drive, source=source, numerics=numerics, observation_times_us=observation_times_us)
-    return assembly_particle_tracing._run_particle_trace(context, plan, (background, on), epoch_record=epoch_record,
-        position_atol_m=position_atol_m, velocity_atol_m_s=velocity_atol_m_s, artifact_store=artifact_store)
+    return assembly_particle_tracing.trace_assembly_particles(context,
+        field_sources=(background, on), projection=projection, detector_face=detector_face,
+        pulse_groups=pulse_groups, drive=drive, source=source, numerics=numerics,
+        observation_times_us=observation_times_us, epoch_record=epoch_record,
+        position_atol_m=position_atol_m, velocity_atol_m_s=velocity_atol_m_s,
+        check_source=require_supported_artifact, artifact_store=artifact_store)
 
 
 def trace_prepared_assembly_pulse(prepared_model: Mapping[str, Any], *, detector_face, projection,
@@ -438,16 +437,14 @@ def trace_prepared_assembly_pulse(prepared_model: Mapping[str, Any], *, detector
                                   observation_times_us, epoch_record, context, position_atol_m,
                                   velocity_atol_m_s, native_electrode_voltages, artifact_store=None):
     """Solve the prescribed native drive from one held unsolved model and trace its species."""
-    artifact = open_artifact(prepared_model, expected_kind='prepared_model')
-    require_supported_artifact(artifact)
-    mesh_limit, mesh_authority = assembly_particle_tracing.direct_assembly_mesh_policy(context)
-    plan = assembly_particle_tracing._prepare_direct_particle_plan(artifact, detector_face=detector_face, projection=projection,
-        off_request=off_request, on_request=on_request, maximum_mesh_elements=mesh_limit,
+    return assembly_particle_tracing.trace_assembly_particles(context,
+        field_sources=(prepared_model,), projection=projection, detector_face=detector_face,
         pulse_groups=pulse_groups, drive=drive, source=source, numerics=numerics,
-        observation_times_us=observation_times_us, native_electrode_voltages=native_electrode_voltages)
-    return assembly_particle_tracing._run_particle_trace(context, plan, (artifact,), epoch_record=epoch_record,
-        position_atol_m=position_atol_m, velocity_atol_m_s=velocity_atol_m_s, artifact_store=artifact_store,
-        extra_authorities=(mesh_authority,))
+        observation_times_us=observation_times_us, epoch_record=epoch_record,
+        position_atol_m=position_atol_m, velocity_atol_m_s=velocity_atol_m_s,
+        check_source=require_supported_artifact, artifact_store=artifact_store,
+        direct_drive=dict(off_request=off_request, on_request=on_request,
+                          native_electrode_voltages=native_electrode_voltages))
 
 
 def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context: Any,
