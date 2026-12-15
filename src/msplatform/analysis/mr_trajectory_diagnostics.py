@@ -234,7 +234,7 @@ def snapshot_times(lifetimes: dict, events: list[dict]) -> list[dict]:
             time = statistics.median(times)
             if start <= time <= end:
                 choices.append((label, time))
-    return [{"label": label, "instrument_time_us": time} for label, time in sorted(set(choices), key=lambda item: item[1])]
+    return [{"label": label, "instrument_time_us": time} for label, time in sorted(choices, key=lambda item: item[1])]
 
 
 

@@ -23,7 +23,7 @@ from msplatform.applications.mr_recorded_analysis import main, analyze_recorded_
 from functools import partial
 from msplatform.results.mr_joint_output import open_joint_diagnostic_table, save_figure, write_joint_diagnostic_table
 _save_figure = partial(save_figure, record_file=file_record)
-from msplatform.analysis.mr_trajectory_diagnostics import prism_statistics, prism_rows, build_prism_figure, trajectory_lifetimes, snapshot_rows
+from msplatform.analysis.mr_trajectory_diagnostics import prism_statistics, prism_rows, build_prism_figure, trajectory_lifetimes, snapshot_rows, snapshot_times
 from msplatform.results.historical_joint_source import iter_trajectory_rows, validate_birth_clock_projection, read_design_reference
 from msplatform.execution.retention import verify_record
 _design_reference = partial(read_design_reference, verify=verify_record)
@@ -797,6 +797,10 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         path = self.root / "sample.csv"
         path.write_text("ion,phase,t_us,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us\n1,birth,9,0,0,0,1,0,0\n1,terminal,12,2,0,0,1,0,0\n", encoding="utf-8")
         lifetime = {1: {"birth": 10., "terminal": 12., "terminal_state": {key: float(key=="x_mm")*2 for key in ("x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us")}}}
+        chosen = snapshot_times(lifetime, [{"kind": "p2_low_field_crossing", "t_us": 11.}])
+        self.assertEqual([(row["instrument_time_us"], row["label"]) for row in chosen],
+                         [(10., "First measured birth"), (11., "Observed lifetime midpoint"),
+                          (11., "P2 raw plane median"), (12., "Last terminal")])
         times = [{"label": str(t), "instrument_time_us": t} for t in (9., 11., 13.)]
         rows, gap = snapshot_rows(iter_trajectory_rows(path), lifetime, [{"particle_id": "1"}], {1: "loss"}, times)
         self.assertEqual([r["state"] for r in rows], ["not_yet_handed_off", "alive", "loss"])
