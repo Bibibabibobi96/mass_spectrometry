@@ -19,11 +19,10 @@ from msplatform.components.multi_reflection_tof.mirror_exact_k import ManagedExa
 from msplatform.applications.mr_exact_k import load_managed_exact_k_operating_point
 from msplatform.components.multi_reflection_tof.mirror_l0 import axial_potential_v
 from msplatform.components.multi_reflection_tof.segmented_transport import TransportNumerics
-from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.contracts.machine_contracts import ModelContractError, coerce_finite
 from msplatform.components.multi_reflection_tof.prism_workpoint_math import RESIDUAL_NAMES, natural_two_prism_scales
 from msplatform.components.multi_reflection_tof.two_prism_transport import two_prism_initial_search_bounds, validate_two_prism_voltage_polarity_domain
 from msplatform.components.multi_reflection_tof import prism_voltage_coverage as _science
-from msplatform.components.multi_reflection_tof.prism_voltage_coverage import _finite, _positive_integer, _summarize
 from msplatform.applications.oa_mr_trial import load_schema5_native_source_state
 from msplatform.applications.mr_geometry_admission import resolve_mr_geometry as _resolve_native_geometry
 
@@ -72,7 +71,7 @@ def _load_stripe_seed(
     biases = seed.get("stripe_biases_v")
     if not isinstance(biases, list) or len(biases) != 2:
         raise ModelContractError("native Stripe seed must contain two biases")
-    angle_degrees = _finite(
+    angle_degrees = coerce_finite(
         seed.get("nominal_injection_angle_degrees"),
         "native Stripe seed nominal injection angle",
     )
@@ -80,7 +79,7 @@ def _load_stripe_seed(
     if target_tangent_ratio <= 0.0:
         raise ModelContractError("native Stripe seed injection angle must be positive")
     return (
-        (_finite(biases[0], "Stripe set 1 bias"), _finite(biases[1], "Stripe set 2 bias")),
+        (coerce_finite(biases[0], "Stripe set 1 bias"), coerce_finite(biases[1], "Stripe set 2 bias")),
         source_energy,
         target_tangent_ratio,
         {"manifest_sha256": file_sha256(manifest_path).lower(), "summary_sha256": file_sha256(summary_path).lower()},
@@ -109,7 +108,7 @@ def load_segmented_operating_authority(
             fixed_mirror_stripe_manifest_path,
             contract_path,
         )
-        contract_target_k = _finite(
+        contract_target_k = coerce_finite(
             fixed.contract.get("nominal", {}).get("target_drift_period_ratio"),
             "downstream contract target K",
         )
@@ -212,12 +211,12 @@ def validate_accelerator_exit_source_binding(
     ):
         raise ModelContractError("accelerator-exit source receipt identity is invalid")
     if (
-        _finite(receipt.get("particle_mass_th"), "exit-source particle mass")
+        coerce_finite(receipt.get("particle_mass_th"), "exit-source particle mass")
         != float(expected_mass)
         or receipt.get("charge_state") != expected_charge
     ):
         raise ModelContractError("accelerator-exit source receipt species is inconsistent")
-    source_energy = _finite(
+    source_energy = coerce_finite(
         receipt.get("selected_axial_energy_per_charge_v"),
         "accelerator-exit source selected axial energy",
     )
@@ -241,18 +240,18 @@ def validate_accelerator_exit_source_binding(
             raise ModelContractError(
                 "fixed-grid coverage requires a current two-prism trial source receipt"
             )
-        expected_slow = _finite(
+        expected_slow = coerce_finite(
             expected_slow_energy_per_charge_v, "expected source slow energy",
         )
-        expected_k = _finite(expected_target_k, "expected target K")
-        expected_anchor = _finite(
+        expected_k = coerce_finite(expected_target_k, "expected target K")
+        expected_anchor = coerce_finite(
             expected_accelerator_y_anchor_mm, "expected accelerator y anchor",
         )
-        receipt_slow = _finite(
+        receipt_slow = coerce_finite(
             receipt.get("source_slow_kinetic_energy_per_charge_v"),
             "accelerator-exit receipt source slow energy",
         )
-        receipt_k = _finite(
+        receipt_k = coerce_finite(
             receipt.get("target_drift_period_ratio"),
             "accelerator-exit receipt target K",
         )
@@ -261,8 +260,8 @@ def validate_accelerator_exit_source_binding(
             raise ModelContractError(
                 "accelerator-exit receipt source position is incomplete"
             )
-        receipt_y = _finite(receipt_position[1], "accelerator-exit receipt source y")
-        receipt_offset = _finite(
+        receipt_y = coerce_finite(receipt_position[1], "accelerator-exit receipt source y")
+        receipt_offset = coerce_finite(
             receipt.get("source_y_offset_from_accelerator_axis_mm"),
             "accelerator-exit receipt source y offset",
         )
@@ -289,7 +288,7 @@ def validate_accelerator_exit_source_binding(
             raise ModelContractError(
                 "accelerator-exit observation lacks its source release state"
             ) from error
-        release_slow = _finite(
+        release_slow = coerce_finite(
             release.get("kinetic_energy_per_charge_v"),
             "accelerator-exit observation release energy",
         )
@@ -297,7 +296,7 @@ def validate_accelerator_exit_source_binding(
             raise ModelContractError(
                 "accelerator-exit observation release position is incomplete"
             )
-        release_y = _finite(
+        release_y = coerce_finite(
             release_position[1], "accelerator-exit observation release y",
         )
         if (
@@ -317,8 +316,8 @@ def validate_accelerator_exit_source_binding(
         position = source_handoff_receipt["position_mm"]
         components = source_handoff_receipt["kinetic_energy_components_ev"]
         charge = int(source_handoff_receipt["charge_state"])
-        z_mm = _finite(position[2], "accelerator-exit source z")
-        axial_kinetic_per_charge_v = _finite(
+        z_mm = coerce_finite(position[2], "accelerator-exit source z")
+        axial_kinetic_per_charge_v = coerce_finite(
             components["z"], "accelerator-exit axial kinetic energy",
         ) / abs(charge)
     except (KeyError, IndexError, TypeError, ValueError, ZeroDivisionError) as error:
@@ -345,7 +344,7 @@ def validate_accelerator_exit_source_binding(
     }
     if pair_identity is not None:
         result["pair_identity"] = pair_identity
-        measured_exit_slow = _finite(
+        measured_exit_slow = coerce_finite(
             components.get("y"), "accelerator-exit measured slow kinetic energy",
         ) / abs(charge)
         release_seed = pair_identity[
@@ -386,7 +385,9 @@ def _evaluate(pair: tuple[float, float]) -> dict[str, Any]:
 
 def run_coverage(*, accelerator_geometry_authority, context: dict[str, Any], sobol_pairs: Sequence[tuple[float, float]], local_pairs: Sequence[tuple[float, float]], worker_count: int) -> dict[str, Any]:
     context = {**context, "accelerator_geometry_authority": accelerator_geometry_authority}
-    workers = _positive_integer(worker_count, "worker count")
+    if type(worker_count) is not int or worker_count <= 0:
+        raise ModelContractError("worker count must be a positive integer")
+    workers = worker_count
     tagged = [("sobol", pair) for pair in sobol_pairs] + [("local", pair) for pair in local_pairs]
     if workers == 1:
         _initialize_worker(context)
@@ -396,17 +397,13 @@ def run_coverage(*, accelerator_geometry_authority, context: dict[str, Any], sob
             evaluated = list(pool.map(_evaluate, (pair for _, pair in tagged)))
     sobol_records = [item for (kind, _), item in zip(tagged, evaluated, strict=True) if kind == "sobol"]
     local_records = [item for (kind, _), item in zip(tagged, evaluated, strict=True) if kind == "local"]
-    return {
-        "sobol": {**_summarize(sobol_records), "samples": sobol_records},
-        "local": {**_summarize(local_records), "samples": local_records},
-        "combined": _summarize(evaluated),
-    }
+    return _science.summarize_voltage_coverage(sobol_records, local_records)
 
 
 def _csv_floats(text: str, label: str) -> tuple[float, ...]:
     if not text.strip():
         return ()
-    return tuple(_finite(value.strip(), label) for value in text.split(","))
+    return tuple(coerce_finite(value.strip(), label) for value in text.split(","))
 
 
 
@@ -741,7 +738,7 @@ def main() -> None:
         fixed_mirror_stripe_manifest_path=args.fixed_mirror_stripe_manifest,
     )
     species = managed.contract.get("particle_source", {}).get("species", {})
-    mass = _finite(species.get("mass_th"), "contract particle mass")
+    mass = coerce_finite(species.get("mass_th"), "contract particle mass")
     charge = species.get("charge_e")
     if type(charge) is not int or charge == 0:
         raise ModelContractError("contract particle charge must be a nonzero integer")
@@ -787,7 +784,7 @@ def main() -> None:
             else None
         ),
         expected_target_k=(
-            _finite(
+            coerce_finite(
                 managed.contract.get("nominal", {}).get("target_drift_period_ratio"),
                 "downstream contract target K",
             )
@@ -795,7 +792,7 @@ def main() -> None:
             else None
         ),
         expected_accelerator_y_anchor_mm=(
-            _finite(
+            coerce_finite(
                 managed.contract.get("accelerator", {}).get("focus_y_anchor", {}).get("project_y_mm"),
                 "downstream contract accelerator y anchor",
             )
@@ -819,8 +816,8 @@ def main() -> None:
         "mirror_design": managed.design, "axial_energy": managed.axial_energy_per_charge_v,
         "slow_energy": source_energy, "stripe_biases": stripe_biases, "prism_ids": prism_ids,
         "target_tangent_ratio": target_tangent_ratio,
-        "numerics": numerics, "stage_a": _finite(args.stage_a_maximum_reduced_time, "stage A maximum time"),
-        "stage_b": _finite(args.stage_b_maximum_reduced_time, "stage B maximum time"),
+        "numerics": numerics, "stage_a": coerce_finite(args.stage_a_maximum_reduced_time, "stage A maximum time"),
+        "stage_b": coerce_finite(args.stage_b_maximum_reduced_time, "stage B maximum time"),
         "residual_scales": tuple(residual_scales),
     }
     sobol_pairs = _science.deterministic_sobol_voltage_pairs(

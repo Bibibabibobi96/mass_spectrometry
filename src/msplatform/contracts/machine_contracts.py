@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -24,6 +25,19 @@ class ContractError(ValueError):
 
 class ModelContractError(ValueError):
     """Raised when a physical model contract is invalid."""
+
+
+def coerce_finite(value: Any, label: str) -> float:
+    """Parse a measured value or text token as a finite real number."""
+    if isinstance(value, bool):
+        raise ModelContractError(f"{label} must be finite")
+    try:
+        result = float(value)
+    except (TypeError, ValueError) as error:
+        raise ModelContractError(f"{label} must be finite") from error
+    if not math.isfinite(result):
+        raise ModelContractError(f"{label} must be finite")
+    return result
 
 
 def load_json(path: Path) -> Any:

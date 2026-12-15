@@ -7,7 +7,7 @@ import json
 import math
 from typing import Any, Sequence
 from scipy.stats import qmc
-from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.contracts.machine_contracts import ModelContractError, coerce_finite
 from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
 from msplatform.components.multi_reflection_tof.prism_workpoint_math import RESIDUAL_NAMES
 from msplatform.components.multi_reflection_tof.two_prism_transport import evaluate_two_prism_segmented_voltage_pair
@@ -21,18 +21,6 @@ class SegmentedOperatingContext:
     design: MirrorL0Design
     axial_energy_per_charge_v: float
     contract: dict[str, Any]
-
-
-def _finite(value: Any, label: str) -> float:
-    if isinstance(value, bool):
-        raise ModelContractError(f"{label} must be finite")
-    try:
-        result = float(value)
-    except (TypeError, ValueError) as error:
-        raise ModelContractError(f"{label} must be finite") from error
-    if not math.isfinite(result):
-        raise ModelContractError(f"{label} must be finite")
-    return result
 
 
 def _positive_integer(value: Any, label: str) -> int:
@@ -51,7 +39,7 @@ def deterministic_sobol_voltage_pairs(
     for label, values in (("P1", p1_bounds_v), ("P2", p2_bounds_v)):
         if len(values) != 2:
             raise ModelContractError(f"{label} bounds must contain lower and upper values")
-        lower, upper = (_finite(values[0], f"{label} lower bound"), _finite(values[1], f"{label} upper bound"))
+        lower, upper = (coerce_finite(values[0], f"{label} lower bound"), coerce_finite(values[1], f"{label} upper bound"))
         if lower >= upper:
             raise ModelContractError(f"{label} voltage domain must have positive width")
         bounds.append((lower, upper))
@@ -93,7 +81,7 @@ def evaluate_voltage_pair(context: dict[str, Any], pair: tuple[float, float]) ->
     except ModelContractError as error:
         return {"prism_voltages_v": list(pair), "status": "invalid_topology", "failure": str(error)}
     residual_map = dict(result.voltage_residuals)
-    residuals = [_finite(residual_map[name], name) for name in RESIDUAL_NAMES]
+    residuals = [coerce_finite(residual_map[name], name) for name in RESIDUAL_NAMES]
     scaled_norm = math.sqrt(sum((value / scale) ** 2 for value, scale in zip(residuals, context["residual_scales"], strict=True)))
     signature = two_prism_topology_signature(result)
     signature_json = _jsonable(signature)
@@ -145,4 +133,14 @@ def _summarize(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "invalid_topology_count": sum(item["status"] != "legal_topology" for item in records),
         "failure_counts_by_message": dict(sorted(failures.items())),
         "branches": branches,
+    }
+
+
+def summarize_voltage_coverage(sobol_records: Sequence[dict[str, Any]],
+                               local_records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Summarize measured branches for each sample set and their union."""
+    return {
+        "sobol": {**_summarize(sobol_records), "samples": sobol_records},
+        "local": {**_summarize(local_records), "samples": local_records},
+        "combined": _summarize([*sobol_records, *local_records]),
     }
