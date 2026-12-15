@@ -530,9 +530,32 @@ function Get-GateChangedTests {
             $mappedModules += @($consumers.Values | ForEach-Object { $_ })
             if ($consumers.Count) { $mappedProfiles += 'locked' }
         }
-        # A concrete dependency in another selected owner is not an unknown
-        # machine input. Foundation tests supplement that owner's consumers.
-        $unowned = @($existing | Where-Object { $_ -notin $mappedPaths -and $_ -clike 'src/msplatform/*' })
+    }
+    $related = @($ChangedPaths | Where-Object {
+        $path = $_
+        if ($path -in $mappedPaths) { return $false }
+        @($roots | Where-Object { $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 -or
+        ($null -ne $selection.PSObject.Properties['support_paths'] -and @(
+            $selection.support_paths | Where-Object {
+                $supportPath = [string]$_
+                if ($supportPath.EndsWith('/')) {
+                    $path.StartsWith($supportPath, [StringComparison]::OrdinalIgnoreCase)
+                } else {
+                    $path.Equals($supportPath, [StringComparison]::OrdinalIgnoreCase)
+                }
+            }
+        ).Count -gt 0) -or
+        ($null -ne $selection.PSObject.Properties['scope'] -and
+            $path.StartsWith([string]$selection.scope, [StringComparison]::OrdinalIgnoreCase) -and
+            @($KnownTestRoots | Where-Object {
+                $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase)
+            }).Count -eq 0)
+    })
+    if ($directConsumers) {
+        # Other owners cover unknown inputs, not this owner's declared support.
+        $unowned = @($existing | Where-Object {
+            $_ -notin $mappedPaths -and $_ -notin $related -and $_ -clike 'src/msplatform/*'
+        })
         foreach ($ownerRoute in $ConsumerRoutes) {
             if (-not $unowned.Count) { break }
             if ($ownerRoute.stage -ceq $Route.stage) { continue }
@@ -557,26 +580,6 @@ function Get-GateChangedTests {
             $unowned = @($unowned | Where-Object { $_ -notin $mappedPaths })
         }
     }
-    $related = @($ChangedPaths | Where-Object {
-        $path = $_
-        if ($path -in $mappedPaths) { return $false }
-        @($roots | Where-Object { $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 -or
-        ($null -ne $selection.PSObject.Properties['support_paths'] -and @(
-            $selection.support_paths | Where-Object {
-                $supportPath = [string]$_
-                if ($supportPath.EndsWith('/')) {
-                    $path.StartsWith($supportPath, [StringComparison]::OrdinalIgnoreCase)
-                } else {
-                    $path.Equals($supportPath, [StringComparison]::OrdinalIgnoreCase)
-                }
-            }
-        ).Count -gt 0) -or
-        ($null -ne $selection.PSObject.Properties['scope'] -and
-            $path.StartsWith([string]$selection.scope, [StringComparison]::OrdinalIgnoreCase) -and
-            @($KnownTestRoots | Where-Object {
-                $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase)
-            }).Count -eq 0)
-    })
     $unmappedProduction = @($ChangedPaths | Where-Object {
         $_ -notin $mappedPaths -and $_ -notin $related -and -not (Test-DocumentationPath $_)
     })

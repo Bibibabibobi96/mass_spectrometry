@@ -3541,6 +3541,7 @@
             "dependency_profile": "locked"
           }
         ],
+        "support_paths": ["src/msplatform/contracts/schemas/simion_batch_continuation.schema.json"],
         "scope": "tests/contracts/"
       },
       "owner": "machine_contracts",
@@ -3771,6 +3772,7 @@
       "stage": "simion_backend",
       "dependency_profile": "locked",
       "matches": [
+        {"exact": "src/msplatform/contracts/schemas/simion_batch_continuation.schema.json", "reason": "canonical_whole_unit_recovery_changed"},
         {"exact": "src/msplatform/adapters/simion/resources/scientific_event_csv.lua", "reason": "scientific_event_csv_writer_changed"},
         {"exact": "tests/test_support/standalone_lua.py", "reason": "standalone_lua_test_helper_changed"},
         {
@@ -3867,6 +3869,11 @@
           "tests/simion/"
         ],
         "dependencies": [
+          {
+            "matches": [{"exact": "src/msplatform/contracts/schemas/simion_batch_continuation.schema.json", "reason": "canonical_whole_unit_recovery_changed"}],
+            "modules": ["tests/simion/test_batch_continuation.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"exact": "src/msplatform/adapters/simion/resources/scientific_event_csv.lua", "reason": "scientific_event_csv_writer_changed"}, {"exact": "tests/test_support/standalone_lua.py", "reason": "standalone_lua_test_helper_changed"}],
             "modules": ["tests/simion/test_scientific_event_io.py"],
