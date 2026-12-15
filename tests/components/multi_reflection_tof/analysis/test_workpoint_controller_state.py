@@ -826,7 +826,7 @@ foreach($relative in @('workflows/mr_design/workpoint_controller_state.py','work
         command = [sys.executable, "-I", "-B", "-X", "utf8", "-m", module,
                    "--controller-request", "-", "--output", "-"]
         request = dict(action="center_trial_physical_gate", observation=dict(status="lost"),
-                       diagnostic_label="闂傚牊鍜朣CII source")
+                       diagnostic_label="非ASCII source")
         result = subprocess.run(command, input=json.dumps(request, ensure_ascii=False),
                                 cwd=PROJECT.parents[3], capture_output=True, text=True,
                                 encoding="utf-8", timeout=30)
