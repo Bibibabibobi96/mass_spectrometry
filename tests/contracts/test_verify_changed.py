@@ -2129,15 +2129,6 @@ $result|ConvertTo-Json -Compress
                     continue
                 self.assertTrue(any(name == "instrument_assembly" or name.startswith("instrument_assembly__tests_") for name in selected_stages), selected[1])
 
-    @staticmethod
-    def _runtime_dependency_plan(repo: Path, changed_path: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [shutil.which("pwsh"), "-NoProfile", "-File", str(repo / "tools/repository/verify.ps1"),
-             "-PythonExe", sys.executable, "-PlanOnly", "-ChangedPath", changed_path],
-            cwd=repo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
-        )
-
-
     def test_direct_integration_test_plan_selects_its_own_gate(self) -> None:
         plan, _ = self.plan("-ChangedPath", "tests/execution/test_dependencies.py")
         stages = {row["name"] for row in plan["stages"] if row["selected"]}
@@ -3122,110 +3113,103 @@ class RuntimeInventoryRouteTests(unittest.TestCase):
     """Exercise the actual selector on a small declared author inventory."""
 
     def test_runtime_inventory_changes_route_without_editing_the_catalog(self) -> None:
-        # Copy only the real plan/parser boundary; no gate stage or solver executes.
+        # Keep the real entry point; only the dependency inventory changes between plans.
         with tempfile.TemporaryDirectory(prefix="gate_inventory_") as directory:
             repo = Path(directory)
-            (repo / "tools/repository").mkdir(parents=True)
             (repo / "src/msplatform/components").mkdir(parents=True)
-            for name in ("verify.ps1", "gate_catalog_support.ps1", "parallel_gate_support.ps1",
-                         "host_execution_lease.ps1", "require_powershell7.ps1", "resource_process_support.ps1"):
-                source = REPO_ROOT / ("src/msplatform/execution/resources" if name in ("require_powershell7.ps1", "resource_process_support.ps1") else "tools/repository") / name
-                destination = repo / ("src/msplatform/execution/resources" if name in ("require_powershell7.ps1", "resource_process_support.ps1") else "tools/repository") / name
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source, destination)
-            for name in ("host_execution_lease.ps1", "host_resource_policy.json"):
-                relative = Path("src/msplatform/execution/resources") / name
-                destination = repo / relative
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(REPO_ROOT / relative, destination)
-            gate = repo / "tools/repository/verify_integration.ps1"
-            gate.write_text("throw 'PlanOnly must not execute stages'\n", encoding="utf-8")
-            inventory_path = "src/msplatform/execution/resources/runtime_dependencies.json"
+            for root, names in (
+                ("tools/repository", ("verify.ps1", "gate_catalog_support.ps1", "parallel_gate_support.ps1", "host_execution_lease.ps1")),
+                ("src/msplatform/execution/resources", ("require_powershell7.ps1", "resource_process_support.ps1",
+                                                        "host_execution_lease.ps1", "host_resource_policy.json")),
+            ):
+                (repo / root).mkdir(parents=True, exist_ok=True)
+                for name in names:
+                    shutil.copyfile(REPO_ROOT / root / name, repo / root / name)
+            gate = "tools/repository/verify_integration.ps1"
+            (repo / gate).write_text("throw 'PlanOnly must not execute stages'\n", encoding="utf-8")
+            resources = "src/msplatform/execution/resources/runtime_dependencies.json"
             route = dict(stage="instrument_assembly", dependency_profile="locked",
                          matches=[dict(prefix="src/msplatform/workflows/", reason="assembly_changed")],
-                         runtime_dependencies_path=inventory_path,
-                         command=dict(runner="powershell", script="tools/repository/verify_integration.ps1"))
+                         runtime_dependencies_path=resources, command=dict(runner="powershell", script=gate))
             (repo / "tools/repository/gate_catalog.json").write_text(json.dumps(dict(
                 schema_version=2, role="repository_gate_catalog", routes=[route])), encoding="utf-8")
-            inventory = dict(schema_version=4, role="runtime_dependencies", providers=[
-                dict(files=[dict(source_repo_path="src/msplatform/first_dependency.json")],
-                     python_packages=[], python_modules=[])])
-            target = repo / inventory_path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            first = repo / "src/msplatform/first_dependency.json"
-            added = repo / "src/msplatform/added_dependency.json"
-            first.write_text("", encoding="utf-8")
-            added.write_text("", encoding="utf-8")
-            target.write_text(json.dumps(inventory), encoding="utf-8")
-            result = ChangedGateContractTests._runtime_dependency_plan(repo, "src/msplatform/added_dependency.json")
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            selected = re.search(r"SELECTED_STAGES=([^\s]+)", result.stdout)
-            self.assertIsNotNone(selected, result.stdout)
-            self.assertNotIn("instrument_assembly", selected[1].split(","))
-            inventory["providers"][0]["files"].append(dict(source_repo_path="src/msplatform/added_dependency.json"))
-            target.write_text(json.dumps(inventory), encoding="utf-8")
-            result = ChangedGateContractTests._runtime_dependency_plan(repo, "src/msplatform/added_dependency.json")
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("instrument_assembly", re.search(
-                r"SELECTED_STAGES=([^\s]+)", result.stdout)[1].split(","))
-            (repo / "src/msplatform/pkg").mkdir()
-            entry = repo / "src/msplatform/pkg/deleted_module.py"
-            entry.write_text("", encoding="utf-8")
-            (repo / "src/msplatform/standalone.py").write_text("", encoding="utf-8")
-            inventory["providers"][0]["python_packages"] = [dict(source_repo_path="src/msplatform/pkg")]
-            inventory["providers"][0]["python_modules"] = [dict(source_repo_path="src/msplatform/standalone.py")]
-            target.write_text(json.dumps(inventory), encoding="utf-8")
-            entry.unlink()
-            # A missing leaf in an authored package still selects the real gate.
-            result = ChangedGateContractTests._runtime_dependency_plan(repo, "src/msplatform/pkg/deleted_module.py")
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("instrument_assembly", re.search(r"SELECTED_STAGES=([^\s]+)", result.stdout)[1].split(","))
 
-            # Stable inventory: check the other paths through the same selector in one host.
-            cases = (
-                ("src/msplatform/pkg/new_module.py", True),
-                ("src/msplatform/__init__.py", True),
-                ("src/msplatform/standalone.py", True),
-                ("src/msplatform/standalone_extra.py", False),
-                ("src/msplatform/pkg/notes.md", False),
-                ("src/msplatform/pkg/assets/not_code.py", False),
-                ("src/msplatform/pkg/tests/test_entry.py", False),
-                ("src/msplatform/pkg_neighbor/module.py", False),
+            root = "src/msplatform/"
+            first, added, deleted = (root + leaf for leaf in ("first_dependency.json", "added_dependency.json", "pkg/deleted_module.py"))
+            (repo / root / "pkg").mkdir()
+            for path in (first, added, deleted, root + "standalone.py"):
+                (repo / path).write_text("", encoding="utf-8")
+            (repo / deleted).unlink()
+            file = lambda path: dict(source_repo_path=path)
+            provider = dict(files=[file(first)], python_packages=[], python_modules=[])
+            original = dict(schema_version=4, role="runtime_dependencies", providers=[provider])
+            listed = dict(original, providers=[dict(provider, files=[file(first), file(added)])])
+            declared = dict(listed, providers=[dict(listed["providers"][0], python_packages=[file(root + "pkg")],
+                                                   python_modules=[file(root + "standalone.py")])])
+            plans = (
+                ("unlisted", added, original, False), ("listed", added, listed, True), ("deleted_leaf", deleted, declared, True),
+                ("missing_inventory", added, None, None), ("unknown_schema", added, dict(declared, schema_version=999), None),
+                ("unknown_role", added, dict(declared, role="unknown_inventory"), None),
             )
-            paths = json.dumps([path for path, _ in cases])
-            script = (
-                "$ErrorActionPreference='Stop'; . ./tools/repository/gate_catalog_support.ps1; "
-                "$route=Read-GateCatalog -RepoRoot $PWD.Path; "
-                f"$paths='{paths}'|ConvertFrom-Json; "
-                "$matches=@(foreach($path in $paths){"
-                "[bool](Get-ChangedRouteReason -Route $route -Paths @($path))}); "
-                "ConvertTo-Json -InputObject $matches -Compress"
-            )
-            result = subprocess.run(
-                [shutil.which("pwsh"), "-NoProfile", "-Command", script], cwd=repo,
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
-            )
+            neighbors = {
+                "pkg/new_module.py": True, "__init__.py": True, "standalone.py": True, "standalone_extra.py": False,
+                "pkg/notes.md": False, "pkg/assets/not_code.py": False, "pkg/tests/test_entry.py": False, "pkg_neighbor/module.py": False,
+            }
+            payload = json.dumps([dict(name=name, path=path, inventory=document) for name, path, document, _ in plans])
+            quote = lambda value: "'" + str(value).replace("'", "''") + "'"
+            script = f"""
+$ErrorActionPreference='Stop'
+$cases={quote(payload)} | ConvertFrom-Json
+$target={quote(resources)}
+foreach($case in $cases){{
+ if($null-eq$case.inventory){{Remove-Item -LiteralPath $target}}
+ else{{$case.inventory|ConvertTo-Json -Depth 16|Set-Content -LiteralPath $target -Encoding utf8}}
+ $lines=[Collections.Generic.List[string]]::new()
+ $failure=$null
+ $global:LASTEXITCODE=0
+ try{{
+   & ./tools/repository/verify.ps1 -PythonExe {quote(sys.executable)} -PlanOnly -ChangedPath $case.path 2>&1 |
+    ForEach-Object {{$lines.Add([string]$_)}}
+ }}catch{{$failure=$_.Exception.Message}}
+ Write-Output ('INVENTORY_CASE='+(@{{name=$case.name;exitCode=$LASTEXITCODE;error=$failure;output=($lines-join"`n")}}|ConvertTo-Json -Compress))
+}}
+{quote(json.dumps(declared))} | Set-Content -LiteralPath $target -Encoding utf8
+. ./tools/repository/gate_catalog_support.ps1
+$route=Read-GateCatalog -RepoRoot $PWD.Path
+$paths={quote(json.dumps([root + leaf for leaf in neighbors]))}|ConvertFrom-Json
+$matches=@(foreach($path in $paths){{[bool](Get-ChangedRouteReason -Route $route -Paths @($path))}})
+Write-Output ('INVENTORY_NEIGHBORS='+(ConvertTo-Json -InputObject $matches -Compress))
+"""
+            pwsh = shutil.which("pwsh")
+            result = subprocess.run([pwsh, "-NoProfile", "-Command", script], cwd=repo,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            for (path, expected), actual in zip(cases, json.loads(result.stdout), strict=True):
-                with self.subTest(changed_path=path):
-                    self.assertEqual(actual, expected)
-            for case in ("missing_inventory", "unknown_schema", "unknown_role", "missing_source"):
-                with self.subTest(case=case):
-                    changed = json.loads(json.dumps(inventory))
-                    if case == "missing_inventory":
-                        target.unlink()
+            rows = [json.loads(line.removeprefix("INVENTORY_CASE=")) for line in result.stdout.splitlines()
+                    if line.startswith("INVENTORY_CASE=")]
+            self.assertEqual([row["name"] for row in rows], [case[0] for case in plans])
+            for (name, _, _, expected), row in zip(plans, rows, strict=True):
+                with self.subTest(case=name):
+                    selected = re.search(r"SELECTED_STAGES=([^\s]+)", row["output"])
+                    if expected is None:
+                        self.assertTrue(row["error"] or row["exitCode"], row)
+                        self.assertIn("dependency", (row["error"] or "") + row["output"])
+                        self.assertIsNone(selected, row)
                     else:
-                        if case == "unknown_schema":
-                            changed["schema_version"] = 999
-                        elif case == "unknown_role":
-                            changed["role"] = "unknown_inventory"
-                        else:
-                            changed["providers"][0]["files"][0]["source_repo_path"] = "src/msplatform/missing.json"
-                        target.write_text(json.dumps(changed), encoding="utf-8")
-                    result = ChangedGateContractTests._runtime_dependency_plan(repo, "src/msplatform/added_dependency.json")
-                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                    self.assertIn("dependency", result.stderr)
-                    self.assertNotIn("SELECTED_STAGES=", result.stdout)
+                        self.assertEqual((row["error"], row["exitCode"]), (None, 0), row)
+                        self.assertIsNotNone(selected, row)
+                        self.assertEqual("instrument_assembly" in selected[1].split(","), expected)
+            neighbor_line, = (line for line in result.stdout.splitlines() if line.startswith("INVENTORY_NEIGHBORS="))
+            self.assertEqual(json.loads(neighbor_line.removeprefix("INVENTORY_NEIGHBORS=")), list(neighbors.values()))
+
+            # Independent host witnesses that a failed public plan really exits nonzero.
+            invalid = dict(declared, providers=[dict(declared["providers"][0], files=[file(root + "missing.json"), file(added)])])
+            (repo / resources).write_text(json.dumps(invalid), encoding="utf-8")
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(repo / "tools/repository/verify.ps1"),
+                "-PythonExe", sys.executable, "-PlanOnly", "-ChangedPath", added], cwd=repo,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("dependency", result.stderr)
+            self.assertNotIn("SELECTED_STAGES=", result.stdout)
 
 
 if __name__ == "__main__":
