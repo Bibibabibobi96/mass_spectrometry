@@ -11,7 +11,7 @@ from msplatform.applications.capability_planning import compile_admitted_simion_
 
 import base64
 import copy
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import tempfile
@@ -901,14 +901,7 @@ def _native_reference(store, stack, key, produce, *, kind, raw_root, claims, cal
                       required_manifest_sha256=None):
     """Verify a tiny cached reference against its real owner before reuse."""
     strict = kind != "trajectory_result"
-    with store.production_lock(key) if strict else nullcontext():
-        return _resolve_native_reference(store, stack, key, produce, kind, raw_root, claims, calls,
-                                         account, detector_required, required_manifest_sha256, strict)
-
-
-def _resolve_native_reference(store, stack, key, produce, kind, raw_root, claims, calls,
-                              account, detector_required, required_manifest_sha256, strict):
-    cached = stack.enter_context(store.claim_key(key, strict=strict))
+    cached = stack.enter_context(store.claim_or_produce(key) if strict else store.claim_key(key))
     from msplatform.applications.simion_source_admission import guard_simion_native_source
     if cached is not None:
         asset_id, path = cached
@@ -1242,14 +1235,11 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
         if "oa_focus_campaign.json" in inputs["resource_snapshots"]:
             focus_key = canonical_json_sha256({name: inputs["resource_snapshots"][name]["sha256"]
                                              for name in ("oa_focus_campaign.json", "oa_focus_component_contract.json")})
-            cached_focus = stack.enter_context(store.claim_key(focus_key))
-            if cached_focus is not None:
-                try:
-                    if any(file_sha256(cached_focus[1] / name).upper() != inputs["resource_snapshots"][name]["sha256"].upper()
-                           for name in ("oa_focus_campaign.json", "oa_focus_component_contract.json")):
-                        cached_focus = None
-                except OSError:
-                    cached_focus = None
+            cached_focus = stack.enter_context(store.claim_or_produce(focus_key))
+            if cached_focus is not None and any(
+                    file_sha256(cached_focus[1] / name).upper() != inputs["resource_snapshots"][name]["sha256"].upper()
+                    for name in ("oa_focus_campaign.json", "oa_focus_component_contract.json")):
+                raise ValueError("Sealed focus inputs differ from their requested identity")
             if cached_focus is None:
                 focus_work = store.new_work()
                 for name in ("oa_focus_campaign.json", "oa_focus_component_contract.json"):

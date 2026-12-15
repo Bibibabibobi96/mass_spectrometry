@@ -127,8 +127,8 @@ def prepare_reference_field(request: ReferenceFieldRequest, *, artifact_root: st
     store = ArtifactStore(artifact_root)
     key = _field_key(request.frame_id, request.to_dict())
     with ExitStack() as claims:
-        existing = claims.enter_context(store.claim_key(key))
-        if existing is not None and (existing[1] / 'field_identity.json').is_file():
+        existing = claims.enter_context(store.claim_or_produce(key))
+        if existing is not None:
             identity, path = existing
             if json.loads((path / 'field_identity.json').read_text(encoding='utf-8')) != {
                     'frame_id': request.frame_id, 'task_key': key}:
@@ -266,7 +266,7 @@ def _execute_reference(store: ArtifactStore, inputs: dict, run_work: Path, run_i
 
     with ExitStack() as claims:
         written = 0
-        field = selected_field if selected_field is not None else claims.enter_context(store.claim_key(field_key))
+        field = selected_field if selected_field is not None else claims.enter_context(store.claim_or_produce(field_key))
         field_reused = field is not None
         if field is None:
             field_id, field_path, field_bytes = _publish_field(store, claims,

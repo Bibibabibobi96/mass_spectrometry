@@ -52,7 +52,7 @@ def run_paired_static_simion(session, *, operation_id: str, plan_record: dict, g
             'export_detached_standalone_pa.lua':file_sha256(resources['exporter'])})
     key = canonical_pa_family_cache_key(science)
     store, lifetime = scope['store'], scope['lifetime']; store_key = 'paired-oa-static-v2:'+key
-    candidate = lifetime.enter_context(store.claim_key(store_key)); token = None
+    candidate = lifetime.enter_context(store.claim_or_produce(store_key)); token = None
     if candidate:
         asset_id, asset_dir = candidate
         token, protected = lifetime.enter_context(store.claim_token(asset_id))
@@ -66,6 +66,8 @@ def run_paired_static_simion(session, *, operation_id: str, plan_record: dict, g
                    and valid_cache_evidence(asset_dir, validate_native_facts=validate_native_facts, allow_legacy=False))
         except (OSError, ValueError): hit = False
     else: hit = False
+    if candidate is not None and not hit:
+        raise ValueError('Sealed PA identity or verification evidence differs')
     disposition = 'hit' if hit else 'miss'
     logs = session.log_dir/operation_id; scratch = logs/'native'; scratch.mkdir(parents=True,exist_ok=True)
     cached = None

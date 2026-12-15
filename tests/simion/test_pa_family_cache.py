@@ -626,9 +626,9 @@ dofile(program)
         member = published.generation_directory / "field.pa"
         member.chmod(stat.S_IWRITE)
         member.write_bytes(b"XXXXX")
-        tampered = store_owner.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
-        self.assertEqual(tampered.disposition, CacheDisposition.MISS)
-        with self.assertRaises(PAFamilyCacheError):
+        with self.assertRaisesRegex(ValueError, "READY asset inventory"):
+            store_owner.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
+        with self.assertRaisesRegex(ValueError, "READY asset inventory"):
             store_owner.materialize_store_pa_family_cache(
                 self.store, identity(), ["field.pa"], self.root / "refused",
             )

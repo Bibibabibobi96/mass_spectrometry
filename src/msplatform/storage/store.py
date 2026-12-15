@@ -562,6 +562,16 @@ class ArtifactStore:
         """Serialize cache lookup through publication, without holding a SQLite transaction."""
         return self._control_lock("production-" + hashlib.sha256(key.encode("utf-8")).hexdigest())
 
+    @contextmanager
+    def claim_or_produce(self, key: str):
+        """Share guarded reads; on a clean miss reserve the key and recheck before production."""
+        with self.claim_key(key, strict=True) as hit:
+            if hit is not None:
+                yield hit
+                return
+        with self.production_lock(key), self.claim_key(key, strict=True) as current:
+            yield current
+
     def asset_status(self, asset_id: str) -> dict[str, object]:
         """Read a catalog identity and state; callers still acquire a claim or guard."""
         with self._db() as db:

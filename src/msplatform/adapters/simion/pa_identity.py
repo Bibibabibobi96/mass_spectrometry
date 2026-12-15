@@ -103,7 +103,7 @@ def require_regional_field_match(sealed: Mapping, requested: Mapping, *, verifie
     # could authorize a combination that was never audited.
     proof = json.loads((Path(__file__).parent / 'resources' / 'regional_generation_compatibility.json')
                        .read_text(encoding='utf-8'))
-    if old != proof['source'] or new != proof['target'] or verifier_sha256 not in proof['verified_by']:
+    if old not in proof['sources'] or new != proof['target'] or verifier_sha256 not in proof['verified_by']:
         raise PAFamilyCacheError('Regional PA generation logic or independent reopen is unverified')
 
 

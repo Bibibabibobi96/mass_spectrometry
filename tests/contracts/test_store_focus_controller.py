@@ -112,7 +112,7 @@ class StoreFocusControllerTests(unittest.TestCase):
             self.assertTrue(all((Path(checkpoint['directory'])/row['name']).is_file() for row in checkpoint['members']))
             self.assertEqual(json.loads((legacy_run/'run_manifest.json').read_text(encoding='utf8'))['mode'],'component_focus_pa_build')
 
-    def test_family_miss_hit_and_missing_rebuild_with_native_evidence(self):
+    def test_family_miss_hit_and_missing_refusal_with_native_evidence(self):
         with tempfile.TemporaryDirectory(prefix='store-focus-') as directory:
             root=Path(directory)
             plan=dict(role='orthogonal_accelerator_component_focus_pa_plan', electrode_count=4,
@@ -139,14 +139,21 @@ class StoreFocusControllerTests(unittest.TestCase):
             env=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='', MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
                      MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ,env),patch.object(RunSession,'run_process',new=transport):
-                for i,(disposition,count) in enumerate((('miss',6),('hit',0),('miss',6))):
-                    result=owner.run_managed_stage(context,descriptor=dict(project='orthogonal_accelerator',mode='focus',software=[]),
-                        run_id=f'20261127_13000{i}__test__python__focus-store',payload={},committed_new_bytes=16*1024*1024,
-                        commitment_inputs=[file_record(budget,'required_evidence')],
-                        retention=dict(policy_version=1,**{'class':'solver_review'},reason='inert focus controller'),
-                        expected_operation_ids=['focus'],operation_dependencies={},action=action,
-                        action_record=file_record(Path(__file__),'required_evidence'),artifact_store=store,
-                        completion_api=lambda:SimpleNamespace(recoverable_batch_logs=lambda _root:set()))
+                for i,(disposition,count) in enumerate((('miss',6),('hit',0),('refused',0))):
+                    def run():
+                        return owner.run_managed_stage(context,descriptor=dict(project='orthogonal_accelerator',mode='focus',software=[]),
+                            run_id=f'20261127_13000{i}__test__python__focus-store',payload={},committed_new_bytes=16*1024*1024,
+                            commitment_inputs=[file_record(budget,'required_evidence')],
+                            retention=dict(policy_version=1,**{'class':'solver_review'},reason='inert focus controller'),
+                            expected_operation_ids=['focus'],operation_dependencies={},action=action,
+                            action_record=file_record(Path(__file__),'required_evidence'),artifact_store=store,
+                            completion_api=lambda:SimpleNamespace(recoverable_batch_logs=lambda _root:set()))
+                    if disposition == 'refused':
+                        with self.assertRaisesRegex(ValueError, "READY asset inventory"):
+                            run()
+                        self.assertEqual(len(reports), 2)
+                        continue
+                    result = run()
                     self.assertEqual(result['status'],'success')
                     self.assertEqual((reports[-1]['cache_disposition'],reports[-1]['native_count']),(disposition,count))
                     if i==1:

@@ -201,7 +201,7 @@ def run_store_corridor_action(*, store, kind: str, request_path: Path, workspace
             reuse_key = _records.pa_family_store_key(
                 frozen_identity, mr_corridor_identity.native_corridor_family_filenames(),
             )
-            if held.enter_context(store.claim_key(reuse_key)) is None:
+            if held.enter_context(store.claim_key(reuse_key, strict=True)) is None:
                 raise
         else:
             manifest_path = coarse_directory / _records.MANIFEST_NAME
