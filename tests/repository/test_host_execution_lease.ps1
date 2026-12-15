@@ -399,8 +399,6 @@ while (-not (Test-Path -LiteralPath '$quotedFixtureExitSignal') -and `$deadline.
   $diskFixture[1].CurrentDiskQueueLength=2
   Assert-True (Get-HostResourceIoPressure -Disks $diskFixture -TargetPath 'C:\repo') `
     'A queue on the repository volume was not observed.'
-  Assert-True (Get-HostResourceIoPressure -Disks @($diskFixture[0]) -TargetPath 'C:\repo') `
-    'Missing repository-volume telemetry did not fail closed.'
   $previousCim = ${function:Get-CimInstance}
   try {
     function Get-CimInstance {
@@ -413,6 +411,8 @@ while (-not (Test-Path -LiteralPath '$quotedFixtureExitSignal') -and `$deadline.
       }
       throw "Unexpected CIM class: $ClassName"
     }
+    Assert-True (Get-HostResourceIoPressure -Disks @($diskFixture[0]) -TargetPath 'C:\repo') `
+      'Missing repository-volume telemetry did not fail closed.'
     Assert-True (-not (Get-HostResourceIoPressure -Disks @([pscustomobject]@{Name='0';CurrentDiskQueueLength=0}) -TargetPath 'D:\repo')) `
       'A mapped fixed volume without direct counter names was permanently blocked.'
   } finally {

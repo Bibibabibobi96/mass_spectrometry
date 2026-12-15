@@ -78,7 +78,6 @@ def run(fixture, root, round_id, installed_find_spec, comparison_mother_records)
     with patch('subprocess.Popen',side_effect=AssertionError('comparison launched tool')), \
          patch.object(pathlib.Path,'mkdir',side_effect=AssertionError('comparison created workspace')), \
          patch.object(pathlib.Path,'write_text',side_effect=AssertionError('comparison wrote data')):
-        from importlib.util import find_spec
         from msplatform.compute.api import calculate as installed_compute
         from msplatform.compute.trajectory_analysis import TrajectoryAnalysisRequest, TrajectoryComparisonRequest
         from msplatform.results.trajectory_product import read_trajectory_product
