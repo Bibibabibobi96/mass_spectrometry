@@ -4690,10 +4690,6 @@
           "reason": "installed_shared_simion_resource_consumer_changed"
         },
         {
-          "exact": "src/msplatform/adapters/simion/resources/iob_core.lua",
-          "reason": "installed_shared_simion_resource_consumer_changed"
-        },
-        {
           "exact": "src/msplatform/adapters/simion/resources/rf_drive.lua",
           "reason": "installed_shared_simion_resource_consumer_changed"
         },
