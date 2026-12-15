@@ -83,7 +83,22 @@ _REGIONAL_CODE = ('assemble_native_fast_adjust_family.lua', 'native_pa_stages.py
                   'pa_family_store.py', 'scalar_field_adapter.lua')
 
 
-def require_regional_field_match(sealed: Mapping, requested: Mapping, *, verifier_sha256: str | None) -> None:
+def _regional_compatibility():
+    return json.loads((Path(__file__).parent / 'resources' / 'regional_generation_compatibility.json').read_text(encoding='utf-8'))
+
+
+def require_regional_reopen(recorded: str | None, current: str) -> None:
+    """Only a reviewed, directed equivalence can survive a verifier change."""
+    if SHA256.fullmatch(current):
+        if recorded == current:
+            return
+        proof = _regional_compatibility()
+        if current == proof['current_verifier'] and recorded in proof['equivalent_predecessors']:
+            return
+    raise PAFamilyCacheError('Regional PA needs independent reopen with the current verifier')
+
+
+def require_regional_field_match(sealed: Mapping, requested: Mapping) -> None:
     """Require the same physical inputs and a proven compatible generation program."""
     def split(identity):
         data = _canonical_identity(identity)
@@ -101,10 +116,9 @@ def require_regional_field_match(sealed: Mapping, requested: Mapping, *, verifie
         return
     # Compare complete producer sets together. Independent per-file exemptions
     # could authorize a combination that was never audited.
-    proof = json.loads((Path(__file__).parent / 'resources' / 'regional_generation_compatibility.json')
-                       .read_text(encoding='utf-8'))
-    if old not in proof['sources'] or new != proof['target'] or verifier_sha256 not in proof['verified_by']:
-        raise PAFamilyCacheError('Regional PA generation logic or independent reopen is unverified')
+    proof = _regional_compatibility()
+    if old not in proof['sources'] or new != proof['target']:
+        raise PAFamilyCacheError('Regional PA generation logic is unverified')
 
 
 _IDENTITY_FIELDS = {"schema_version", "role", "members", "synthesis"}
