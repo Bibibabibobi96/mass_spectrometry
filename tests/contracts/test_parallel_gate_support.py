@@ -690,30 +690,29 @@ try {{
                     self.assertNotIn('START NAME=dependent', completed.stdout)
 
     def test_missing_unselected_and_unresolved_prerequisites_never_run(self) -> None:
-        for count, prerequisite, reason in ((1, 'missing', 'PREREQUISITE_MISSING'),
-                                            (2, 'not_selected', 'PREREQUISITE_NOT_SELECTED'),
-                                            (2, 'cycle', 'UNRESOLVED_PREREQUISITE')):
-            with self.subTest(prerequisite=prerequisite), tempfile.TemporaryDirectory() as directory:
-                summary = Path(directory) / 'summary.json'
-                self.run_script(self.prelude() + f'''
+        cases = {'missing': 'PREREQUISITE_MISSING', 'not_selected': 'PREREQUISITE_NOT_SELECTED',
+                 'cycle': 'UNRESOLVED_PREREQUISITE'}
+        with tempfile.TemporaryDirectory() as directory:
+            self.run_script(self.prelude() + f'''
 $env:TEMP={quote(directory)};$env:TMP={quote(directory)}
-$items=@([pscustomobject]@{{Name='first';Run=$true;Reason='fixture';RequiresStages=@('{prerequisite}')}})
-if({count}-gt1){{
- $items+= [pscustomobject]@{{Name='{prerequisite}';Run=${str(prerequisite == 'cycle').lower()};Reason='fixture';RequiresStages=@('first')}}
-}}
-$summary=New-GateRunSummary -Items $items -GateName fixture -PythonExe {quote(sys.executable)} -RepoRoot {quote(ROOT)} -SummaryPath {quote(summary)}
 function Start-Process {{throw 'must not launch'}}
-$failure=$null
-try {{
- Invoke-IndependentGateStageGroup -Items $items -Summary $summary -MaxConcurrency 2 -GateScriptPath unused `
- -PythonExe {quote(sys.executable)} -ChildBaseArguments @() -TempNamePrefix gate_fixture_ -FailureMessage blocked `
- -InvokeInlineStage {{throw 'must not run inline'}} -InvokeSkipStage {{}}
-}}catch{{$failure=$_}}finally{{Complete-GateRunSummary -Summary $summary -Failure $failure}}
+foreach($name in {','.join(map(quote, cases))}){{
+ $items=@([pscustomobject]@{{Name='first';Run=$true;Reason='fixture';RequiresStages=@($name)}})
+ if($name-ne'missing'){{
+  $items+=[pscustomobject]@{{Name=$name;Run=($name-eq'cycle');Reason='fixture';RequiresStages=@('first')}}
+ }}
+ $summary=New-GateRunSummary -Items $items -GateName fixture -PythonExe {quote(sys.executable)} -RepoRoot {quote(ROOT)} -SummaryPath (Join-Path $env:TEMP "$name.json")
+ try{{
+  Invoke-IndependentGateStageGroup -Items $items -Summary $summary -MaxConcurrency 2 -GateScriptPath unused `
+   -PythonExe {quote(sys.executable)} -ChildBaseArguments @() -TempNamePrefix gate_fixture_ -FailureMessage blocked `
+   -InvokeInlineStage {{throw 'must not run inline'}} -InvokeSkipStage {{}}
+ }}catch{{Complete-GateRunSummary -Summary $summary -Failure $_}}
+}}
 ''')
-                record = json.loads(summary.read_text(encoding='utf-8'))['stages'][0]
-                self.assertEqual(record['status'], 'BLOCKED')
-                self.assertEqual(record['reason_code'], reason)
-                self.assertIsNone(record['execution_seconds'])
+            records = [json.loads((Path(directory) / f'{name}.json').read_text(encoding='utf-8'))['stages'][0]
+                       for name in cases]
+            self.assertEqual([(row['status'], row['reason_code'], row['execution_seconds']) for row in records],
+                             [('BLOCKED', reason, None) for reason in cases.values()])
 
     def test_stage_timing_uses_actual_admission_action_and_cleanup_boundaries(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

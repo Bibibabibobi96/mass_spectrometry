@@ -275,30 +275,6 @@ class ComponentFocusAnalysisTests(unittest.TestCase):
         with self.assertRaisesRegex(ComponentFocusError, "specification differs"):
             analyze(self.write_events(), self.receipt, self.campaign, geometry_profile=_geometry_profile())
 
-    def test_actual_runner_freezes_public_csv_writer_companion(self) -> None:
-        import subprocess
-        repo = REPO
-        def quote(path):
-            return "'" + str(path).replace("'", "''") + "'"
-        script = """$ErrorActionPreference='Stop'
-$repoRoot=REPO
-$simionResources=Join-Path $repoRoot 'src/msplatform/adapters/simion/resources'
-$solver=DESTINATION
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$source=Join-Path $repoRoot 'src/msplatform/applications/resources/component_focus_flight_action.ps1'
-$tokens=$null;$errors=$null
-$tree=[System.Management.Automation.Language.Parser]::ParseFile($source,[ref]$tokens,[ref]$errors)
-if($errors.Count){throw 'Runner parse failed'}
-$copies=@($tree.FindAll({param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Copy-VerifiedRunInput' -and $node.Extent.Text.Contains('scientific_event_csv.lua')},$true))
-if($copies.Count -ne 1){throw 'Expected one actual writer freeze command'}
-Invoke-Expression $copies[0].Extent.Text | Out-Null
-""".replace('REPO', quote(repo)).replace('DESTINATION', quote(self.root))
-        completed = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-Command', script],
-                                   cwd=self.root, capture_output=True, text=True, encoding='utf-8', timeout=30)
-        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-        self.assertEqual((self.root / 'component_focus.scientific_event_csv.lua').read_bytes(),
-                         (repo / 'src/msplatform/adapters/simion/resources/scientific_event_csv.lua').read_bytes())
-
     def test_public_stream_reader_retains_header_contract_and_rejects_bad_rows(self) -> None:
         from msplatform.io.scientific_csv import iter_csv_rows
         from msplatform.adapters.simion import oa_focus_events as focus
@@ -337,7 +313,18 @@ Invoke-Expression $copies[0].Extent.Text | Out-Null
         harness.write_text(r"""param($Repo,$Root,$Python,$Events,$Receipt,$Campaign)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $source=Join-Path $Repo 'src/msplatform/applications/resources/component_focus_flight_action.ps1'
-$ast=[Management.Automation.Language.Parser]::ParseFile($source,[ref]$null,[ref]$null)
+$tokens=$null;$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($source,[ref]$tokens,[ref]$errors)
+if($errors.Count){throw 'Runner parse failed'}
+# Reuse the real flight AST; keep the freeze separate from the metadata hash mocks below.
+& {
+ . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
+ $simionResources=Join-Path $Repo 'src/msplatform/adapters/simion/resources'
+ $solver=$Root
+ $copies=@($ast.FindAll({param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Copy-VerifiedRunInput' -and $node.Extent.Text.Contains('scientific_event_csv.lua')},$true))
+ if($copies.Count -ne 1){throw 'Expected one actual writer freeze command'}
+ Invoke-Expression $copies[0].Extent.Text | Out-Null
+}
 $tables=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.HashtableAst]-and
  @($n.KeyValuePairs|Where-Object{$_.Item1-is[Management.Automation.Language.StringConstantExpressionAst]-and$_.Item1.Value-eq'pa_build_run_manifest_sha256'}).Count},$true))
 if($tables.Count-ne1){throw 'Expected one component summary identity boundary'}
@@ -372,6 +359,8 @@ finally {$guard.Dispose()}
             cwd=self.root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         observed = json.loads(result.stdout)
+        self.assertEqual((self.root / 'component_focus.scientific_event_csv.lua').read_bytes(),
+                         (repo / 'src/msplatform/adapters/simion/resources/scientific_event_csv.lua').read_bytes())
         self.assertCountEqual(observed["hashes"], [str(parent_manifest), str(cache_manifest)])
         summary = json.loads((self.root / "summary.json").read_text(encoding="utf-8-sig"))
         self.assertEqual(summary["pa_build_run_manifest_sha256"], hashlib.sha256(parent_manifest.read_bytes()).hexdigest().upper())
