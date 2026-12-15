@@ -158,7 +158,7 @@ class SimionFieldReferenceTests(unittest.TestCase):
                 finally: active.pop()
             @contextmanager
             def protect(*args,**kwargs): yield
-            def reference(store,stack,key,produce,*,kind,raw_root,claims,calls,account):
+            def reference(store,stack,key,produce,*,kind,raw_root,claims,calls,account,detector_required=True):
                 self.assertIn(kind,('field_bundle','trajectory_result'));calls.append(key)
                 return produce(),dict(asset_id=None,task_key=key,reused=False)
             def track(*args,**kwargs):
