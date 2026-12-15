@@ -4565,7 +4565,7 @@
           "reason": "accelerator_shared_test_fixture_changed"
         },
         {
-          "prefix": "tests/contracts/test_support/",
+          "regex": "^tests/contracts/test_support/(?:(?:__init__|carrier_rf_pulse_scalar_owner_fixture|fixture_process|ip_mr_requests|ip_mr_sampled_field_fixture|legacy_plan5_geometry|split_rf_fixture|terminal_evidence_fixture)\\.py|ip_mr_current_requests\\.json)$",
           "reason": "shared_lifecycle_test_fixture_changed"
         },
         {
@@ -6575,11 +6575,7 @@
           "reason": "independent_oa_two_zone_calculation_changed"
         },
         {
-          "prefix": "tests/contracts/test_support/",
-          "reason": "shared_lifecycle_test_fixture_changed"
-        },
-        {
-          "exact": "tests/contracts/test_support/source_copy.py",
+          "regex": "^tests/contracts/test_support/(?:__init__|legacy_plan5_geometry|source_copy|split_rf_fixture)\\.py$",
           "reason": "shared_lifecycle_test_fixture_changed"
         },
         {
@@ -7326,7 +7322,7 @@
           "reason": "rf_recorded_comparison_changed"
         },
         {
-          "prefix": "tests/contracts/test_support/",
+          "regex": "^tests/contracts/test_support/(?:__init__|fixture_process|host_cpu|installed_rf_continuation_probe|source_copy)\\.py$",
           "reason": "shared_lifecycle_test_fixture_changed"
         },
         {

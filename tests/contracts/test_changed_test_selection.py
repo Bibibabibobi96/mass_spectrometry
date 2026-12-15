@@ -3434,9 +3434,15 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
         cases = [dict(stage='machine_contracts', paths=[path]) for path in (
             'tests/contracts/test_support/ip_mr_sampled_field_fixture.py',
             'src/msplatform/applications/ip_mr_fields.py',
-            'src/msplatform/adapters/simion/native_io.py', transport, 'tests/contracts/test_support/ip_mr_inert_prefix.lua')]
+            'src/msplatform/adapters/simion/native_io.py', transport)]
         selected = self.selections(REPO_ROOT, cases)
-        self.assertEqual(set(selected[4]['Modules']), {f'tests/contracts/test_{name}.py' for name in (
+        with tempfile.TemporaryDirectory() as directory:
+            stages = selected_stages(REPO_ROOT, Path(directory) / 'plan.json',
+                                     ['tests/contracts/test_support/ip_mr_inert_prefix.lua'])
+        self.assertFalse(any(stage.startswith(('instrument_assembly', 'orthogonal_accelerator', 'rf_multipole'))
+                             for stage in stages))
+        arguments = common_stage(stages)['command']['arguments']
+        self.assertEqual({arg for arg in arguments if arg.endswith('.py')}, {f'tests/contracts/test_{name}.py' for name in (
             'ip_mr_tracing_program', 'neutral_ip_schedule', 'neutral_multi_ip_schedule',
             'neutral_hs1_canonical', 'installed_scientific_core')})
         self.assertTrue({transport, 'tests/contracts/test_ip_mr_fixture_mask.py',
