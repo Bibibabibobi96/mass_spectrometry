@@ -4643,10 +4643,6 @@
           "reason": "installed_paired_pulse_analysis_changed"
         },
         {
-          "exact": "src/msplatform/assembly/ip_mr_connection.py",
-          "reason": "installed_measured_source_consumer_changed"
-        },
-        {
           "exact": "src/msplatform/execution/resources/frozen_python_package.ps1",
           "reason": "assembly_frozen_executor_changed"
         },
@@ -4684,10 +4680,6 @@
         },
         {
           "exact": "tests/fixtures/single_reflection_historical/legacy_transport.json",
-          "reason": "legacy_transport_witness_changed"
-        },
-        {
-          "exact": "tests/assembly/single_reflection/test_support/legacy_transport.py",
           "reason": "legacy_transport_witness_changed"
         }
       ],

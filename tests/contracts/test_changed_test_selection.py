@@ -3271,17 +3271,13 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
             "test_ip_prism_distance_study", "test_ip_prism_aperture_diagnostics",
             "test_joint_flight_preparation", "test_prepare_accelerator_interface",
             "test_recorded_joint_trial")]
-        controller_consumers = [MR + "/analysis/" + name + ".py" for name in (
-            "test_dual_stripe_l0_math", "test_fixed_grid_mirror_stripe_handoff",
-            "test_mirror_l0_l1_runner", "test_prism_runner_contract_matrix",
-            "test_mr_transport_physics")]
         paths = ["src/msplatform/results/mr_reference.py",
                  "src/msplatform/applications/mr_interface_proposal.py",
                  "src/msplatform/analysis/mr_field_audit.py"]
         for path, selected in zip(paths, self.selections(REPO_ROOT,
                 [dict(stage="multi_reflection_tof_static", paths=[path]) for path in paths]), strict=True):
             with self.subTest(path=path):
-                expected = direct + (controller_consumers if path.endswith("execution_contract.py") else [])
+                expected = direct.copy()
                 if path.endswith("mr_reference.py"):
                     expected += [MR + "/analysis/" + name + ".py" for name in (
                         "test_corridor_field_provider", "test_native_static_field_provider",
@@ -3289,10 +3285,8 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                 self.assertCountEqual(selected["Modules"], expected)
                 self.assertEqual(len(selected["Modules"]), len(set(selected["Modules"])))
 
-
-
-    def test_neutral_ip_geometry_and_schedule_select_real_consumers(self) -> None:
-        expected = {
+    def test_neutral_ip_geometry_schedule_and_cad_select_real_consumers(self) -> None:
+        neutral = {
             'tests/contracts/test_neutral_ip_primitives.py',
             'tests/contracts/test_neutral_ip_schedule.py',
             'tests/contracts/test_neutral_ip_schedule_span.py',
@@ -3300,9 +3294,9 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
             'tests/contracts/test_neutral_multi_ip_schedule.py',
             'tests/contracts/test_neutral_multi_ip_managed.py',
         }
-        paths = [
-            'src/msplatform/adapters/simion/assembly_geometry.py',
-            'src/msplatform/applications/linear_scalar_fields.py',
+        shared = ['src/msplatform/adapters/simion/assembly_geometry.py',
+                  'src/msplatform/applications/linear_scalar_fields.py']
+        neutral_paths = shared + [
             'src/msplatform/adapters/simion/model_execution.py',
             'src/msplatform/adapters/simion/native_plans.py',
             'src/msplatform/adapters/simion/resources/build_model_iob.lua',
@@ -3313,41 +3307,32 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
             'tests/contracts/test_support/generic_scalar_owner_harness.py',
             'tests/contracts/test_neutral_ip_schedule_managed.py',
         ]
-        selections = self.selections(REPO_ROOT, [dict(stage='machine_contracts', paths=[path]) for path in paths])
-        for path, selected in zip(paths, selections, strict=True):
+        geometry = 'src/msplatform/components/cad_geometry.py'
+        sampled = 'src/msplatform/applications/neutral_sampled_fields.py'
+        electrode = 'src/msplatform/contracts/electrode_sources.py'
+        unrelated = 'src/msplatform/analysis/peak_metrics.py'
+        cad_paths = shared + [geometry, 'src/msplatform/adapters/cadquery/step.py',
+                              'src/msplatform/adapters/cadquery/geometry.py',
+                              'src/msplatform/adapters/simion/prepared_model.py', sampled]
+        paths = list(dict.fromkeys(neutral_paths + cad_paths + [electrode, unrelated]))
+        rows = self.selections(REPO_ROOT, [dict(stage='machine_contracts', paths=[path]) for path in paths])
+        modules = {path: row['Modules'] for path, row in zip(paths, rows, strict=True)}
+        for path in neutral_paths:
             with self.subTest(path=path):
-                self.assertTrue(expected <= set(selected['Modules']))
-                self.assertEqual(len(selected['Modules']), len(set(selected['Modules'])))
-        unrelated = self.selections(REPO_ROOT, [dict(stage='machine_contracts', paths=['src/msplatform/analysis/peak_metrics.py'])])[0]
-        self.assertFalse(expected & set(unrelated['Modules']))
-
-    def test_contact_geometry_and_drives_select_actual_consumer(self) -> None:
+                self.assertTrue(neutral <= set(modules[path]))
+                self.assertEqual(len(modules[path]), len(set(modules[path])))
         consumer = 'tests/contracts/test_cad_contact_geometry.py'
-        paths = ['src/msplatform/components/cad_geometry.py',
-                 'src/msplatform/adapters/cadquery/step.py',
-                 'src/msplatform/adapters/cadquery/geometry.py',
-                 'src/msplatform/adapters/simion/assembly_geometry.py',
-                 'src/msplatform/applications/linear_scalar_fields.py',
-                 'src/msplatform/adapters/simion/prepared_model.py',
-                 'src/msplatform/applications/neutral_sampled_fields.py',
-                 'src/msplatform/analysis/peak_metrics.py']
-        selected = self.selections(REPO_ROOT, [dict(stage='machine_contracts', paths=[path]) for path in paths])
-        for row in selected[:-1]:
-            self.assertIn(consumer, row['Modules'])
-        self.assertNotIn(consumer, selected[-1]['Modules'])
+        for path in cad_paths:
+            self.assertIn(consumer, modules[path], path)
         self.assertTrue({'tests/contracts/test_step_export.py',
                          'tests/contracts/test_ip_step_projection.py',
                          'tests/contracts/test_mr_step_projection.py',
                          'tests/contracts/test_generic_scalar_managed.py',
-                         'tests/contracts/test_generic_scalar_tracing_recovery.py'} <= set(selected[0]['Modules']))
-        self.assertIn('tests/contracts/test_generic_scalar_tracing_recovery.py', selected[-2]['Modules'])
-        electrode, unrelated = self.selections(REPO_ROOT, [
-            dict(stage='machine_contracts', paths=['src/msplatform/contracts/electrode_sources.py']),
-            dict(stage='machine_contracts', paths=['src/msplatform/analysis/peak_metrics.py']),
-        ])
+                         'tests/contracts/test_generic_scalar_tracing_recovery.py'} <= set(modules[geometry]))
+        self.assertIn('tests/contracts/test_generic_scalar_tracing_recovery.py', modules[sampled])
         consumers = {'tests/contracts/test_electrode_sources.py', 'tests/contracts/test_split_tof_simion.py'}
-        self.assertTrue(consumers <= set(electrode['Modules']))
-        self.assertFalse(consumers & set(unrelated['Modules']))
+        self.assertTrue(consumers <= set(modules[electrode]))
+        self.assertFalse((neutral | consumers | {consumer}) & set(modules[unrelated]))
 
     def test_neutral_polygon_and_inert_grouping_select_actual_consumers(self) -> None:
         paths = [
