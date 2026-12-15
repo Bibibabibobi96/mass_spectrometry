@@ -43,7 +43,24 @@ _SWITCH_OPTIONS = {
 }
 
 
-def _controller_arguments(request: Mapping[str, Any]) -> list[str]:
+def validate_transport_fields(request: Mapping[str, Any], required: tuple[str, ...]) -> None:
+    """Validate the existing transport contract before encoding vendor arguments."""
+    optional = {*_PATH_OPTIONS, *_VALUE_OPTIONS, *_SWITCH_OPTIONS,
+                "inherited_host_resource_lease", "native_family_manifest"}
+    missing = [name for name in required if name not in request]
+    unknown = sorted(set(request) - set(required) - optional)
+    if missing or unknown:
+        raise ValueError(f"OA–MR request fields differ; missing={missing}, unknown={unknown}")
+    for name in required:
+        if name not in {"prism1_voltage_v", "prism2_voltage_v"} and (
+                not isinstance(request[name], str) or not request[name].strip()):
+            raise ValueError(f"OA–MR request requires nonempty {name}")
+    for name in _SWITCH_OPTIONS:
+        if name in request and type(request[name]) is not bool:
+            raise ValueError(f"OA–MR switch must be boolean: {name}")
+
+
+def transport_arguments(request: Mapping[str, Any]) -> list[str]:
     arguments = []
     for name, option in _VALUE_OPTIONS.items():
         if name in request and request[name] is not None:

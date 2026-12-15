@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import hashlib
 import shutil
+from pathlib import Path
 from typing import Any
 from msplatform.adapters.simion.lua_serialization import (
     _lua_vector, _scalar_field_lua_fields, _scalar_refinement_windows_lua,
@@ -12,11 +13,16 @@ from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.contracts.source_phase_space import finite_source_value as _finite
 
 
-def _single_center_source_fly2(
+def resolve_source_fly2(
     *, mass_th: float, charge_state: int, source_slow_energy_per_charge_v: float,
     focus_y_mm: float, release_z_mm: float,
+    bunch_selection=None, bunch_source=None,
 ) -> str:
-    """Render the real +y slow-energy release used before -z acceleration."""
+    """Select the bound Fly2, rendering a center source only when needed."""
+    if bunch_selection is not None:
+        return bunch_selection["fly2"]
+    if bunch_source is not None:
+        return Path(bunch_source["fly2"]["path"]).read_text(encoding="utf-8")
     return (
         "particles {\n  coordinates = 0,\n  standard_beam {\n"
         f"    n = 1,\n    tob = 0,\n    mass = {mass_th:.17g},\n    charge = {charge_state},\n"

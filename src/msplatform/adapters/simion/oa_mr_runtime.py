@@ -8,7 +8,16 @@ from msplatform.contracts.machine_contracts import ModelContractError
 
 _SHA256 = re.compile(r"[0-9a-fA-F]{64}\Z")
 
-def _component_record(
+def require_standalone_pa(path: Path, expected_bytes: object, expected_sha: object, *, message: str) -> Path:
+    """Check the native path and sealed identity without rehashing a large PA."""
+    if (path.suffix.lower() != ".pa" or not isinstance(expected_bytes, int)
+            or not isinstance(expected_sha, str) or _SHA256.fullmatch(expected_sha) is None
+            or not path.is_file() or path.stat().st_size != expected_bytes):
+        raise ModelContractError(message)
+    return path
+
+
+def component_source_record(
     role: str, request: Mapping[str, Any], *, project_id: str, read_document,
 ) -> dict[str, Any]:
     manifest_path = Path(str(request.get("manifest_path", ""))).resolve()
@@ -31,8 +40,8 @@ def _component_record(
     if (not isinstance(expected_bytes, int) or expected_bytes < 1
             or not isinstance(expected_sha, str) or _SHA256.fullmatch(expected_sha) is None):
         raise ModelContractError(f"{role} PA source record lacks a valid immutable identity")
-    if not pa_path.is_file() or pa_path.stat().st_size != expected_bytes:
-        raise ModelContractError(f"{role} PA byte count is unavailable or differs from its source record")
+    require_standalone_pa(pa_path, expected_bytes, expected_sha,
+                          message=f"{role} PA byte count is unavailable or differs from its source record")
     return {
         "role": role,
         "source_kind": "mrtof_manifest",

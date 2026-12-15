@@ -63,7 +63,7 @@ class OaMrControllerExecutableTests(unittest.TestCase):
                         return {"observation": {"exit_code": 1}}
 
                     session.run_process.side_effect = stopped_controller
-                    with (patch.object(transport, "_controller_arguments", return_value=["-DataPath", "science"]),
+                    with (patch.object(transport, "transport_arguments", return_value=["-DataPath", "science"]),
                           patch.object(application, "declare_stage_payload", return_value=[]),
                           self.assertRaisesRegex(RuntimeError, "scientific controller failed")):
                         application._execute(session, artifact_store=Mock(root=root), request=request,
@@ -197,7 +197,7 @@ if($env:INERT_FAILURE){exit 7}
             self.assertEqual(arguments[:5], ["-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(self.script)])
             self.assertEqual(arguments[5:11], ["-RunId", RUN_ID, "-PythonExe", str(self.context.python_executable),
                                               "-RepoRoot", self.request["repository_root"]])
-            expected = transport._controller_arguments(self.request)
+            expected = transport.transport_arguments(self.request)
             self.assertEqual(arguments[11:11+len(expected)], expected)
             options = arguments[11 + len(expected):]
             tool_option, tool_path, binding_option, binding_file = options[:4]
@@ -343,7 +343,7 @@ if($env:INERT_FAILURE){exit 7}
         # Python retains the producer claim and freezes the small authorities.
         # PA hashing/write exclusion is deferred to the real PowerShell helper;
         # test_oa_mr_runtime_guard_windows exercises that exact native-use boundary.
-        transport_arguments = transport._controller_arguments
+        transport_arguments = transport.transport_arguments
         def guarded_arguments(value):
             for authority in (response['checkpoint'], response['receipt'], self.request_path):
                 before = authority.read_bytes()
@@ -354,7 +354,7 @@ if($env:INERT_FAILURE){exit 7}
                 self.assertGreater(db.execute('SELECT COUNT(*) FROM claims').fetchone()[0], 0)
             self.assertEqual(response['pa'].read_bytes(), b'RESPONSE')
             return transport_arguments(value)
-        with patch.object(transport, '_controller_arguments', new=guarded_arguments):
+        with patch.object(transport, 'transport_arguments', new=guarded_arguments):
             result = self.invoke(admit_accelerator=False)
         self.assertEqual((result['status'], self.calls), ('success', 1))
         self.assertEqual(response['pa'].read_bytes(), b'RESPONSE')
@@ -518,7 +518,7 @@ if($env:INERT_FAILURE){exit 7}
         plan.write_text("{}", encoding="utf-8")
 
     def test_controller_arguments_preserve_science_and_checkpoint_without_capacity_session(self) -> None:
-        arguments = transport._controller_arguments(dict(self.request,
+        arguments = transport.transport_arguments(dict(self.request,
             retain_gui_workbench=True,
             inherited_host_resource_lease={"token": "parent", "inherited": True}))
         self.assertNotIn('-NativeRuntimeCheckpoint', arguments)

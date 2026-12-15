@@ -23,7 +23,7 @@ from tests.contracts.test_joint_ip_model import _opened_geometry_fixture
 
 class OaMrDriveTransportTests(unittest.TestCase):
     def test_stripe_overrides_are_paired_finite_and_reach_native_arguments(self):
-        from msplatform.adapters.simion.oa_mr_transport import _controller_arguments
+        from msplatform.adapters.simion.oa_mr_transport import transport_arguments
         from msplatform.applications.oa_mr import _REQUIRED, _request
 
         base = dict.fromkeys(_REQUIRED, 'explicit')
@@ -31,7 +31,7 @@ class OaMrDriveTransportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'request.json'
             path.write_text(json.dumps(dict(base, stripe1_voltage_v=32.5, stripe2_voltage_v=-19.25)), encoding='utf-8')
-            arguments = _controller_arguments(_request(path))
+            arguments = transport_arguments(_request(path))
             self.assertEqual(arguments[arguments.index('-Stripe1VoltageV') + 1], '32.5')
             self.assertEqual(arguments[arguments.index('-Stripe2VoltageV') + 1], '-19.25')
             for overrides in (dict(stripe1_voltage_v=32.5), dict(stripe1_voltage_v=True, stripe2_voltage_v=-19.25)):

@@ -58,7 +58,7 @@ from msplatform.components.multi_reflection_tof.prism_handoff import (
 )
 from msplatform.components.multi_reflection_tof.workpoint_math import first_slow_turn_signature
 from msplatform.assembly.models.oa_mr_observations import _bunch_center_workpoint_validation, _bunch_center_stripe_stage_validation, _bunch_center_prism_handoff_validation, _static_return_diagnostic, _termination_diagnostic
-from msplatform.adapters.simion.oa_mr_trial import _single_center_source_fly2
+from msplatform.adapters.simion.oa_mr_trial import resolve_source_fly2
 from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
     native_stripe_geometry_projection_sha256,
 )
@@ -70,6 +70,19 @@ from msplatform.components.multi_reflection_tof.operating_authority import (
 
 
 class TwoPrismSimionTrialTest(unittest.TestCase):
+    def test_selected_fly2_is_used_without_reading_unselected_source(self):
+        source = dict(mass_th=100.0, charge_state=1, source_slow_energy_per_charge_v=5.0,
+                      focus_y_mm=-55.0, release_z_mm=1.0)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "source.fly2"
+            path.write_text("sealed source", encoding="utf-8")
+            self.assertEqual(resolve_source_fly2(**source, bunch_source={"fly2": {"path": str(path)}}),
+                             "sealed source")
+            self.assertEqual(resolve_source_fly2(**source, bunch_selection={"fly2": "selected"},
+                             bunch_source={"fly2": {"path": str(path / "missing")}}), "selected")
+            with self.assertRaises(FileNotFoundError):
+                resolve_source_fly2(**source, bunch_source={"fly2": {"path": str(path / "missing")}})
+
     def test_collision_projection_preserves_optional_ip_detector_and_legacy_geometry(self):
         keys = ("mirror_electrodes", "mirror_slot", "mirror_inner_shield_slot", "mirror_ground_shields",
                 "mirror_e_closures", "stripe_electrodes", "stripe_slot", "central_ground_electrodes",
@@ -1128,7 +1141,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
     def test_native_transport_controls_abi2_serializes_explicit_values(self) -> None:
         """Test the technical encoder only; these values do not qualify a field or pose."""
         from msplatform.adapters.simion.oa_mr_trial import (
-            write_trial_inputs, native_corridor_priority_lua, _single_center_source_fly2,
+            write_trial_inputs, native_corridor_priority_lua, resolve_source_fly2,
         )
         from msplatform.contracts.drift_phase_contract import resolve_drift_phase_contract, OPPOSITE_MIRROR_TURN
         from msplatform.execution.run_paths import project_run_path
@@ -1143,7 +1156,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
                 project_execution_path=lambda path: project_run_path(path, root, root / "execution-alias"),
                 detector={"box": [-1, -60, -40, 1, -50, -30]},
                 endpoint_voltages=[100, 80, 0], accelerator_exit_plane_project_z_mm=1.25, field_lua="",
-                fly2=_single_center_source_fly2(mass_th=524, charge_state=1,
+                fly2=resolve_source_fly2(mass_th=524, charge_state=1,
                     source_slow_energy_per_charge_v=5, focus_y_mm=-55, release_z_mm=32),
                 fly2_path=root / "source.fly2", low_field_aperture={"x_mm": [-1, 1], "y_mm": [-10, 10]},
                 low_field_reference={"reference_plane_project_z_mm": 33},
@@ -1773,7 +1786,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             4.955863026,
         )
 
-        fly2 = _single_center_source_fly2(
+        fly2 = resolve_source_fly2(
             mass_th=100.0,
             charge_state=-2,
             source_slow_energy_per_charge_v=source_energy,

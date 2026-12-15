@@ -818,15 +818,10 @@ def materialize_trial(*, accelerator_geometry_authority, contract_path: Path, ac
         float(exit_project[0]), float(exit_project[1]) + source_y_offset,
         float(exit_project[2]) + release_from_exit_z,
     )
-    center_fly2 = _wire._single_center_source_fly2(
-        mass_th=mass, charge_state=charge,
-        source_slow_energy_per_charge_v=slow_energy,
+    fly2 = _wire.resolve_source_fly2(
+        mass_th=mass, charge_state=charge, source_slow_energy_per_charge_v=slow_energy,
         focus_y_mm=source_origin_project[1], release_z_mm=source_origin_project[2],
-    )
-    fly2 = (
-        bunch_selection["fly2"] if bunch_selection is not None
-        else Path(bunch_source["fly2"]["path"]).read_text(encoding="utf-8")
-        if bunch_source is not None else center_fly2
+        bunch_selection=bunch_selection, bunch_source=bunch_source,
     )
     if pulse_schedule is not None and pulse_schedule["schema_version"] == 1:
         if bunch_source is not None:

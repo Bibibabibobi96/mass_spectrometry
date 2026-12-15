@@ -62,8 +62,8 @@ def build_native_system_runtime_bundle(
     if set(component_requests) != {"global_fallback", "detector"}:
         raise ModelContractError("native system bundle requires exactly global_fallback and detector; accelerator is OA provider-owned")
     accelerator = _provider_accelerator_record(accelerator_provider_receipt)
-    components = [_runtime._component_record("global_fallback", component_requests["global_fallback"], project_id=project_id, read_document=_load_json), accelerator,
-                  _runtime._component_record("detector", component_requests["detector"], project_id=project_id, read_document=_load_json)]
+    components = [_runtime.component_source_record("global_fallback", component_requests["global_fallback"], project_id=project_id, read_document=_load_json), accelerator,
+                  _runtime.component_source_record("detector", component_requests["detector"], project_id=project_id, read_document=_load_json)]
     return {
         "schema_version": 1,
         "role": "mrtof_native_system_runtime_bundle",
@@ -118,10 +118,8 @@ def resolve_native_system_runtime_bundle(
         pa_path = Path(str(component.get("pa_path", ""))).resolve()
         expected_bytes = component.get("bytes")
         expected_sha = component.get("sha256")
-        if (pa_path.suffix.lower() != ".pa" or not isinstance(expected_bytes, int)
-                or not isinstance(expected_sha, str) or _runtime._SHA256.fullmatch(expected_sha) is None
-                or not pa_path.is_file() or pa_path.stat().st_size != expected_bytes):
-            raise ModelContractError(f"native system runtime {component.get('role')} PA is unavailable")
+        _runtime.require_standalone_pa(pa_path, expected_bytes, expected_sha,
+            message=f"native system runtime {component.get('role')} PA is unavailable")
         resolved[str(component["role"])] = pa_path
     return resolved
 
@@ -188,7 +186,7 @@ def rebind_analyzer(*, base_bundle_path: Path, native_corridor_runtime_receipt: 
     }
     resolve_native_system_runtime_bundle(base_path, native_corridor_runtime_receipt=prior_receipt)
     retained = {str(item["role"]): dict(item) for item in components if isinstance(item, Mapping)}
-    global_fallback = _runtime._component_record("global_fallback", {
+    global_fallback = _runtime.component_source_record("global_fallback", {
         "manifest_path": str(global_fallback_manifest), "pa_path": str(global_fallback_pa),
     }, project_id=str(base.get("project")), read_document=_load_json)
     return {

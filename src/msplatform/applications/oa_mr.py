@@ -36,7 +36,7 @@ _REQUIRED = (
     "accelerator_provider_receipt_path", "composition_plan_path",
     "prism1_voltage_v", "prism2_voltage_v",
 )
-_OPTIONAL = {*_native._PATH_OPTIONS, *_native._VALUE_OPTIONS, *_native._SWITCH_OPTIONS, "inherited_host_resource_lease", "native_family_manifest"}
+
 
 
 def _controller_path() -> Path:
@@ -95,17 +95,7 @@ def _read(path: Path) -> dict[str, Any]:
 
 def _request(path: Path) -> dict[str, Any]:
     request = _read(path)
-    missing = [name for name in _REQUIRED if name not in request]
-    unknown = sorted(set(request) - set(_REQUIRED) - _OPTIONAL)
-    if missing or unknown:
-        raise ValueError(f"OA–MR request fields differ; missing={missing}, unknown={unknown}")
-    for name in _REQUIRED:
-        if name not in {"prism1_voltage_v", "prism2_voltage_v"} and (
-                not isinstance(request[name], str) or not request[name].strip()):
-            raise ValueError(f"OA–MR request requires nonempty {name}")
-    for name in _native._SWITCH_OPTIONS:
-        if name in request and type(request[name]) is not bool:
-            raise ValueError(f"OA–MR switch must be boolean: {name}")
+    _native.validate_transport_fields(request, _REQUIRED)
     stripes = [request.get(name) for name in ('stripe1_voltage_v', 'stripe2_voltage_v')]
     if stripes != [None, None] and any(type(value) not in (int, float) or not math.isfinite(value) for value in stripes):
         raise ValueError('OA–MR stripe voltage overrides require two finite voltages')
@@ -422,7 +412,7 @@ def _execute(session: RunSession, *, artifact_store: Any, request: Mapping[str, 
         arguments = ["-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(controller_record["path"]),
                      "-RunId", session.run_id, "-PythonExe", str(session.context.python_executable),
                      "-RepoRoot", request["repository_root"]]
-        arguments.extend(_native._controller_arguments(request))
+        arguments.extend(_native.transport_arguments(request))
         if (simion := session.context.tools.get("simion")) is not None:
             arguments.extend(("-SimionExe", str(simion)))
         binding_record = None
