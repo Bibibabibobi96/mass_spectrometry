@@ -40,7 +40,7 @@ DOMAIN_IMPORTS = {
     # tracer; execution and workflow dependencies remain forbidden here.
     "tracing": {"tracing", "fields", "physics", "contracts", "analysis", "results"},
     # Storage may interpret neutral contracts, but must not depend on execution.
-    "storage": {"storage", "contracts"},
+    "storage": {"storage", "contracts", "io"},
     "cli": {"cli", "compute", "inputs", "tracing", "results", "storage", "execution", "io"},
     "__main__": {"cli"},
     "analysis": COMMON_SCIENTIFIC_DOMAINS | {"gas"},
@@ -207,6 +207,11 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             return f"undeclared round-rod geometry import: {target}"
         if error := _namespace_error(target):
             return error
+        source_parts = source_module.split(".")
+        if (len(source_parts) > 2 and source_parts[1] == "adapters"
+                and len(parts) > 2 and parts[1] == "adapters"
+                and {source_parts[2], parts[2]} == {"simion", "comsol"}):
+            return f"adapter imports another technology: {target}"
         if source_module == "msplatform.cli" and _named_import_edge(target, CLI_OPERATION_EDGES):
             return None
         if source_module == "msplatform.adapters.simion.rf_stationary_samples" and target in {
@@ -255,9 +260,6 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                     "msplatform.components.single_reflection_tof.reflectron_theory.normalized_third_derivative"}:
                 return None
             return f"assembly imports provider-specific physics instead of neutral component data: {target}"
-        if source_module == "msplatform.storage.store" and target in {
-                "msplatform.execution.file_lock", "msplatform.execution.file_lock.process_file_lock"}:
-            return None
         allowed = DOMAIN_IMPORTS.get(source_domain, set())
         if source_domain == "applications" and parts[1:2] == ["adapters"] and len(parts) > 3:
             owner = CORE_ROOT.joinpath(*parts[1:4])
@@ -318,7 +320,7 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
     if parts[0] in {"win32com", "pythoncom", "pywintypes"}:
         return f"{source_domain} imports optional application machinery: {target}"
     if (parts[0] in HOST_MODULES and source_domain != "execution"
-            and not (source_module == "msplatform.io.file_identity" and parts[0] == "ctypes")
+            and not (source_module in {"msplatform.io.file_identity", "msplatform.io.file_lock"} and parts[0] == "ctypes")
             and not (source_module == WINDOWS_DIRECT_COPY and target == "subprocess")):
         return f"{source_domain} imports host/process machinery: {target}"
     if parts[0] not in sys.stdlib_module_names | set(sys.builtin_module_names) | dependencies:
@@ -395,7 +397,7 @@ def core_boundary_errors(source: str, module: str, *, is_package: bool = False,
                 if error := _target_error(name, dependencies, source_domain, module):
                     errors.append(f"{node.lineno}: {error}")
         if (source_domain != "execution" and (name in ENVIRONMENT_PROBES or name.startswith("platform."))
-                and not (name == "os.name" and module in {"msplatform.io.file_identity", "msplatform.io.manifest_records", "msplatform.storage.store"})
+                and not (name == "os.name" and module in {"msplatform.io.file_identity", "msplatform.io.file_lock", "msplatform.io.manifest_records", "msplatform.storage.store"})
                 and not (module == WINDOWS_DIRECT_COPY and name == "os.name")
                 and not (source_domain == "applications" and name == "os.environ")):
             errors.append(f"{node.lineno}: scientific core probes host/search-path state: {name}")
@@ -522,7 +524,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.applications.reference_trace", "from msplatform.storage import ArtifactStore"),
             ("msplatform.applications.reflectron_compensation", "from msplatform.storage import ArtifactStore"),
             ("msplatform.storage.store", "import os; windows = os.name == 'nt'"),
-            ("msplatform.storage.store", "from msplatform.execution.file_lock import process_file_lock"),
+            ("msplatform.storage.store", "from msplatform.io.file_lock import process_file_lock"),
             ("msplatform.storage.store", "from msplatform.contracts.native_process_receipt import validate_job_receipt"),
             ("msplatform.__main__", "from msplatform.cli import main"),
             ("msplatform.adapters.comsol.model_execution", "from msplatform.execution.owner import run_managed_stage"),
@@ -736,6 +738,23 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
                 self.assertTrue(any("imports optional application machinery" in error for error in errors))
                 self.assertTrue(any("host/process machinery" in error for error in errors))
                 self.assertTrue(any("host/search-path state" in error for error in errors))
+
+    def test_technology_adapters_do_not_import_each_other(self):
+        for module, source in (
+            ("msplatform.adapters.comsol.example", "import msplatform.adapters.simion.field_worker"),
+            ("msplatform.adapters.simion.example", "import msplatform.adapters.comsol.resources"),
+            ("msplatform.adapters.simion.example", "from msplatform.adapters.comsol import resources"),
+            ("msplatform.adapters.comsol.example", "import importlib; importlib.import_module('msplatform.adapters.simion.resources')"),
+        ):
+            with self.subTest(module=module, source=source):
+                self.assertTrue(core_boundary_errors(source, module, dependencies=set()))
+        for module, source in (
+            ("msplatform.adapters.comsol.example", "from msplatform.adapters.comsol import resources"),
+            ("msplatform.adapters.simion.example", "from msplatform.adapters.simion import resources"),
+            ("msplatform.applications.example", "from msplatform.storage import ArtifactStore"),
+        ):
+            with self.subTest(module=module, source=source):
+                self.assertEqual(core_boundary_errors(source, module, dependencies=set()), [])
 
     def test_retired_mr_restart_owner_has_no_environment_exemption(self):
         source = """
